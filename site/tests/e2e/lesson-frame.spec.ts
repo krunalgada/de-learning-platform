@@ -84,3 +84,11 @@ test('WhereAmI shows a text version at 375px', async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
 });
+
+test('QA question renders `inline code` as <code>, with names substituted', async ({ page }) => {
+  await page.goto(DEMO);
+  const summary = page.locator('details.qa summary', { hasText: 'What does' });
+  await expect(summary.locator('code')).toHaveCount(1);
+  await expect(summary.locator('code')).toContainText('rg-fm-dev');
+  expect(await summary.textContent()).not.toContain('`');
+});
