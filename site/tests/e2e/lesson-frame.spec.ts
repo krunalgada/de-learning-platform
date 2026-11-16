@@ -65,3 +65,22 @@ test('non-lesson page (my-names) has no lesson frame', async ({ page }) => {
   await expect(page.locator('.where-am-i, .lifecycle, .exam-tags')).toHaveCount(0);
   await expect(page.locator('h1')).toBeVisible();
 });
+
+test('WhereAmI labels are readable at 1280x800', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(DEMO);
+  const label = await page.locator('.wai-node:not(.is-here) text').first().boundingBox();
+  expect(label!.height).toBeGreaterThanOrEqual(12);
+  const marker = await page.locator('.wai-marker').boundingBox();
+  expect(marker!.height).toBeGreaterThanOrEqual(11);
+});
+
+test('WhereAmI shows a text version at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(DEMO);
+  await expect(page.locator('.where-am-i svg')).toBeHidden();
+  await expect(page.locator('.wai-here')).toHaveText('You are here: Bronze');
+  await expect(page.locator('.wai-list [aria-current="location"]')).toContainText('Bronze');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+});
