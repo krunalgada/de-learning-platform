@@ -39,7 +39,7 @@ Write or update two files:
    8. **Gaps**: skills no module covers. For each, a story idea inside FreshMart/SwiftShip
       (never a standalone example).
 
-## Mode B: per module (spec ง5.8), run every time a module is built
+## Mode B: per module (spec ยง5.8), run every time a module is built
 
 1. Before the module is written: list the skills and Learn modules planned for `Mxx`
    (from `coverage.yml`), so the lesson author knows what must be taught.
