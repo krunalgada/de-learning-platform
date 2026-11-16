@@ -79,8 +79,10 @@ def read_text(path):
     """Read a learner file as text. UTF-8, or UTF-16 with BOM; anything else is read leniently."""
     data = Path(path).read_bytes()
     if data[:2] in (bytes([0xff, 0xfe]), bytes([0xfe, 0xff])):
-        return data.decode("utf-16", errors="replace")
-    return data.decode("utf-8-sig", errors="replace")
+        text = data.decode("utf-16", errors="replace")
+    else:
+        text = data.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def load_learner_file(check, repo, names):
@@ -98,7 +100,7 @@ FENCE_RE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid[^\n]*\n(.*?)^[ \t]*(
 REL_RE = re.compile(
     r'^\s*("[^"]+"|[\w.-]+)\s+[|}{o][|}{o]\s*(?:--|\.\.)\s*[|}{o][|}{o]\s+("[^"]+"|[\w.-]+)\s*(?::.*)?$'
 )
-ER_BLOCK_RE = re.compile(r'^[ \t]*("[^"]+"|[\w.-]+)[ \t]*\{([^}]*)\}', re.M)
+ER_BLOCK_RE = re.compile(r'^[ \t]*("[^"]+"|[\w.-]+)(?:\[[^\]]*\])?[ \t]*\{([^}]*)\}', re.M)
 SHAPED_RE = re.compile(
     r'([A-Za-z_]\w*)[ \t]*(?:\[\[|\[\(|\(\[|\(\(|\{\{|\[|\(|\{|>)[ \t]*"?([^\]\)\}"\n]*?)"?[ \t]*(?:\]\]|\)\]|\]\)|\)\)|\}\}|\]|\)|\})'
 )
@@ -115,8 +117,8 @@ def _clean_lines(block):
     """Lines of a mermaid block without %% comments or blank lines."""
     out = []
     for raw in block.splitlines():
-        line = raw.strip()
-        if line and not line.startswith("%%"):
+        line = re.sub(r"\s*%%.*$", "", raw).strip()
+        if line:
             out.append(line)
     return out
 
@@ -260,7 +262,7 @@ def check_mermaid_keys(check, repo, names):
         if k not in entities:
             problems.append("%s is not in your ER diagram" % e)
             continue
-        has_pk = any("PK" in re.split(r"[\s,]+", line.strip().upper()) for line in attrs.get(k, []))
+        has_pk = any("PK" in re.split(r"[\s,]+", line.strip().upper())[2:] for line in attrs.get(k, []))
         if not has_pk:
             problems.append("%s has no PK attribute" % e)
     if problems:
@@ -277,9 +279,12 @@ SQL_KINDS = {
 SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
 
 
+SQL_TOKEN_RE = re.compile(r"'(?:[^']|'')*'?|--[^\n]*|/\*.*?(?:\*/|\Z)", re.S)
+
+
 def strip_sql_comments(sql):
-    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
-    return re.sub(r"--[^\n]*", " ", sql)
+    """Blank out string literals and comments (an unclosed /* runs to the end of the file)."""
+    return SQL_TOKEN_RE.sub(" ", sql)
 
 
 def check_sql_defines(check, repo, names):

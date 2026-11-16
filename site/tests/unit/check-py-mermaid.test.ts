@@ -250,3 +250,44 @@ describe('sql_defines', () => {
     expect(/^[\x00-\x7F]*$/.test(out)).toBe(true);
   });
 });
+
+describe('review fixes', () => {
+  const crlf = (t: string) => t.replace(/\n/g, '\r\n');
+
+  it('CRLF files work for ER, flowchart and SQL', () => {
+    const e = ['SHIPMENT', 'PARCEL', 'DEPOT', 'ROUTE', 'CUSTOMER'];
+    expect(runCheck({ 'd.md': crlf(fixture('er-good.md')) }, ents(e))).toContain('[PASS]');
+    expect(runCheck({ 'd.md': crlf(fixture('er-good.md')) }, keys(e))).toContain('[PASS]');
+    expect(runCheck({ 'd.md': crlf(fixture('er-good.md')) }, rels([['CUSTOMER', 'SHIPMENT']]))).toContain('[PASS]');
+    const fc = crlf('```mermaid\nflowchart LR\n  A[Customer] --> B[Depot]\n```\n');
+    expect(runCheck({ 'd.md': fc }, ents(['Customer', 'Depot'], { diagram: 'flowchart' }))).toContain('[PASS]');
+    expect(runCheck({ 'a.sql': crlf('-- c\nCREATE TABLE Depot (id int);\n') }, sql([{ kind: 'table', name: 'Depot' }]))).toContain('[PASS]');
+  });
+
+  it('trailing %% comments are ignored', () => {
+    const fc = '```mermaid\nflowchart LR\n  A[Customer] --> B[Depot] %% Courier\n```\n';
+    expect(runCheck({ 'd.md': fc }, ents(['Courier'], { diagram: 'flowchart' }))).toContain('[FAIL]');
+    const t = er('DEPOT {\n int id %% PK\n}');
+    expect(runCheck({ 'd.md': t }, keys(['DEPOT']))).toContain('DEPOT has no PK');
+  });
+
+  it('an attribute named PK is not a key', () => {
+    expect(runCheck({ 'd.md': er('DEPOT {\n int PK\n}') }, keys(['DEPOT']))).toContain('DEPOT has no PK');
+    expect(runCheck({ 'd.md': er('DEPOT {\n int id PK "note"\n}') }, keys(['DEPOT']))).toContain('[PASS]');
+    expect(runCheck({ 'd.md': er('DEPOT {\n int id FK, PK\n}') }, keys(['DEPOT']))).toContain('[PASS]');
+  });
+
+  it('SQL strings and comments are handled properly', () => {
+    const T = [{ kind: 'table', name: 'Shipment' }];
+    expect(runCheck({ 'a.sql': "PRINT 'CREATE TABLE Shipment';" }, sql(T))).toContain('[FAIL]');
+    expect(runCheck({ 'a.sql': "SELECT '--x'; CREATE TABLE Shipment (id int);" }, sql(T))).toContain('[PASS]');
+    expect(runCheck({ 'a.sql': "SELECT 'it''s'; CREATE TABLE Shipment (id int);" }, sql(T))).toContain('[PASS]');
+    expect(runCheck({ 'a.sql': '/* start\nCREATE TABLE Shipment (id int);' }, sql(T))).toContain('[FAIL]');
+  });
+
+  it('ER alias form DEPOT["Depot site"] { } is accepted', () => {
+    const t = er('DEPOT["Depot site"] {\n int id PK\n}');
+    expect(runCheck({ 'd.md': t }, ents(['DEPOT']))).toContain('[PASS]');
+    expect(runCheck({ 'd.md': t }, keys(['DEPOT']))).toContain('[PASS]');
+  });
+});
