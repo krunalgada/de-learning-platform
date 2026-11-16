@@ -4,6 +4,7 @@ import type { Token } from '../data/names';
 
 const TOKEN_RE = /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
 const SKIP = 'script, style, textarea, input, select, option, .names-form';
+const LINE = '.ec-line';
 const TEMPLATE_ATTR = 'data-code-template';
 
 function makeSpan(token: string, value: string): HTMLSpanElement {
@@ -19,11 +20,48 @@ function textNodesWithTokens(main: Element): Text[] {
   const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = n as Text;
-    if (!text.parentElement || text.parentElement.closest(SKIP)) continue;
+    if (!text.parentElement || text.parentElement.closest(SKIP) || text.parentElement.closest(LINE)) continue;
     TOKEN_RE.lastIndex = 0;
     if (TOKEN_RE.test(text.data)) found.push(text);
   }
   return found;
+}
+
+/**
+ * Syntax highlighting can split one token across several text nodes. Match against the line's
+ * combined text and replace each covered range (possibly spanning nodes) with one span.
+ */
+function applyToLine(line: Element, names: Record<Token, string>): void {
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!(n.parentElement as Element).closest('.name-token')) nodes.push(n as Text);
+  }
+  const full = nodes.map((n) => n.data).join('');
+  const locate = (offset: number, isEnd: boolean): [Text, number] => {
+    let pos = 0;
+    for (const n of nodes) {
+      const end = pos + n.data.length;
+      if (isEnd ? offset <= end : offset < end) return [n, offset - pos];
+      pos = end;
+    }
+    const last = nodes[nodes.length - 1];
+    return [last, last.data.length];
+  };
+  const matches = [...full.matchAll(TOKEN_RE)].filter((m) =>
+    Object.prototype.hasOwnProperty.call(names, m[1]),
+  );
+  // Last to first, so earlier offsets stay valid while the DOM changes.
+  for (const m of matches.reverse()) {
+    const start = m.index ?? 0;
+    const [sNode, sOff] = locate(start, false);
+    const [eNode, eOff] = locate(start + m[0].length, true);
+    const range = document.createRange();
+    range.setStart(sNode, sOff);
+    range.setEnd(eNode, eOff);
+    range.deleteContents();
+    range.insertNode(makeSpan(m[1], names[m[1] as Token]));
+  }
 }
 
 /**
@@ -59,6 +97,8 @@ export function applyNames(root: ParentNode, names: Record<Token, string>): void
     frag.append(text.data.slice(last));
     text.replaceWith(frag);
   }
+
+  main.querySelectorAll(LINE).forEach((line) => applyToLine(line, names));
 
   // Copy buttons: keep the original (tokenised) code so re-runs substitute from it.
   // Newlines stay encoded exactly as Expressive Code wrote them (substitute only touches tokens).

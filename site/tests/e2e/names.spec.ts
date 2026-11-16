@@ -24,13 +24,25 @@ test('shows defaults with an example-names note', async ({ page }) => {
 test('saved names update code blocks', async ({ page }) => {
   await saveNames(page, { LEARNER: 'kp', PROJECT: 'ss' });
   await page.goto(DEMO);
-  await expect(page.locator('pre')).toContainText('rg-ss-dev');
+  await expect(page.locator('pre[data-language="bash"]')).toContainText('rg-ss-dev');
   await expect(page.locator('main')).toContainText('stsskpdev');
+  await expect(page.locator('main p code .name-token', { hasText: 'stsskpdev' })).toBeVisible();
   await expect(page.locator('.names-note')).toHaveCount(0);
   const token = page.locator('.name-token').first();
   await expect(token).toBeVisible();
   const bg = await token.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(bg).not.toBe('rgba(0, 0, 0, 0)');
+});
+
+test('tokens split across highlight spans are substituted', async ({ page }) => {
+  await saveNames(page, { PROJECT: 'ss' });
+  await page.goto(DEMO);
+  for (const lang of ['sql', 'powershell']) {
+    const code = page.locator(`pre[data-language="${lang}"]`);
+    await expect(code).not.toContainText('{{');
+    await expect(code).toContainText(lang === 'sql' ? 'sqldb-ss-dev' : 'rg-ss-dev');
+  }
+  await expect(page.locator('pre[data-language="sql"]')).toContainText("name = 'sqldb-ss-dev'");
 });
 
 test('copy button copies substituted text', async ({ page, context }) => {
