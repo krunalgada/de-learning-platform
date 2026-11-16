@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { ALL_TOKENS } from '../src/data/names.ts';
+import { MODULE_NAMES } from '../src/data/modules.ts';
 import { parseStepIds, parseSteps } from '../src/lib/step-ids.ts';
 
 const REQUIRED = ['module', 'useCase', 'estMinutes', 'costNote', 'lastVerified', 'lifecycle', 'exams', 'whereAmI'];
@@ -79,6 +80,12 @@ export function checkContent(dir, yamlDirs = []) {
     if (data.lessonId === undefined) continue;
     for (const f of REQUIRED) {
       if (data[f] === undefined || data[f] === null) add(`lesson is missing required field ${f}`);
+    }
+    if (typeof data.module === 'string') {
+      if (!Object.hasOwn(MODULE_NAMES, data.module)) add(`module ${data.module} is not in MODULE_NAMES (src/data/modules.ts)`);
+      if (typeof data.lessonId === 'string' && !data.lessonId.startsWith(`${data.module}-`)) {
+        add(`lessonId ${data.lessonId} must start with its module (module ${data.module}, e.g. ${data.module}-L01)`);
+      }
     }
     if (seen.has(data.lessonId)) add(`duplicate lessonId ${data.lessonId} (also in ${seen.get(data.lessonId)})`);
     else seen.set(data.lessonId, file);
