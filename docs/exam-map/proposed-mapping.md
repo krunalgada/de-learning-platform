@@ -353,14 +353,14 @@ Skills with low confidence: no module covers them well yet. Each has a story ide
 |---|---|---|---|
 | DP-600:1.1.2 | Fabric admin portal | In M13, a short "what the admin can switch on" step: FreshMart IT enables a feature for the FreshMart workspace. | M13 |
 | DP-600:1.1.3 | Data gateways | FreshMart store tills keep data in a small database in the shop back office. Add a "what if the source is not in Azure" decision table in M04; no real gateway install. | M04 |
-| DP-600:3.2.3 | Tabular Editor 2 | In M15 optimisation: the FreshMart sales model is slow; use Tabular Editor to find unused columns. | M10 |
-| DP-700:1.1.2 | Workspace domains | In M07: group FreshMart workspaces under a "Retail" domain; SwiftShip under "Logistics" in the your-turn step. | M07 or M13 |
+| DP-600:3.2.3 | Tabular Editor 2 | In M15 optimisation: the FreshMart sales model is slow; use Tabular Editor to find unused columns. | M15 |
+| DP-700:1.1.2 | Workspace domains | In M07: group FreshMart workspaces under a "Retail" domain; SwiftShip under "Logistics" in the your-turn step. | M07 |
 | DP-700:1.1.4 | Workflow (Airflow) settings | In M07: a short note on an Airflow-style job running the FreshMart nightly load, as an alternative to a pipeline. | M07 |
 | DP-800:1.1.2 | Memory-optimized, ledger, graph tables | In M05: a ledger table for FreshMart refund records (tamper-evident). Short callouts for the others. | M05 |
 | DP-800:1.3.6 | Graph MATCH | SwiftShip: parcels move between depots; model depots and routes as a graph and ask which depots can reach city X. | M24 |
-| DP-800:2.1.8 | Secure API endpoints | After the Data API builder step: lock the FreshMart store-lookup API behind Entra sign-in. | M12 or M13 |
+| DP-800:2.1.8 | Secure API endpoints | After the Data API builder step: lock the FreshMart store-lookup API behind Entra sign-in. | M13 |
 | DP-800:2.4.1 to 2.4.5 | Data API builder (five skills) | FreshMart store app needs a product API. One new lesson at the end of M12: expose product tables over REST and GraphQL, add paging and caching, publish a "low stock" view; SwiftShip learner does the parcel-status view. Deploy last, with cleanup first. | M12 |
-| DP-800:2.4.7 | Change streams, CDC, triggers | FreshMart: every till sale in the source database becomes an event; use CDC or change streams to feed the M11 eventstream. | M11 or M05 |
+| DP-800:2.4.7 | Change streams, CDC, triggers | FreshMart: every till sale in the source database becomes an event; use CDC or change streams to feed the M11 eventstream. | M11 |
 
 Note: DP-700 2.2.4 (mirroring) is no longer a gap. In M07 after M05, mirror the FreshMart Azure SQL source into Fabric and compare it with a pipeline copy.
 
