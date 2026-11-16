@@ -104,3 +104,11 @@ test('focus mode keeps keyboard focus on the page while advancing', async ({ pag
   expect(a.tag).not.toBe('BODY');
   expect(a.text).toBe('All steps done');
 });
+
+test('Done checkbox is described by its step title', async ({ page }) => {
+  await page.goto(DEMO);
+  const step = page.locator('.step').first();
+  const describedBy = await step.getByLabel('Done').getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText('Create the resource group');
+});

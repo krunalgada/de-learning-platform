@@ -47,4 +47,29 @@ describe('flowSchema', () => {
     f.steps[0].narration = 'a'.repeat(241);
     expect(flowSchema.safeParse(f).success).toBe(false);
   });
+  it('node ids must be kebab-case, naming the id', () => {
+    const f = demo();
+    f.nodes[0].id = 'Azure_SQL';
+    f.edges[0].from = 'Azure_SQL';
+    f.steps[0].highlight = ['Azure_SQL'];
+    expect(messages(flowSchema.safeParse(f))).toContain('"Azure_SQL"');
+  });
+  it('an edge from a node to itself fails, naming the id', () => {
+    const f = demo();
+    f.edges.push({ from: 'bronze', to: 'bronze' });
+    expect(messages(flowSchema.safeParse(f))).toContain('"bronze"');
+  });
+  it('a step token must follow a drawn edge', () => {
+    const f = demo();
+    f.steps[1].token = { from: 'azure-sql', to: 'gold' };
+    const msg = messages(flowSchema.safeParse(f));
+    expect(msg).toContain('azure-sql');
+    expect(msg).toContain('gold');
+    expect(msg).toContain('edge');
+  });
+  it('a node label longer than 16 characters fails, naming the node', () => {
+    const f = demo();
+    f.nodes[0].label = 'A very long label here';
+    expect(messages(flowSchema.safeParse(f))).toContain('"azure-sql"');
+  });
 });

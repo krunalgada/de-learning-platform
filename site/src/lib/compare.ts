@@ -16,7 +16,7 @@ const answerSchema = z.object({
 const questionSchema = z.object({
   id: z.string().min(1),
   text: z.string().min(1),
-  answers: z.array(answerSchema).min(2, 'each question needs at least 2 answers').max(4, 'each question can have at most 4 answers'),
+  answers: z.array(answerSchema),
 });
 
 /** 2-4 options side by side, with an optional "which one should I use?" picker. */
@@ -52,6 +52,13 @@ export const compareSchema = z
         });
       }
       q.answers.forEach((a, ai) => {
+        if (!Object.values(a.points).some((n) => n > 0)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['picker', 'questions', qi, 'answers', ai, 'points'],
+            message: `question "${q.id}" answer ${ai + 1} must give at least one option a positive point`,
+          });
+        }
         for (const key of Object.keys(a.points)) {
           if (!optionIds.has(key)) {
             ctx.addIssue({

@@ -76,4 +76,24 @@ describe('compareSchema', () => {
     delete c.picker;
     expect(compareSchema.safeParse(c).success).toBe(true);
   });
+  it('the answers-count error names the question id, once', () => {
+    const c = raw();
+    const id = c.picker.questions[0].id;
+    c.picker.questions[0].answers = c.picker.questions[0].answers.slice(0, 1);
+    const r = compareSchema.safeParse(c);
+    const hits = r.success ? [] : r.error.issues.filter((x) => x.message.includes('answers'));
+    expect(hits).toHaveLength(1);
+    expect(hits[0].message).toContain(id);
+  });
+  it('every answer must award at least one positive point', () => {
+    const c = raw();
+    const id = c.picker.questions[1].id;
+    c.picker.questions[1].answers[0].points = {};
+    c.picker.questions[1].answers[1].points = { logical: 0 };
+    const msg = messages(compareSchema.safeParse(c));
+    expect(msg).toContain(id);
+    expect(msg).toContain('answer 1');
+    expect(msg).toContain('answer 2');
+    expect(msg).toContain('positive');
+  });
 });

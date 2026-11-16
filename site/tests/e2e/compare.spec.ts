@@ -29,6 +29,7 @@ test('answering all questions highlights the expected card; changing an answer m
   await expect(card(page, 'Conceptual model').getByText('Fits your answers')).toBeHidden();
   await expect(live(page)).toContainText('Physical model');
   await expect(card(page, 'Physical model').locator('.compare-why')).toContainText('CREATE TABLE');
+  expect(await card(page, 'Physical model').locator('.compare-why li').count()).toBeGreaterThan(0);
 
   await answer(page, 'store manager', 'A simple picture of customers, orders and products');
   await expect(card(page, 'Conceptual model')).toHaveClass(/is-pick/);
