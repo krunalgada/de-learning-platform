@@ -66,7 +66,7 @@ describe('checkCoverage', () => {
     expect(r.errors).toEqual([]);
     writeFileSync(
       join(examDir, 'coverage.yml'),
-      "skills:\n  'DP-700:1.1.1': {status: covered, lessons: [M99-L01]}\n  'DP-700:1.1.2': {status: planned, module: M07}\n  'DP-700:1.1.3': {status: excluded, reason: x}\nlearnModules:\n  ingest-data-with-pipelines: {status: planned, module: M07}\n  made-up-module: {status: planned, module: M07}\n",
+      "skills:\n  'DP-700:1.1.1': {status: covered, lessons: [M07-L01]}\n  'DP-700:1.1.2': {status: planned, module: M07}\n  'DP-700:1.1.3': {status: excluded, reason: x}\nlearnModules:\n  ingest-data-with-pipelines: {status: planned, module: M07}\n  made-up-module: {status: planned, module: M07}\n",
     );
     const r2: Result = checkCoverage(examDir, join(examDir, 'coverage.yml'), join(root, 'docs'));
     expect(r2.errors.some((e) => e.includes('get-started-with-lakehouses'))).toBe(true);
@@ -92,26 +92,26 @@ describe('checkCoverage', () => {
   });
   it('lesson tagging a skill that is in no exam file is an error', () => {
     const r = run('coverage-ok.yml', 'exam.yml', 'lesson-tags-unknown.mdx');
-    expect(r.errors.some((e) => e.includes('M99-L01 tags unknown skill DP-700:9.9.9'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('M07-L01 tags unknown skill DP-700:9.9.9'))).toBe(true);
   });
   it('lesson tagging a skill whose entry is not covered is an error', () => {
     const r = run('coverage-ok.yml', 'exam.yml', 'lesson-tags-planned.mdx');
-    expect(r.errors.some((e) => e.includes('M99-L01') && e.includes('DP-700:1.1.2') && e.includes('not covered'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('M07-L01') && e.includes('DP-700:1.1.2') && e.includes('not covered'))).toBe(true);
   });
   it('lesson tagging a covered skill that does not list it is an error', () => {
     run('coverage-ok.yml');
     const examDir = join(root, 'exams');
-    writeFileSync(join(root, 'docs', 'other.mdx'), '---\ntitle: Other\nlessonId: M99-L02\n---\n');
+    writeFileSync(join(root, 'docs', 'other.mdx'), '---\ntitle: Other\nlessonId: M07-L02\n---\n');
     writeFileSync(
       join(examDir, 'coverage.yml'),
-      "skills:\n  'DP-700:1.1.1': {status: covered, lessons: [M99-L02]}\n  'DP-700:1.1.2': {status: planned, module: M07}\n  'DP-700:1.1.3': {status: excluded, reason: x}\nlearnModules:\n  ingest-data-with-pipelines: {status: planned, module: M07}\n  get-started-with-lakehouses: {status: planned, module: M07}\n",
+      "skills:\n  'DP-700:1.1.1': {status: covered, lessons: [M07-L02]}\n  'DP-700:1.1.2': {status: planned, module: M07}\n  'DP-700:1.1.3': {status: excluded, reason: x}\nlearnModules:\n  ingest-data-with-pipelines: {status: planned, module: M07}\n  get-started-with-lakehouses: {status: planned, module: M07}\n",
     );
     const r: Result = checkCoverage(examDir, join(examDir, 'coverage.yml'), join(root, 'docs'));
-    expect(r.errors.some((e) => e.includes('M99-L01') && e.includes('DP-700:1.1.1') && e.includes('does not list'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('M07-L01') && e.includes('DP-700:1.1.1') && e.includes('does not list'))).toBe(true);
   });
   it('covered skill that lists a lesson which does not tag it is an error', () => {
     const r = run('coverage-ok.yml', 'exam.yml', 'lesson-tags-other.mdx');
-    expect(r.errors.some((e) => e.includes('DP-700:1.1.1') && e.includes('M99-L01') && e.includes('does not tag'))).toBe(true);
+    expect(r.errors.some((e) => e.includes('DP-700:1.1.1') && e.includes('M07-L01') && e.includes('does not tag'))).toBe(true);
   });
   it('a numeric skill id suggests quoting', () => {
     writeFileSync(join(root, 'num.yml'), 'exam: DP-700\ndomains:\n  - id: "1"\n    groups:\n      - id: "1.1"\n        skills:\n          - id: 1.1\n            summary: x\n            learnModules: []\nlearnModules: []\n');
