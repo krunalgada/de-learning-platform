@@ -134,7 +134,7 @@ describe('check.py core', () => {
     writeFileSync(join(work, 'learner.config.yml'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(txt, 'utf16le')]));
     const r = py(['M03'], work);
     expect(r.code).toBe(0);
-    expect(r.out).toContain('3 passed');
+    expect(r.out).toMatch(/[1-9]\d* passed, 0 failed/);
   });
 
   it('non-UTF-8 config gives a friendly message, exit 2', () => {

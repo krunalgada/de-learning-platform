@@ -74,7 +74,237 @@ def check_file_exists(check, repo, names):
     return False, "cannot find " + rel
 
 
-CHECKS = {"file_exists": check_file_exists}
+# ---------------------------------------------------------------- shared helpers for file checks
+def read_text(path):
+    """Read a learner file as text. UTF-8, or UTF-16 with BOM; anything else is read leniently."""
+    data = Path(path).read_bytes()
+    if data[:2] in (bytes([0xff, 0xfe]), bytes([0xfe, 0xff])):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def load_learner_file(check, repo, names):
+    """Returns (rel_path, text, None) or (rel_path, None, failure_reason)."""
+    rel = fill(check["path"], names)
+    target = repo / rel
+    if not target.is_file():
+        return rel, None, "cannot find " + rel
+    return rel, read_text(target), None
+
+
+# ---------------------------------------------------------------- mermaid
+FENCE_RE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid[^\n]*\n(.*?)^[ \t]*(?:`{3,}|~{3,})[ \t]*$", re.S | re.M | re.I)
+# Cardinality ends look like ||  |o  o|  }o  o{  }|  |{  (kept loose on purpose)
+REL_RE = re.compile(
+    r'^\s*("[^"]+"|[\w.-]+)\s+[|}{o][|}{o]\s*(?:--|\.\.)\s*[|}{o][|}{o]\s+("[^"]+"|[\w.-]+)\s*(?::.*)?$'
+)
+ER_BLOCK_RE = re.compile(r'^[ \t]*("[^"]+"|[\w.-]+)[ \t]*\{([^}]*)\}', re.M)
+SHAPED_RE = re.compile(
+    r'([A-Za-z_]\w*)[ \t]*(?:\[\[|\[\(|\(\[|\(\(|\{\{|\[|\(|\{|>)[ \t]*"?([^\]\)\}"\n]*?)"?[ \t]*(?:\]\]|\)\]|\]\)|\)\)|\}\}|\]|\)|\})'
+)
+FLOW_WORDS = {"subgraph", "end", "direction", "style", "classdef", "class", "click", "linkstyle", "flowchart", "graph",
+              "td", "tb", "bt", "lr", "rl", "default"}
+
+
+def mermaid_blocks(text):
+    """The inside of every fenced mermaid block in a Markdown file."""
+    return [m.group(1) for m in FENCE_RE.finditer(text)]
+
+
+def _clean_lines(block):
+    """Lines of a mermaid block without %% comments or blank lines."""
+    out = []
+    for raw in block.splitlines():
+        line = raw.strip()
+        if line and not line.startswith("%%"):
+            out.append(line)
+    return out
+
+
+def _diagram_blocks(text, kinds):
+    """Cleaned lines (after the keyword line) of blocks starting with one of the diagram keywords."""
+    found = []
+    for block in mermaid_blocks(text):
+        lines = _clean_lines(block)
+        if lines and re.match(r"(?:%s)\b" % "|".join(kinds), lines[0]):
+            found.append(lines[1:])
+    return found
+
+
+def _norm(name):
+    return name.strip().strip('"').strip().strip("?!.:,;").strip().lower()
+
+
+def er_parse(lines):
+    """Returns (entities {key: name}, relationship pairs, {key: [attribute lines]}) for one erDiagram block."""
+    entities, pairs, attrs = {}, [], {}
+    rest = []
+    for line in lines:
+        m = REL_RE.match(line)
+        if m:
+            a, b = m.group(1).strip('"'), m.group(2).strip('"')
+            entities.setdefault(_norm(a), a)
+            entities.setdefault(_norm(b), b)
+            pairs.append((_norm(a), _norm(b)))
+        else:
+            rest.append(line)
+    for m in ER_BLOCK_RE.finditer("\n".join(rest)):
+        name = m.group(1).strip('"')
+        entities.setdefault(_norm(name), name)
+        body = [re.sub(r'"[^"]*"', " ", x) for x in re.split(r"[\n;]", m.group(2))]
+        attrs.setdefault(_norm(name), []).extend(x for x in body if x.strip())
+    return entities, pairs, attrs
+
+
+def flow_names(lines):
+    """Node ids, node labels and subgraph titles in one flowchart block (lowercased)."""
+    names = set()
+
+    def keep(m):
+        names.update([_norm(m.group(1)), _norm(m.group(2))])
+        return m.group(1)
+
+    for line in lines:
+        if re.match(r"subgraph\b", line, re.I):
+            title = line[len("subgraph"):].strip()
+            m = re.match(r'([A-Za-z_]\w*)\s*\[\s*"?([^\]"]*)"?\s*\]', title)
+            if m:
+                names.update([_norm(m.group(1)), _norm(m.group(2))])
+            else:
+                names.add(_norm(title.strip('"')))
+            continue
+        line = re.sub(r"\|[^|]*\|", " ", line)               # edge labels
+        line = re.sub(r"--\s+[^->]+?\s+-->", "-->", line)    # -- text -->
+        line = SHAPED_RE.sub(keep, line)
+        for tok in re.findall(r"[A-Za-z_]\w*", line):
+            if tok.lower() not in FLOW_WORDS:
+                names.add(tok.lower())
+    names.discard("")
+    return names
+
+
+def _er_blocks_or_reason(text, rel):
+    if not mermaid_blocks(text):
+        return None, "No ```mermaid block found in " + rel
+    blocks = _diagram_blocks(text, ["erDiagram"])
+    if not blocks:
+        return None, "No erDiagram found in " + rel + " (the mermaid block must start with erDiagram)"
+    return blocks, None
+
+
+def _er_all(blocks):
+    entities, pairs, attrs = {}, [], {}
+    for lines in blocks:
+        e, p, a = er_parse(lines)
+        for k, v in e.items():
+            entities.setdefault(k, v)
+        pairs.extend(p)
+        for k, v in a.items():
+            attrs.setdefault(k, []).extend(v)
+    return entities, pairs, attrs
+
+
+def check_mermaid_entities(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    wanted = check["entities"]
+    if check.get("diagram") == "flowchart":
+        if not mermaid_blocks(text):
+            return False, "No ```mermaid block found in " + rel
+        blocks = _diagram_blocks(text, ["flowchart", "graph"])
+        if not blocks:
+            return False, "No flowchart found in " + rel + " (the mermaid block must start with flowchart)"
+        have = set()
+        for lines in blocks:
+            have |= flow_names(lines)
+        where = "your diagram"
+    else:
+        blocks, reason = _er_blocks_or_reason(text, rel)
+        if reason:
+            return False, reason
+        have = set(_er_all(blocks)[0])
+        where = "your ER diagram"
+    missing = [e for e in wanted if _norm(e) not in have]
+    if missing:
+        return False, "; ".join("%s is not in %s" % (e, where) for e in missing)
+    return True, "found all %d in %s" % (len(wanted), rel)
+
+
+def check_mermaid_relationships(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    blocks, reason = _er_blocks_or_reason(text, rel)
+    if reason:
+        return False, reason
+    pairs = _er_all(blocks)[1]
+    linked = {frozenset(p) for p in pairs}
+    missing = [(a, b) for a, b in check["pairs"] if frozenset((_norm(a), _norm(b))) not in linked]
+    if missing:
+        return False, "; ".join("no relationship line between %s and %s" % (a, b) for a, b in missing)
+    return True, "found all %d relationships in %s" % (len(check["pairs"]), rel)
+
+
+def check_mermaid_keys(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    blocks, reason = _er_blocks_or_reason(text, rel)
+    if reason:
+        return False, reason
+    entities, _, attrs = _er_all(blocks)
+    problems = []
+    for e in check["entities"]:
+        k = _norm(e)
+        if k not in entities:
+            problems.append("%s is not in your ER diagram" % e)
+            continue
+        has_pk = any("PK" in re.split(r"[\s,]+", line.strip().upper()) for line in attrs.get(k, []))
+        if not has_pk:
+            problems.append("%s has no PK attribute" % e)
+    if problems:
+        return False, "; ".join(problems)
+    return True, "every listed entity has a PK in " + rel
+
+
+# ---------------------------------------------------------------- sql
+SQL_KINDS = {
+    "table": r"CREATE\s+(?:OR\s+ALTER\s+)?(?:EXTERNAL\s+|(?:GLOBAL\s+)?TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?",
+    "view": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?",
+    "procedure": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:PROCEDURE|PROC)\s+",
+}
+SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
+
+
+def strip_sql_comments(sql):
+    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.S)
+    return re.sub(r"--[^\n]*", " ", sql)
+
+
+def check_sql_defines(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    code = strip_sql_comments(text)
+    missing = []
+    for obj in check["objects"]:
+        kind, name = obj["kind"], obj["name"]
+        pattern = SQL_KINDS[kind] + SQL_QUALIFIER + r"[\[\"`]?" + re.escape(name) + r"[\]\"`]?(?!\w)"
+        if not re.search(pattern, code, re.I):
+            missing.append("no CREATE for %s %s in %s" % (kind, name, rel))
+    if missing:
+        return False, "; ".join(missing)
+    return True, "found all %d objects in %s" % (len(check["objects"]), rel)
+
+
+CHECKS = {
+    "file_exists": check_file_exists,
+    "mermaid_entities": check_mermaid_entities,
+    "mermaid_relationships": check_mermaid_relationships,
+    "mermaid_keys": check_mermaid_keys,
+    "sql_defines": check_sql_defines,
+}
 
 
 def run_check(check, repo, names):
