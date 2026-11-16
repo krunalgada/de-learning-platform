@@ -93,7 +93,7 @@ Notes:
 | DP-700 | 26 | 21 | 2 |
 | DP-800 | 52 | 12 | 9 |
 
-Low-confidence skills are exactly the Gaps.
+Every low-confidence skill is in the Gaps table (Gaps also lists a few higher-confidence items that need an extra lesson).
 
 ## Per exam
 
