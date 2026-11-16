@@ -40,3 +40,12 @@ test('focus mode setting persists across pages', async ({ page }) => {
   await page.goto(DEMO);
   await expect(page.locator('.step:visible')).toHaveCount(1);
 });
+
+test('focus mode is reachable from the mobile menu at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(DEMO);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Focus mode' }).click();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.locator('.step:visible')).toHaveCount(1);
+});
