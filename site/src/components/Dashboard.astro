@@ -1,0 +1,92 @@
+---
+import { getLessonIndex } from '../lib/lessons';
+import { CYCLES } from '../data/lifecycles';
+import { MODULE_NAMES, DEMO_MODULE, DEMO_HEADING } from '../data/modules';
+
+const lessons = await getLessonIndex();
+const ids = [...new Set(lessons.map((l) => l.module))].sort();
+const ordered = [...ids.filter((m) => m !== DEMO_MODULE), ...ids.filter((m) => m === DEMO_MODULE)];
+const modules = ordered.map((id) => ({
+  id,
+  heading: id === DEMO_MODULE ? DEMO_HEADING : `${id} — ${MODULE_NAMES[id] ?? id}`,
+  subtitle: id === DEMO_MODULE ? (MODULE_NAMES[id] ?? id) : null,
+  lessons: lessons.filter((l) => l.module === id),
+}));
+const json = JSON.stringify(lessons).replace(/</g, '\\u003c');
+---
+
+<div class="dashboard" data-dashboard>
+  <script type="application/json" id="lesson-index" set:html={json} />
+
+  <p class="dash-continue">
+    <a data-continue href="/start-here/">Start here</a>
+  </p>
+
+  {
+    modules.map((m) => (
+      <section class="dash-module" data-module={m.id}>
+        <h2>{m.heading}</h2>
+        {m.subtitle && <p class="dash-sub">{m.subtitle}</p>}
+        <p class="dash-bar">
+          <progress data-module-bar value="0" max="1" aria-label={`${m.id} progress`} />
+          <span data-module-label>
+            <noscript>Turn on JavaScript to see your progress</noscript>
+          </span>
+        </p>
+        <ul>
+          {m.lessons.map((l) => (
+            <li data-lesson-id={l.lessonId}>
+              <a href={l.href}>{l.title}</a> <span class="dash-count" data-lesson-label />
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))
+  }
+
+  <section class="dash-cycles">
+    <h2>The four life cycles</h2>
+    <dl>
+      {
+        CYCLES.map((c) => (
+          <>
+            <dt>{c.label}</dt>
+            <dd>{c.phases.join(' → ')}</dd>
+          </>
+        ))
+      }
+    </dl>
+  </section>
+</div>
+
+<script>
+  import '../scripts/dashboard.ts';
+</script>
+
+<style is:global>
+  .dashboard .dash-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.25rem 0;
+  }
+  .dashboard progress {
+    width: min(18rem, 60%);
+  }
+  .dashboard .dash-count {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .dashboard .dash-sub {
+    margin: 0;
+    color: var(--sl-color-gray-3);
+  }
+  .dashboard dt {
+    font-weight: 600;
+    margin-top: 0.5rem;
+  }
+  .dashboard dd {
+    margin: 0;
+    text-transform: capitalize;
+  }
+</style>

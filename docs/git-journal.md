@@ -44,3 +44,9 @@ later on GitHub as a *pull request*.
 |---|---|---|
 | `git branch --show-current` | Prints the name of the branch you are on (here `feat/platform`). | Handy sanity check before committing so work lands on the right branch. |
 | `git diff --stat` | Summarises which files changed and by how many lines, without showing the changes. | Only shows unstaged changes; use `--staged` after `git add`. |
+
+## 2026-11-16 — Task 12 (dashboard and navigation)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git rm -r <folder>` | Deletes a folder from your working copy and tells Git to record the deletion in the next commit (here: the Starlight template's example pages). | The files are still recoverable from earlier commits; plain `rm` would delete them but Git would still need `git add` to notice. |
