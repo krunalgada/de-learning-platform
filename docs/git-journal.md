@@ -57,3 +57,10 @@ later on GitHub as a *pull request*.
 |---|---|---|
 | `git reset -q <file>` | Takes a file out of the staging area (un-stages it). Without `--hard` it never touches your edits: the file keeps its changes, it just isn't in the next commit. `-q` means quiet. | `git reset --hard` is the dangerous form: it throws away uncommitted work. Never use it unless you mean to. |
 | `git rev-list --count main..HEAD` | Counts how many commits this branch has that `main` doesn't. | Read `main..HEAD` as "in HEAD but not in main". |
+
+## 2026-11-16 — Final fix wave
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git stash push -q -- <folder>` then `git stash pop` | Puts your uncommitted edits in a folder on a temporary shelf (the folder goes back to its last commit), then brings them back. Used to prove a test fails without the fix. | Always `pop` afterwards; edits left on the shelf are easy to forget. |
+| `git checkout <file>` | Throws away uncommitted edits to one file and restores its last committed version. | The edits are gone for good; copy the file somewhere first if you might want it. |
