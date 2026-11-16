@@ -1,4 +1,7 @@
 import { getCollection } from 'astro:content';
+import { parseStepIds } from './step-ids';
+
+export { parseStepIds };
 
 export interface LessonEntry {
   lessonId: string;
@@ -6,11 +9,6 @@ export interface LessonEntry {
   title: string;
   href: string;
   stepIds: string[];
-}
-
-/** Step ids in order, read from `<Step id="...">` in the lesson source. */
-export function parseStepIds(body: string): string[] {
-  return [...body.matchAll(/<Step\b[^>]*?\bid=["']([^"']+)["']/g)].map((m) => m[1]);
 }
 
 export async function getLessonIndex(): Promise<LessonEntry[]> {

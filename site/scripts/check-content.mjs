@@ -1,12 +1,15 @@
 // Content check: blocks broken lessons from shipping. Plain Node (24+), no build step.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { ALL_TOKENS } from '../src/data/names.ts';
+import { parseStepIds } from '../src/lib/step-ids.ts';
 
-const REQUIRED = ['module', 'useCase', 'estMinutes', 'costNote', 'lastVerified', 'lifecycle', 'exams'];
+const REQUIRED = ['module', 'useCase', 'estMinutes', 'costNote', 'lastVerified', 'lifecycle', 'exams', 'whereAmI'];
 const STAGES = ['## Stage 1', '## Stage 2', '## Stage 3', '## Stage 4'];
+const TOKEN = /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
+const NO_TOKEN_HERE = 'tokens are only replaced in page text and code — not in titles, headings or frontmatter';
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -17,24 +20,61 @@ function walk(dir) {
 
 function split(text) {
   const m = text.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  return m ? { data: parse(m[1]) ?? {}, body: m[2] } : { data: {}, body: text };
+  return m ? { data: parse(m[1]) ?? {}, frontmatter: m[1], body: m[2] } : { data: {}, frontmatter: '', body: text };
 }
 
-/** @returns {{ file: string; problem: string }[]} */
-export function checkContent(dir) {
+/** Reports unknown tokens and escaped braces in a text (page body or YAML). */
+function checkTokens(text, add) {
+  for (const [, name] of text.matchAll(TOKEN)) {
+    if (!ALL_TOKENS.includes(name)) add(`unknown token {{${name}}}`);
+  }
+  if (text.includes('\\{\\{')) {
+    add('escaped token braces \\{\\{ found; tokens in prose belong in inline code, e.g. `{{RG}}`');
+  }
+}
+
+/** Markdown heading lines outside code fences. */
+function headingLines(body) {
+  const out = [];
+  let fence = null;
+  for (const line of body.split('\n')) {
+    const f = line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) {
+      if (!fence) fence = f[1][0];
+      else if (f[1][0] === fence) fence = null;
+      continue;
+    }
+    if (!fence && /^#{1,6}\s/.test(line)) out.push(line);
+  }
+  return out;
+}
+
+/**
+ * @param {string} dir docs directory (MDX/MD pages)
+ * @param {string[]} yamlDirs extra directories whose *.yaml files hold page text (flows, compares)
+ * @returns {{ file: string; problem: string }[]}
+ */
+export function checkContent(dir, yamlDirs = []) {
   const problems = [];
   const seen = new Map();
+
+  for (const ydir of yamlDirs) {
+    if (!existsSync(ydir)) continue;
+    const names = readdirSync(ydir).filter((n) => /\.ya?ml$/.test(n)).sort();
+    for (const name of names) {
+      const file = relative(dirname(dir), join(ydir, name)).replaceAll('\\', '/');
+      checkTokens(readFileSync(join(ydir, name), 'utf8'), (problem) => problems.push({ file, problem }));
+    }
+  }
+
   for (const path of walk(dir)) {
     const file = relative(dir, path).replaceAll('\\', '/');
     const add = (problem) => problems.push({ file, problem });
-    const { data, body } = split(readFileSync(path, 'utf8'));
+    const { data, frontmatter, body } = split(readFileSync(path, 'utf8'));
 
-    for (const [, name] of body.matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)) {
-      if (!ALL_TOKENS.includes(name)) add(`unknown token {{${name}}}`);
-    }
-    if (body.includes('\\{\\{')) {
-      add('escaped token braces \\{\\{ found; tokens in prose belong in inline code, e.g. `{{RG}}`');
-    }
+    checkTokens(body, add);
+    const hasToken = (t) => new RegExp(TOKEN.source).test(t);
+    if (hasToken(frontmatter) || headingLines(body).some(hasToken)) add(NO_TOKEN_HERE);
 
     if (data.lessonId === undefined) continue;
     for (const f of REQUIRED) {
@@ -42,6 +82,9 @@ export function checkContent(dir) {
     }
     if (seen.has(data.lessonId)) add(`duplicate lessonId ${data.lessonId} (also in ${seen.get(data.lessonId)})`);
     else seen.set(data.lessonId, file);
+
+    const stepIds = parseStepIds(body);
+    for (const id of new Set(stepIds.filter((x, i) => stepIds.indexOf(x) !== i))) add(`duplicate Step id ${id}`);
 
     let from = 0;
     for (const heading of STAGES) {
@@ -58,7 +101,7 @@ export function checkContent(dir) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const dir = process.argv[2] ?? 'src/content/docs';
-  const problems = checkContent(dir);
+  const problems = checkContent(dir, ['src/content/flows', 'src/content/compares']);
   for (const p of problems) console.log(`${p.file} — ${p.problem}`);
   process.exit(problems.length ? 1 : 0);
 }
