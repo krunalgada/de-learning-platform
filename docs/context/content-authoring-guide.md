@@ -52,6 +52,13 @@ number of `../` depends on how deep the lesson folder is).
   (`{{SS_PROJECT}}`, default `ss`) instead of FreshMart's `{{PROJECT}}`. Rule: any
   `{{TOKEN}}` in Stage 3 outside `<SwiftShip>` fails the content check. Leave a blank
   line after the opening tag and before the closing tag.
+- **`SelfCheck`** — `<SelfCheck />` (no props). Put it at the end of Stage 3, inside
+  `<SwiftShip>`, after "How to submit". It reads the page's `lessonId` and shows the
+  "Check your own work" tick list from that lesson's rubric
+  (`evaluation/rubrics/<lessonId>.yml`): one checkbox per `selfCheck` question, the
+  FreshMart "What good looks like" example collapsed under each, and an "N of M" count.
+  Ticks are saved in the browser. The build fails, naming the lesson, if no rubric exists.
+  If the rubric has `checks`, it also shows `python check.py Mxx` (the lesson's module).
 - **Asides** — `CostNote`, `Cleanup`, `Troubleshoot` (no props), and
   `ConceptBridge` (`lang` is one of `python | spark | kql | dax | tsql`, plus a
   `title`).
@@ -162,3 +169,26 @@ yours here — the My Names page can fill it in for you."*
 - Screens change: describe *what to look for* ("the blue **Create** button at
   the top"), not pixel positions.
 - If a product feature is in preview, label it **Preview** and give the GA alternative.
+
+## 10. Evaluation rubrics
+
+Every lesson that has a "Your turn" needs a rubric: `evaluation/rubrics/<lessonId>.yml`
+(e.g. `M03-L01.yml`). It holds `lessonId`, `title`, `checks` and `selfCheck`.
+
+- **`selfCheck`** — questions the learner ticks on the lesson page (see `SelfCheck`
+  above). Each has an `id` (kebab-case), a `question` and a FreshMart `goodExample`.
+- **`checks`** — things the free `check.py` script verifies in the learner's repo. Each
+  has `id`, `label`, `hint` (a kind next step) and a `type`:
+  - `file_exists` — a file is in the repo.
+  - `mermaid_entities` — a Mermaid `erDiagram` or `flowchart` file names these entities.
+  - `mermaid_relationships` — the diagram links these pairs of entities.
+  - `mermaid_keys` — these entities have primary keys in the diagram.
+  - `sql_defines` — a SQL file creates these tables, views or procedures.
+  - `git_min_commits` — the repo has at least N commits.
+  - `git_branch_merged` — a branch matching a pattern was merged.
+  - `git_min_merges` — at least N merge commits.
+  - `git_conflict_resolved` — a merge conflict was resolved.
+- After editing a rubric run `cd site && npm run build:rubrics` (compiles them for
+  `check.py`). `npm run check:rubrics` (part of `npm run verify`) fails if they are stale.
+- The learner runs `python check.py Mxx` (the module id, e.g. `python check.py M03`)
+  in their repo.
