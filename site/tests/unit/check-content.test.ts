@@ -78,4 +78,19 @@ describe('checkContent', () => {
     const p = run('duplicate-step.mdx');
     expect(p.some((x) => x.problem.includes('duplicate Step id create-rg'))).toBe(true);
   });
+  it('requires a TL;DR and names the lesson', () => {
+    const p = run('no-tldr.mdx');
+    expect(p.some((x) => x.problem.includes('TL;DR') && x.problem.includes('M00-L01'))).toBe(true);
+  });
+  it('requires "You should now see" in every Step, naming lesson and step', () => {
+    const p = run('step-no-see.mdx');
+    expect(p.some((x) => x.problem.includes('M00-L01') && x.problem.includes('create-rg') && x.problem.includes('You should now see'))).toBe(true);
+  });
+  it('flags a token in Stage 3 outside <SwiftShip>', () => {
+    const p = run('stage3-token-outside.mdx');
+    expect(p.some((x) => x.problem.includes('Stage 3 is SwiftShip: wrap it in <SwiftShip> so names use the SwiftShip project code'))).toBe(true);
+  });
+  it('accepts Stage 3 tokens inside <SwiftShip>', () => {
+    expect(run('valid-lesson.mdx').filter((x) => x.problem.includes('Stage 3'))).toEqual([]);
+  });
 });

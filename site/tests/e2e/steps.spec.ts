@@ -94,9 +94,9 @@ test('focus mode keeps keyboard focus on the page while advancing', async ({ pag
   expect(a.tag).not.toBe('BODY');
   expect(a.inStep).not.toBe(secondId);
 
-  // Done box -> Next step button -> Enter finishes the lesson.
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+  // Tab on to the Next step button -> Enter finishes the lesson.
+  // The last step now holds a code block, so its Copy button comes first: Copy -> Done box -> Next step.
+  for (let i = 0; i < 3 && (await active()).text !== 'Next step'; i++) await page.keyboard.press('Tab');
   expect((await active()).text).toBe('Next step');
   await page.keyboard.press('Enter');
   await expect(page.getByText('All steps done')).toBeVisible();

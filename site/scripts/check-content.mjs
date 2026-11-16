@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { ALL_TOKENS } from '../src/data/names.ts';
-import { parseStepIds } from '../src/lib/step-ids.ts';
+import { parseStepIds, parseSteps } from '../src/lib/step-ids.ts';
 
 const REQUIRED = ['module', 'useCase', 'estMinutes', 'costNote', 'lastVerified', 'lifecycle', 'exams', 'whereAmI'];
 const STAGES = ['## Stage 1', '## Stage 2', '## Stage 3', '## Stage 4'];
@@ -85,6 +85,20 @@ export function checkContent(dir, yamlDirs = []) {
 
     const stepIds = parseStepIds(body);
     for (const id of new Set(stepIds.filter((x, i) => stepIds.indexOf(x) !== i))) add(`duplicate Step id ${id}`);
+
+    if (!body.includes('TL;DR')) add(`lesson ${data.lessonId} has no TL;DR (every lesson starts with one)`);
+    for (const step of parseSteps(body)) {
+      if (!step.body.includes('You should now see')) {
+        add(`lesson ${data.lessonId}, step ${step.id}: every Step must end with "You should now see: ..."`);
+      }
+    }
+    const stage3 = body.match(/^## Stage 3\b[\s\S]*?(?=^## Stage 4\b|(?![\s\S]))/m)?.[0];
+    if (stage3 !== undefined) {
+      const outside = stage3.replace(/<SwiftShip>[\s\S]*?<\/SwiftShip>/g, '');
+      if (new RegExp(TOKEN.source).test(outside.split('\n').slice(1).join('\n'))) {
+        add('Stage 3 is SwiftShip: wrap it in <SwiftShip> so names use the SwiftShip project code');
+      }
+    }
 
     let from = 0;
     for (const heading of STAGES) {

@@ -92,3 +92,19 @@ test('QA question renders `inline code` as <code>, with names substituted', asyn
   await expect(summary.locator('code')).toContainText('rg-fm-dev');
   expect(await summary.textContent()).not.toContain('`');
 });
+
+test('demo page shows the full lesson skeleton in order', async ({ page }) => {
+  await page.goto(DEMO);
+  const text = await page.locator('main .sl-markdown-content').innerText();
+  const order = ['TL;DR', 'Why this matters', 'Stage 1', 'Stage 2', 'Stage 3', 'Cleanup first', 'The brief', 'Hints', 'How to submit', 'Stage 4', 'How the exam asks about this', 'Exam links'];
+  let at = -1;
+  for (const marker of order) {
+    const next = text.indexOf(marker, at + 1);
+    expect(next, `"${marker}" appears after the previous section`).toBeGreaterThan(at);
+    at = next;
+  }
+  await expect(page.locator('.step')).toHaveCount(3);
+  for (const step of await page.locator('.step').all()) await expect(step).toContainText('You should now see');
+  await expect(page.locator('details.qa')).toHaveCount(7);
+  await expect(page.locator('main a[href="/exam-map/"], main a[href^="/exam-map/#"]').last()).toBeVisible();
+});

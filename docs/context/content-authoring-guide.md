@@ -47,9 +47,16 @@ number of `../` depends on how deep the lesson folder is).
   `site/src/content/flows/`, comparisons in `site/src/content/compares/`.
   Import from a lesson with `import Flow from '../../../components/Flow.astro';`
   (same for `Compare`).
+- **`SwiftShip`** — `<SwiftShip> … </SwiftShip>` wraps all of Stage 3 (put it right
+  after the `## Stage 3 — …` heading). Names inside use the SwiftShip project code
+  (`{{SS_PROJECT}}`, default `ss`) instead of FreshMart's `{{PROJECT}}`. Rule: any
+  `{{TOKEN}}` in Stage 3 outside `<SwiftShip>` fails the content check. Leave a blank
+  line after the opening tag and before the closing tag.
 - **Asides** — `CostNote`, `Cleanup`, `Troubleshoot` (no props), and
   `ConceptBridge` (`lang` is one of `python | spark | kql | dax | tsql`, plus a
   `title`).
+- **Checked by the content check:** every lesson has a `TL;DR`, and every `<Step>`
+  body contains "You should now see".
 - **Stage headings** use exactly this form, in order: `## Stage 1 — Follow along
   (FreshMart)`, `## Stage 2 — …`, `## Stage 3 — …`, `## Stage 4 — …` (`## Stage N — `
   followed by the title).
@@ -103,7 +110,8 @@ learner's values from **My Names**.
 | Token | Meaning | Default |
 |---|---|---|
 | `{{LEARNER}}` | learner initials, 2–4 lowercase letters | `ab` |
-| `{{PROJECT}}` | `fm` (FreshMart) or `ss` (SwiftShip) | `fm` |
+| `{{PROJECT}}` | FreshMart project code, 2–6 lowercase letters | `fm` |
+| `{{SS_PROJECT}}` | SwiftShip project code (inside `<SwiftShip>`, `{{PROJECT}}` means this) | `ss` |
 | `{{ENV}}` | `dev`, `test` or `prod` | `dev` |
 | `{{REGION}}` | Azure region | `uksouth` |
 | `{{RG}}` | resource group | `rg-{{PROJECT}}-{{ENV}}` |

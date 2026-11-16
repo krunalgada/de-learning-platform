@@ -26,7 +26,7 @@ test('saved names update code blocks', async ({ page }) => {
   await page.goto(DEMO);
   await expect(page.locator('pre[data-language="bash"]')).toContainText('rg-ss-dev');
   await expect(page.locator('main')).toContainText('stsskpdev');
-  await expect(page.locator('main p code .name-token', { hasText: 'stsskpdev' })).toBeVisible();
+  await expect(page.locator('.step').nth(1).locator('p code .name-token', { hasText: 'stsskpdev' })).toBeVisible();
   await expect(page.locator('.names-note')).toHaveCount(0);
   const token = page.locator('.name-token').first();
   await expect(token).toBeVisible();
@@ -93,4 +93,38 @@ test('works when storage is blocked', async ({ page }) => {
   // Starlight's own inline theme/sidebar scripts also hit the blocked storage; only our bundled code must stay quiet.
   const ours = errors.filter((e) => (e.stack ?? '').includes('/_astro/'));
   expect(ours).toEqual([]);
+});
+
+test('Stage 3 (SwiftShip) uses the SwiftShip project code, Stage 1 the FreshMart one', async ({ page }) => {
+  await page.goto(DEMO);
+  const scope = page.locator('.swiftship-scope');
+  await expect(scope).toHaveCount(1);
+  await expect(scope).toContainText('rg-ss-dev');
+  await expect(scope).not.toContainText('rg-fm-dev');
+  await expect(page.locator('.step').first()).toContainText('rg-fm-dev');
+  await expect(page.locator('.step').first()).not.toContainText('rg-ss-dev');
+});
+
+test('saved PROJECT and SS_PROJECT show in Stage 1 and Stage 3 respectively', async ({ page }) => {
+  await saveNames(page, { PROJECT: 'abc', SS_PROJECT: 'xyz' });
+  await page.goto(DEMO);
+  await expect(page.locator('.step').first()).toContainText('rg-abc-dev');
+  await expect(page.locator('.swiftship-scope')).toContainText('rg-xyz-dev');
+  await expect(page.locator('.swiftship-scope')).not.toContainText('rg-abc-dev');
+  await expect(page.locator('.swiftship-scope')).toContainText('stxyzabdev');
+});
+
+test('a names change made on another page refreshes both scopes in place', async ({ page, context }) => {
+  await page.goto(DEMO);
+  const other = await context.newPage();
+  await saveNames(other, { PROJECT: 'abc', SS_PROJECT: 'xyz' });
+  await expect(page.locator('.step').first()).toContainText('rg-abc-dev');
+  await expect(page.locator('.swiftship-scope')).toContainText('rg-xyz-dev');
+});
+
+test('SwiftShip project code is on the My Names form', async ({ page }) => {
+  await page.goto('/my-names/');
+  await expect(page.locator('#field-SS_PROJECT')).toBeVisible();
+  await page.locator('#field-SS_PROJECT').fill('XYZ');
+  await expect(page.locator('[data-error-for="SS_PROJECT"]')).toBeVisible();
 });

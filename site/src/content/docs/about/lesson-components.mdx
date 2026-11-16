@@ -26,6 +26,15 @@ import CostNote from '../../../components/CostNote.astro';
 import Troubleshoot from '../../../components/Troubleshoot.astro';
 import Cleanup from '../../../components/Cleanup.astro';
 import ConceptBridge from '../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../components/SwiftShip.astro';
+
+:::tip[TL;DR]
+- You will create FreshMart's first Azure resources: a resource group and a storage account.
+- Time: about 10 minutes. Cost: pennies (an empty storage account).
+- Then you repeat the same steps for SwiftShip on your own.
+:::
+
+**Why this matters:** FreshMart's sales files need a home in Azure before any report can use them, and a resource group is the folder that keeps that home tidy.
 
 ## Stage 1 — Follow along (FreshMart)
 
@@ -39,17 +48,23 @@ This FreshMart command creates the resource group:
 az group create --name {{RG}} --location {{REGION}}
 ```
 
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Same thing in PowerShell:
+
+```powershell
+New-AzResourceGroup -Name {{RG}} -Location {{REGION}}
+```
+
+You should now see: a JSON block that ends with `"provisioningState": "Succeeded"`.
+
 </Step>
 
 <Step id="create-storage" title="Create the storage account">
 
 Create the storage account by running `az storage account create --name {{STORAGE}} --resource-group {{RG}} --location {{REGION}}`.
 
-</Step>
-
-<Step id="check-both" title="Check both exist">
-
-List what is in `{{RG}}` with `az resource list --resource-group {{RG}} --output table`. You should see the storage account in the list.
+You should now see: a JSON block with the name of the new storage account.
 
 </Step>
 
@@ -65,18 +80,20 @@ If `az group create` says the name is taken, check that `{{RG}}` is not already 
 
 </Troubleshoot>
 
-Create the database in SQL:
+<Step id="check-both" title="Check both exist">
+
+List what is in `{{RG}}` with `az resource list --resource-group {{RG}} --output table`.
+
+Then create FreshMart's database and check it, in SQL:
 
 ```sql
 CREATE DATABASE {{SQL_DB}};
 SELECT * FROM sys.databases WHERE name = '{{SQL_DB}}';
 ```
 
-And the same resource group in PowerShell:
+You should now see: the storage account in the list, and one row for the database.
 
-```powershell
-New-AzResourceGroup -Name {{RG}} -Location {{REGION}}
-```
+</Step>
 
 ## Stage 2 — Check yourself
 
@@ -92,15 +109,58 @@ The resource group name for your FreshMart environment.
 
 </QA>
 
+<QA q="Why do we list the resource group after creating things?">
+
+To check that the storage account really landed inside it, instead of trusting the earlier output.
+
+</QA>
+
+<QA q="Which Stage 1 resource can cost money, and how much?">
+
+The storage account. An empty one costs pennies; the resource group itself is free.
+
+</QA>
+
+<QA q="Which command shows everything inside FreshMart's resource group?">
+
+`az resource list` with the resource group name, as in the last Stage 1 step.
+
+</QA>
+
 ## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
 
 <Cleanup>
 
-Delete any resource group left over from the FreshMart steps above.
+Remove the FreshMart leftovers first. This removes only the FreshMart resource group you made in Stage 1 and the storage account inside it. It is safe because this is practice data you can recreate in a minute. If you skip it, the empty storage account keeps costing pennies every month.
+
+1. Open the Azure portal and search for **Resource groups**.
+2. Click the FreshMart group you made in Stage 1.
+3. Click **Delete resource group**, type its name to confirm, then click **Delete**.
+
+You should now see: the group missing from the **Resource groups** list. To check, search for it again; nothing should match.
 
 </Cleanup>
 
-Now create SwiftShip's resource group using your own names: `{{RG}}` in `{{REGION}}`.
+### The brief
+
+SwiftShip is a parcel delivery company that needs the same starting point as FreshMart. Create SwiftShip's resource group using your own names: `{{RG}}` in `{{REGION}}`. Then create its storage account, `{{STORAGE}}`, inside that group.
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The Stage 1 commands work again; only the names change.
+- Storage names have no hyphens and are at most 24 characters.
+- Run the list command last to check both exist.
+
+</details>
+
+### How to submit
+
+Save your commands in a file, commit it to your `{{REPO}}` repo and push. The free `check.py` checker that reads your repo arrives in a later update.
+
+</SwiftShip>
 
 ## Stage 4 — Deep dive
 
@@ -119,3 +179,21 @@ Follow one FreshMart order through the platform, one step at a time:
 Not sure which kind of data model you need? Compare the three, then answer the questions to see which fits:
 
 <Compare id="m03-data-models" />
+
+### How the exam asks about this
+
+<QA q="FreshMart's team wants one place to run its data items together. Which Fabric setting do you configure first? (DP-700 skill 1.1.1)">
+
+The workspace: it is the shared space where a team builds and runs items together.
+
+</QA>
+
+<QA q="SwiftShip needs separate dev and test spaces for the same items. How do you set that up? (DP-700 skill 1.1.1)">
+
+Create one workspace per environment, so each has its own items and access.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 skill 1.1.1, configure Fabric workspace settings](/exam-map/).
