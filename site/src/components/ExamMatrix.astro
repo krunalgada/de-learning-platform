@@ -1,0 +1,136 @@
+---
+import { getCollection } from 'astro:content';
+import { parse } from 'yaml';
+import coverageRaw from '../data/exams/coverage.yml?raw';
+import { coverageSchema } from '../lib/exam-schema';
+
+interface Props {
+  exam: 'DP-600' | 'DP-700' | 'DP-800';
+}
+const { exam } = Astro.props;
+
+const examEntry = (await getCollection('exams')).find((e) => e.data.exam === exam);
+const coverage = coverageSchema.parse(parse(coverageRaw));
+
+// Lesson id -> page link, from the docs collection.
+const lessonHref = new Map<string, string>();
+for (const page of await getCollection('docs')) {
+  if (page.data.lessonId) lessonHref.set(page.data.lessonId, `/${page.id}/`);
+}
+
+const LABELS = { covered: 'Covered', planned: 'Planned', excluded: 'Excluded', gap: 'Gap' } as const;
+const domains = examEntry?.data.domains ?? [];
+const rows = domains.map((d) => ({
+  domain: d,
+  skills: d.groups.flatMap((g) =>
+    g.skills.map((s) => {
+      const entry = coverage.skills[`${exam}:${s.id}`];
+      return { group: g.name, skill: s, status: (entry?.status ?? 'gap') as keyof typeof LABELS, entry };
+    }),
+  ),
+}));
+const all = rows.flatMap((r) => r.skills);
+const count = (status: string) => all.filter((r) => r.status === status).length;
+const fmt = (d: Date) => d.toISOString().slice(0, 10);
+---
+
+{
+  !examEntry ? (
+    <p class="exam-soon">Exam data coming soon.</p>
+  ) : (
+    <div class="exam-matrix">
+      <p class="exam-meta">
+        {examEntry.data.title}. Skills measured as of {fmt(examEntry.data.skillsAsOf)}.{' '}
+        <a href={examEntry.data.studyGuideUrl}>Official study guide</a>
+      </p>
+      <p class="exam-counts">
+        {all.length} skills: {count('covered')} covered, {count('planned')} planned, {count('excluded')} excluded, {count('gap')} gap
+      </p>
+      <div class="exam-scroll" role="region" aria-label={`${exam} skills`} tabindex="0">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Skill</th>
+              <th scope="col">Status</th>
+              <th scope="col">Lessons or module</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ domain, skills }) => (
+              <>
+                <tr class="domain-row">
+                  <th scope="colgroup" colspan="3">
+                    {domain.id}. {domain.name} ({domain.weight})
+                  </th>
+                </tr>
+                {skills.map(({ skill, status, entry }) => (
+                  <tr id={`${exam}-${skill.id}`}>
+                    <td>
+                      <strong>{skill.id}</strong> {skill.summary}
+                    </td>
+                    <td>
+                      <span class={`status status-${status}`}>{LABELS[status]}</span>
+                    </td>
+                    <td>
+                      {status === 'covered' &&
+                        entry?.lessons?.map((id, i) => (
+                          <>
+                            {i > 0 && ', '}
+                            {lessonHref.has(id) ? <a href={lessonHref.get(id)}>{id}</a> : id}
+                          </>
+                        ))}
+                      {status === 'planned' && <>Module {entry?.module}</>}
+                      {status === 'excluded' && <>{entry?.reason}</>}
+                      {status === 'gap' && <>Not yet accounted for</>}
+                    </td>
+                  </tr>
+                ))}
+              </>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+<style>
+  .exam-scroll {
+    overflow-x: auto;
+  }
+  .exam-scroll table {
+    width: 100%;
+  }
+  .exam-scroll :global(td),
+  .exam-scroll :global(th) {
+    overflow-wrap: anywhere;
+  }
+  .domain-row th {
+    background: var(--sl-color-gray-6);
+    text-align: left;
+  }
+  tr:target {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: -2px;
+  }
+  .status {
+    display: inline-block;
+    padding: 0 0.5rem;
+    border: 1px solid currentColor;
+    border-radius: 0.25rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .status-covered {
+    color: var(--sl-color-green-high, #1a7f37);
+  }
+  .status-planned {
+    color: var(--sl-color-orange-high, #9a6700);
+  }
+  .status-excluded {
+    color: var(--sl-color-gray-2);
+  }
+  .status-gap {
+    color: var(--sl-color-red-high, #cf222e);
+  }
+</style>
