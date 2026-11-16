@@ -22,7 +22,8 @@ function setup(root: HTMLElement): void {
     const r = n.querySelector('rect');
     if (!r) continue;
     const x = Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2;
-    const y = Number(r.getAttribute('y')) + Number(r.getAttribute('height')) / 2;
+    // Rest on the node's top edge so the token never covers the label.
+    const y = Number(r.getAttribute('y'));
     nodePos.set(n.dataset.node ?? '', { x, y });
   }
 

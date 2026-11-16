@@ -64,3 +64,17 @@ test('works without JavaScript', async ({ browser }) => {
   await expect(page.locator('.flow-narration li:visible')).toHaveCount(6);
   await ctx.close();
 });
+
+test('token at rest never covers the current node label', async ({ page }) => {
+  await page.goto(DEMO);
+  const overlaps = async (label: string) => {
+    const t = await page.locator('.flow-token circle').boundingBox();
+    const l = await page.locator('svg.flow-svg .flow-node text', { hasText: label }).boundingBox();
+    if (!t || !l) throw new Error('missing bounding box');
+    return t.x < l.x + l.width && t.x + t.width > l.x && t.y < l.y + l.height && t.y + t.height > l.y;
+  };
+  expect(await overlaps('Azure SQL')).toBe(false);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.waitForTimeout(900);
+  expect(await overlaps('ADLS Gen2')).toBe(false);
+});
