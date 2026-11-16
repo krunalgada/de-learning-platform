@@ -1,4 +1,5 @@
-import { pickOption, type CompareData } from '../lib/compare';
+import { pickOption } from '../lib/compare-pick';
+import type { CompareData } from '../lib/compare';
 
 /** Wires every <Compare> picker on the page: answers in, highlighted card(s) and a spoken result out. */
 export function initCompares(): void {
