@@ -27,9 +27,21 @@ function setup(root: HTMLElement): void {
     nodePos.set(n.dataset.node ?? '', { x, y });
   }
 
-  const place = (id: string | undefined): void => {
-    const p = id ? nodePos.get(id) : undefined;
+  const placeAt = (p: { x: number; y: number } | undefined): void => {
     if (p) token.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  };
+  const place = (id: string | undefined): void => placeAt(id ? nodePos.get(id) : undefined);
+
+  // The drawn connector for a token step: it starts where the edge leaves `from`'s box and ends at the arrowhead.
+  const edgePoints = (from: string | undefined, to: string | undefined) => {
+    const line = [...root.querySelectorAll<SVGLineElement>('.flow-edge')].find(
+      (l) => l.dataset.from === from && l.dataset.to === to,
+    );
+    if (!line) return undefined;
+    return {
+      start: { x: Number(line.getAttribute('x1')), y: Number(line.getAttribute('y1')) },
+      end: { x: Number(line.getAttribute('x2')), y: Number(line.getAttribute('y2')) },
+    };
   };
 
   let index = 0;
@@ -46,21 +58,15 @@ function setup(root: HTMLElement): void {
     next!.disabled = index === last;
 
     const from = item.dataset.tokenFrom;
-    const to = item.dataset.tokenTo ?? active[0];
-    if (jump || !from) {
-      token!.classList.add('no-anim');
-      place(from ?? to);
-      void token!.getBoundingClientRect();
-      token!.classList.remove('no-anim');
-      if (!jump && !from) place(to);
-      return;
-    }
-    // Start the token at the edge's source without animation, then slide it to the target.
+    const to = item.dataset.tokenTo;
+    const edge = edgePoints(from, to);
+    const restNode = to ?? active[0];
     token!.classList.add('no-anim');
-    place(from);
+    placeAt(!jump && edge ? edge.start : undefined);
+    if (jump || !edge) edge ? placeAt(edge.end) : place(restNode);
     void token!.getBoundingClientRect();
     token!.classList.remove('no-anim');
-    place(to);
+    if (!jump && edge) placeAt(edge.end);
   }
 
   back.addEventListener('click', () => {

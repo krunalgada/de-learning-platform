@@ -65,16 +65,42 @@ test('works without JavaScript', async ({ browser }) => {
   await ctx.close();
 });
 
-test('token at rest never covers the current node label', async ({ page }) => {
+test('token travels to the connector end and never covers labels', async ({ page }) => {
   await page.goto(DEMO);
+  const circle = page.locator('.flow-token circle');
+  const centre = async () => {
+    const t = await circle.boundingBox();
+    if (!t) throw new Error('no token box');
+    return { x: t.x + t.width / 2, y: t.y + t.height / 2 };
+  };
   const overlaps = async (label: string) => {
-    const t = await page.locator('.flow-token circle').boundingBox();
+    const t = await circle.boundingBox();
     const l = await page.locator('svg.flow-svg .flow-node text', { hasText: label }).boundingBox();
     if (!t || !l) throw new Error('missing bounding box');
     return t.x < l.x + l.width && t.x + t.width > l.x && t.y < l.y + l.height && t.y + t.height > l.y;
   };
   expect(await overlaps('Azure SQL')).toBe(false);
+
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await page.waitForTimeout(900);
+  // Wait until the token stops moving (no fixed sleep).
+  await expect
+    .poll(async () => {
+      const a = await centre();
+      await page.waitForTimeout(100);
+      const b = await centre();
+      return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+    })
+    .toBeLessThan(0.5);
+
+  // End point of the Azure SQL -> ADLS Gen2 connector, in page coordinates.
+  const end = await page.locator('.flow-edge[data-from="azure-sql"][data-to="adls"]').evaluate((el) => {
+    const l = el as SVGLineElement;
+    const m = l.getScreenCTM()!;
+    const p = new DOMPoint(l.x2.baseVal.value, l.y2.baseVal.value).matrixTransform(m);
+    return { x: p.x, y: p.y };
+  });
+  const c = await centre();
+  expect(Math.abs(c.x - end.x)).toBeLessThanOrEqual(3);
+  expect(Math.abs(c.y - end.y)).toBeLessThanOrEqual(3); // on the line: same y as the horizontal connector
   expect(await overlaps('ADLS Gen2')).toBe(false);
 });
