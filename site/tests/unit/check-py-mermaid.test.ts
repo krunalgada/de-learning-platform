@@ -122,6 +122,28 @@ describe('mermaid_entities (flowchart)', () => {
     expect(runCheck({ 'd.md': text }, flow(['Customer', 'SwiftShip', 'Depot']))).toContain('[PASS]');
   });
 
+  it.each([
+    ['plural label', '  C[Customers] --> S[SwiftShip]', ['Customer', 'SwiftShip']],
+    ['multi-word label', '  D[Depot staff] --> S[SwiftShip]', ['Depot', 'SwiftShip']],
+    ['long label', '  S[SwiftShip data platform] --> C[Customer]', ['SwiftShip', 'Customer']],
+    ['spaced name', '  B[Swift Ship] --> C[Customer]', ['SwiftShip', 'Customer']],
+    ['upper-case label', '  C[CUSTOMERS] --> D[Depots]', ['Customer', 'Depot']],
+    ['plural wanted, singular label', '  C[Customer] --> D[Depot]', ['Customers', 'Depots']],
+  ])('accepts %s', (_name, body, wanted) => {
+    expect(runCheck({ 'd.md': fc(body as string) }, flow(wanted as string[]))).toContain('[PASS]');
+  });
+
+  it('a wanted multi-word entity needs all its words', () => {
+    const body = '  A[Depot staff] --> B[Customer]';
+    expect(runCheck({ 'd.md': fc(body) }, flow(['Depot staff']))).toContain('[PASS]');
+    expect(runCheck({ 'd.md': fc(body) }, flow(['Depot manager']))).toContain('[FAIL]');
+  });
+
+  it('a different word still does not match: Courier is not Depot', () => {
+    const out = runCheck({ 'd.md': fc('  A[Courier] --> B[SwiftShip]') }, flow(['Depot']));
+    expect(out).toContain('Depot is not in your diagram');
+  });
+
   it('missing node: FAIL naming it', () => {
     const out = runCheck({ 'd.md': fc('  A[Customer] --> B(SwiftShip)') }, flow(['Customer', 'Depot']));
     expect(out).toContain('Depot is not in your diagram');
@@ -130,6 +152,22 @@ describe('mermaid_entities (flowchart)', () => {
   it('edge labels do not count as nodes', () => {
     const out = runCheck({ 'd.md': fc('  A[Customer] -->|Depot| B[SwiftShip]') }, flow(['Depot']));
     expect(out).toContain('[FAIL]');
+  });
+});
+
+describe('mermaid frontmatter and directives', () => {
+  const wrap = (lines: string[]) => '```mermaid\n' + lines.join('\n') + '\n```\n';
+  it('a title: frontmatter block before erDiagram is skipped', () => {
+    const text = wrap(['---', 'title: SwiftShip ER', '---', 'erDiagram', '  CUSTOMER ||--o{ SHIPMENT : books']);
+    expect(runCheck({ 'd.md': text }, ents(['CUSTOMER', 'SHIPMENT']))).toContain('[PASS]');
+  });
+  it('frontmatter before a flowchart, with blank and %% lines', () => {
+    const text = wrap(['---', 'title: Context', '---', '', '%% a comment', '%%{init: {"theme":"neutral"}}%%', 'flowchart LR', '  A[Customer] --> B[SwiftShip]']);
+    expect(runCheck({ 'd.md': text }, ents(['Customer', 'SwiftShip'], { diagram: 'flowchart' }))).toContain('[PASS]');
+  });
+  it('frontmatter does not make a flowchart count as an erDiagram', () => {
+    const text = wrap(['---', 'title: x', '---', 'flowchart LR', '  A --> B']);
+    expect(runCheck({ 'd.md': text }, ents(['A']))).toContain('No erDiagram found');
   });
 });
 

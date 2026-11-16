@@ -131,6 +131,11 @@ def _diagram_blocks(text, kinds):
     found = []
     for block in mermaid_blocks(text):
         lines = _clean_lines(block)
+        if lines and lines[0] == "---":  # Mermaid frontmatter (title: ...) comes before the diagram keyword
+            try:
+                lines = lines[lines.index("---", 1) + 1:]
+            except ValueError:
+                lines = []
         if lines and re.match(r"(?:%s)\b" % "|".join(kinds), lines[0]):
             found.append(lines[1:])
     return found
@@ -188,6 +193,30 @@ def flow_names(lines):
     return names
 
 
+def _word_forms(word):
+    word = word.lower()
+    return {word, word[:-1]} if len(word) > 3 and word.endswith("s") else {word}
+
+
+def flow_index(names):
+    """Everything a wanted entity may match: whole names, names without spaces, and every word (plural or not)."""
+    have = set()
+    for name in names:
+        words = re.findall(r"[a-z0-9]+", name)
+        have.add("".join(words))
+        for w in words:
+            have |= _word_forms(w)
+    return have
+
+
+def flow_has(have, wanted):
+    """True when all words of `wanted` are in the index (Customers = Customer, "Swift Ship" = SwiftShip)."""
+    words = re.findall(r"[a-z0-9]+", wanted.lower())
+    if "".join(words) in have:
+        return True
+    return bool(words) and all(have & _word_forms(w) for w in words)
+
+
 def _er_blocks_or_reason(text, rel):
     if not mermaid_blocks(text):
         return None, "No ```mermaid block found in " + rel
@@ -220,9 +249,10 @@ def check_mermaid_entities(check, repo, names):
         blocks = _diagram_blocks(text, ["flowchart", "graph"])
         if not blocks:
             return False, "No flowchart found in " + rel + " (the mermaid block must start with flowchart)"
-        have = set()
+        names_seen = set()
         for lines in blocks:
-            have |= flow_names(lines)
+            names_seen |= flow_names(lines)
+        have = flow_index(names_seen)
         where = "your diagram"
     else:
         blocks, reason = _er_blocks_or_reason(text, rel)
@@ -230,7 +260,10 @@ def check_mermaid_entities(check, repo, names):
             return False, reason
         have = set(_er_all(blocks)[0])
         where = "your ER diagram"
-    missing = [e for e in wanted if _norm(e) not in have]
+    if check.get("diagram") == "flowchart":
+        missing = [e for e in wanted if not flow_has(have, e)]
+    else:
+        missing = [e for e in wanted if _norm(e) not in have]
     if missing:
         return False, "; ".join("%s is not in %s" % (e, where) for e in missing)
     return True, "found all %d in %s" % (len(wanted), rel)
