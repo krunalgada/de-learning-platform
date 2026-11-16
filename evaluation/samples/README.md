@@ -6,7 +6,7 @@
 node evaluation/samples/build-samples.mjs <some-empty-folder>
 ```
 
-It creates `good/` (every check passes) and `broken/` (planted mistakes below). Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
+It creates `good/` (every check passes) and `broken/` (planted mistakes below). Both play the learner's **SwiftShip repo** (`ss-data-platform`): they start as a copy of `learner-template/`, with module folders at the repo root (for example `m03-requirements/`). The FreshMart repo is never checked. Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
 
 ## Planted mistakes in `broken/`
 

@@ -36,6 +36,22 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => rmSync(out, { recursive: true, force: true }));
 
+describe('repo layout (one template, two repos)', () => {
+  it('template has no freshmart/ or swiftship/ folders; module folders sit at the root', () => {
+    expect(existsSync(join(TEMPLATE, 'freshmart'))).toBe(false);
+    expect(existsSync(join(TEMPLATE, 'swiftship'))).toBe(false);
+    expect(existsSync(join(TEMPLATE, 'm03-requirements', 'README.md'))).toBe(true);
+  });
+  it('M02 keeps only the four Git checks', () => {
+    const ids = rubrics['M02-L01'].checks.map((c: { id: string }) => c.id);
+    expect(ids).toEqual(['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved']);
+  });
+  it('good sample keeps module files at the repo root', () => {
+    expect(existsSync(join(good, 'm03-requirements', 'er-diagram.md'))).toBe(true);
+    expect(existsSync(join(good, 'swiftship'))).toBe(false);
+  });
+});
+
 describe('good sample', () => {
   it('has a real Git history with a merge and a resolved conflict', () => {
     expect(existsSync(join(good, '.git'))).toBe(true);
@@ -55,7 +71,6 @@ describe('broken sample', () => {
     for (const id of ['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved']) {
       expect(failLine(r.out, 'M02-L01', id), id + '\n' + r.out).toBe(true);
     }
-    expect(r.out).toContain('[PASS] README.md exists');
   }, 60_000);
 
   it('M03 fails every planted diagram mistake', () => {
@@ -82,7 +97,6 @@ describe('folder without Git', () => {
       expect(failLine(r.out, 'M02-L01', id), id + '\n' + r.out).toBe(true);
     }
     expect(r.out).toContain('This folder is not a Git repo yet - see M02 Stage 1');
-    expect(r.out).toContain('[PASS] README.md exists');
     expect(r.out).not.toContain('Traceback');
   }, 60_000);
 });
@@ -181,7 +195,6 @@ describe('git missing from PATH', () => {
     const text = (r.stdout ?? '') + (r.stderr ?? '');
     expect(r.status).toBe(1);
     expect(text).toContain('This folder is not a Git repo yet - see M02 Stage 1');
-    expect(text).toContain('[PASS] README.md exists');
     expect(text).not.toContain('Traceback');
   }, 60_000);
 });

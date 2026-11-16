@@ -67,7 +67,7 @@ describe('check.py core', () => {
   });
 
   it('missing file: FAIL, Re-read line, exit 1, summary', () => {
-    unlinkSync(join(work, 'swiftship/m03-requirements/er-diagram.md'));
+    unlinkSync(join(work, 'm03-requirements/er-diagram.md'));
     const r = py(['M03-L01'], work);
     expect(r.out).toMatch(/\[FAIL\] er-diagram\.md exists/);
     expect(r.out).toContain('Re-read:');

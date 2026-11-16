@@ -20,7 +20,7 @@
 - Every failed check prints a plain-English reason and `Re-read: <lesson section>` from the rubric's `hint`.
 - Checks only test what the SwiftShip brief states (required entities, keys, names, Git steps); they never print the answer.
 - Lesson ids follow `M\d{2}-L\d{2}`. This plan ships rubrics `M02-L01` and `M03-L01`; Plan 4 renames them if its lesson split differs.
-- Learner repo layout (fixed here, used by Plan 4): `learner.config.yml`, `check.py`, `checks/`, `freshmart/`, `swiftship/m03-requirements/`, `README.md`, `.gitignore`.
+- Learner repo layout (fixed here, used by Plan 4): the learner makes two repos from the same `learner-template/` (`fm-data-platform` for FreshMart, not evaluated; `ss-data-platform` for SwiftShip, the only one `check.py` checks). Module folders sit at the repo root: `learner.config.yml`, `check.py`, `checks/`, `m03-requirements/`, `README.md`, `.gitignore`. No `freshmart/` or `swiftship/` split. Check paths resolve in the SwiftShip repo.
 - Models: implementers and reviewers on **Sonnet 5.5**; test runs on **Haiku 5.5** (`site-tester`); final review on **Opus 5.5**.
 
 ## Review Focus
@@ -56,7 +56,7 @@ Model: Sonnet 5.5 implementer.
 - [ ] **Step 2: Run** `cd site && npx vitest run tests/unit/rubrics.test.ts` — expected: FAIL.
 - [ ] **Step 3: Implement** schema, script, collection. Write the rubrics:
   - `M02-L01` (your SwiftShip repo history): `file_exists` `README.md`, `.gitignore`; `git_min_commits 5`; `git_branch_merged 'feature/*'`; `git_min_merges 1`; `git_conflict_resolved`. selfCheck (3): commit messages say why; nothing secret committed; branch deleted after merge — each with a FreshMart example.
-  - `M03-L01` (SwiftShip requirements and diagrams): `file_exists` `swiftship/m03-requirements/requirements.md`, `context-diagram.md`, `er-diagram.md`; `mermaid_entities` (erDiagram) `SHIPMENT, PARCEL, DEPOT, ROUTE, CUSTOMER`; `mermaid_relationships` `CUSTOMER–SHIPMENT`, `SHIPMENT–PARCEL`, `DEPOT–ROUTE`, `ROUTE–SHIPMENT`; `mermaid_keys` all five; `mermaid_entities` (flowchart) in `context-diagram.md` with `SwiftShip` plus at least `Customer` and `Depot`. selfCheck (4): every requirement is testable; each relationship's cardinality matches the brief; names are business words not table jargon; the context diagram shows every outside actor — each with a FreshMart example.
+  - `M03-L01` (SwiftShip requirements and diagrams): `file_exists` `m03-requirements/requirements.md`, `context-diagram.md`, `er-diagram.md`; `mermaid_entities` (erDiagram) `SHIPMENT, PARCEL, DEPOT, ROUTE, CUSTOMER`; `mermaid_relationships` `CUSTOMER–SHIPMENT`, `SHIPMENT–PARCEL`, `DEPOT–ROUTE`, `ROUTE–SHIPMENT`; `mermaid_keys` all five; `mermaid_entities` (flowchart) in `context-diagram.md` with `SwiftShip` plus at least `Customer` and `Depot`. selfCheck (4): every requirement is testable; each relationship's cardinality matches the brief; names are business words not table jargon; the context diagram shows every outside actor — each with a FreshMart example.
   - `M99-L01`: no checks, 2 selfCheck items about the demo page.
 - [ ] **Step 4: Run** `cd site && npm run build:rubrics && npx vitest run && npm run check:rubrics` — expected: PASS, JSON files written.
 - [ ] **Step 5: Commit** `feat(evaluation): rubric schema, M02/M03 rubrics, compiled for check.py`.
@@ -66,7 +66,7 @@ Model: Sonnet 5.5 implementer.
 Model: Sonnet 5.5 implementer.
 
 **Files:**
-- Create: `learner-template/check.py`, `learner-template/learner.config.yml`, `learner-template/README.md`, `learner-template/.gitignore`, `learner-template/freshmart/README.md`, `learner-template/swiftship/m03-requirements/README.md`
+- Create: `learner-template/check.py`, `learner-template/learner.config.yml`, `learner-template/README.md`, `learner-template/.gitignore`, `learner-template/m03-requirements/README.md`
 - Test: `site/tests/unit/check-py.test.ts` (spawns `python` — fall back to `python3`), fixtures `site/tests/fixtures/learner/`
 
 **Interfaces:**

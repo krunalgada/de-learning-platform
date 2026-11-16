@@ -125,7 +125,7 @@ function newRepo(dir) {
   git(dir, ['config', 'core.autocrlf', 'false']);
 }
 
-const M03 = 'swiftship/m03-requirements/';
+const M03 = 'm03-requirements/';
 
 function buildGood(dir) {
   newRepo(dir);
