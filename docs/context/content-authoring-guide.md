@@ -83,6 +83,11 @@ learner's values from **My Names**.
 | `{{LAKEHOUSE}}` | Fabric lakehouse prefix | `lh_{{PROJECT}}` |
 | `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
 
+**How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).
+In prose, always put it in inline code: `` `{{RG}}` ``. Lessons are MDX,
+where a bare `{{RG}}` in prose is read as code and breaks the build. Never
+escape the braces (`\{\{RG\}\}`); the content check rejects that.
+
 Add new tokens to `site/src/data/names.ts` **and** this table in the same change.
 After the first use of a token in a lesson, add: *"Used a different name? Use
 yours here — the My Names page can fill it in for you."*
