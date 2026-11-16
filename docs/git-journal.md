@@ -65,3 +65,11 @@ later on GitHub as a *pull request*.
 | `git stash push -q -- <folder>` then `git stash pop` | Puts your uncommitted edits in a folder on a temporary shelf (the folder goes back to its last commit), then brings them back. Used to prove a test fails without the fix. | Always `pop` afterwards; edits left on the shelf are easy to forget. |
 | `git checkout <file>` | Throws away uncommitted edits to one file and restores its last committed version. | The edits are gone for good; copy the file somewhere first if you might want it. |
 | `git add <file> <file>` then `git commit -m "..."` | Picks exactly the files you name for the next snapshot, then saves that snapshot with a message. Used here instead of `git add .` because another person was writing plan files in the same folder at the same time. | Never `git add .` when someone else's unfinished files sit in the repo. |
+
+## 2026-11-16 — Merging Plan 1 into main
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git switch main` | Moves you onto the existing `main` branch. Your files change to how `main` looks. | Commit (or stash) your edits first, or Git refuses to switch. |
+| `git merge --no-ff feat/platform` | Brings every commit from `feat/platform` into `main`. `--no-ff` ("no fast-forward") always makes a separate **merge commit**, so history shows "this whole feature arrived here". | If both branches changed the same lines you get a *conflict* to resolve by hand (M02 teaches this). |
+| `git branch -d feat/platform` | Deletes the branch *name* after merging. The commits stay in `main`'s history. | `-d` refuses if the branch isn't merged yet; `-D` forces it, so avoid `-D`. |
