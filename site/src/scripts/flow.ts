@@ -54,6 +54,10 @@ function setup(root: HTMLElement): void {
     items.forEach((li, i) => li.toggleAttribute('data-current', i === index));
     live!.textContent = item.textContent;
     count!.textContent = `Step ${index + 1} of ${items.length}`;
+    // A disabled control drops keyboard focus to <body>: hand focus to a live control first.
+    const focused = document.activeElement;
+    if (focused === next && index === last) replay!.focus();
+    else if (focused === back && index === 0) (last > 0 ? next! : replay!).focus();
     back!.disabled = index === 0;
     next!.disabled = index === last;
 

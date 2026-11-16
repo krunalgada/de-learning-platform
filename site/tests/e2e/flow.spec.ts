@@ -104,3 +104,31 @@ test('token travels to the connector end and never covers labels', async ({ page
   expect(Math.abs(c.y - end.y)).toBeLessThanOrEqual(3); // on the line: same y as the horizontal connector
   expect(await overlaps('ADLS Gen2')).toBe(false);
 });
+
+test('keyboard focus stays inside the flow when Next / Back become disabled', async ({ page }) => {
+  await page.goto(DEMO);
+  const inFlow = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return { tag: a?.tagName ?? '', inside: !!a?.closest('.flow'), label: a?.textContent?.trim() ?? '' };
+    });
+  await page.getByRole('button', { name: 'Next', exact: true }).focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Enter');
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  let a = await inFlow();
+  expect(a.tag).toBe('BUTTON');
+  expect(a.inside).toBe(true);
+  expect(a.label).toBe('Replay');
+  // Replay returns to step 1; Back is disabled there, so go forward then back with the keyboard.
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Back' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  a = await inFlow();
+  expect(a.tag).toBe('BUTTON');
+  expect(a.inside).toBe(true);
+  expect(a.label).toBe('Next');
+});
