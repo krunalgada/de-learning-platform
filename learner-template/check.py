@@ -541,7 +541,9 @@ def run(argv):
                 passed += 1
             elif status == "FAIL":
                 failed += 1
-                print(ascii_only("         Re-read: %s" % fill(check["hint"], names)))
+                print(ascii_only("         Next step: %s" % fill(check["hint"], names)))
+                if check.get("section"):
+                    print(ascii_only("         Re-read: %s" % fill(check["section"], names)))
             else:
                 skipped += 1
     print("")

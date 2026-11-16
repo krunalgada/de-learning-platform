@@ -38,6 +38,37 @@ describe('rubricSchema', () => {
   });
 });
 
+describe('rubricSchema text rules', () => {
+  const base = () => parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+  it('accepts an optional section', () => {
+    const d = base();
+    d.checks[0].section = 'M03 Stage 1, step 6';
+    expect(rubricSchema.safeParse(d).success).toBe(true);
+  });
+  it.each(['title', 'label', 'hint', 'section'])('rejects non-ASCII in %s', (field) => {
+    const d = base();
+    if (field === 'title') d.title = 'Demo – lesson';
+    else d.checks[0][field] = 'bad – dash';
+    const r = rubricSchema.safeParse(d);
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toContain('ASCII');
+  });
+  it('rejects {{ in selfCheck question and goodExample', () => {
+    for (const f of ['question', 'goodExample']) {
+      const d = base();
+      d.selfCheck[0][f] = 'Is {{SS_PROJECT}} named well?';
+      const r = rubricSchema.safeParse(d);
+      expect(r.success, f).toBe(false);
+      expect(JSON.stringify(r.error?.issues)).toContain('{{');
+    }
+  });
+  it('real rubrics never list answers: er-relationships hint names no pair', () => {
+    const rub = parse(readFileSync(join(__dirname, '..', '..', '..', 'evaluation', 'rubrics', 'M03-L01.yml'), 'utf8'));
+    const hint = rub.checks.find((c: { id: string }) => c.id === 'er-relationships').hint as string;
+    for (const w of ['CUSTOMER', 'SHIPMENT', 'PARCEL', 'DEPOT', 'ROUTE']) expect(hint).not.toContain(w);
+  });
+});
+
 describe('loadRubrics', () => {
   it('loads a valid folder keyed by lessonId', () => {
     const r = loadRubrics(join(FIXTURES, 'valid'));

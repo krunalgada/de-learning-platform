@@ -66,11 +66,12 @@ describe('check.py core', () => {
     expect(r.out).toMatch(/\[PASS\] er-diagram\.md exists/);
   });
 
-  it('missing file: FAIL, Re-read line, exit 1, summary', () => {
+  it('missing file: FAIL, Next step line, exit 1, summary', () => {
     unlinkSync(join(work, 'm03-requirements/er-diagram.md'));
     const r = py(['M03-L01'], work);
     expect(r.out).toMatch(/\[FAIL\] er-diagram\.md exists/);
-    expect(r.out).toContain('Re-read:');
+    expect(r.out).toContain('Next step: Put your entity relationship diagram');
+    expect(r.out).not.toContain('Re-read:');
     expect(r.out).toMatch(/\d+ passed, [1-9]\d* failed/);
     expect(r.code).toBe(1);
   });
@@ -101,6 +102,31 @@ describe('check.py core', () => {
       : r.stdout;
     expect(out).toContain('[PASS] rg folder');
     expect(out).toContain('rg-abc-dev/notes.md');
+  });
+
+  it('hint prints as Next step; an optional section prints as Re-read', () => {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'));
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M52-L01': {
+          lessonId: 'M52-L01',
+          title: 'Sections',
+          checks: [
+            { type: 'file_exists', id: 'a', label: 'with section', hint: 'Make it a.', path: 'a.md', section: 'M52 Stage 1, step 6' },
+            { type: 'file_exists', id: 'b', label: 'no section', hint: 'Make it b.', path: 'b.md' },
+          ],
+          selfCheck: [],
+        },
+      }),
+    );
+    const r = spawnSync('python', [join(work, 'check.py'), 'M52'], { cwd: work, encoding: 'utf8' });
+    expect(r.stdout).toContain('Next step: Make it a.');
+    expect(r.stdout).toContain('Re-read: M52 Stage 1, step 6');
+    expect(r.stdout).toContain('Next step: Make it b.');
+    expect(r.stdout.match(/Re-read:/g)?.length).toBe(1);
   });
 
   it('single lesson M03-L01 runs only that lesson', () => {

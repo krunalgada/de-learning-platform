@@ -178,7 +178,7 @@ Every lesson that has a "Your turn" needs a rubric: `evaluation/rubrics/<lessonI
 - **`selfCheck`** — questions the learner ticks on the lesson page (see `SelfCheck`
   above). Each has an `id` (kebab-case), a `question` and a FreshMart `goodExample`.
 - **`checks`** — things the free `check.py` script verifies in the learner's repo. Each
-  has `id`, `label`, `hint` (a kind next step) and a `type`:
+  has `id`, `label`, `hint` (a kind next step), an optional `section` and a `type`:
   - `file_exists` — a file is in the repo.
   - `mermaid_entities` — a Mermaid `erDiagram` or `flowchart` file names these entities.
   - `mermaid_relationships` — the diagram links these pairs of entities.
@@ -188,6 +188,21 @@ Every lesson that has a "Your turn" needs a rubric: `evaluation/rubrics/<lessonI
   - `git_branch_merged` — a branch matching a pattern was merged.
   - `git_min_merges` — at least N merge commits.
   - `git_conflict_resolved` — a merge conflict was resolved.
+- **Rules for `checks` text and types:**
+  - Checks only test what the SwiftShip brief states (required entities, keys, names, Git
+    steps). If the brief does not say it, do not check it.
+  - `hint` is a kind next step, printed as `Next step: <hint>`. It never lists answer items
+    (no entity names, no relationship pairs). The failure reason already names what is missing.
+  - `section` is optional, for example `M03 Stage 1, step 6`. When present it is printed as
+    `Re-read: <section>`.
+  - Use plain ASCII in `title`, `label`, `hint` and `section` (no curly quotes or en dashes);
+    the schema rejects anything else because `check.py` prints ASCII only.
+  - `path` tokens resolve with FreshMart-scope names (`{{PROJECT}}` is `fm`). `check.py` runs in
+    the learner's SwiftShip repo, so prefer plain paths like `m03-requirements/er-diagram.md`.
+  - `selfCheck` text must not contain `{{TOKENS}}`: it renders inside the SwiftShip block, and a
+    FreshMart example must keep FreshMart names.
+  - A new check `type` needs a handler in `learner-template/check.py` (`CHECKS`), a schema entry
+    in `site/src/lib/rubric-schema.ts` and a test.
 - After editing a rubric run `cd site && npm run build:rubrics` (compiles them for
   `check.py`). `npm run check:rubrics` (part of `npm run verify`) fails if they are stale.
 - The learner runs `python check.py Mxx` (the module id, e.g. `python check.py M03`)
