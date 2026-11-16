@@ -19,8 +19,10 @@ export function toggle(state: SelfCheckState, lessonId: string, itemId: string):
   return { ...s, [lessonId]: next };
 }
 
-export function countDone(state: SelfCheckState, lessonId: string, total: number): number {
-  return Math.min(ids(clean(state), lessonId).length, total);
+/** How many of the rubric's items (`validIds`) are ticked. Stale stored ids that left the rubric do not count. */
+export function countDone(state: SelfCheckState, lessonId: string, validIds: string[]): number {
+  const ticked = new Set(ids(clean(state), lessonId));
+  return validIds.filter((id) => ticked.has(id)).length;
 }
 
 export function isTicked(state: SelfCheckState, lessonId: string, itemId: string): boolean {

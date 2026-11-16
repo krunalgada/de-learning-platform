@@ -15,10 +15,16 @@ describe('self-check helpers', () => {
     expect(toggle({ 'M99-L01': 'oops' } as never, 'M99-L01', 'x')).toEqual({ 'M99-L01': ['x'] });
   });
 
-  it('countDone caps at total and ignores unknown lessons', () => {
-    expect(countDone({ L: ['a', 'b'] }, 'L', 2)).toBe(2);
-    expect(countDone({ L: ['a', 'b', 'c'] }, 'L', 2)).toBe(2);
-    expect(countDone({}, 'L', 2)).toBe(0);
+  it('countDone counts only ids in the rubric list and ignores unknown lessons', () => {
+    expect(countDone({ L: ['a', 'b'] }, 'L', ['a', 'b'])).toBe(2);
+    expect(countDone({ L: ['a', 'b', 'c'] }, 'L', ['a', 'b'])).toBe(2);
+    expect(countDone({}, 'L', ['a', 'b'])).toBe(0);
+  });
+
+  it('countDone ignores a stale stored id that is no longer in the rubric', () => {
+    expect(countDone({ L: ['gone', 'a'] }, 'L', ['a', 'b'])).toBe(1);
+    expect(countDone({ L: ['gone'] }, 'L', ['a'])).toBe(0);
+    expect(countDone({ L: ['a', 'a'] }, 'L', ['a', 'b'])).toBe(1);
   });
 
   it('moduleOf returns the module id of a lesson id', () => {

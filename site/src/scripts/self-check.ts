@@ -13,7 +13,7 @@ function render(): void {
     const boxes = [...root.querySelectorAll<HTMLInputElement>('input.self-check-box')];
     for (const box of boxes) box.checked = isTicked(state, lessonId, box.dataset.itemId ?? '');
     const count = root.querySelector('.self-check-count');
-    if (count) count.textContent = `${countDone(state, lessonId, boxes.length)} of ${boxes.length}`;
+    if (count) count.textContent = `${countDone(state, lessonId, boxes.map((b) => b.dataset.itemId ?? ''))} of ${boxes.length}`;
   });
 }
 
