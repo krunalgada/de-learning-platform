@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import coverageRaw from '../data/exams/coverage.yml?raw';
 import { coverageSchema } from '../lib/exam-schema';
 import { MODULE_NAMES } from '../data/modules';
+import { isReadOnly, showProposalNote } from '../lib/exam-matrix';
 
 interface Props {
   exam: 'DP-600' | 'DP-700' | 'DP-800';
@@ -52,7 +53,7 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
       <p class="exam-counts">
         {all.length} skills: {count('covered')} covered, {count('planned')} planned, {count('excluded')} excluded, {count('gap')} gap
       </p>
-      {!mappingApproved && (
+      {showProposalNote(mappingApproved) && (
         <p class="exam-note">
           <strong>Proposal awaiting review.</strong> The "Planned" modules below are a proposal awaiting the owner's review. They may change.
         </p>
@@ -91,7 +92,13 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
                             {lessonHref.has(id) ? <a href={lessonHref.get(id)}>{id}</a> : id}
                           </>
                         ))}
-                      {status === 'planned' && <>{moduleLabel(entry?.module)}</>}
+                      {status === 'planned' && moduleLabel(entry?.module)}
+                      {isReadOnly(entry) && (
+                        <>
+                          {' '}
+                          <span class="delivery-badge">Read-only walkthrough</span>
+                        </>
+                      )}
                       {status === 'excluded' && <>{entry?.reason}</>}
                       {status === 'gap' && <>Not yet accounted for</>}
                     </td>
@@ -120,6 +127,12 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
           {allLearn.map((m) => (
             <li>
               <a href={m.url}>{m.title}</a>
+              {isReadOnly(coverage.learnModules[m.id]) && (
+                <>
+                  {' '}
+                  <span class="delivery-badge">Read-only walkthrough</span>
+                </>
+              )}
               {m.hasLab && (
                 <>
                   {' '}
@@ -165,6 +178,14 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
     font-size: 0.75rem;
     font-weight: 600;
     white-space: nowrap;
+  }
+  .delivery-badge {
+    display: inline-block;
+    padding: 0 0.4rem;
+    border: 1px dashed var(--sl-color-gray-3);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
   }
   .exam-learn {
     margin-top: 1rem;

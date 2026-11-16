@@ -91,3 +91,8 @@ later on GitHub as a *pull request*.
 | `git merge-tree --write-tree <a> <b>` | Re-does a merge of two commits **in memory**, so Git can tell if it would conflict, without touching your files or branches. `check.py` uses it to see that a merge once had a conflict. | Needs Git 2.38 or newer; `check.py` falls back to another test on older Git. |
 | `git merge --no-ff <branch>` | Always makes a merge commit, even when Git could just slide `main` forward ("fast-forward"). History then shows "this branch arrived here". | If you forget `--no-ff` and Git fast-forwards, there is no merge commit and the checks fail. |
 | `git config --global --add safe.directory <folder>` | Tells Git you trust a folder owned by another user. `check.py` prints this when Git refuses with "dubious ownership". | Only trust folders you recognise. |
+
+## 2026-11-17 — Applying the approved exam mapping
+
+- We made a branch `feat/mapping-approval` from the Plan 3 work with `git switch -c feat/mapping-approval`. Nothing was pushed.
+- Each topic got its own commit with `git add <file paths>` (we name the files, never `git add .`) and `git commit -m "..."`: the data model, the coverage map, the site badge, the "approved" flag, then the docs. If one turns out wrong, only that commit needs undoing.

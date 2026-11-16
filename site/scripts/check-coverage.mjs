@@ -7,6 +7,7 @@ import { COURSE_MODULES, DEMO_MODULE } from '../src/data/modules.ts';
 
 const EXAMS = ['DP-600', 'DP-700', 'DP-800'];
 const STATUSES = ['covered', 'planned', 'excluded'];
+const DELIVERIES = ['hands-on', 'read-only'];
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -136,6 +137,8 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo, exam
 function checkEntry(label, entry, lessons, errors, file) {
   const err = (msg) => errors.push(`${file}: ${label} ${msg}`);
   if (!isObj(entry) || !STATUSES.includes(entry.status)) return err(`needs status ${STATUSES.join(' | ')}`);
+  if (entry.delivery !== undefined && !DELIVERIES.includes(entry.delivery)) err(`has delivery ${JSON.stringify(entry.delivery)}; delivery must be ${DELIVERIES.join(' or ')}`);
+  if (entry.note !== undefined && !nonEmpty(entry.note)) err('has an empty note; note must be a non-empty string (or leave it out)');
   if (entry.status === 'covered') {
     if (!Array.isArray(entry.lessons) || entry.lessons.length === 0) return err('is covered but lists no lessons');
     for (const id of entry.lessons) {

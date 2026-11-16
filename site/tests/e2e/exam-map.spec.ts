@@ -48,10 +48,20 @@ test('each exam ends with a collapsed Learn modules list with Lab badges', async
   await expect(cicd.getByRole('link').first()).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//);
 });
 
-test('page says the mapping is a proposal awaiting review', async ({ page }) => {
+test('approved mapping: no "Proposal awaiting review" note, study guide date still shown', async ({ page }) => {
   await page.goto(PAGE);
-  await expect(page.getByText(/proposal awaiting (the owner's )?review/i).first()).toBeVisible();
+  await expect(page.getByText(/proposal awaiting/i)).toHaveCount(0);
   await expect(page.getByText('Study guide updated').first()).toBeVisible();
+});
+
+test('read-only skills show a text "Read-only walkthrough" badge, hands-on skills do not', async ({ page }) => {
+  await page.goto(PAGE);
+  const ro = page.locator('[id="DP-600-1.1.2"]');
+  await expect(ro.locator('.delivery-badge')).toHaveText('Read-only walkthrough');
+  await expect(ro).toContainText('M13 — ');
+  await expect(page.locator('[id="DP-800-2.4.5"] .delivery-badge')).toHaveText('Read-only walkthrough');
+  await expect(page.locator('[id="DP-700-1.1.1"] .delivery-badge')).toHaveCount(0);
+  await expect(page.locator('details.exam-learn li', { hasText: 'Fabric IQ' }).first().locator('.delivery-badge')).toHaveText('Read-only walkthrough');
 });
 
 test('exam map does not overflow at 375px', async ({ browser }) => {
