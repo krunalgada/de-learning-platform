@@ -8,6 +8,9 @@ export default defineConfig({
 		starlight({
 			title: 'Data Engineering, Start to Finish',
 			description: 'Learn real-world Azure and Microsoft Fabric data engineering by building two projects.',
+			components: {
+				Head: './src/components/overrides/Head.astro',
+			},
 			defaultLocale: 'root',
 			locales: {
 				root: { label: 'English', lang: 'en' },
