@@ -1,0 +1,67 @@
+import { test, expect } from '@playwright/test';
+
+const DEMO = '/about/lesson-components/';
+
+test('WhereAmI highlights lakehouse-bronze', async ({ page }) => {
+  await page.goto(DEMO);
+  const map = page.locator('.where-am-i');
+  await expect(map.locator('svg[role="img"] title')).toContainText('You are here: Bronze');
+  const here = map.locator('.wai-node.is-here');
+  await expect(here).toHaveCount(1);
+  await expect(here).toHaveAttribute('data-node', 'lakehouse-bronze');
+  await expect(here.locator('text', { hasText: 'You are here' })).toBeVisible();
+});
+
+test('lifecycle strip highlights the frontmatter phases', async ({ page }) => {
+  await page.goto(DEMO);
+  const strip = page.locator('.lifecycle');
+  const current = strip.locator('[aria-current="step"]');
+  await expect(current).toHaveText(['build', 'implement', 'ingest']);
+  await expect(strip.locator('.lc-row')).toHaveCount(4);
+  const reporting = strip.locator('[data-cycle="reporting"]');
+  await expect(reporting).toHaveClass(/is-off/);
+  await expect(reporting).toContainText('not in this lesson');
+  await expect(strip.locator('[data-cycle="project"]')).toContainText('handover');
+});
+
+test('lifecycle strip does not overflow at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(DEMO);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+  const box = await page.locator('.lifecycle').boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+});
+
+test('meta line and exam tag link to exam map anchor', async ({ page }) => {
+  await page.goto(DEMO);
+  await expect(page.locator('.lesson-meta')).toHaveText(
+    '10 min · Free — this page only shows the lesson components · Last verified 2026-11-16',
+  );
+  const tag = page.locator('.exam-tag');
+  await expect(tag).toHaveText('DP-700 · 1.1.1');
+  await expect(tag).toHaveAttribute('href', '/exam-map/#DP-700-1.1.1');
+});
+
+test('QA answer hidden until clicked', async ({ page }) => {
+  await page.goto(DEMO);
+  const qa = page.locator('details.qa').first();
+  await expect(qa.locator('summary')).toContainText('Question:');
+  await expect(qa.locator('.qa-answer')).toBeHidden();
+  await qa.locator('summary').click();
+  await expect(qa.locator('.qa-answer')).toBeVisible();
+});
+
+test('asides render with their titles', async ({ page }) => {
+  await page.goto(DEMO);
+  for (const title of ['Cost', 'Cleanup first', 'Something went wrong?', 'Python in 2 minutes: Looping over rows']) {
+    await expect(page.locator('.starlight-aside .starlight-aside__title', { hasText: title })).toHaveCount(1);
+  }
+});
+
+test('non-lesson page (my-names) has no lesson frame', async ({ page }) => {
+  await page.goto('/my-names/');
+  await expect(page.locator('.lesson-frame')).toHaveCount(0);
+  await expect(page.locator('.where-am-i, .lifecycle, .exam-tags')).toHaveCount(0);
+  await expect(page.locator('h1')).toBeVisible();
+});

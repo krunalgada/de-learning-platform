@@ -1,0 +1,80 @@
+---
+import { parse } from 'yaml';
+import raw from '../data/platform-map.yaml?raw';
+
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+const nodes = (parse(raw) as { nodes: { id: string; label: string; x: number; y: number }[] }).nodes;
+if (!nodes.some((n) => n.id === id)) {
+  throw new Error(`whereAmI "${id}" is not a node in src/data/platform-map.yaml (known: ${nodes.map((n) => n.id).join(', ')})`);
+}
+
+const W = 112;
+const H = 38;
+const GX = 124;
+const GY = 62;
+const PAD = 8;
+const placed = nodes.map((n) => ({ ...n, cx: PAD + W / 2 + n.x * GX, cy: PAD + 12 + H / 2 + n.y * GY }));
+const width = PAD * 2 + W + Math.max(...nodes.map((n) => n.x)) * GX;
+const height = PAD * 2 + 12 + H + Math.max(...nodes.map((n) => n.y)) * GY;
+const here = nodes.find((n) => n.id === id)!;
+const uid = `whereami-${id}`;
+---
+
+<figure class="where-am-i">
+  <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={`${uid}-title`}>
+    <title id={`${uid}-title`}>FreshMart platform map. You are here: {here.label}</title>
+    {
+      placed.map((n) => (
+        <g class:list={['wai-node', { 'is-here': n.id === id }]} data-node={n.id}>
+          <rect x={n.cx - W / 2} y={n.cy - H / 2} width={W} height={H} rx="7"></rect>
+          <text x={n.cx} y={n.cy} text-anchor="middle" dominant-baseline="central">
+            {n.label}
+          </text>
+          {n.id === id && (
+            <text class="wai-marker" x={n.cx} y={n.cy - H / 2 - 4} text-anchor="middle">
+              You are here
+            </text>
+          )}
+        </g>
+      ))
+    }
+  </svg>
+</figure>
+
+<style is:global>
+  .where-am-i {
+    margin: 0.75rem 0;
+  }
+  .where-am-i svg {
+    width: 100%;
+    max-width: 40rem;
+    height: auto;
+    display: block;
+  }
+  .where-am-i .wai-node rect {
+    fill: var(--sl-color-bg-nav);
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 1.5;
+  }
+  .where-am-i .wai-node text {
+    fill: var(--sl-color-gray-2);
+    font-size: 12px;
+  }
+  .where-am-i .wai-node.is-here rect {
+    fill: var(--sl-color-accent-low);
+    stroke: var(--sl-color-accent);
+    stroke-width: 3.5;
+  }
+  .where-am-i .wai-node.is-here text {
+    fill: var(--sl-color-text);
+    font-weight: 700;
+  }
+  .where-am-i .wai-node .wai-marker {
+    fill: var(--sl-color-text-accent);
+    font-size: 10px;
+    font-weight: 700;
+  }
+</style>

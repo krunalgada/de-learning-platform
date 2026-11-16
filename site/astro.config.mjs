@@ -11,6 +11,7 @@ export default defineConfig({
 			components: {
 				Head: './src/components/overrides/Head.astro',
 				SocialIcons: './src/components/overrides/SocialIcons.astro',
+				PageTitle: './src/components/overrides/PageTitle.astro',
 			},
 			defaultLocale: 'root',
 			locales: {
