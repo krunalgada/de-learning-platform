@@ -64,3 +64,4 @@ later on GitHub as a *pull request*.
 |---|---|---|
 | `git stash push -q -- <folder>` then `git stash pop` | Puts your uncommitted edits in a folder on a temporary shelf (the folder goes back to its last commit), then brings them back. Used to prove a test fails without the fix. | Always `pop` afterwards; edits left on the shelf are easy to forget. |
 | `git checkout <file>` | Throws away uncommitted edits to one file and restores its last committed version. | The edits are gone for good; copy the file somewhere first if you might want it. |
+| `git add <file> <file>` then `git commit -m "..."` | Picks exactly the files you name for the next snapshot, then saves that snapshot with a message. Used here instead of `git add .` because another person was writing plan files in the same folder at the same time. | Never `git add .` when someone else's unfinished files sit in the repo. |

@@ -1,4 +1,10 @@
-# FreshMart platform map: where each lesson sits. x and y are grid positions (column, row).
+# FreshMart platform map: where each lesson sits.
+# Node x = column, y = row; every node's y must match a lane y. Lane `hint` is a short plain-English caption.
+# Edges are arrows (data flows from -> to). `route: under` draws a U-shaped arrow below the row so it never crosses a box.
+lanes:
+  - { id: sources-lakehouse, label: Sources & lakehouse, y: 0, hint: "data comes in, then gets cleaned in layers" }
+  - { id: serve-report, label: Serve & report, y: 1, hint: "data is shaped for people and reports" }
+  - { id: build-ship, label: Build & ship, y: 2, hint: "how the platform is built and released (no data arrows)" }
 nodes:
   - { id: azure-sql, label: Azure SQL, x: 0, y: 0 }
   - { id: adls, label: ADLS Gen2, x: 1, y: 0 }
@@ -12,3 +18,13 @@ nodes:
   - { id: git-repo, label: Git repo, x: 0, y: 2 }
   - { id: pipelines-cicd, label: Pipelines CI/CD, x: 2, y: 2 }
   - { id: ai-assist, label: AI assist, x: 4, y: 2 }
+edges:
+  - { from: azure-sql, to: adls }
+  - { from: adls, to: lakehouse-bronze }
+  - { from: lakehouse-bronze, to: lakehouse-silver }
+  - { from: lakehouse-silver, to: lakehouse-gold }
+  - { from: lakehouse-gold, to: semantic-model }
+  - { from: lakehouse-gold, to: warehouse }
+  - { from: warehouse, to: semantic-model }
+  - { from: semantic-model, to: power-bi }
+  - { from: eventhouse, to: power-bi, route: under }

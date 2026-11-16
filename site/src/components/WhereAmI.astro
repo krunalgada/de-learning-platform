@@ -5,20 +5,65 @@ import raw from '../data/platform-map.yaml?raw';
 interface Props {
   id: string;
 }
+interface MapNode { id: string; label: string; x: number; y: number }
+interface MapLane { id: string; label: string; y: number; hint?: string }
+interface MapEdge { from: string; to: string; route?: 'under' }
+
 const { id } = Astro.props;
-const nodes = (parse(raw) as { nodes: { id: string; label: string; x: number; y: number }[] }).nodes;
+const map = parse(raw) as { nodes: MapNode[]; lanes: MapLane[]; edges: MapEdge[] };
+const { nodes, lanes, edges } = map;
 if (!nodes.some((n) => n.id === id)) {
   throw new Error(`whereAmI "${id}" is not a node in src/data/platform-map.yaml (known: ${nodes.map((n) => n.id).join(', ')})`);
 }
+for (const n of nodes) {
+  if (!lanes.some((l) => l.y === n.y)) {
+    throw new Error(`platform-map.yaml: node "${n.id}" is on row ${n.y} but no lane has y: ${n.y} (lanes: ${lanes.map((l) => `${l.id}=${l.y}`).join(', ')})`);
+  }
+}
+for (const e of edges) {
+  for (const end of [e.from, e.to]) {
+    if (!nodes.some((n) => n.id === end)) {
+      throw new Error(`platform-map.yaml: edge ${e.from} -> ${e.to} uses unknown node id "${end}"`);
+    }
+  }
+}
 
-const W = 108;
-const H = 38;
-const GX = 108;
-const GY = 62;
+const W = 100; // box width
+const H = 44; // box height
+const GX = 130; // column step: the gap between neighbouring boxes is GX - W = 30
 const PAD = 8;
-const placed = nodes.map((n) => ({ ...n, cx: PAD + W / 2 + n.x * GX, cy: PAD + 16 + H / 2 + n.y * GY }));
+const CAPTION = 22; // space above each row for its lane label
+const ROW_PITCH = CAPTION + H + 42;
+const GAP = 3; // arrows stop this far from a box
+const rowTop = (y: number) => PAD + y * ROW_PITCH;
+
+const placed = nodes.map((n) => ({
+  ...n,
+  cx: PAD + W / 2 + n.x * GX,
+  cy: rowTop(n.y) + CAPTION + H / 2,
+}));
+const byId = new Map(placed.map((n) => [n.id, n]));
+const maxRow = Math.max(...lanes.map((l) => l.y));
 const width = PAD * 2 + W + Math.max(...nodes.map((n) => n.x)) * GX;
-const height = PAD * 2 + 16 + H + Math.max(...nodes.map((n) => n.y)) * GY;
+const height = rowTop(maxRow) + CAPTION + H + PAD;
+
+const paths = edges.map((e) => {
+  const a = byId.get(e.from)!;
+  const b = byId.get(e.to)!;
+  let d: string;
+  if (e.route === 'under') {
+    const yLow = a.cy + H / 2 + 20;
+    d = `M${a.cx} ${a.cy + H / 2 + GAP} L${a.cx} ${yLow} L${b.cx} ${yLow} L${b.cx} ${b.cy + H / 2 + GAP}`;
+  } else if (a.y === b.y) {
+    const dir = b.cx > a.cx ? 1 : -1;
+    d = `M${a.cx + dir * (W / 2 + GAP)} ${a.cy} L${b.cx - dir * (W / 2 + GAP)} ${b.cy}`;
+  } else {
+    const dir = b.cy > a.cy ? 1 : -1;
+    d = `M${a.cx} ${a.cy + dir * (H / 2 + GAP)} L${b.cx} ${b.cy - dir * (H / 2 + GAP)}`;
+  }
+  return { ...e, d };
+});
+
 const here = nodes.find((n) => n.id === id)!;
 const uid = `whereami-${id}`;
 ---
@@ -26,15 +71,33 @@ const uid = `whereami-${id}`;
 <figure class="where-am-i">
   <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={`${uid}-title`}>
     <title id={`${uid}-title`}>FreshMart platform map. You are here: {here.label}</title>
+    <defs>
+      <marker id={`${uid}-arrow`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path class="wai-arrow" d="M0 0 L10 5 L0 10 z"></path>
+      </marker>
+    </defs>
+    {
+      lanes.map((l) => (
+        <text class="wai-lane" data-lane={l.id} x={PAD} y={rowTop(l.y) + 13}>
+          <tspan class="wai-lane-label">{l.label}</tspan>
+          {l.hint && <tspan class="wai-lane-hint" dx="8">{`— ${l.hint}`}</tspan>}
+        </text>
+      ))
+    }
+    {
+      paths.map((e) => (
+        <path class="wai-edge" data-from={e.from} data-to={e.to} d={e.d} fill="none" marker-end={`url(#${uid}-arrow)`} />
+      ))
+    }
     {
       placed.map((n) => (
         <g class:list={['wai-node', { 'is-here': n.id === id }]} data-node={n.id}>
           <rect x={n.cx - W / 2} y={n.cy - H / 2} width={W} height={H} rx="7"></rect>
-          <text x={n.cx} y={n.cy} text-anchor="middle" dominant-baseline="central">
+          <text x={n.cx} y={n.id === id ? n.cy - 7 : n.cy} text-anchor="middle" dominant-baseline="central">
             {n.label}
           </text>
           {n.id === id && (
-            <text class="wai-marker" x={n.cx} y={n.cy - H / 2 - 4} text-anchor="middle">
+            <text class="wai-marker" x={n.cx} y={n.cy + 10} text-anchor="middle" dominant-baseline="central">
               You are here
             </text>
           )}
@@ -44,16 +107,24 @@ const uid = `whereami-${id}`;
   </svg>
   <div class="wai-text">
     <p class="wai-here"><strong>You are here: {here.label}</strong></p>
-    <ul class="wai-list">
-      {
-        nodes.map((n) => (
-          <li class:list={{ 'is-here': n.id === id }} aria-current={n.id === id ? 'location' : undefined}>
-            {n.label}
-            {n.id === id && ' (you are here)'}
-          </li>
-        ))
-      }
-    </ul>
+    {
+      lanes.map((l) => (
+        <>
+          <p class="wai-lane-title">{l.label}</p>
+          <ul class="wai-list">
+            {nodes
+              .filter((n) => n.y === l.y)
+              .sort((p, q) => p.x - q.x)
+              .map((n) => (
+                <li class:list={{ 'is-here': n.id === id }} aria-current={n.id === id ? 'location' : undefined}>
+                  {n.label}
+                  {n.id === id && ' (you are here)'}
+                </li>
+              ))}
+          </ul>
+        </>
+      ))
+    }
   </div>
 </figure>
 
@@ -63,7 +134,7 @@ const uid = `whereami-${id}`;
   }
   .where-am-i svg {
     width: 100%;
-    max-width: 40rem;
+    max-width: 48rem;
     height: auto;
     display: block;
   }
@@ -107,7 +178,7 @@ const uid = `whereami-${id}`;
   }
   .where-am-i .wai-node text {
     fill: var(--sl-color-gray-2);
-    font-size: 13.5px;
+    font-size: 13px;
   }
   .where-am-i .wai-node.is-here rect {
     fill: var(--sl-color-accent-low);
@@ -119,8 +190,29 @@ const uid = `whereami-${id}`;
     font-weight: 700;
   }
   .where-am-i .wai-node .wai-marker {
-    fill: var(--sl-color-text-accent);
-    font-size: 12.5px;
+    fill: var(--sl-color-text);
+    font-size: 12px;
     font-weight: 700;
+  }
+  .where-am-i .wai-edge {
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 2;
+  }
+  .where-am-i .wai-arrow {
+    fill: var(--sl-color-gray-3);
+  }
+  .where-am-i .wai-lane {
+    font-size: 12.5px;
+    fill: var(--sl-color-gray-3);
+  }
+  .where-am-i .wai-lane-label {
+    font-weight: 700;
+    fill: var(--sl-color-gray-2);
+  }
+  .where-am-i .wai-lane-title {
+    margin: 0.6rem 0 0.25rem;
+    font-size: var(--sl-text-sm);
+    font-weight: 700;
+    color: var(--sl-color-gray-2);
   }
 </style>

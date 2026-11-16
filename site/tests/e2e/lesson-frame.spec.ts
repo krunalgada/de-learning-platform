@@ -108,3 +108,44 @@ test('demo page shows the full lesson skeleton in order', async ({ page }) => {
   await expect(page.locator('details.qa')).toHaveCount(7);
   await expect(page.locator('main a[href="/exam-map/"], main a[href^="/exam-map/#"]').last()).toBeVisible();
 });
+
+test('WhereAmI draws arrows between boxes and labels each row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(DEMO);
+  const map = page.locator('.where-am-i');
+  await expect(map.locator('.wai-edge')).toHaveCount(9);
+  await expect(map.locator('.wai-edge[data-from="lakehouse-gold"][data-to="warehouse"]')).toHaveCount(1);
+  await expect(map.locator('.wai-edge[data-from="eventhouse"][data-to="power-bi"]')).toHaveCount(1);
+  expect(await map.locator('.wai-edge').first().getAttribute('marker-end')).toContain('url(#');
+  for (const label of ['Sources & lakehouse', 'Serve & report', 'Build & ship']) {
+    const el = map.locator('.wai-lane-label', { hasText: label });
+    await expect(el).toBeVisible();
+    expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(11);
+  }
+});
+
+test('WhereAmI boxes in a row never touch (gap of at least 16 units)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(DEMO);
+  const gaps = await page.evaluate(() => {
+    const svg = document.querySelector<SVGSVGElement>('.where-am-i svg')!;
+    const rects = [...svg.querySelectorAll<SVGRectElement>('.wai-node rect')].map((r) => ({
+      x: r.x.baseVal.value,
+      y: r.y.baseVal.value,
+      w: r.width.baseVal.value,
+    }));
+    const out: number[] = [];
+    for (const a of rects) for (const b of rects) if (a !== b && a.y === b.y && b.x > a.x) out.push(b.x - (a.x + a.w));
+    return out;
+  });
+  expect(gaps.length).toBeGreaterThan(0);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(16);
+});
+
+test('WhereAmI text version groups nodes under lane labels at 375px', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(DEMO);
+  await expect(page.locator('.wai-lane-title')).toHaveText(['Sources & lakehouse', 'Serve & report', 'Build & ship']);
+  await expect(page.locator('.wai-text .wai-list')).toHaveCount(3);
+  await expect(page.locator('.wai-text .wai-list').nth(1)).toContainText('Eventhouse');
+});
