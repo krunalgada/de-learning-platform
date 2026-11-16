@@ -52,6 +52,19 @@ describe('checkCoverage', () => {
     const r = run('coverage-no-reason.yml');
     expect(r.errors.some((e) => e.includes('DP-700:1.1.3') && e.includes('reason'))).toBe(true);
   });
+  it('read-only delivery with a note is accepted and still counts as planned', () => {
+    const r = run('coverage-read-only.yml');
+    expect(r.errors).toEqual([]);
+    expect(r.summary['DP-700']).toEqual({ covered: 1, planned: 2, excluded: 0 });
+  });
+  it('delivery other than hands-on or read-only names the key', () => {
+    const r = run('coverage-bad-delivery.yml');
+    expect(r.errors.some((e) => e.includes('DP-700:1.1.3') && e.includes('delivery'))).toBe(true);
+  });
+  it('empty note names the key', () => {
+    const r = run('coverage-empty-note.yml');
+    expect(r.errors.some((e) => e.includes('DP-700:1.1.3') && e.includes('note'))).toBe(true);
+  });
   it('planned without module is an error', () => {
     const r = run('coverage-no-module.yml');
     expect(r.errors.some((e) => e.includes('DP-700:1.1.2') && e.includes('module'))).toBe(true);

@@ -52,6 +52,10 @@ export const coverageEntrySchema = z.object({
   lessons: z.array(z.string()).optional(),
   module: z.string().optional(),
   reason: z.string().optional(),
+  /** How the lesson part is delivered; hands-on when absent. read-only = a walkthrough the learner reads or watches. */
+  delivery: z.enum(['hands-on', 'read-only']).optional(),
+  /** Plain-English instruction for the Plan 4 lesson author. */
+  note: z.string().min(1).optional(),
 });
 
 export const coverageSchema = z.object({
