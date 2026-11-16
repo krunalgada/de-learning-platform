@@ -19,11 +19,42 @@ lifecycle:
   sdlc: implement
   dataEngineering: source
   reporting: null
+whereAmI: lakehouse-bronze        # node id on the platform map (site/src/data/platform-map.yaml)
 exams:
   - { exam: DP-800, skill: "1.1.1" }   # IDs from site/src/data/exams/*.yml
 prerequisites: [M04-L03]
 ---
 ```
+
+Required fields (the content check fails without them): `module`, `useCase`,
+`estMinutes`, `costNote`, `lastVerified`, `lifecycle`, `whereAmI`, `exams`.
+
+## 1a. Lesson components
+
+The live demo with every component is at `/about/lesson-components/` (source:
+`site/src/content/docs/about/lesson-components.mdx`). Import them at the top of
+the lesson, e.g. `import Step from '../../../components/Step.astro';` (the
+number of `../` depends on how deep the lesson folder is).
+
+- **`Step`** — `<Step id="create-rg" title="Create the resource group">`.
+  `id` is kebab-case and unique within the lesson (the content check rejects
+  duplicates); `title` is plain text. Gives the Done tick and Focus mode.
+- **`QA`** — `<QA q="What does `{{RG}}` hold?">answer</QA>`. `q` is plain text
+  plus `inline code` (backticks become code; no other Markdown). Put the answer
+  in the slot; it stays collapsed until clicked.
+- **`Flow`** / **`Compare`** — `<Flow id="m00-freshmart-journey" />`. `id` is the
+  YAML file name without the extension. Flows live in
+  `site/src/content/flows/`, comparisons in `site/src/content/compares/`.
+  Import from a lesson with `import Flow from '../../../components/Flow.astro';`
+  (same for `Compare`).
+- **Asides** — `CostNote`, `Cleanup`, `Troubleshoot` (no props), and
+  `ConceptBridge` (`lang` is one of `python | spark | kql | dax | tsql`, plus a
+  `title`).
+- **Stage headings** use exactly this form, in order: `## Stage 1 — Follow along
+  (FreshMart)`, `## Stage 2 — …`, `## Stage 3 — …`, `## Stage 4 — …` (`## Stage N — `
+  followed by the title).
+- **No tokens in titles, headings or frontmatter.** `{{TOKEN}}` is replaced only
+  in page text and code; the content check rejects it anywhere else.
 
 ## 2. Page skeleton (in this order)
 

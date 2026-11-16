@@ -257,7 +257,7 @@ The sidebar groups by phase; a "you are here" strip shows all four.
 - The site generates an **Exam Map** page: a matrix of exam skill × module,
   built from two sources: **covered** (from written lessons' frontmatter) and
   **planned** (from the approved module-level mapping in
-  `site/src/data/exams/planned-mapping.yml`). Each cell shows covered, planned,
+  `site/src/data/exams/coverage.yml`). Each cell shows covered, planned,
   or gap. Real gaps (neither) become new project-based lessons (R6.3).
 - An `exam-mapper` agent (Sonnet) proposes the lesson↔skill links; the owner
   approves them.
