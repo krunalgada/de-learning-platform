@@ -27,4 +27,49 @@ The site was built and checked in the browser first (`npm run build`,
 | `git commit -m "…"` | Saves the staged files as a snapshot with a message, your name/email and a timestamp. | Write *why*, not just *what*. Messages here use `type: summary` (e.g. `feat:`, `fix:`, `docs:`, `chore:`). |
 | `git log --oneline` | Lists commits, newest first, one line each. `6e8cc94` is the first commit's short ID. | The ID is a fingerprint of the exact snapshot — any change makes a new ID. |
 
-_Next entry: creating a branch for the platform work._
+## 2026-11-16 — A branch for the platform work
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git switch -c feat/platform` | Creates a new branch called `feat/platform` and moves onto it. New commits land here; `main` stays as it was. | `-c` means *create*. Without it, `git switch name` just moves to an existing branch. |
+| `git branch` | Lists branches; `*` marks the one you are on. | Check it before committing. |
+
+Why a branch: all of Plan 1's work happens on `feat/platform`. When every check
+passes, it gets **merged** into `main` — the same flow learners use in M02, and
+later on GitHub as a *pull request*.
+
+## 2026-11-16 — Task 3 (storage module)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git branch --show-current` | Prints the name of the branch you are on (here `feat/platform`). | Handy sanity check before committing so work lands on the right branch. |
+| `git diff --stat` | Summarises which files changed and by how many lines, without showing the changes. | Only shows unstaged changes; use `--staged` after `git add`. |
+
+## 2026-11-16 — Task 12 (dashboard and navigation)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git rm -r <folder>` | Deletes a folder from your working copy and tells Git to record the deletion in the next commit (here: the Starlight template's example pages). | The files are still recoverable from earlier commits; plain `rm` would delete them but Git would still need `git add` to notice. |
+
+## 2026-11-16 — Task 13 (verify command)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git reset -q <file>` | Takes a file out of the staging area (un-stages it). Without `--hard` it never touches your edits: the file keeps its changes, it just isn't in the next commit. `-q` means quiet. | `git reset --hard` is the dangerous form: it throws away uncommitted work. Never use it unless you mean to. |
+| `git rev-list --count main..HEAD` | Counts how many commits this branch has that `main` doesn't. | Read `main..HEAD` as "in HEAD but not in main". |
+
+## 2026-11-16 — Final fix wave
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git stash push -q -- <folder>` then `git stash pop` | Puts your uncommitted edits in a folder on a temporary shelf (the folder goes back to its last commit), then brings them back. Used to prove a test fails without the fix. | Always `pop` afterwards; edits left on the shelf are easy to forget. |
+| `git checkout <file>` | Throws away uncommitted edits to one file and restores its last committed version. | The edits are gone for good; copy the file somewhere first if you might want it. |
+| `git add <file> <file>` then `git commit -m "..."` | Picks exactly the files you name for the next snapshot, then saves that snapshot with a message. Used here instead of `git add .` because another person was writing plan files in the same folder at the same time. | Never `git add .` when someone else's unfinished files sit in the repo. |
+
+## 2026-11-16 — Merging Plan 1 into main
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git switch main` | Moves you onto the existing `main` branch. Your files change to how `main` looks. | Commit (or stash) your edits first, or Git refuses to switch. |
+| `git merge --no-ff feat/platform` | Brings every commit from `feat/platform` into `main`. `--no-ff` ("no fast-forward") always makes a separate **merge commit**, so history shows "this whole feature arrived here". | If both branches changed the same lines you get a *conflict* to resolve by hand (M02 teaches this). |
+| `git branch -d feat/platform` | Deletes the branch *name* after merging. The commits stay in `main`'s history. | `-d` refuses if the branch isn't merged yet; `-D` forces it, so avoid `-D`. |

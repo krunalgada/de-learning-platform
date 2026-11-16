@@ -1,0 +1,83 @@
+---
+interface Props {
+  lifecycle: Record<'project' | 'sdlc' | 'dataEngineering' | 'reporting', string | null>;
+}
+import { CYCLES } from '../data/lifecycles';
+const { lifecycle } = Astro.props;
+
+for (const c of CYCLES) {
+  const v = lifecycle[c.key];
+  if (v != null && !(c.phases as readonly string[]).includes(v)) {
+    throw new Error(`lifecycle.${c.key} "${v}" is not one of: ${c.phases.join(', ')}`);
+  }
+}
+---
+
+<div class="lifecycle" role="group" aria-label="Where this lesson sits in four life cycles">
+  {
+    CYCLES.map((c) => {
+      const current = lifecycle[c.key];
+      return (
+        <div class:list={['lc-row', { 'is-off': current == null }]} data-cycle={c.key}>
+          <span class="lc-label">{c.label}</span>
+          <ol class="lc-phases">
+            {c.phases.map((p) => (
+              <li class:list={['lc-phase', { 'is-current': p === current }]} aria-current={p === current ? 'step' : undefined}>
+                {p}
+              </li>
+            ))}
+          </ol>
+          {current == null && <span class="lc-off">not in this lesson</span>}
+        </div>
+      );
+    })
+  }
+</div>
+
+<style is:global>
+  .lifecycle {
+    margin: 0.75rem 0;
+    font-size: var(--sl-text-sm);
+  }
+  .lifecycle .lc-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding: 0.2rem 0;
+  }
+  .lifecycle .lc-row.is-off {
+    opacity: 0.55;
+  }
+  .lifecycle .lc-label {
+    flex: 0 0 9.5rem;
+    font-weight: 600;
+    color: var(--sl-color-gray-2);
+  }
+  .lifecycle .lc-phases {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .lifecycle .lc-phase {
+    margin: 0;
+    padding: 0.05rem 0.55rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 1rem;
+    color: var(--sl-color-gray-2);
+    text-transform: capitalize;
+  }
+  .lifecycle .lc-phase.is-current {
+    font-weight: 700;
+    color: var(--sl-color-text);
+    background: var(--sl-color-accent-low);
+    border: 2px solid var(--sl-color-accent);
+  }
+  .lifecycle .lc-off {
+    font-style: italic;
+    color: var(--sl-color-gray-3);
+  }
+</style>

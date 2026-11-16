@@ -1,0 +1,151 @@
+---
+import { BASE_DEFAULTS, DERIVED_TEMPLATES, TOKEN_LABELS, type BaseToken, type DerivedToken } from '../data/names';
+
+const baseTokens = Object.keys(BASE_DEFAULTS) as BaseToken[];
+const derivedTokens = Object.keys(DERIVED_TEMPLATES) as DerivedToken[];
+---
+
+<form class="names-form" id="names-form" novalidate>
+  {
+    baseTokens.map((t) => (
+      <div class="names-field">
+        <label for={`field-${t}`}>{TOKEN_LABELS[t].label} <code>{t}</code></label>
+        <input id={`field-${t}`} name={t} type="text" autocomplete="off" spellcheck="false" placeholder={BASE_DEFAULTS[t]} />
+        <p class="names-help">{TOKEN_LABELS[t].help} Leave blank to use <code>{BASE_DEFAULTS[t]}</code>.</p>
+        <p class="names-error" data-error-for={t} role="alert" hidden></p>
+      </div>
+    ))
+  }
+
+  <h2>Your resulting names</h2>
+  <table class="names-preview">
+    <thead><tr><th>Name</th><th>Value</th></tr></thead>
+    <tbody>
+      {
+        derivedTokens.map((t) => (
+          <tr>
+            <td>{TOKEN_LABELS[t].label}</td>
+            <td>
+              <code data-preview-for={t}>{DERIVED_TEMPLATES[t]}</code>
+              <span class="names-warning" data-warning-for={t} hidden />
+            </td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+
+  <details>
+    <summary>Advanced: set a derived name yourself</summary>
+    <p>Only needed if a name is already taken in Azure. Leave a field blank to build the name from the values above.</p>
+    {
+      derivedTokens.map((t) => (
+        <div class="names-field">
+          <label for={`field-${t}`}>{TOKEN_LABELS[t].label} <code>{t}</code></label>
+          <input id={`field-${t}`} name={t} type="text" autocomplete="off" spellcheck="false" data-derived />
+          <p class="names-help">{TOKEN_LABELS[t].help} Built by default as <code>{DERIVED_TEMPLATES[t]}</code>.</p>
+          <p class="names-error" data-error-for={t} role="alert" hidden></p>
+        </div>
+      ))
+    }
+  </details>
+
+  <div class="names-actions">
+    <button type="submit" id="names-save" disabled>Save names</button>
+    <button type="button" id="names-reset">Reset to defaults</button>
+    <span id="names-status" role="status" aria-live="polite"></span>
+  </div>
+</form>
+
+<script>
+  import { store } from '../lib/storage';
+  import { NAMES_KEY, resolveNames, sanitizeSettings, validateName, type NameSettings } from '../lib/names';
+  import { BASE_DEFAULTS, DERIVED_TEMPLATES, type BaseToken, type DerivedToken, type Token } from '../data/names';
+
+  const form = document.getElementById('names-form') as HTMLFormElement;
+  const saveBtn = document.getElementById('names-save') as HTMLButtonElement;
+  const resetBtn = document.getElementById('names-reset') as HTMLButtonElement;
+  const status = document.getElementById('names-status') as HTMLElement;
+
+  const baseTokens = Object.keys(BASE_DEFAULTS) as BaseToken[];
+  const derivedTokens = Object.keys(DERIVED_TEMPLATES) as DerivedToken[];
+  const input = (t: Token) => document.getElementById(`field-${t}`) as HTMLInputElement;
+  const q = (attr: string, t: Token) => form.querySelector<HTMLElement>(`[${attr}="${t}"]`)!;
+
+  /** Trimmed, non-blank values only (blank = use the default). */
+  function read(): NameSettings {
+    const settings: NameSettings = { base: {}, overrides: {} };
+    for (const t of baseTokens) {
+      const v = input(t).value.trim();
+      if (v) settings.base[t] = v;
+    }
+    for (const t of derivedTokens) {
+      const v = input(t).value.trim();
+      if (v) settings.overrides[t] = v;
+    }
+    return settings;
+  }
+
+  function setMessage(el: HTMLElement, message: string | null) {
+    el.textContent = message ?? '';
+    el.hidden = message === null;
+  }
+
+  function refresh() {
+    const settings = read();
+    let invalid = false;
+    for (const t of [...baseTokens, ...derivedTokens]) {
+      const value = input(t).value.trim();
+      const error = value ? validateName(t, value) : null;
+      setMessage(q('data-error-for', t), error);
+      input(t).setAttribute('aria-invalid', String(error !== null));
+      if (error) invalid = true;
+    }
+    const names = resolveNames(settings);
+    for (const t of derivedTokens) {
+      q('data-preview-for', t).textContent = names[t];
+      const warning = validateName(t, names[t]);
+      setMessage(q('data-warning-for', t), warning ? `Warning: ${warning}` : null);
+    }
+    saveBtn.disabled = invalid;
+  }
+
+  function load() {
+    const saved = sanitizeSettings(store.get<unknown>(NAMES_KEY, null));
+    for (const t of baseTokens) input(t).value = saved.base[t] ?? '';
+    for (const t of derivedTokens) input(t).value = saved.overrides[t] ?? '';
+    if (derivedTokens.some((t) => input(t).value)) form.querySelector('details')!.open = true;
+    refresh();
+  }
+
+  form.addEventListener('input', () => {
+    status.textContent = '';
+    refresh();
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    refresh();
+    if (saveBtn.disabled) return;
+    store.set(NAMES_KEY, read());
+    status.textContent = 'Saved. Every page now uses your names.';
+  });
+  resetBtn.addEventListener('click', () => {
+    store.remove(NAMES_KEY);
+    load();
+    status.textContent = 'Reset to the example names.';
+  });
+
+  load();
+</script>
+
+<style>
+  .names-field { margin-bottom: 1rem; }
+  .names-field label { display: block; font-weight: 600; }
+  .names-field input { width: 100%; max-width: 24rem; padding: 0.4rem 0.6rem; }
+  .names-help { margin: 0.25rem 0 0; font-size: var(--sl-text-sm); color: var(--sl-color-gray-2); }
+  .names-error { margin: 0.25rem 0 0; font-size: var(--sl-text-sm); color: var(--sl-color-red-high, #c00); font-weight: 600; }
+  .names-warning { margin-inline-start: 0.5rem; font-size: var(--sl-text-sm); color: var(--sl-color-orange-high, #b60); }
+  .names-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 1.5rem; }
+  .names-actions button { padding: 0.5rem 1rem; cursor: pointer; }
+  .names-actions button:disabled { cursor: not-allowed; opacity: 0.5; }
+</style>

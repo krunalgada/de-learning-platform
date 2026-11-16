@@ -1,0 +1,153 @@
+---
+import { getEntry } from 'astro:content';
+
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+const entry = await getEntry('compares', id);
+if (!entry) {
+  throw new Error(`<Compare id="${id}" />: no compare file src/content/compares/${id}.yaml`);
+}
+const compare = entry.data;
+const questions = compare.picker?.questions ?? [];
+const uid = `compare-${id}`;
+---
+
+<section class="compare" data-compare={questions.length ? JSON.stringify(compare) : undefined} aria-labelledby={`${uid}-title`}>
+  <h3 id={`${uid}-title`} class="compare-title">{compare.title}</h3>
+
+  <div class="compare-cards">
+    {
+      compare.options.map((o) => (
+        <article class="compare-card" data-option={o.id}>
+          <h4>{o.name}</h4>
+          <p class="compare-badge" hidden>Fits your answers</p>
+          <p class="compare-summary">{o.summary}</p>
+          <h5>Good for</h5>
+          <ul>{o.goodFor.map((g) => <li>{g}</li>)}</ul>
+          <h5>Watch out</h5>
+          <ul>{o.watchOut.map((w) => <li>{w}</li>)}</ul>
+          <div class="compare-why" hidden>
+            <strong>Why it fits:</strong>
+            <ul>{o.goodFor.map((g) => <li>{g}</li>)}</ul>
+          </div>
+        </article>
+      ))
+    }
+  </div>
+
+  {
+    questions.length > 0 && (
+      <div class="compare-picker">
+        <h4>Which one should I use?</h4>
+        {questions.map((q) => (
+          <fieldset class="compare-question">
+            <legend>{q.text}</legend>
+            {q.answers.map((a, i) => (
+              <label>
+                <input type="radio" name={`${uid}-${q.id}`} value={i} data-question={q.id} />
+                <span>{a.text}</span>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        <p class="compare-live" aria-live="polite" data-compare-live></p>
+      </div>
+    )
+  }
+</section>
+
+<script>
+  import { initCompares } from '../scripts/compare';
+  initCompares();
+</script>
+
+<style is:global>
+  .compare {
+    margin: 1.5rem 0;
+  }
+  .compare .compare-title {
+    margin-top: 0;
+  }
+  .compare .compare-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1rem;
+  }
+  .compare .compare-card {
+    min-width: 0;
+    border: 2px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    background: var(--sl-color-bg-nav);
+    padding: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .compare .compare-card h4 {
+    margin-top: 0;
+  }
+  .compare .compare-card h5 {
+    margin: 0.75rem 0 0.25rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+    text-transform: uppercase;
+  }
+  .compare .compare-card ul {
+    margin: 0;
+    padding-inline-start: 1.2rem;
+  }
+  .compare .compare-card.is-pick {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+  .compare .compare-badge {
+    display: inline-block;
+    margin: 0 0 0.5rem;
+    padding: 0.1rem 0.6rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-size: var(--sl-text-sm);
+    font-weight: 700;
+  }
+  .compare .compare-badge[hidden],
+  .compare .compare-why[hidden] {
+    display: none;
+  }
+  .compare .compare-why {
+    margin: 0.75rem 0 0;
+    font-size: var(--sl-text-sm);
+  }
+  .compare:not([data-js]) .compare-picker {
+    display: none;
+  }
+  .compare .compare-picker {
+    margin-top: 1.5rem;
+  }
+  .compare .compare-question {
+    margin: 0 0 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    min-width: 0;
+  }
+  .compare .compare-question legend {
+    padding: 0 0.4rem;
+    font-weight: 600;
+  }
+  .compare .compare-question label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.25rem 0;
+    cursor: pointer;
+  }
+  .compare .compare-question input {
+    margin-top: 0.35rem;
+    accent-color: var(--sl-color-accent);
+  }
+  .compare .compare-live {
+    font-weight: 600;
+    min-height: 2.5rem;
+  }
+</style>

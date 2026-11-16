@@ -19,11 +19,49 @@ lifecycle:
   sdlc: implement
   dataEngineering: source
   reporting: null
+whereAmI: lakehouse-bronze        # node id on the platform map (site/src/data/platform-map.yaml)
 exams:
   - { exam: DP-800, skill: "1.1.1" }   # IDs from site/src/data/exams/*.yml
 prerequisites: [M04-L03]
 ---
 ```
+
+Required fields (the content check fails without them): `module`, `useCase`,
+`estMinutes`, `costNote`, `lastVerified`, `lifecycle`, `whereAmI`, `exams`.
+
+## 1a. Lesson components
+
+The live demo with every component is at `/about/lesson-components/` (source:
+`site/src/content/docs/about/lesson-components.mdx`). Import them at the top of
+the lesson, e.g. `import Step from '../../../components/Step.astro';` (the
+number of `../` depends on how deep the lesson folder is).
+
+- **`Step`** — `<Step id="create-rg" title="Create the resource group">`.
+  `id` is kebab-case and unique within the lesson (the content check rejects
+  duplicates); `title` is plain text. Gives the Done tick and Focus mode.
+- **`QA`** — `<QA q="What does `{{RG}}` hold?">answer</QA>`. `q` is plain text
+  plus `inline code` (backticks become code; no other Markdown). Put the answer
+  in the slot; it stays collapsed until clicked.
+- **`Flow`** / **`Compare`** — `<Flow id="m00-freshmart-journey" />`. `id` is the
+  YAML file name without the extension. Flows live in
+  `site/src/content/flows/`, comparisons in `site/src/content/compares/`.
+  Import from a lesson with `import Flow from '../../../components/Flow.astro';`
+  (same for `Compare`).
+- **`SwiftShip`** — `<SwiftShip> … </SwiftShip>` wraps all of Stage 3 (put it right
+  after the `## Stage 3 — …` heading). Names inside use the SwiftShip project code
+  (`{{SS_PROJECT}}`, default `ss`) instead of FreshMart's `{{PROJECT}}`. Rule: any
+  `{{TOKEN}}` in Stage 3 outside `<SwiftShip>` fails the content check. Leave a blank
+  line after the opening tag and before the closing tag.
+- **Asides** — `CostNote`, `Cleanup`, `Troubleshoot` (no props), and
+  `ConceptBridge` (`lang` is one of `python | spark | kql | dax | tsql`, plus a
+  `title`).
+- **Checked by the content check:** every lesson has a `TL;DR`, and every `<Step>`
+  body contains "You should now see".
+- **Stage headings** use exactly this form, in order: `## Stage 1 — Follow along
+  (FreshMart)`, `## Stage 2 — …`, `## Stage 3 — …`, `## Stage 4 — …` (`## Stage N — `
+  followed by the title).
+- **No tokens in titles, headings or frontmatter.** `{{TOKEN}}` is replaced only
+  in page text and code; the content check rejects it anywhere else.
 
 ## 2. Page skeleton (in this order)
 
@@ -72,7 +110,8 @@ learner's values from **My Names**.
 | Token | Meaning | Default |
 |---|---|---|
 | `{{LEARNER}}` | learner initials, 2–4 lowercase letters | `ab` |
-| `{{PROJECT}}` | `fm` (FreshMart) or `ss` (SwiftShip) | `fm` |
+| `{{PROJECT}}` | FreshMart project code, 2–6 lowercase letters | `fm` |
+| `{{SS_PROJECT}}` | SwiftShip project code (inside `<SwiftShip>`, `{{PROJECT}}` means this) | `ss` |
 | `{{ENV}}` | `dev`, `test` or `prod` | `dev` |
 | `{{REGION}}` | Azure region | `uksouth` |
 | `{{RG}}` | resource group | `rg-{{PROJECT}}-{{ENV}}` |
@@ -82,6 +121,11 @@ learner's values from **My Names**.
 | `{{WORKSPACE}}` | Fabric workspace | `ws-{{PROJECT}}-{{ENV}}` |
 | `{{LAKEHOUSE}}` | Fabric lakehouse prefix | `lh_{{PROJECT}}` |
 | `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
+
+**How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).
+In prose, always put it in inline code: `` `{{RG}}` ``. Lessons are MDX,
+where a bare `{{RG}}` in prose is read as code and breaks the build. Never
+escape the braces (`\{\{RG\}\}`); the content check rejects that.
 
 Add new tokens to `site/src/data/names.ts` **and** this table in the same change.
 After the first use of a token in a lesson, add: *"Used a different name? Use

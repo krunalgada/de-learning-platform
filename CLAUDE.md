@@ -96,14 +96,19 @@ evaluation/rubrics/           one rubric per lesson (checks + self-check), read 
 learner-template/             starter repo structure a learner copies
 ```
 
-## Commands (once the site exists)
+## Commands
 
 ```
 cd site
-npm install
-npm run dev        # local dev server with live reload
-npm run build      # production build into site/dist
-npm run preview    # serve the built site locally
-npm test           # unit tests
-npm run test:e2e   # browser smoke tests
+npm install              # install dependencies
+npm run dev              # local dev server with live reload
+npm run build            # production build into site/dist (also checks internal links)
+npm run preview          # serve the built site locally
+npm test                 # unit tests
+npm run test:e2e         # browser smoke tests
+npm run check:content    # validate lesson frontmatter and content rules
+npm run check:coverage   # every exam skill and Learn module has a status (covered / planned / excluded)
+npm run verify           # everything above in order; must exit 0 before merging
 ```
+
+If the dev server is already running on 4321, run e2e/verify on another port, e.g. `E2E_PORT=4329 npm run verify`.

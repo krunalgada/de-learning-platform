@@ -1,0 +1,213 @@
+---
+import { getEntry } from 'astro:content';
+
+interface Props {
+  id: string;
+}
+const { id } = Astro.props;
+const entry = await getEntry('flows', id);
+if (!entry) {
+  throw new Error(`<Flow id="${id}" />: no flow file src/content/flows/${id}.yaml`);
+}
+const flow = entry.data;
+
+const W = 130;
+const H = 44;
+const PAD = 14;
+const xs = flow.nodes.map((n) => n.x);
+const ys = flow.nodes.map((n) => n.y);
+const minX = Math.min(...xs) - W / 2 - PAD;
+const minY = Math.min(...ys) - H / 2 - PAD;
+const width = Math.max(...xs) + W / 2 + PAD - minX;
+const height = Math.max(...ys) + H / 2 + PAD - minY;
+const byId = new Map(flow.nodes.map((n) => [n.id, n]));
+
+// Shorten each edge so it starts and ends at the node boxes, not their centres.
+const edges = flow.edges.map((e) => {
+  const a = byId.get(e.from)!;
+  const b = byId.get(e.to)!;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.min(dx === 0 ? Infinity : W / 2 / Math.abs(dx), dy === 0 ? Infinity : H / 2 / Math.abs(dy));
+  const gap = 4 / Math.hypot(dx, dy);
+  return {
+    x1: a.x + dx * (t + gap),
+    y1: a.y + dy * (t + gap),
+    x2: b.x - dx * (t + gap),
+    y2: b.y - dy * (t + gap),
+    label: e.label,
+    from: e.from,
+    to: e.to,
+  };
+});
+
+const first = flow.steps[0];
+const start = byId.get(first.token?.from ?? first.highlight[0] ?? flow.nodes[0].id)!;
+const uid = `flow-${id}`;
+---
+
+<div class="flow" data-flow data-steps={flow.steps.length}>
+  <svg
+    class="flow-svg"
+    viewBox={`${minX} ${minY} ${width} ${height}`}
+    role="img"
+    aria-labelledby={`${uid}-title`}
+  >
+    <title id={`${uid}-title`}>{flow.title}</title>
+    <defs>
+      <marker id={`${uid}-arrow`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path class="flow-arrow" d="M0 0 L10 5 L0 10 z"></path>
+      </marker>
+    </defs>
+    {
+      edges.map((e) => (
+        <>
+          <line class="flow-edge" data-from={e.from} data-to={e.to} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} marker-end={`url(#${uid}-arrow)`} />
+          {e.label && (
+            <text class="flow-edge-label" x={(e.x1 + e.x2) / 2} y={(e.y1 + e.y2) / 2 - 6} text-anchor="middle">
+              {e.label}
+            </text>
+          )}
+        </>
+      ))
+    }
+    {
+      flow.nodes.map((n) => (
+        <g class="flow-node" data-node={n.id}>
+          <rect x={n.x - W / 2} y={n.y - H / 2} width={W} height={H} rx="8"></rect>
+          <text x={n.x} y={n.y} text-anchor="middle" dominant-baseline="central">
+            {n.label}
+          </text>
+        </g>
+      ))
+    }
+    <g class="flow-token" data-x={start.x} data-y={start.y - H / 2} style={`transform: translate(${start.x}px, ${start.y - H / 2}px)`}>
+      <circle r="9"></circle>
+    </g>
+  </svg>
+
+  <p class="flow-controls">
+    <button type="button" data-flow-back>Back</button>
+    <button type="button" data-flow-next>Next</button>
+    <button type="button" data-flow-replay>Replay</button>
+    <span class="flow-count" data-flow-count></span>
+  </p>
+
+  <p class="flow-live" aria-live="polite" data-flow-live></p>
+
+  <ol class="flow-narration">
+    {
+      flow.steps.map((s) => (
+        <li
+          data-highlight={s.highlight.join(' ')}
+          data-token-from={s.token?.from}
+          data-token-to={s.token?.to}
+        >
+          {s.narration}
+        </li>
+      ))
+    }
+  </ol>
+</div>
+
+<script>
+  import { initFlows } from '../scripts/flow';
+  initFlows();
+</script>
+
+<style is:global>
+  .flow {
+    margin: 1.5rem 0;
+  }
+  .flow .flow-svg {
+    width: 100%;
+    max-width: 40rem;
+    height: auto;
+    display: block;
+  }
+  .flow .flow-edge {
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 2;
+  }
+  .flow .flow-arrow {
+    fill: var(--sl-color-gray-3);
+  }
+  .flow .flow-edge-label {
+    fill: var(--sl-color-gray-2);
+    font-size: 11px;
+  }
+  .flow .flow-node rect {
+    fill: var(--sl-color-bg-nav);
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 2;
+  }
+  .flow .flow-node text {
+    fill: var(--sl-color-text);
+    font-size: 15px;
+  }
+  .flow .flow-node.is-active rect {
+    fill: var(--sl-color-accent-low);
+    stroke: var(--sl-color-accent);
+    stroke-width: 4;
+  }
+  .flow .flow-node.is-active text {
+    font-weight: 700;
+  }
+  .flow .flow-token circle {
+    fill: var(--sl-color-accent);
+    stroke: var(--sl-color-text);
+    stroke-width: 2;
+  }
+  .flow .flow-token {
+    transition: transform 0.6s ease-in-out;
+  }
+  .flow .flow-token.no-anim {
+    transition: none;
+  }
+  .flow:not([data-js]) .flow-token,
+  .flow:not([data-js]) .flow-controls,
+  .flow:not([data-js]) .flow-live {
+    display: none;
+  }
+  .flow .flow-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .flow .flow-controls button {
+    cursor: pointer;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    background: var(--sl-color-bg-nav);
+    color: var(--sl-color-text);
+    padding: 0.3rem 0.9rem;
+    font: inherit;
+    font-size: var(--sl-text-sm);
+  }
+  .flow .flow-controls button:not(:disabled) {
+    border-color: var(--sl-color-accent);
+  }
+  .flow .flow-controls button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .flow .flow-count {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-2);
+    margin-inline-start: 0.5rem;
+  }
+  .flow .flow-live {
+    font-weight: 600;
+    min-height: 3.5rem;
+  }
+  .flow[data-js] .flow-narration {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flow .flow-token {
+      transition-duration: 0s;
+    }
+  }
+</style>
