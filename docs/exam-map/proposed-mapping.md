@@ -15,21 +15,21 @@ How to read this: each exam skill is something Microsoft may test. For each one 
 | M04 | Azure foundations | 2 | 0 | 0 | 2 | 0 |
 | M05 | Azure SQL source database | 0 | 0 | 8 | 8 | 1 |
 | M06 | ADLS Gen2 landing zone | 0 | 0 | 0 | 0 | 0 |
-| M07 | Fabric lakehouse and pipelines | 7 | 11 | 0 | 18 | 6 |
-| M08 | Notebooks and Dataflow Gen2 | 10 | 4 | 0 | 14 | 3 |
+| M07 | Fabric lakehouse and pipelines | 7 | 12 | 0 | 19 | 6 |
+| M08 | Notebooks and Dataflow Gen2 | 11 | 4 | 0 | 15 | 3 |
 | M09 | Warehouse and T-SQL serving | 4 | 1 | 0 | 5 | 5 |
 | M10 | Semantic model, DAX, Power BI | 14 | 0 | 0 | 14 | 5 |
-| M11 | Real-time: Eventstream and KQL | 0 | 3 | 1 | 4 | 4 |
+| M11 | Real-time: Eventstream and KQL | 0 | 4 | 1 | 5 | 4 |
 | M12 | Gen AI in Azure SQL | 0 | 0 | 27 | 27 | 4 |
 | M13 | Security and governance | 6 | 6 | 7 | 19 | 6 |
 | M14 | CI/CD and deployment | 3 | 3 | 5 | 11 | 3 |
 | M15 | Monitoring and optimisation | 5 | 14 | 5 | 24 | 3 |
 | M16 | AI-assisted development | 0 | 0 | 5 | 5 | 2 |
 | M20 | Python track | 0 | 0 | 0 | 0 | 0 |
-| M21 | Spark track | 0 | 3 | 0 | 3 | 2 |
+| M21 | Spark track | 0 | 1 | 0 | 1 | 2 |
 | M22 | KQL track | 0 | 2 | 0 | 2 | 1 |
 | M23 | DAX track | 3 | 0 | 0 | 3 | 1 |
-| M24 | T-SQL track | 2 | 2 | 13 | 17 | 2 |
+| M24 | T-SQL track | 1 | 2 | 13 | 16 | 2 |
 | | **Total** | **57** | **49** | **73** | **179** | **48** |
 
 Notes:
@@ -43,7 +43,7 @@ Notes:
 | Exam | High | Medium | Low |
 |---|---:|---:|---:|
 | DP-600 | 30 | 24 | 3 |
-| DP-700 | 26 | 20 | 3 |
+| DP-700 | 26 | 21 | 2 |
 | DP-800 | 52 | 12 | 9 |
 
 Low-confidence skills are exactly the Gaps.
@@ -87,7 +87,7 @@ Low-confidence skills are exactly the Gaps.
 | 2.3.6 | Merge or join datasets | M08 | high | A transform step |
 | 2.3.7 | Fix duplicates, missing and null values | M08 | high | A cleansing step |
 | 2.3.8 | Convert data types in SQL or PySpark | M08 | medium | Done inside transforms |
-| 2.3.9 | Filter data | M24 | medium | Basic SQL, deepened in the T-SQL track |
+| 2.3.9 | Filter data | M08 | medium | A basic transform step in notebooks and dataflows |
 | 2.4.1 | Find slow points | M15 | high | Finding slow spots is monitoring |
 | 2.4.2 | Improve performance | M15 | high | The optimisation lesson |
 | 2.4.3 | Delta file size problems | M15 | high | An optimisation topic |
@@ -116,7 +116,7 @@ Low-confidence skills are exactly the Gaps.
 
 | Skill | What it is | Module | Confidence | Why |
 |---|---|---|---|---|
-| 1.1.1 | Spark options for a workspace | M21 | medium | Sits with Spark |
+| 1.1.1 | Spark options for a workspace | M07 | medium | Set when the workspace is created |
 | 1.1.2 | Workspace domain settings | M07 | low | Needs tenant admin; no natural FreshMart step |
 | 1.1.3 | How a workspace uses OneLake storage | M07 | medium | Set with the workspace |
 | 1.1.4 | Data workflow settings in a workspace | M07 | low | Niche (Airflow) with no natural FreshMart step |
@@ -138,7 +138,7 @@ Low-confidence skills are exactly the Gaps.
 | 2.2.1 | Select the right storage item | M07 | medium | A design step |
 | 2.2.2 | Choose the transformation tool | M08 | medium | Compared in the transform lesson |
 | 2.2.3 | Shortcuts | M07 | high | Taught with the lakehouse |
-| 2.2.4 | Mirroring an external database | M07 | low | Needs a mirror-capable source; see Gaps |
+| 2.2.4 | Mirroring an external database | M07 | medium | The FreshMart Azure SQL source can be mirrored; needs an extra step after M05 |
 | 2.2.5 | Copy activity | M07 | high | Pipeline lesson |
 | 2.2.6 | Transform with PySpark, SQL, KQL | M08 | medium | PySpark and SQL in M08; KQL in M22 |
 | 2.2.7 | Flatten tables into wide ones | M08 | medium | A transform step |
@@ -146,7 +146,7 @@ Low-confidence skills are exactly the Gaps.
 | 2.2.9 | Duplicates, missing, late data | M08 | medium | Transform concerns |
 | 2.3.1 | Pick a streaming engine | M11 | high | In M11 |
 | 2.3.2 | Eventstreams | M11 | high | In M11 |
-| 2.3.3 | Spark structured streaming | M21 | medium | A Spark topic |
+| 2.3.3 | Spark structured streaming | M11 | medium | M11 is the streaming module |
 | 2.3.4 | Streaming with KQL | M22 | high | KQL track |
 | 2.3.5 | Time windows | M22 | high | Done in KQL |
 | 3.1.1 | Monitor data loads | M15 | high | Monitoring |
@@ -325,7 +325,7 @@ Skills about the same topic that more than one exam tests. The lesson for that t
 | Delta table tuning | DP-600:2.4.3; DP-700:3.3.1 | M15 |
 | Performance tuning | DP-600:2.4.1, 2.4.2; DP-700:3.3.3, 3.3.5, 3.3.6; DP-800:2.2.3 | M15, M21 |
 | Views, functions, procedures | DP-600:2.1.4; DP-800:1.2.1, 1.2.4 | M09, M24 |
-| Workspace settings and admin | DP-600:1.2.4, 1.2.5; DP-700:1.1.1, 1.1.3 | M04, M07, M21 |
+| Workspace settings and admin | DP-600:1.2.4, 1.2.5; DP-700:1.1.1, 1.1.3 | M04, M07 |
 | Monitoring and alerts | DP-700:3.1.4; DP-800:2.4.6 | M15 |
 
 Where an overlap spans modules, the lesson that teaches it first is the home. Later lessons link back.
@@ -352,16 +352,17 @@ Skills with low confidence: no module covers them well yet. Each has a story ide
 | Skill | Topic | Story idea | Suggested module |
 |---|---|---|---|
 | DP-600:1.1.2 | Fabric admin portal | In M13, a short "what the admin can switch on" step: FreshMart IT enables a feature for the FreshMart workspace. | M13 |
-| DP-600:1.1.3 | Data gateways | FreshMart store tills keep data in a small database in the shop back office. Add a "what if the source is not in Azure" decision table; no real gateway install. | M05 or M07 |
-| DP-600:3.2.3 | Tabular Editor 2 | In M10 optimisation: the FreshMart sales model is slow; use Tabular Editor to find unused columns. | M10 |
+| DP-600:1.1.3 | Data gateways | FreshMart store tills keep data in a small database in the shop back office. Add a "what if the source is not in Azure" decision table in M04; no real gateway install. | M04 |
+| DP-600:3.2.3 | Tabular Editor 2 | In M15 optimisation: the FreshMart sales model is slow; use Tabular Editor to find unused columns. | M10 |
 | DP-700:1.1.2 | Workspace domains | In M07: group FreshMart workspaces under a "Retail" domain; SwiftShip under "Logistics" in the your-turn step. | M07 or M13 |
 | DP-700:1.1.4 | Workflow (Airflow) settings | In M07: a short note on an Airflow-style job running the FreshMart nightly load, as an alternative to a pipeline. | M07 |
-| DP-700:2.2.4 | Mirroring | In M07 after M05: mirror the FreshMart Azure SQL source into Fabric instead of copying it with a pipeline. Compare both. | M07 |
 | DP-800:1.1.2 | Memory-optimized, ledger, graph tables | In M05: a ledger table for FreshMart refund records (tamper-evident). Short callouts for the others. | M05 |
 | DP-800:1.3.6 | Graph MATCH | SwiftShip: parcels move between depots; model depots and routes as a graph and ask which depots can reach city X. | M24 |
 | DP-800:2.1.8 | Secure API endpoints | After the Data API builder step: lock the FreshMart store-lookup API behind Entra sign-in. | M12 or M13 |
 | DP-800:2.4.1 to 2.4.5 | Data API builder (five skills) | FreshMart store app needs a product API. One new lesson at the end of M12: expose product tables over REST and GraphQL, add paging and caching, publish a "low stock" view; SwiftShip learner does the parcel-status view. Deploy last, with cleanup first. | M12 |
 | DP-800:2.4.7 | Change streams, CDC, triggers | FreshMart: every till sale in the source database becomes an event; use CDC or change streams to feed the M11 eventstream. | M11 or M05 |
+
+Note: DP-700 2.2.4 (mirroring) is no longer a gap. In M07 after M05, mirror the FreshMart Azure SQL source into Fabric and compare it with a pipeline copy.
 
 The biggest uncovered block is Data API builder (five DP-800 skills). Suggest one extra lesson in M12 rather than a new module.
 
