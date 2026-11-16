@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, cpSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, cpSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -84,5 +84,104 @@ describe('folder without Git', () => {
     expect(r.out).toContain('This folder is not a Git repo yet - see M02 Stage 1');
     expect(r.out).toContain('[PASS] README.md exists');
     expect(r.out).not.toContain('Traceback');
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------- extra git scenarios
+function g(repo: string, args: string[], allowFail = false) {
+  const r = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+  if (!allowFail && r.status !== 0) throw new Error('git ' + args.join(' ') + ': ' + r.stderr + r.stdout);
+  return r;
+}
+function mkRepo(name: string): string {
+  const d = join(out, name);
+  mkdirSync(d, { recursive: true });
+  g(d, ['-c', 'init.defaultBranch=main', 'init']);
+  g(d, ['config', 'user.name', 'T']);
+  g(d, ['config', 'user.email', 't@example.com']);
+  g(d, ['config', 'commit.gpgsign', 'false']);
+  g(d, ['config', 'core.autocrlf', 'false']);
+  writeFileSync(join(d, 'learner.config.yml'), 'PROJECT: fm\n');
+  return d;
+}
+function save(d: string, msg: string, files: Record<string, string>) {
+  for (const [p, t] of Object.entries(files)) writeFileSync(join(d, p), t);
+  g(d, ['add', '-A']);
+  g(d, ['commit', '-m', msg]);
+}
+const lineOf = (text: string, id: string) =>
+  text.split('\n').find((l) => l.includes(label('M02-L01', id))) ?? '';
+
+/** main and a feature branch both change README.md; merge; resolve how asked. */
+function conflictRepo(name: string, how: 'ours' | 'theirs' | 'blend' | 'clean', branch = 'feature/add-depots') {
+  const d = mkRepo(name);
+  save(d, 'base', { 'README.md': 'status: start\nother: x\n' });
+  g(d, ['checkout', '-b', branch]);
+  save(d, 'feature work', how === 'clean' ? { 'depots.md': 'd\n' } : { 'README.md': 'status: depots\nother: x\n' });
+  g(d, ['checkout', 'main']);
+  save(d, 'main work', { 'README.md': 'status: routes\nother: x\n' });
+  const m = g(d, ['merge', '--no-ff', branch, '-m', "Merge branch '" + branch + "'"], true);
+  if (how === 'clean') return d;
+  expect(m.status).not.toBe(0);
+  if (how === 'ours') g(d, ['checkout', '--ours', 'README.md']);
+  else if (how === 'theirs') g(d, ['checkout', '--theirs', 'README.md']);
+  else writeFileSync(join(d, 'README.md'), 'status: both\nother: x\n');
+  g(d, ['add', 'README.md']);
+  g(d, ['commit', '-m', "Merge branch '" + branch + "'"]);
+  return d;
+}
+
+describe('git_conflict_resolved', () => {
+  it.each(['ours', 'theirs', 'blend'] as const)('conflict resolved with %s PASSES', (how) => {
+    const r = py(['M02'], conflictRepo('c-' + how, how));
+    expect(lineOf(r.out, 'conflict-resolved'), r.out).toContain('[PASS]');
+  }, 60_000);
+  it('a clean merge with no conflict FAILS', () => {
+    const r = py(['M02'], conflictRepo('c-clean', 'clean'));
+    expect(lineOf(r.out, 'conflict-resolved'), r.out).toContain('[FAIL]');
+  }, 60_000);
+});
+
+describe('git_branch_merged and merge count wording', () => {
+  it('matches a GitHub pull-request merge subject', () => {
+    const d = mkRepo('gh');
+    save(d, 'base', { 'README.md': 'a\n' });
+    g(d, ['checkout', '-b', 'zzz']);
+    save(d, 'w', { 'x.md': 'x\n' });
+    g(d, ['checkout', 'main']);
+    g(d, ['merge', '--no-ff', 'zzz', '-m', 'Merge pull request #1 from someone/feature/add-depots']);
+    g(d, ['branch', '-D', 'zzz']);
+    const r = py(['M02'], d);
+    expect(lineOf(r.out, 'feature-branch-merged'), r.out).toContain('[PASS]');
+  }, 60_000);
+  it('fast-forward merge: reasons suggest git merge --no-ff', () => {
+    const d = mkRepo('ff');
+    save(d, 'base', { 'README.md': 'a\n' });
+    g(d, ['checkout', '-b', 'feature/x']);
+    save(d, 'w', { 'x.md': 'x\n' });
+    g(d, ['checkout', 'main']);
+    g(d, ['merge', '--ff-only', 'feature/x']);
+    const r = py(['M02'], d);
+    for (const id of ['feature-branch-merged', 'has-merge']) {
+      expect(lineOf(r.out, id), r.out).toContain('[FAIL]');
+      expect(lineOf(r.out, id), r.out).toContain('git merge --no-ff');
+    }
+  }, 60_000);
+});
+
+describe('git missing from PATH', () => {
+  it('Git checks FAIL with the M02 hint, file checks still run', () => {
+    const py0 = spawnSync('python', ['-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+    const empty = join(out, 'emptybin');
+    mkdirSync(empty, { recursive: true });
+    const d = join(out, 'nogit');
+    cpSync(good, d, { recursive: true });
+    const env = { ...process.env, PATH: empty, Path: empty };
+    const r = spawnSync(py0, [join(TEMPLATE, 'check.py'), 'M02'], { cwd: d, encoding: 'utf8', env });
+    const text = (r.stdout ?? '') + (r.stderr ?? '');
+    expect(r.status).toBe(1);
+    expect(text).toContain('This folder is not a Git repo yet - see M02 Stage 1');
+    expect(text).toContain('[PASS] README.md exists');
+    expect(text).not.toContain('Traceback');
   }, 60_000);
 });

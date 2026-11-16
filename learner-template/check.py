@@ -314,17 +314,23 @@ class NotARepo(Exception):
     pass
 
 
-def git(repo, *args):
-    """Run git (no shell, no prompts, no pager). Returns stdout. Raises NotARepo if git or the repo is missing."""
+def git_run(repo, *args):
+    """Run git (no shell, no prompts, no pager). Returns (exit code, stdout). Raises NotARepo if git cannot run."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C")
     try:
         r = subprocess.run(["git", "--no-pager"] + list(args), cwd=str(repo), env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=20)
     except (FileNotFoundError, NotADirectoryError, subprocess.TimeoutExpired):
         raise NotARepo()
-    if r.returncode != 0:
+    return r.returncode, r.stdout
+
+
+def git(repo, *args):
+    """Like git_run but any git failure raises NotARepo. Returns stdout."""
+    code, out = git_run(repo, *args)
+    if code != 0:
         raise NotARepo()
-    return r.stdout
+    return out
 
 
 def _require_repo(repo):
@@ -347,6 +353,9 @@ def _git_check(fn):
         except NotARepo:
             return False, NOT_A_REPO
     return wrapper
+
+
+FF_HINT = " If you merged without a merge commit (a fast-forward), redo the merge with git merge --no-ff"
 
 
 def _commit_count(repo):
@@ -376,14 +385,14 @@ def check_git_min_merges(check, repo, names):
     n = len(_merge_shas(repo))
     if n >= check["count"]:
         return True, "%d merge commit(s)" % n
-    return False, "found %d merge commit(s), need at least %d" % (n, check["count"])
+    return False, "found %d merge commit(s), need at least %d.%s" % (n, check["count"], FF_HINT if n == 0 else "")
 
 
 @_git_check
 def check_git_branch_merged(check, repo, names):
     pattern = fill(check["pattern"], names)
     if not _merge_shas(repo):
-        return False, "no merge commit found, so no branch matching %s was merged" % pattern
+        return False, "no merge commit found, so no branch matching %s was merged.%s" % (pattern, FF_HINT)
     words = set()
     for sha in _merge_shas(repo):
         subject = git(repo, "log", "-1", "--format=%s", sha)
@@ -392,20 +401,53 @@ def check_git_branch_merged(check, repo, names):
         words.update(b.strip().lstrip("*+ ").strip() for b in git(repo, "branch", "--merged", "HEAD", "--format=%(refname:short)").splitlines())
     except NotARepo:
         pass
-    hits = sorted(w for w in words if w and fnmatch.fnmatchcase(w, pattern))
+    hits = set()
+    for w in words:
+        parts = w.split("/")
+        for i in range(len(parts)):  # every "/"-suffix: user/feature/x also tries feature/x and x
+            cand = "/".join(parts[i:])
+            if cand and fnmatch.fnmatchcase(cand, pattern):
+                hits.add("/".join(parts[i:]))
+    hits = sorted(hits)
     if hits:
         return True, "merged " + hits[0]
     return False, "no merge commit mentions a branch like %s" % pattern
 
 
+def _redo_conflicts(repo, p1, p2):
+    """True/False: would merging p1 and p2 again conflict? None if this Git cannot tell (older than 2.38)."""
+    code, _ = git_run(repo, "merge-tree", "--write-tree", "--no-messages", p1, p2)
+    if code == 1:
+        return True
+    if code == 0:
+        return False
+    return None
+
+
+def _changed_on_both_sides(repo, p1, p2):
+    try:
+        base = git(repo, "merge-base", p1, p2).split()[0]
+        a = set(git(repo, "diff", "--name-only", base, p1).splitlines())
+        b = set(git(repo, "diff", "--name-only", base, p2).splitlines())
+    except (NotARepo, IndexError):
+        return False
+    return bool(a & b)
+
+
 @_git_check
 def check_git_conflict_resolved(check, repo, names):
     for sha in _merge_shas(repo):
-        # A combined diff is only non-empty when the merge result differs from BOTH parents,
-        # which is what a hand-resolved conflict looks like.
-        if "@@@" in git(repo, "diff-tree", "--cc", sha):
-            return True, "merge %s was resolved by hand" % sha[:7]
-    return False, "no merge commit shows a hand-resolved conflict"
+        parents = git(repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+        if len(parents) < 2:
+            continue
+        # Resolving by taking one side (--ours / --theirs / "Accept Current") leaves no combined diff,
+        # so also ask whether re-doing the merge would conflict.
+        redo = _redo_conflicts(repo, parents[0], parents[1])
+        if redo is None:
+            redo = _changed_on_both_sides(repo, parents[0], parents[1])
+        if redo or "@@@" in git(repo, "diff-tree", "--cc", sha):
+            return True, "merge %s had a conflict that was resolved" % sha[:7]
+    return False, "no merge commit shows a resolved conflict"
 
 
 CHECKS = {

@@ -24,6 +24,6 @@ It creates `good/` (every check passes) and `broken/` (planted mistakes below). 
 
 - **Commits:** a commit is one saved snapshot of your work. `check.py` counts them with `git rev-list --count HEAD`.
 - **Merge commit:** a commit with two parents. It is what Git makes when it joins a branch back into `main`. Use `git merge --no-ff` so Git always makes one.
-- **Branch merged:** a merge commit whose message names a branch like `feature/*`, for example "Merge branch 'feature/add-depots'".
-- **Conflict resolved:** a conflict happens when two branches change the same line. Git stops and asks you to choose. `check.py` looks for a merge commit whose result differs from both parents, which is what a hand-fixed conflict leaves behind.
+- **Branch merged:** a merge commit whose message names a branch like `feature/*`, for example "Merge branch 'feature/add-depots'" or a GitHub "Merge pull request #1 from you/feature/add-depots". A fast-forward merge makes no merge commit, so use `git merge --no-ff`.
+- **Conflict resolved:** a conflict happens when two branches change the same line. Git stops and asks you to choose. `check.py` counts a merge commit as a resolved conflict if redoing that merge would conflict again (works whether you kept one side or blended both), or if the merge result differs from both parents.
 - **No Git folder:** if the folder is not a Git repo, the Git checks fail with a hint to go back to M02 Stage 1, and the file checks still run.
