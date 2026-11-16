@@ -78,3 +78,16 @@ later on GitHub as a *pull request*.
 
 - We made a branch `feat/exam-data` from `main` with `git switch -c feat/exam-data` (the same command as in "A branch for the platform work").
 - Research agents wrote the exam files, and the controller committed each file separately, so every commit holds one change. If one file turns out wrong, only that commit needs fixing or undoing.
+
+## 2026-11-17 — Plan 3 (evaluation)
+
+- We made a branch `feat/evaluation` from `main` with `git switch -c feat/evaluation` (`-c` means "create it, then move onto it"). Nothing was pushed.
+- The checker `check.py` has to read Git history, so these commands were added to it and to the sample repos. Plain-English meaning:
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git rev-list --merges HEAD` | Lists every merge commit (a commit that joined two branches) in the history, newest first. `check.py` counts them. | It prints commit ids, not messages; use `git log` to read them. |
+| `git rev-list --count HEAD` | Counts how many commits lead to where you are now. | It counts the current branch only. |
+| `git merge-tree --write-tree <a> <b>` | Re-does a merge of two commits **in memory**, so Git can tell if it would conflict, without touching your files or branches. `check.py` uses it to see that a merge once had a conflict. | Needs Git 2.38 or newer; `check.py` falls back to another test on older Git. |
+| `git merge --no-ff <branch>` | Always makes a merge commit, even when Git could just slide `main` forward ("fast-forward"). History then shows "this branch arrived here". | If you forget `--no-ff` and Git fast-forwards, there is no merge commit and the checks fail. |
+| `git config --global --add safe.directory <folder>` | Tells Git you trust a folder owned by another user. `check.py` prints this when Git refuses with "dubious ownership". | Only trust folders you recognise. |
