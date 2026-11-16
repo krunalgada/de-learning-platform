@@ -1,0 +1,109 @@
+# CLAUDE.md — Data Engineering Learning Platform
+
+This file is the **system context** for every Claude Code session in this repo.
+Read it fully before doing anything. Deeper context lives in `docs/`.
+
+## What this project is
+
+A local-first learning website that takes a **fresher who only knows basic SQL**
+all the way to delivering a real-world Azure + Microsoft Fabric data engineering
+project, ending at Power BI reporting, with CI/CD and AI-assisted development.
+Every module is mapped to Microsoft exams **DP-600, DP-700 and DP-800**.
+
+- Owner/maintainer context: `docs/context/user-context.md`
+- Learner persona (who we write for): `docs/context/learner-persona.md`
+- Requirements (source of truth): `docs/requirements/user-requirements.md`
+- Design: `docs/superpowers/specs/2026-11-16-learning-platform-design.md`
+- How to write a lesson: `docs/context/content-authoring-guide.md`
+- Which agent/model does what: `docs/context/model-routing.md`
+
+## The non-negotiable learning rules
+
+Every lesson, quiz, example and explanation must obey these. Reviewers reject
+content that breaks any of them.
+
+1. **Assume only basic SQL.** Explain every other term the first time it appears.
+   Nothing is "obvious". Setup starts from a bare Windows laptop.
+2. **ADHD-friendly.** One action per step, short paragraphs, a TL;DR and time
+   estimate at the top, visible progress, no walls of text. See the authoring guide.
+3. **Project-based only.** Every example uses one of the two simulated companies.
+   No `foo`/`bar`, no `employees` table from nowhere, no unrelated demos.
+   - **Teach-along use case:** FreshMart (grocery retail chain).
+   - **Your-turn use case:** SwiftShip (parcel delivery company). Same shape as
+     FreshMart, so the learner repeats the same steps on their own.
+4. **Fixed lesson sequence:** Follow along (exact copy: setup → code → run →
+   check) → Check yourself (Q&A) → Your turn on SwiftShip (cleanup steps FIRST,
+   explained as if the learner has never cleaned up anything) → Deep dive
+   (explain every step in detail, only after the whole thing worked).
+5. **Concept bridges in context.** When Python / Spark / KQL / DAX is needed,
+   teach the minimum right there, using the current use case's data. Longer
+   practice goes in the separate language tracks, still on FreshMart/SwiftShip.
+6. **Exam-mapped.** Every lesson's frontmatter lists the exam skills it covers.
+7. **Name-flexible.** Never hard-code a resource name. Use name tokens
+   (`{{PROJECT}}`, `{{ENV}}`, …) defined in `docs/context/content-authoring-guide.md`,
+   so a learner who picked different names can still follow every step.
+8. **Never teach deploying straight to production.** Dev → Test → Prod with
+   approvals, always.
+
+## Tech stack (decided in the design doc)
+
+- Site: **Astro + Starlight** (Markdown/MDX content, static build, runs locally).
+- Interactive bits: small Astro/vanilla TS components (progress checklist, name
+  substitution, Q&A, exam tags). State in `localStorage` for v0 (single user).
+- Diagrams: Mermaid in Markdown.
+- Tests: Vitest (logic), Playwright (smoke tests in a real browser), Starlight
+  link validation, content schema validation via Astro content collections.
+- Node 24, npm. Windows 11 is the reference OS for setup instructions.
+
+## Working with the owner
+
+- The owner is **learning Git and GitHub while building this**. Whenever you run
+  a Git command, say in one or two plain sentences what it does and why, before
+  running it. Keep a running log in `docs/git-journal.md`.
+- The project starts **local only**. Do not create a GitHub repo, push, or
+  publish anything until the owner says so.
+- Verify before claiming done: run the build and tests and show the result.
+
+## Model routing (short version)
+
+Use the cheapest model that does the job well. Full table in
+`docs/context/model-routing.md`.
+
+| Work | Model |
+|---|---|
+| Design decisions, plans, hard debugging, final review | Opus 5.5 (main session) |
+| Writing lessons, mapping exams, implementing site code, evaluating learner work | Sonnet 5.5 subagents |
+| Fetching/extracting docs pages, running builds/tests, searching files, mechanical lint | Haiku 5.5 subagents |
+
+Custom agents for this repo live in `.claude/agents/`.
+
+## Repo layout (target)
+
+```
+CLAUDE.md                     this file
+docs/context/                 user, learner, authoring, model routing context
+docs/requirements/            user requirements
+docs/superpowers/specs/       design docs
+docs/superpowers/plans/       implementation plans
+docs/git-journal.md           plain-English log of every Git step we took
+.claude/agents/               project subagents (with model per agent)
+site/                         the Astro Starlight website
+  src/content/docs/           lessons (Markdown/MDX)
+  src/data/exams/             exam skill lists extracted from Microsoft Learn
+  src/data/names.ts           default name tokens
+  src/components/             interactive lesson components
+evaluation/rubrics/           one rubric per lesson (checks + self-check), read by check.py
+learner-template/             starter repo structure a learner copies
+```
+
+## Commands (once the site exists)
+
+```
+cd site
+npm install
+npm run dev        # local dev server with live reload
+npm run build      # production build into site/dist
+npm run preview    # serve the built site locally
+npm test           # unit tests
+npm run test:e2e   # browser smoke tests
+```

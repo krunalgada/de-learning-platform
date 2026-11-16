@@ -1,0 +1,120 @@
+# Content Authoring Guide
+
+Rules for anyone (human or agent) writing lessons. The `lesson-reviewer` agent
+checks every lesson against this file.
+
+## 1. Lesson frontmatter
+
+```yaml
+---
+title: Create the FreshMart source database
+lessonId: M05-L02                # module-lesson, stable forever
+module: M05
+useCase: freshmart               # freshmart | swiftship | both
+estMinutes: 20
+costNote: "Azure SQL free offer — no charge while you stay within the free monthly limit"
+lastVerified: 2026-11-16          # date steps were last checked against the real product
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.1" }   # IDs from site/src/data/exams/*.yml
+prerequisites: [M04-L03]
+---
+```
+
+## 2. Page skeleton (in this order)
+
+1. **TL;DR** — 2–3 bullets: what you'll build, how long, what it costs.
+2. **Why this matters** — one sentence in the FreshMart story.
+3. **Stage 1 — Follow along (FreshMart)**
+4. **Stage 2 — Check yourself** (5–8 questions, answers collapsed)
+5. **Stage 3 — Your turn (SwiftShip)**: *Cleanup first* (if anything needs
+   removing or resetting) → the brief → hints (collapsed) → how to submit for evaluation
+6. **Stage 4 — Deep dive**: walk back through every Stage 1 step and explain
+   what, why, alternatives, and what the exam asks about it
+7. **Exam links** — the skills covered, with links to the Exam Map
+
+## 3. ADHD-friendly writing rules
+
+- One action per numbered step. If a step says "and", split it.
+- Every step ends with **"You should now see:"** and what changes on screen.
+- Paragraphs of 3 lines max. Prefer bullets and tables.
+- Bold only the one thing that matters in a step.
+- Put a **Something went wrong?** box after any step that commonly fails.
+- No theory in Stage 1. If a term needs explaining, give a one-line plain
+  meaning and link the glossary; the full story waits for Stage 4.
+- Lessons stay within 10–25 minutes. Split bigger topics.
+- Say what costs money **before** the step that creates it, and how to stop it.
+
+## 4. Project-only examples
+
+- Every table, file, query, notebook and chart uses FreshMart or SwiftShip data.
+- Stage 1 uses FreshMart; Stage 3 uses SwiftShip; Stage 4 may compare both.
+- Concept bridges (Python/Spark/KQL/DAX) use the current lesson's data, e.g.
+  "In Python, a list is like one column of FreshMart's `products` table."
+
+## 5. Cleanup steps
+
+Assume the learner has never deleted or reset anything. For every cleanup:
+- Say what will be removed and why it is safe.
+- Say what it costs if you skip it.
+- One action per step, with "You should now see:".
+- Say how to check it worked.
+
+## 6. Name tokens
+
+Never write a literal resource name. Use tokens; the site fills in the
+learner's values from **My Names**.
+
+| Token | Meaning | Default |
+|---|---|---|
+| `{{LEARNER}}` | learner initials, 2–4 lowercase letters | `ab` |
+| `{{PROJECT}}` | `fm` (FreshMart) or `ss` (SwiftShip) | `fm` |
+| `{{ENV}}` | `dev`, `test` or `prod` | `dev` |
+| `{{REGION}}` | Azure region | `uksouth` |
+| `{{RG}}` | resource group | `rg-{{PROJECT}}-{{ENV}}` |
+| `{{SQL_SERVER}}` | Azure SQL logical server | `sql-{{PROJECT}}-{{LEARNER}}-{{ENV}}` |
+| `{{SQL_DB}}` | Azure SQL database | `sqldb-{{PROJECT}}-{{ENV}}` |
+| `{{STORAGE}}` | ADLS Gen2 storage account (no hyphens, ≤24 chars) | `st{{PROJECT}}{{LEARNER}}{{ENV}}` |
+| `{{WORKSPACE}}` | Fabric workspace | `ws-{{PROJECT}}-{{ENV}}` |
+| `{{LAKEHOUSE}}` | Fabric lakehouse prefix | `lh_{{PROJECT}}` |
+| `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
+
+Add new tokens to `site/src/data/names.ts` **and** this table in the same change.
+After the first use of a token in a lesson, add: *"Used a different name? Use
+yours here — the My Names page can fill it in for you."*
+
+## 7. Visual explainers
+
+- Use a **`Flow`** (animated step-through diagram) when a topic has 3+ moving
+  parts or happens in a time order. Use a **`Compare`** when the learner must
+  choose between 2+ options. Every lesson starts with **`WhereAmI`**.
+- Flows and comparisons are YAML data files in `site/src/content/flows/` and
+  `site/src/content/compares/`, named `<lessonid>-<topic>.yaml`
+  (e.g. `m02-l03-branching.yaml`). Max 6–8 steps,
+  1–2 lines of narration per step, FreshMart/SwiftShip data only.
+- Never rely on animation alone: the narration must make sense as plain text.
+- Put flows in Stage 4 (Deep dive) or a concept bridge, not in the middle of
+  Stage 1 copy steps. The one exception is a single "here's what you're about
+  to build" flow at the top of Stage 1.
+
+## 8. Exam lens
+
+- Tag every skill the lesson really teaches in frontmatter `exams`, and update
+  `site/src/data/exams/coverage.yml` from `planned` to `covered` in the same change.
+- End the Deep dive with **"How the exam asks about this"**: 2–3 original
+  practice questions set in FreshMart/SwiftShip, answers collapsed, each linked
+  to its skill ID. Never copy real exam or practice-assessment questions.
+- If a step needs a feature the Fabric trial lacks (Copilot in Fabric, AI
+  functions), label it **"Watch and understand (needs paid capacity)"** and
+  give the free alternative if one exists.
+
+## 9. Keeping content current
+
+- Update `lastVerified` whenever you re-check steps against the real product.
+- Screens change: describe *what to look for* ("the blue **Create** button at
+  the top"), not pixel positions.
+- If a product feature is in preview, label it **Preview** and give the GA alternative.
