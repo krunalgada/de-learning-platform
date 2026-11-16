@@ -4,6 +4,48 @@ Status: PROPOSED. Nothing here is final until you approve it. Every skill is "pl
 
 How to read this: each exam skill is something Microsoft may test. For each one we name the course module that will teach it, how sure we are (high, medium, low), and why. Low confidence means the skill has no natural place in the FreshMart/SwiftShip story yet. Those are listed under Gaps.
 
+## Decisions for you
+
+Tick each line with yes or no, or edit the Module column in the tables below. Nothing is final until you answer.
+
+Exclusions (a skill is left out of the course; you must approve each one):
+
+- [ ] Exclude DP-600:1.1.2 (Fabric admin portal settings)? It needs tenant admin rights. The alternative is a read-only tour in M13.
+- [ ] Exclude DP-600:1.1.3 (pick a data gateway type)? A learner cannot build a gateway for free. The alternative is a decision table in M04.
+- [ ] Exclude DP-700:1.1.4 (Airflow workflow settings)? It is niche and hard to try on a trial capacity.
+- [ ] Exclude DP-800:1.1.2 (memory-optimized, ledger, graph tables)? Memory-optimized tables are not on the free Azure SQL tier. Ledger and graph could still be shown.
+- [ ] Exclude DP-800:1.3.6 (graph MATCH)? It needs an invented graph story.
+- [ ] Exclude DP-800:2.4.5 (deploy Data API builder)? It adds cost and cleanup risk. The alternative is a read-only walkthrough.
+- [ ] Exclude Learn module understand-fabric-iq-fundamentals? Fabric IQ has no FreshMart fit yet.
+- [ ] Exclude Learn module create-ontology-with-fabric-iq? It may not work on the trial capacity.
+
+Placement questions:
+
+- [ ] Add one extra Data API builder lesson at the end of M12 (covers DP-800 2.4.1 to 2.4.5)?
+- [ ] Add a mirroring step after M05 (covers DP-700 2.2.4)? Mirroring copies the Azure SQL source into Fabric.
+- [ ] Split M12 into several lessons? It holds 27 skills, the heaviest module.
+- [ ] Keep the 13 DP-800 T-SQL skills in the M24 track, or move them into the project modules?
+- [ ] M06 (ADLS Gen2 landing zone) has 0 skills, although the design doc section 5.4 lists DP-700 for it. Leave it empty, or move some DP-700 skills there?
+- [ ] DP-600 4.2.1 (query a lakehouse with SQL) sits in M24, while 4.2.2 (query a warehouse) is in M09. Move 4.2.1 to M09 so they sit together?
+- [ ] DP-700 2.2.8 (group and aggregate) sits in M24, while its overlap partner DP-600 2.3.5 is in M08. Align them?
+
+## How to approve
+
+Reply in chat with your answers, or edit this file yourself. Then:
+
+- Each skill or module you exclude gets `status: excluded` in `site/src/data/exams/coverage.yml`, with your reason.
+- `mappingApproved` in `site/src/content/docs/exam-map/index.mdx` becomes `true`, so the Exam Map page treats the mapping as approved.
+
+## Data caveats
+
+Things to know about where the exam data came from:
+
+- DP-600 and DP-700: the study guide page prints no "skills measured as of" date. Our `skillsAsOf` is the page's last-updated date instead.
+- DP-800: the exam page returned a 404, and its "Get trained" link points to DP-750.
+- About half of the DP-600 and DP-700 skills have no linked Learn module (29 of 57 and 28 of 49).
+- We could not confirm where the Fabric IQ and semantic-layer modules sit in the DP-600 course.
+- DP-600 2.4.3 links a notebooks module where a Delta module might fit better.
+
 ## Summary: skills per course module
 
 | Module | Name | DP-600 | DP-700 | DP-800 | Total skills | Learn modules |
