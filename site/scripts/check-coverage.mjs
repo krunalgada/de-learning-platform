@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { COURSE_MODULES, DEMO_MODULE } from '../src/data/modules.ts';
 
 const EXAMS = ['DP-600', 'DP-700', 'DP-800'];
 const STATUSES = ['covered', 'planned', 'excluded'];
@@ -19,7 +20,7 @@ function load(path, errors) {
   }
 }
 
-/** Map of lessonId -> list of `EXAM:skill` keys the lesson tags in its frontmatter `exams`. */
+/** Map of lessonId -> { tags: `EXAM:skill` keys from frontmatter `exams`, module: frontmatter `module` }. */
 function lessonInfo(dir) {
   const lessons = new Map();
   if (!existsSync(dir)) return lessons;
@@ -31,7 +32,7 @@ function lessonInfo(dir) {
       const fm = parse(m[1]);
       if (typeof fm?.lessonId !== 'string') continue;
       const tags = Array.isArray(fm.exams) ? fm.exams.filter((t) => isObj(t)).map((t) => `${t.exam}:${t.skill}`) : [];
-      lessons.set(fm.lessonId, tags);
+      lessons.set(fm.lessonId, { tags, module: typeof fm.module === 'string' ? fm.module : undefined });
     } catch {
       // Bad frontmatter is check-content's job; it just contributes no lesson id here.
     }
@@ -40,7 +41,7 @@ function lessonInfo(dir) {
 }
 
 /** Validates one exam file's shape, collecting skills and Learn modules. Errors name file + id. */
-function readExam(file, data, errors, skills, modules, domains) {
+function readExam(file, data, errors, skills, modules, domains, moduleInfo) {
   const err = (msg) => errors.push(`${file}: ${msg}`);
   if (!isObj(data)) return void err('top level must be a mapping with exam, domains, learnModules');
   if (!EXAMS.includes(data.exam)) return void err(`exam must be one of ${EXAMS.join(', ')}`);
@@ -60,6 +61,12 @@ function readExam(file, data, errors, skills, modules, domains) {
     if (localModules.has(m.id)) err(`duplicate learnModules id ${m.id}`);
     localModules.add(m.id);
     modules.set(m.id, exam);
+    // The same Learn module may sit in several exams, but it must be the same module.
+    const seen = moduleInfo.get(m.id);
+    if (!seen) moduleInfo.set(m.id, { file, title: m.title, url: m.url });
+    else if (seen.title !== m.title || seen.url !== m.url) {
+      err(`Learn module ${m.id} differs from the same id in ${seen.file} (title or url); a shared module must match in both files`);
+    }
   }
 
   for (const d of data.domains) {
@@ -107,10 +114,41 @@ function checkEntry(label, entry, lessons, errors, file) {
     if (!Array.isArray(entry.lessons) || entry.lessons.length === 0) return err('is covered but lists no lessons');
     for (const id of entry.lessons) {
       if (!lessons.has(id)) err(`names lesson ${id}, which is not in any page frontmatter`);
+      else if (lessons.get(id).module === DEMO_MODULE) err(`lists ${id}, but ${id} is the site demo, not a course lesson`);
     }
   } else if (entry.status === 'planned') {
     if (!nonEmpty(entry.module)) err('is planned but has no module (e.g. module: M07)');
+    else if (!Object.hasOwn(COURSE_MODULES, entry.module)) err(`is planned for module ${entry.module}, which is not a course module (see COURSE_MODULES in src/data/modules.ts)`);
   } else if (!nonEmpty(entry.reason)) err('is excluded but has no reason');
+}
+
+/** Reads every dp-*.yml in examDir. Errors name the file; fetchErrors are accepted and ignored. */
+function scanExams(examDir, errors) {
+  const skills = new Map();
+  const modules = new Map();
+  const moduleInfo = new Map();
+  const domainSummary = {};
+  const failedExams = new Set(); // exam files that could not be read at all: skip "unknown skill" noise for them
+  const examFiles = existsSync(examDir) ? readdirSync(examDir).filter((f) => /^dp-.*.ya?ml$/.test(f)).sort() : [];
+  if (examFiles.length === 0) errors.push(`${examDir}: no exam files (dp-*.yml) found`);
+  for (const f of examFiles) {
+    const data = load(join(examDir, f), errors);
+    const domains = [];
+    const ok = data !== undefined && readExam(f, data, errors, skills, modules, domains, moduleInfo) === true;
+    if (ok) domainSummary[data.exam] = domains;
+    else failedExams.add(isObj(data) && EXAMS.includes(data.exam) ? data.exam : f.replace(/.ya?ml$/, '').toUpperCase());
+  }
+  return { skills, modules, domainSummary, failedExams };
+}
+
+/**
+ * Validates the exam files only (no coverage file needed). Used by the research agents.
+ * @returns {{ errors: string[]; skills: number; modules: number }}
+ */
+export function checkExams(examDir) {
+  const errors = [];
+  const { skills, modules } = scanExams(examDir, errors);
+  return { errors, skills: skills.size, modules: modules.size };
 }
 
 /**
@@ -120,20 +158,7 @@ function checkEntry(label, entry, lessons, errors, file) {
 export function checkCoverage(examDir, coverageFile, docsDir) {
   const errors = [];
   const summary = {};
-  const domainSummary = {};
-  const skills = new Map();
-  const modules = new Map();
-  const failedExams = new Set(); // exam files that could not be read at all: skip "unknown skill" noise for them
-
-  const examFiles = existsSync(examDir) ? readdirSync(examDir).filter((f) => /^dp-.*\.ya?ml$/.test(f)).sort() : [];
-  if (examFiles.length === 0) errors.push(`${examDir}: no exam files (dp-*.yml) found`);
-  for (const f of examFiles) {
-    const data = load(join(examDir, f), errors);
-    const domains = [];
-    const ok = data !== undefined && readExam(f, data, errors, skills, modules, domains) === true;
-    if (ok) domainSummary[data.exam] = domains;
-    else failedExams.add(isObj(data) && EXAMS.includes(data.exam) ? data.exam : f.replace(/\.ya?ml$/, '').toUpperCase());
-  }
+  const { skills, modules, domainSummary, failedExams } = scanExams(examDir, errors);
   const examOf = (key) => key.slice(0, key.indexOf(':'));
 
   const coverageName = basename(coverageFile);
@@ -157,7 +182,7 @@ export function checkCoverage(examDir, coverageFile, docsDir) {
     // A covered skill's lessons must tag that skill back.
     if (isObj(entry) && entry.status === 'covered' && Array.isArray(entry.lessons)) {
       for (const id of entry.lessons) {
-        if (lessons.has(id) && !lessons.get(id).includes(key)) {
+        if (lessons.has(id) && lessons.get(id).module !== DEMO_MODULE && !lessons.get(id).tags.includes(key)) {
           errors.push(`${coverageName}: skill ${key} lists lesson ${id}, but that lesson does not tag ${key} in its exams frontmatter`);
         }
       }
@@ -167,12 +192,13 @@ export function checkCoverage(examDir, coverageFile, docsDir) {
     if (!skills.has(key) && !failedExams.has(examOf(key))) errors.push(`${coverageName}: unknown skill ${key} (not in any exam file)`);
   }
   // Lesson frontmatter tags must agree with the exam files and the coverage map.
-  for (const [lessonId, tags] of lessons) {
+  for (const [lessonId, { tags, module }] of lessons) {
     for (const key of tags) {
       if (!skills.has(key)) {
         if (!failedExams.has(examOf(key))) errors.push(`${lessonId} tags unknown skill ${key} (not in any exam file)`);
         continue;
       }
+      if (module === DEMO_MODULE) continue; // the demo may tag real skills but counts toward nothing
       const entry = coverage.skills[key];
       if (!isObj(entry) || entry.status !== 'covered') {
         errors.push(`${coverageName}: ${lessonId} tags ${key}, but that skill's coverage entry is not covered`);
@@ -204,7 +230,20 @@ export function checkCoverage(examDir, coverageFile, docsDir) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [examDir = 'src/data/exams', coverageFile = 'src/data/exams/coverage.yml', docsDir = 'src/content/docs'] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  if (args.includes('--exams-only')) {
+    const examDir = args.find((a) => !a.startsWith('--')) ?? 'src/data/exams';
+    const errors = [];
+    const { skills, modules, failedExams } = scanExams(examDir, errors);
+    const perExam = {};
+    for (const exam of EXAMS) perExam[exam] = { skills: [...skills.values()].filter((e) => e === exam).length, modules: [...modules.values()].filter((e) => e === exam).length };
+    for (const [exam, c] of Object.entries(perExam)) {
+      if (c.skills || c.modules || failedExams.has(exam)) console.log(`${exam}: ${c.skills} skills, ${c.modules} Learn modules`);
+    }
+    for (const e of errors) console.log(`ERROR ${e}`);
+    process.exit(errors.length ? 1 : 0);
+  }
+  const [examDir = 'src/data/exams', coverageFile = 'src/data/exams/coverage.yml', docsDir = 'src/content/docs'] = args;
   const { errors, summary, domains } = checkCoverage(examDir, coverageFile, docsDir);
   console.log('Exam     covered  planned  excluded');
   for (const [exam, c] of Object.entries(summary)) {

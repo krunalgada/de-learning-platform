@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error plain .mjs script without types
-import { checkCoverage } from '../../scripts/check-coverage.mjs';
+import { checkCoverage, checkExams } from '../../scripts/check-coverage.mjs';
 
 type Result = { errors: string[]; summary: Record<string, { covered: number; planned: number; excluded: number }> };
 const FIXTURES = join(__dirname, '..', 'fixtures', 'coverage');
@@ -20,6 +20,13 @@ function run(coverage: string, exam = 'exam.yml', lesson = 'lesson.mdx'): Result
   const coverageFile = join(examDir, 'coverage.yml');
   copyFileSync(join(FIXTURES, coverage), coverageFile);
   return checkCoverage(examDir, coverageFile, docsDir);
+}
+
+/** Like run(), but into a fresh tree (run() can only build one per test). */
+function run2(coverage: string, lesson: string): Result {
+  rmSync(root, { recursive: true, force: true });
+  root = mkdtempSync(join(tmpdir(), 'check-coverage-'));
+  return run(coverage, 'exam.yml', lesson);
 }
 
 beforeEach(() => {
@@ -129,5 +136,53 @@ describe('checkCoverage', () => {
     expect(r.domains['DP-700']).toEqual([
       { id: '1', name: 'Implement and manage an analytics solution', weight: '30-35%', covered: 1, planned: 1, excluded: 1 },
     ]);
+  });
+  it('rejects planned module outside the course list', () => {
+    const r = run('coverage-bad-module.yml');
+    expect(r.errors.some((e) => e.includes('skill DP-700:1.1.2') && e.includes('M17') && e.includes('not a course module'))).toBe(true);
+  });
+  it('flags a shared module whose url differs', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam-shared-a.yml'), join(examDir, 'dp-600.yml'));
+    copyFileSync(join(FIXTURES, 'exam-shared-b-diff.yml'), join(examDir, 'dp-800.yml'));
+    const r = checkExams(examDir);
+    const hits = r.errors.filter((e) => e.includes('get-started-with-lakehouses'));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toContain('dp-600.yml');
+    expect(hits[0]).toContain('dp-800.yml');
+  });
+  it('allows a shared module with the same title and url', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam-shared-a.yml'), join(examDir, 'dp-600.yml'));
+    copyFileSync(join(FIXTURES, 'exam-shared-b-same.yml'), join(examDir, 'dp-800.yml'));
+    expect(checkExams(examDir).errors).toEqual([]);
+  });
+  it('demo lesson tags must be real skills but are not coverage', () => {
+    const r = run('coverage-planned-only.yml', 'exam.yml', 'lesson-demo-planned.mdx');
+    expect(r.errors).toEqual([]);
+    const r2 = run2('coverage-planned-only.yml', 'lesson-demo-unknown.mdx');
+    expect(r2.errors.some((e) => e.includes('M99-L01 tags unknown skill DP-700:9.9.9'))).toBe(true);
+  });
+  it('covered entry may not list a demo lesson', () => {
+    const r = run('coverage-demo-lesson.yml', 'exam.yml', 'lesson-demo-nomatch.mdx');
+    expect(r.errors.some((e) => e.includes('M99-L01 is the site demo, not a course lesson'))).toBe(true);
+  });
+  it('accepts fetchErrors and still checks the rest', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam-fetch-errors.yml'), join(examDir, 'dp-700.yml'));
+    const r = checkExams(examDir);
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0]).toContain('DP-700:1.1.2');
+  });
+  it('checkExams validates exam files without a coverage file', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam.yml'), join(examDir, 'dp-700.yml'));
+    expect(checkExams(examDir)).toEqual({ errors: [], skills: 3, modules: 2 });
+    writeFileSync(join(examDir, 'dp-700.yml'), 'exam: DP-700\ndomains:\n  - id: "1"\n    groups:\n      - id: "1.1"\n        skills:\n          - id: 1.1\n            summary: x\n            learnModules: []\nlearnModules: []\n');
+    expect(checkExams(examDir).errors.some((e) => e.includes('quote'))).toBe(true);
   });
 });

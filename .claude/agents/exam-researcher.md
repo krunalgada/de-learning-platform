@@ -19,8 +19,20 @@ Steps:
 4. Record the practice assessment link (do not try to sign in).
 5. Where a module clearly covers a skill bullet, link them; otherwise leave unlinked.
 
-Output: write `site/src/data/exams/<exam>.yml` with keys
-`exam, title, skillsAsOf, domains[{id, name, weight, groups[{id, name, skills[{id, text, learnModules[]}]}]}], courses[], practiceAssessment, fetchedOn`.
+Output: write `site/src/data/exams/<exam>.yml` (e.g. `dp-700.yml`) with keys
+`exam, title, skillsAsOf, studyGuideUrl, practiceAssessmentUrl, fetchedOn, domains[{id, name, weight, groups[{id, name, skills[{id, summary, learnModules[]}]}]}], learnModules[{id, title, url, hasLab, labUrl?}], fetchErrors?`.
+This matches `site/src/lib/exam-schema.ts`.
+
+ID rules:
+- Always quote ids so YAML keeps them as text: `id: '1.1.2'`, never `id: 1.1.2`.
+- Domain id `'1'`, group id `'1.1'`, skill id `'1.1.2'` (domain.group.bullet, in study guide order).
+- Learn module id is a lowercase slug (letters, digits, hyphens), taken from the module URL
+  (e.g. `get-started-with-lakehouses`). `skills[].learnModules` lists these ids and each must
+  exist in the top-level `learnModules`.
+- A Learn module shared by two exams uses the same id, title and url in both files.
+- `summary` is your own short wording; `weight` is text like `'30-35%'`.
+
+Finish by running `npm run check:exams` from `site/` and fix every error it reports.
 
 Rules:
 - The repo will be public: store each skill as its ID, a short paraphrase in
