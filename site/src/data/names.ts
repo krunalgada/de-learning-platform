@@ -1,5 +1,5 @@
 // Erasable TypeScript only (no enum/namespace/parameter properties): imported by plain Node scripts.
-export type BaseToken = 'LEARNER' | 'PROJECT' | 'ENV' | 'REGION';
+export type BaseToken = 'LEARNER' | 'PROJECT' | 'SS_PROJECT' | 'ENV' | 'REGION';
 export type DerivedToken =
   | 'RG'
   | 'SQL_SERVER'
@@ -13,6 +13,7 @@ export type Token = BaseToken | DerivedToken;
 export const BASE_DEFAULTS: Record<BaseToken, string> = {
   LEARNER: 'ab',
   PROJECT: 'fm',
+  SS_PROJECT: 'ss',
   ENV: 'dev',
   REGION: 'uksouth',
 };
@@ -29,7 +30,8 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
 
 export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   LEARNER: { label: 'Learner initials', help: '2-4 lowercase letters that make your names unique.' },
-  PROJECT: { label: 'Project code', help: '2-6 lowercase letters, e.g. fm for FreshMart.' },
+  PROJECT: { label: 'FreshMart project code', help: '2-6 lowercase letters, e.g. fm for FreshMart.' },
+  SS_PROJECT: { label: 'SwiftShip project code', help: '2-6 lowercase letters, e.g. ss for SwiftShip. Used in the Your turn stage.' },
   ENV: { label: 'Environment', help: '2-5 lowercase letters, e.g. dev or test.' },
   REGION: { label: 'Azure region', help: 'Lowercase letters and digits, e.g. uksouth.' },
   RG: { label: 'Resource group', help: 'Container for your Azure resources (up to 90 characters).' },
@@ -42,6 +44,6 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
 };
 
 export const ALL_TOKENS: Token[] = [
-  'LEARNER', 'PROJECT', 'ENV', 'REGION',
+  'LEARNER', 'PROJECT', 'SS_PROJECT', 'ENV', 'REGION',
   'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'REPO',
 ];

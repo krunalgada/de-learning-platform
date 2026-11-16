@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveNames, sanitizeSettings, validateName, substitute, findTokens } from '../../src/lib/names';
+import { resolveNames, resolveSwiftShipNames, sanitizeSettings, validateName, substitute, findTokens } from '../../src/lib/names';
 
 describe('names', () => {
   it('defaults resolve', () => {
@@ -57,5 +57,29 @@ describe('names', () => {
     for (const junk of [null, undefined, 'x', 7, [], { base: 3, overrides: 'y' }]) {
       expect(sanitizeSettings(junk)).toEqual({ base: {}, overrides: {} });
     }
+  });
+  it('SS_PROJECT defaults to ss and is a known token', () => {
+    const n = resolveNames({ base: {}, overrides: {} });
+    expect(n.SS_PROJECT).toBe('ss');
+    expect(validateName('SS_PROJECT', 'ABC')).toEqual(expect.any(String));
+    expect(validateName('SS_PROJECT', 'xyz')).toBeNull();
+  });
+  it('resolveSwiftShipNames uses SS_PROJECT and the derived templates', () => {
+    const n = resolveSwiftShipNames({ base: {}, overrides: {} });
+    expect(n.PROJECT).toBe('ss');
+    expect(n.RG).toBe('rg-ss-dev');
+    expect(n.STORAGE).toBe('stssabdev');
+    expect(n.REPO).toBe('ss-data-platform');
+  });
+  it('resolveSwiftShipNames keeps shared base values, ignores FreshMart overrides', () => {
+    const n = resolveSwiftShipNames({
+      base: { PROJECT: 'abc', SS_PROJECT: 'xyz', LEARNER: 'kp', ENV: 'test' },
+      overrides: { RG: 'rg-my-own' },
+    });
+    expect(n.RG).toBe('rg-xyz-test');
+    expect(n.SQL_SERVER).toBe('sql-xyz-kp-test');
+    expect(n.PROJECT).toBe('xyz');
+    expect(n.SS_PROJECT).toBe('xyz');
+    expect(resolveNames({ base: { PROJECT: 'abc' }, overrides: { RG: 'rg-my-own' } }).RG).toBe('rg-my-own');
   });
 });

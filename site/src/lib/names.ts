@@ -37,6 +37,17 @@ export function resolveNames(settings: NameSettings): Record<Token, string> {
   return out;
 }
 
+/**
+ * Names for the SwiftShip scope: same base values, but PROJECT is the SwiftShip project code and
+ * derived names are built from the templates (FreshMart's derived overrides do not apply).
+ */
+export function resolveSwiftShipNames(settings: NameSettings): Record<Token, string> {
+  const fresh = resolveNames({ base: settings.base, overrides: {} });
+  const out = { ...fresh, PROJECT: fresh.SS_PROJECT } as Record<Token, string>;
+  for (const t of DERIVED_TOKENS) out[t] = substitute(DERIVED_TEMPLATES[t], out);
+  return out;
+}
+
 export function findTokens(text: string): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)) {
@@ -48,6 +59,7 @@ export function findTokens(text: string): string[] {
 const PATTERN_RULES: Partial<Record<Token, [RegExp, string]>> = {
   LEARNER: [/^[a-z]{2,4}$/, '2-4 lowercase letters (a-z)'],
   PROJECT: [/^[a-z]{2,6}$/, '2-6 lowercase letters (a-z)'],
+  SS_PROJECT: [/^[a-z]{2,6}$/, '2-6 lowercase letters (a-z)'],
   ENV: [/^[a-z]{2,5}$/, '2-5 lowercase letters (a-z)'],
   REGION: [/^[a-z0-9]{3,30}$/, '3-30 lowercase letters and digits'],
   STORAGE: [/^[a-z0-9]{3,24}$/, '3-24 lowercase letters and digits, no hyphens'],

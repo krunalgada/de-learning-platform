@@ -1,11 +1,19 @@
 import { store } from '../lib/storage';
-import { NAMES_KEY, resolveNames, sanitizeSettings, substitute, type NameSettings } from '../lib/names';
+import { NAMES_KEY, resolveNames, resolveSwiftShipNames, sanitizeSettings, substitute, type NameSettings } from '../lib/names';
 import type { Token } from '../data/names';
 
 const TOKEN_RE = /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
 const SKIP = 'script, style, textarea, input, select, option, .names-form';
 const LINE = '.ec-line';
 const TEMPLATE_ATTR = 'data-code-template';
+const SWIFTSHIP = '[data-project="swiftship"]';
+
+type Names = Record<Token, string>;
+
+/** Names for an element: SwiftShip values inside the SwiftShip scope, FreshMart values elsewhere. */
+function namesFor(el: Element | null, fresh: Names, swift: Names): Names {
+  return el?.closest(SWIFTSHIP) ? swift : fresh;
+}
 
 function makeSpan(token: string, value: string): HTMLSpanElement {
   const span = document.createElement('span');
@@ -31,7 +39,7 @@ function textNodesWithTokens(main: Element): Text[] {
  * Syntax highlighting can split one token across several text nodes. Match against the line's
  * combined text and replace each covered range (possibly spanning nodes) with one span.
  */
-function applyToLine(line: Element, names: Record<Token, string>): void {
+function applyToLine(line: Element, names: Names): void {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -68,18 +76,19 @@ function applyToLine(line: Element, names: Record<Token, string>): void {
  * Replace `{{TOKEN}}` in text nodes inside `main` with highlighted spans, refresh spans
  * from an earlier run, and rewrite the copy buttons' `data-code` with substituted text.
  */
-export function applyNames(root: ParentNode, names: Record<Token, string>): void {
+export function applyNames(root: ParentNode, freshNames: Names, swiftNames: Names = freshNames): void {
   const main = root.querySelector('main');
   if (!main) return;
 
   // Re-run: refresh spans made earlier.
   main.querySelectorAll<HTMLElement>('.name-token').forEach((span) => {
-    const value = names[span.dataset.token as Token];
+    const value = namesFor(span, freshNames, swiftNames)[span.dataset.token as Token];
     if (value !== undefined) span.textContent = value;
   });
 
   // First run (or new text): turn raw tokens into spans.
   for (const text of textNodesWithTokens(main)) {
+    const names = namesFor(text.parentElement, freshNames, swiftNames);
     const frag = document.createDocumentFragment();
     let last = 0;
     TOKEN_RE.lastIndex = 0;
@@ -98,14 +107,14 @@ export function applyNames(root: ParentNode, names: Record<Token, string>): void
     text.replaceWith(frag);
   }
 
-  main.querySelectorAll(LINE).forEach((line) => applyToLine(line, names));
+  main.querySelectorAll(LINE).forEach((line) => applyToLine(line, namesFor(line, freshNames, swiftNames)));
 
   // Copy buttons: keep the original (tokenised) code so re-runs substitute from it.
   // Newlines stay encoded exactly as Expressive Code wrote them (substitute only touches tokens).
   main.querySelectorAll<HTMLElement>('.expressive-code button[data-code]').forEach((btn) => {
     const template = btn.getAttribute(TEMPLATE_ATTR) ?? btn.getAttribute('data-code') ?? '';
     btn.setAttribute(TEMPLATE_ATTR, template);
-    btn.setAttribute('data-code', substitute(template, names));
+    btn.setAttribute('data-code', substitute(template, namesFor(btn, freshNames, swiftNames)));
   });
 }
 
@@ -137,8 +146,7 @@ function updateNote(main: Element, saved: boolean): void {
 
 function run(): void {
   const settings = sanitizeSettings(store.get<unknown>(NAMES_KEY, null));
-  const names = resolveNames(settings);
-  applyNames(document, names);
+  applyNames(document, resolveNames(settings), resolveSwiftShipNames(settings));
   const main = document.querySelector('main');
   if (main) updateNote(main, hasSavedNames(settings));
 }
