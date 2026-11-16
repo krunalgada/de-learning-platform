@@ -131,3 +131,19 @@ Model: Sonnet 5.5 implementer.
 - [ ] **Step 3: Implement** component, script, helpers, docs.
 - [ ] **Step 4: Run** `cd site && E2E_PORT=4329 npm run verify` — expected: exit 0.
 - [ ] **Step 5: Commit** `feat(site): SelfCheck tick list from lesson rubrics`.
+
+---
+
+## Execution record (2026-11-17)
+
+Built with subagent-driven development. Final verify: 215 unit, 61 e2e, all checks green. Good sample passes M02 and M03; broken sample fails every planted mistake.
+
+Rulings the controller made (decision — why — cost if wrong):
+- R1 Tasks ran one at a time (shared check.py / rubric JSON) — avoids conflicts — slower.
+- R2 Name tokens in rubric paths resolve with the FreshMart project code — the brief's test required it; no rubric path uses tokens yet — a small `scope: swiftship` option later if needed.
+- R3 "Conflict resolved" uses `git merge-tree --write-tree` (re-does the merge in memory) or `diff-tree --cc`, with a fallback for Git older than 2.38 — the plan's `--cc`-only check failed learners who clicked "Accept Current/Incoming" — one extra git call per merge.
+- R4 Failed checks print "Next step: <hint>" plus "Re-read: <section>" when a rubric gives a section; hints never list answers; rubric text is ASCII — the spec wants a lesson section and the rubrics hold next steps — one optional field.
+- R5 Learners make two repos from one template: fm-data-platform (FreshMart follow-along, not checked) and ss-data-platform (SwiftShip, checked); module folders at the repo root; the always-passing README/.gitignore checks were removed from M02 — matches how {{REPO}} resolves and stops FreshMart practice from passing the SwiftShip Git checks — the owner may prefer one repo (spec §5.6 updated).
+- R6 The controller repaired two raw control bytes in rubric-schema.ts after the fix wave — mechanical — none.
+
+Deferred minors: build the good sample from evaluation/reference/swiftship/ (Plan 4); rubric `section` values (Plan 4); M14 GitHub Action needs fetch-depth 0 and case-sensitive paths; extra CLI args show argparse text; UTF-16 without BOM; Ctrl+C test; apostrophe in [bracketed] SQL ids; checkCommand helper test; self-check cross-tab e2e; touch target size.
