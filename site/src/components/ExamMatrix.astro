@@ -3,11 +3,14 @@ import { getCollection } from 'astro:content';
 import { parse } from 'yaml';
 import coverageRaw from '../data/exams/coverage.yml?raw';
 import { coverageSchema } from '../lib/exam-schema';
+import { MODULE_NAMES } from '../data/modules';
 
 interface Props {
   exam: 'DP-600' | 'DP-700' | 'DP-800';
+  /** False until the owner approves the proposed skill-to-module mapping. */
+  mappingApproved?: boolean;
 }
-const { exam } = Astro.props;
+const { exam, mappingApproved = false } = Astro.props;
 
 const examEntry = (await getCollection('exams')).find((e) => e.data.exam === exam);
 const coverage = coverageSchema.parse(parse(coverageRaw));
@@ -31,6 +34,9 @@ const rows = domains.map((d) => ({
 }));
 const all = rows.flatMap((r) => r.skills);
 const count = (status: string) => all.filter((r) => r.status === status).length;
+const learnById = new Map((examEntry?.data.learnModules ?? []).map((m) => [m.id, m]));
+const allLearn = examEntry?.data.learnModules ?? [];
+const moduleLabel = (id?: string) => (id ? `${id} — ${MODULE_NAMES[id] ?? 'Module name to be decided'}` : 'No module chosen yet');
 const fmt = (d: Date) => d.toISOString().slice(0, 10);
 ---
 
@@ -40,12 +46,17 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
   ) : (
     <div class="exam-matrix">
       <p class="exam-meta">
-        {examEntry.data.title}. Skills measured as of {fmt(examEntry.data.skillsAsOf)}.{' '}
+        {examEntry.data.title}. Study guide updated {fmt(examEntry.data.skillsAsOf)}.{' '}
         <a href={examEntry.data.studyGuideUrl}>Official study guide</a>
       </p>
       <p class="exam-counts">
         {all.length} skills: {count('covered')} covered, {count('planned')} planned, {count('excluded')} excluded, {count('gap')} gap
       </p>
+      {!mappingApproved && (
+        <p class="exam-note">
+          <strong>Proposal awaiting review.</strong> The "Planned" modules below are a proposal awaiting the owner's review. They may change.
+        </p>
+      )}
       <div class="exam-scroll" role="region" aria-label={`${exam} skills`} tabindex="0">
         <table>
           <thead>
@@ -53,13 +64,14 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
               <th scope="col">Skill</th>
               <th scope="col">Status</th>
               <th scope="col">Lessons or module</th>
+              <th scope="col">Microsoft Learn</th>
             </tr>
           </thead>
           <tbody>
             {rows.map(({ domain, skills }) => (
               <>
                 <tr class="domain-row">
-                  <th scope="colgroup" colspan="3">
+                  <th scope="colgroup" colspan="4">
                     {domain.id}. {domain.name} ({domain.weight})
                   </th>
                 </tr>
@@ -79,9 +91,21 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
                             {lessonHref.has(id) ? <a href={lessonHref.get(id)}>{id}</a> : id}
                           </>
                         ))}
-                      {status === 'planned' && <>Module {entry?.module}</>}
+                      {status === 'planned' && <>{moduleLabel(entry?.module)}</>}
                       {status === 'excluded' && <>{entry?.reason}</>}
                       {status === 'gap' && <>Not yet accounted for</>}
+                    </td>
+                    <td>
+                      {skill.learnModules.length === 0 ? (
+                        <span class="learn-none">No Learn module</span>
+                      ) : (
+                        <ul class="learn-list">
+                          {skill.learnModules.map((id) => {
+                            const m = learnById.get(id);
+                            return <li>{m ? <a href={m.url}>{m.title}</a> : id}{m?.hasLab && <> <span class="lab-badge">Lab</span></>}</li>;
+                          })}
+                        </ul>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -90,20 +114,75 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
           </tbody>
         </table>
       </div>
+      <details class="exam-learn">
+        <summary>Microsoft Learn modules ({allLearn.length})</summary>
+        <ul class="learn-list">
+          {allLearn.map((m) => (
+            <li>
+              <a href={m.url}>{m.title}</a>
+              {m.hasLab && (
+                <>
+                  {' '}
+                  <span class="lab-badge">Lab</span>
+                  {m.labUrl && <> (<a href={m.labUrl}>open lab</a>)</>}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   )
 }
 
 <style>
+  .exam-note {
+    border-inline-start: 4px solid var(--sl-color-orange, #9a6700);
+    padding: 0.5rem 0.75rem;
+    background: var(--sl-color-gray-6);
+  }
+  .exam-scroll :global(td:nth-child(1)) {
+    min-width: 10rem;
+  }
+  .exam-scroll :global(td:nth-child(3)) {
+    min-width: 8rem;
+  }
+  .exam-scroll :global(td:nth-child(4)) {
+    min-width: 11rem;
+  }
+  .learn-list {
+    margin: 0;
+    padding-inline-start: 1rem;
+  }
+  .learn-none {
+    color: var(--sl-color-gray-3);
+  }
+  .lab-badge {
+    display: inline-block;
+    padding: 0 0.4rem;
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .exam-learn {
+    margin-top: 1rem;
+  }
+  .exam-learn summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
   .exam-scroll {
     overflow-x: auto;
   }
   .exam-scroll table {
     width: 100%;
+    min-width: 36rem;
   }
   .exam-scroll :global(td),
   .exam-scroll :global(th) {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .domain-row th {
     background: var(--sl-color-gray-6);
