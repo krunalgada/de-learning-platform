@@ -10,6 +10,7 @@ export default defineConfig({
 			description: 'Learn real-world Azure and Microsoft Fabric data engineering by building two projects.',
 			components: {
 				Head: './src/components/overrides/Head.astro',
+				SocialIcons: './src/components/overrides/SocialIcons.astro',
 			},
 			defaultLocale: 'root',
 			locales: {
