@@ -69,6 +69,19 @@ describe('rubricSchema text rules', () => {
   });
 });
 
+describe('schema and check.py agree', () => {
+  it('every check type in the schema has a check.py handler, and the other way round', () => {
+    const schema = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'rubric-schema.ts'), 'utf8');
+    const types = [...schema.matchAll(/type:\s*z\.literal\('([a-z_]+)'\)/g)].map((m) => m[1]).sort();
+    const checkPy = join(__dirname, '..', '..', '..', 'learner-template', 'check.py');
+    const code = 'import importlib.util,sys,json\ns=importlib.util.spec_from_file_location("c",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nprint(json.dumps(sorted(m.CHECKS)))';
+    const r = spawnSync('python', ['-c', code, checkPy], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(types.length).toBeGreaterThan(5);
+    expect(JSON.parse(r.stdout)).toEqual(types);
+  });
+});
+
 describe('loadRubrics', () => {
   it('loads a valid folder keyed by lessonId', () => {
     const r = loadRubrics(join(FIXTURES, 'valid'));

@@ -344,7 +344,14 @@ NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
 
 class NotARepo(Exception):
-    pass
+    """Git cannot work here. The message (if any) replaces the default "not a Git repo yet" line."""
+
+
+def trust_message(stderr, repo):
+    """The fix for Git's "dubious ownership" refusal, or None for any other git error."""
+    if "dubious ownership" in (stderr or ""):
+        return "Git does not trust this folder yet. Run: git config --global --add safe.directory %s" % str(repo).replace("\\", "/")
+    return None
 
 
 def git_run(repo, *args):
@@ -355,6 +362,10 @@ def git_run(repo, *args):
                            text=True, encoding="utf-8", errors="replace", timeout=20)
     except (FileNotFoundError, NotADirectoryError, subprocess.TimeoutExpired):
         raise NotARepo()
+    if r.returncode != 0:
+        msg = trust_message(r.stderr, repo)
+        if msg:
+            raise NotARepo(msg)
     return r.returncode, r.stdout
 
 
@@ -383,8 +394,8 @@ def _git_check(fn):
         try:
             _require_repo(repo)
             return fn(check, repo, names)
-        except NotARepo:
-            return False, NOT_A_REPO
+        except NotARepo as exc:
+            return False, str(exc) or NOT_A_REPO
     return wrapper
 
 
@@ -444,7 +455,8 @@ def check_git_branch_merged(check, repo, names):
     hits = sorted(hits)
     if hits:
         return True, "merged " + hits[0]
-    return False, "no merge commit mentions a branch like %s" % pattern
+    return False, ("Your merge commit's first line does not name the branch. Keep Git's default first line "
+                   "(Merge branch '%s') and write your why on the next lines." % pattern.replace("*", "..."))
 
 
 def _redo_conflicts(repo, p1, p2):
@@ -564,11 +576,19 @@ def run(argv):
     chosen = select(rubrics, args.lesson)
 
     passed = failed = skipped = 0
+    missing_files = set()
     for rub in chosen:
         print("")
-        print("%s - %s" % (rub["lessonId"], rub["title"]))
+        print(ascii_only("%s - %s" % (rub["lessonId"], rub["title"])))
         for check in rub["checks"]:
+            rel = fill(check["path"], names) if check.get("path") else None
+            if rel and rel in missing_files:  # the file is already reported missing: say so once, no repeated hints
+                print(ascii_only("  [FAIL] %s - needs %s first" % (fill(check["label"], names), rel)))
+                failed += 1
+                continue
             status, reason = run_check(check, repo, names)
+            if rel and status == "FAIL" and not (repo / rel).is_file():
+                missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))
             if status == "PASS":
                 passed += 1
@@ -584,6 +604,9 @@ def run(argv):
     if skipped:
         line += ", %d skipped" % skipped
     print(line)
+    if skipped and not passed and not failed:
+        print("Nothing was checked: get the latest check.py and checks/ folder from the course repo.")
+        return 1
     return 1 if failed else 0
 
 

@@ -168,6 +168,20 @@ describe('git_branch_merged and merge count wording', () => {
     const r = py(['M02'], d);
     expect(lineOf(r.out, 'feature-branch-merged'), r.out).toContain('[PASS]');
   }, 60_000);
+  it('merge message without the branch name: reason says to keep the default first line', () => {
+    const d = mkRepo('plainmsg');
+    save(d, 'base', { 'README.md': 'a\n' });
+    g(d, ['checkout', '-b', 'feature/depots']);
+    save(d, 'w', { 'x.md': 'x\n' });
+    g(d, ['checkout', 'main']);
+    g(d, ['merge', '--no-ff', 'feature/depots', '-m', 'Add depots so routes can be planned']);
+    g(d, ['branch', '-D', 'feature/depots']);
+    const r = py(['M02'], d);
+    const line = r.out.split('\n').find((l) => l.includes('[FAIL] ' + label('M02-L01', 'feature-branch-merged'))) ?? '';
+    expect(line, r.out).toContain("Your merge commit's first line does not name the branch");
+    expect(line).toContain("Merge branch 'feature/...'");
+    expect(lineOf(r.out, 'has-merge'), r.out).toContain('[PASS]');
+  }, 60_000);
   it('fast-forward merge: reasons suggest git merge --no-ff', () => {
     const d = mkRepo('ff');
     save(d, 'base', { 'README.md': 'a\n' });
@@ -180,6 +194,39 @@ describe('git_branch_merged and merge count wording', () => {
       expect(lineOf(r.out, id), r.out).toContain('[FAIL]');
       expect(lineOf(r.out, id), r.out).toContain('git merge --no-ff');
     }
+  }, 60_000);
+});
+
+describe('Git trust and missing-file output', () => {
+  /** Runs a python snippet that imports check.py with git faked to fail with the given stderr. */
+  function fake(stderr: string, folder: string) {
+    const code = [
+      'import importlib.util, subprocess, sys, pathlib',
+      'spec = importlib.util.spec_from_file_location("check", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)',
+      'def fake(*a, **k): return subprocess.CompletedProcess(a, 128, "", sys.argv[2])',
+      'm.subprocess.run = fake',
+      'print(m.check_git_min_commits({"count": 1}, pathlib.Path(sys.argv[3]), {}))',
+    ].join('\n');
+    const r = spawnSync('python', ['-c', code, join(TEMPLATE, 'check.py'), stderr, folder], { encoding: 'utf8' });
+    return (r.stdout ?? '') + (r.stderr ?? '');
+  }
+  it('dubious ownership: tells the learner how to trust the folder', () => {
+    const o = fake("fatal: detected dubious ownership in repository at 'C:/x'", out);
+    expect(o).toContain('Git does not trust this folder yet');
+    expect(o).toContain('git config --global --add safe.directory');
+    expect(o).not.toContain('not a Git repo yet');
+  });
+  it('other git errors still say not a Git repo yet', () => {
+    expect(fake('fatal: not a git repository', out)).toContain('not a Git repo yet');
+  });
+  it('a fresh M03 run reports each missing file once; dependents say needs <path> first', () => {
+    const d = mkRepo('fresh');
+    const r = py(['M03'], d);
+    expect(r.code).toBe(1);
+    expect(r.out.match(/cannot find m03-requirements\/er-diagram\.md/g)?.length).toBe(1);
+    expect(r.out).toContain('[FAIL] ' + label('M03-L01', 'er-entities') + ' - needs m03-requirements/er-diagram.md first');
+    expect(r.out).toContain('[FAIL] ' + label('M03-L01', 'context-actors') + ' - needs m03-requirements/context-diagram.md first');
+    expect(r.out.match(/Next step:/g)?.length).toBe(3);
   }, 60_000);
 });
 

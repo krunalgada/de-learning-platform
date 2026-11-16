@@ -152,7 +152,8 @@ describe('check.py core', () => {
     );
     const r = spawnSync('python', [join(work, 'check.py'), 'M51'], { cwd: work, encoding: 'utf8' });
     expect(r.stdout).toMatch(/\[SKIP\].*update check\.py/);
-    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Nothing was checked: get the latest check.py');
+    expect(r.status).toBe(1);
   });
 
   it('UTF-16 config with BOM works', () => {
