@@ -1,5 +1,5 @@
 import { store } from '../lib/storage';
-import { FOCUS_KEY, isDone, setDone, setLastVisited } from '../lib/progress';
+import { FOCUS_KEY, PROGRESS_KEY, isDone, setDone, setLastVisited } from '../lib/progress';
 
 const BAR_CLASS = 'focus-bar';
 
@@ -11,8 +11,27 @@ function stepDone(step: HTMLElement): boolean {
   return isDone(step.dataset.lessonId ?? '', step.dataset.stepId ?? '');
 }
 
+/** Move keyboard / screen-reader focus to `el` (made programmatically focusable). */
+function focusOn(el: HTMLElement | null): void {
+  if (!el) return;
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: false });
+}
+
+function focusLost(): boolean {
+  const now = document.activeElement;
+  return !now || now === document.body || !now.isConnected || now.closest('[hidden]') !== null;
+}
+
 function render(): void {
   const all = steps();
+  // Was the user's focus inside a step or the Next bar that this render may remove or hide?
+  const before = document.activeElement;
+  const hadFocus = before instanceof Element && before.closest('.step, .' + BAR_CLASS) !== null;
+
+  document
+    .querySelectorAll<HTMLElement>('[data-focus-toggle]')
+    .forEach((b) => (b.hidden = all.length === 0));
   for (const step of all) {
     const done = stepDone(step);
     step.toggleAttribute('data-done', done);
@@ -37,7 +56,9 @@ function render(): void {
     msg.setAttribute('role', 'status');
     msg.textContent = 'All steps done';
     bar.append(msg);
+    msg.tabIndex = -1;
     all[all.length - 1].after(bar);
+    if (hadFocus && focusLost()) focusOn(msg);
     return;
   }
   for (const s of all) s.hidden = s !== current;
@@ -49,6 +70,9 @@ function render(): void {
   });
   bar.append(next);
   current.after(bar);
+
+  // Ticking Done or pressing Next hides the control that had focus: keep focus on the page.
+  if (hadFocus && focusLost()) focusOn(current.querySelector<HTMLElement>('.step-title'));
 }
 
 function init(): void {
@@ -66,7 +90,7 @@ function init(): void {
   });
   // Re-render whenever progress or focus changes.
   store.subscribe(FOCUS_KEY, render);
-  store.subscribe('progress', render);
+  store.subscribe(PROGRESS_KEY, render);
   render();
 }
 

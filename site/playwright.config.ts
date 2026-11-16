@@ -12,7 +12,7 @@ export default defineConfig({
   webServer: {
     command: `npm run build && npm run preview -- --port ${port}`,
     url: `http://localhost:${port}`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false, // fail loudly rather than silently test a stale dev server
     timeout: 300_000,
   },
 });
