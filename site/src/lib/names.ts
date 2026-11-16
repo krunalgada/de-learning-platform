@@ -16,8 +16,8 @@ export interface NameSettings {
 const BASE_TOKENS = Object.keys(BASE_DEFAULTS) as BaseToken[];
 const DERIVED_TOKENS = Object.keys(DERIVED_TEMPLATES) as DerivedToken[];
 
-function nonBlank(v: string | undefined): string | undefined {
-  return v !== undefined && v.trim() !== '' ? v.trim() : undefined;
+function nonBlank(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 }
 
 /** Fill `{{X}}` with values; unknown tokens are left as-is. */
@@ -71,4 +71,22 @@ export function validateName(token: Token, value: string): string | null {
     if (value.trim() === '' || value.length > 128) return `${token} must be 1-128 characters and not blank`;
   }
   return null;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Stored settings can be anything (old versions, hand edits): keep only string values that pass validation. */
+export function sanitizeSettings(raw: unknown): NameSettings {
+  const out: NameSettings = { base: {}, overrides: {} };
+  if (!isRecord(raw)) return out;
+  const pick = <T extends Token>(src: unknown, tokens: T[], dest: Partial<Record<T, string>>): void => {
+    if (!isRecord(src)) return;
+    for (const t of tokens) {
+      const v = src[t];
+      if (typeof v === 'string' && v.trim() !== '' && validateName(t, v.trim()) === null) dest[t] = v;
+    }
+  };
+  pick(raw.base, BASE_TOKENS, out.base);
+  pick(raw.overrides, DERIVED_TOKENS, out.overrides);
+  return out;
 }

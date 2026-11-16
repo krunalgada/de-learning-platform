@@ -1,5 +1,5 @@
 import { store } from '../lib/storage';
-import { NAMES_KEY, resolveNames, substitute, type NameSettings } from '../lib/names';
+import { NAMES_KEY, resolveNames, sanitizeSettings, substitute, type NameSettings } from '../lib/names';
 import type { Token } from '../data/names';
 
 const TOKEN_RE = /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
@@ -136,12 +136,21 @@ function updateNote(main: Element, saved: boolean): void {
 }
 
 function run(): void {
-  const settings = store.get<NameSettings | null>(NAMES_KEY, null);
-  const names = resolveNames({ base: settings?.base ?? {}, overrides: settings?.overrides ?? {} });
+  const settings = sanitizeSettings(store.get<unknown>(NAMES_KEY, null));
+  const names = resolveNames(settings);
   applyNames(document, names);
   const main = document.querySelector('main');
   if (main) updateNote(main, hasSavedNames(settings));
 }
 
-run();
-store.subscribe(NAMES_KEY, run);
+/** A failure here must never stop the other page scripts. */
+function safeRun(): void {
+  try {
+    run();
+  } catch (e) {
+    console.error('apply-names failed', e);
+  }
+}
+
+safeRun();
+store.subscribe(NAMES_KEY, safeRun);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveNames, validateName, substitute, findTokens } from '../../src/lib/names';
+import { resolveNames, sanitizeSettings, validateName, substitute, findTokens } from '../../src/lib/names';
 
 describe('names', () => {
   it('defaults resolve', () => {
@@ -40,5 +40,22 @@ describe('names', () => {
   });
   it('findTokens', () => {
     expect(findTokens('a {{RG}} b {{X_Y}} {{RG}}')).toEqual(['RG', 'X_Y']);
+  });
+  it('non-string stored values resolve to defaults without throwing', () => {
+    const bad = { base: { LEARNER: 5, PROJECT: null, ENV: { x: 1 }, REGION: ['a'] }, overrides: { RG: 42, STORAGE: true } };
+    expect(() => resolveNames(bad as never)).not.toThrow();
+    const n = resolveNames(sanitizeSettings(bad));
+    expect(n.LEARNER).toBe('ab');
+    expect(n.RG).toBe('rg-fm-dev');
+    expect(n.STORAGE).toBe('stfmabdev');
+  });
+  it('sanitizeSettings keeps valid strings, drops invalid ones, tolerates junk', () => {
+    expect(sanitizeSettings({ base: { LEARNER: 'kp', PROJECT: 'TOO LONG!!' }, overrides: { RG: 'rg-mine' } })).toEqual({
+      base: { LEARNER: 'kp' },
+      overrides: { RG: 'rg-mine' },
+    });
+    for (const junk of [null, undefined, 'x', 7, [], { base: 3, overrides: 'y' }]) {
+      expect(sanitizeSettings(junk)).toEqual({ base: {}, overrides: {} });
+    }
   });
 });

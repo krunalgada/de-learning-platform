@@ -52,3 +52,10 @@ test('sidebar order matches', async ({ page }) => {
     'About',
   ]);
 });
+
+test('section index pages read "Overview" in the sidebar', async ({ page }) => {
+  await page.goto('/');
+  for (const dir of ['start-here', 'setup', 'modules', 'use-cases', 'tracks', 'glossary']) {
+    await expect(page.locator(`nav[aria-label="Main"] a[href="/${dir}/"]`)).toHaveText('Overview');
+  }
+});

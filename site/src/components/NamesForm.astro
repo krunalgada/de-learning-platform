@@ -59,7 +59,7 @@ const derivedTokens = Object.keys(DERIVED_TEMPLATES) as DerivedToken[];
 
 <script>
   import { store } from '../lib/storage';
-  import { NAMES_KEY, resolveNames, validateName, type NameSettings } from '../lib/names';
+  import { NAMES_KEY, resolveNames, sanitizeSettings, validateName, type NameSettings } from '../lib/names';
   import { BASE_DEFAULTS, DERIVED_TEMPLATES, type BaseToken, type DerivedToken, type Token } from '../data/names';
 
   const form = document.getElementById('names-form') as HTMLFormElement;
@@ -111,9 +111,9 @@ const derivedTokens = Object.keys(DERIVED_TEMPLATES) as DerivedToken[];
   }
 
   function load() {
-    const saved = store.get<NameSettings | null>(NAMES_KEY, null);
-    for (const t of baseTokens) input(t).value = saved?.base?.[t] ?? '';
-    for (const t of derivedTokens) input(t).value = saved?.overrides?.[t] ?? '';
+    const saved = sanitizeSettings(store.get<unknown>(NAMES_KEY, null));
+    for (const t of baseTokens) input(t).value = saved.base[t] ?? '';
+    for (const t of derivedTokens) input(t).value = saved.overrides[t] ?? '';
     if (derivedTokens.some((t) => input(t).value)) form.querySelector('details')!.open = true;
     refresh();
   }

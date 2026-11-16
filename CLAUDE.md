@@ -107,8 +107,8 @@ npm run preview          # serve the built site locally
 npm test                 # unit tests
 npm run test:e2e         # browser smoke tests
 npm run check:content    # validate lesson frontmatter and content rules
-npm run check:coverage   # every exam skill is covered by a lesson
+npm run check:coverage   # every exam skill and Learn module has a status (covered / planned / excluded)
 npm run verify           # everything above in order; must exit 0 before merging
 ```
 
-If the dev server is already running on 4321, run e2e/verify with `E2E_PORT=4329`.
+If the dev server is already running on 4321, run e2e/verify on another port, e.g. `E2E_PORT=4329 npm run verify`.
