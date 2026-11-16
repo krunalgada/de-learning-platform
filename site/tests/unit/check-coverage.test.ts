@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error plain .mjs script without types
@@ -202,5 +202,66 @@ describe('checkCoverage', () => {
     const r = checkExams(examDir);
     expect(r.skills).toBe(0);
     expect(r.errors.some((e) => e.includes('no exam files'))).toBe(true);
+  });
+});
+
+describe('check:exams shape rules', () => {
+  /** Writes the fixture exam with one text replacement applied, returns checkExams errors. */
+  function withEdit(from: string | RegExp, to: string): string[] {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    const text = readFileSync(join(FIXTURES, 'exam.yml'), 'utf8').replace(from, to);
+    writeFileSync(join(examDir, 'dp-700.yml'), text);
+    return checkExams(examDir).errors;
+  }
+  it('the fixture itself is clean', () => {
+    expect(withEdit('zzz', 'zzz')).toEqual([]);
+  });
+  for (const field of ['title', 'skillsAsOf', 'studyGuideUrl', 'fetchedOn']) {
+    it(`requires top-level ${field}`, () => {
+      const e = withEdit(new RegExp(`^${field}:.*\r?\n`, 'm'), '');
+      expect(e.some((x) => x.includes('dp-700.yml') && x.includes(field) && x.includes('required'))).toBe(true);
+    });
+  }
+  it('domain id must be digits', () => {
+    const e = withEdit("- id: '1'\n    name: Implement", "- id: 'A'\n    name: Implement");
+    expect(e.some((x) => x.includes('domain A') && x.includes('digits'))).toBe(true);
+  });
+  it('group id must be <domain>.<n>', () => {
+    const e = withEdit("id: '1.1'", "id: '1'");
+    expect(e.some((x) => x.includes('group 1') && x.includes('<domain>.<n>'))).toBe(true);
+  });
+  it('skill id must be <group>.<n>', () => {
+    const e = withEdit('id: 1.1.2', "id: '1.1'");
+    expect(e.some((x) => x.includes('skill 1.1') && x.includes('<group>.<n>'))).toBe(true);
+  });
+  it('skill id must start with its group id', () => {
+    const e = withEdit('id: 1.1.2', "id: '2.1.2'");
+    expect(e.some((x) => x.includes('skill 2.1.2') && x.includes('start with group 1.1'))).toBe(true);
+  });
+  it('group id must start with its domain id', () => {
+    const e = withEdit("id: '1.1'", "id: '2.1'");
+    expect(e.some((x) => x.includes('group 2.1') && x.includes('start with domain 1'))).toBe(true);
+  });
+  it('skill ids must run in order with no gap', () => {
+    const e = withEdit('id: 1.1.2', "id: '1.1.3'");
+    expect(e.some((x) => x.includes('skill 1.1.3') && x.includes('expected 1.1.2'))).toBe(true);
+  });
+  it('domain ids must run in order', () => {
+    const e = withEdit("- id: '1'\n    name: Implement", "- id: '2'\n    name: Implement");
+    expect(e.some((x) => x.includes('domain 2') && x.includes('expected 1'))).toBe(true);
+  });
+  it('Learn module id must be a lowercase slug', () => {
+    const e = withEdit(/id: get-started-with-lakehouses\r?\n/, 'id: Get_Started\n');
+    expect(e.some((x) => x.includes('Get_Started') && x.includes('lowercase slug'))).toBe(true);
+  });
+  it('shared-module mismatch says which field differs', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam-shared-a.yml'), join(examDir, 'dp-600.yml'));
+    copyFileSync(join(FIXTURES, 'exam-shared-b-diff.yml'), join(examDir, 'dp-800.yml'));
+    const hit = checkExams(examDir).errors.find((e) => e.includes('get-started-with-lakehouses'))!;
+    expect(hit).toContain('url differs');
+    expect(hit).not.toContain('title differs');
   });
 });

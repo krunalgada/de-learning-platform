@@ -9,6 +9,8 @@ const EXAMS = ['DP-600', 'DP-700', 'DP-800'];
 const STATUSES = ['covered', 'planned', 'excluded'];
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const nonEmpty = (v) => typeof v === 'string' && v.trim() !== '';
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const REQUIRED_TOP = ['title', 'skillsAsOf', 'studyGuideUrl', 'fetchedOn'];
 
 /** Reads a YAML file; a read or parse failure becomes an error line instead of a throw. */
 function load(path, errors) {
@@ -49,6 +51,10 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo, exam
   if (!Array.isArray(data.domains)) return void err('domains must be a list');
   if (!Array.isArray(data.learnModules)) return void err('learnModules must be a list');
 
+  for (const f of REQUIRED_TOP) {
+    if (data[f] === undefined || data[f] === null || String(data[f]).trim() === '') err(`missing required top-level field ${f}`);
+  }
+
   const localModules = new Set();
   for (const m of data.learnModules) {
     if (!isObj(m) || !nonEmpty(m.id)) {
@@ -59,6 +65,7 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo, exam
       err(`learnModules ${m.id} needs title, url and hasLab (true or false)`);
     }
     if (localModules.has(m.id)) err(`duplicate learnModules id ${m.id}`);
+    if (!SLUG.test(m.id)) err(`learnModules id ${m.id} must be a lowercase slug (letters, digits, hyphens), taken from the module URL`);
     localModules.add(m.id);
     modules.set(m.id, exam);
     (examModules[exam] ??= new Set()).add(m.id);
@@ -66,23 +73,40 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo, exam
     const seen = moduleInfo.get(m.id);
     if (!seen) moduleInfo.set(m.id, { file, title: m.title, url: m.url });
     else if (seen.title !== m.title || seen.url !== m.url) {
-      err(`Learn module ${m.id} differs from the same id in ${seen.file} (title or url); a shared module must match in both files`);
+      const fields = [seen.title !== m.title && 'title', seen.url !== m.url && 'url'].filter(Boolean).join(' and ');
+      err(`Learn module ${m.id} differs from the same id in ${seen.file}: ${fields} differs; a shared module must match in both files`);
     }
   }
 
+  /** Checks an id's shape, parent prefix and position; returns false when it is wrong. */
+  const checkId = (kind, id, parent, position, shape, shapeText) => {
+    if (!shape.test(id)) return void err(`${kind} ${id} must look like ${shapeText}`);
+    if (parent !== undefined && !id.startsWith(`${parent.id}.`)) return void err(`${kind} ${id} must start with ${parent.kind} ${parent.id}`);
+    const expected = parent === undefined ? String(position) : `${parent.id}.${position}`;
+    if (id !== expected) err(`${kind} ${id} is out of order: expected ${expected} (ids run 1, 2, 3 within their parent)`);
+  };
+
+  let domainPos = 0;
   for (const d of data.domains) {
+    domainPos++;
     if (!isObj(d) || !nonEmpty(d.id) || !Array.isArray(d.groups)) {
       err(`domain ${isObj(d) ? d.id : '?'} needs an id and a groups list`);
       continue;
     }
+    checkId('domain', String(d.id), undefined, domainPos, /^\d+$/, 'digits only, e.g. 1');
     const domain = { id: String(d.id), name: d.name, weight: d.weight, keys: [] };
     domains.push(domain);
+    let groupPos = 0;
     for (const g of d.groups) {
+      groupPos++;
       if (!isObj(g) || !nonEmpty(g.id) || !Array.isArray(g.skills)) {
         err(`group ${isObj(g) ? g.id : '?'} in domain ${d.id} needs an id and a skills list`);
         continue;
       }
+      checkId('group', String(g.id), { kind: 'domain', id: String(d.id) }, groupPos, /^\d+\.\d+$/, '<domain>.<n>, e.g. 1.2');
+      let skillPos = 0;
       for (const s of g.skills) {
+        skillPos++;
         if (!isObj(s) || s.id === undefined || s.id === null) {
           err(`group ${g.id} has a skill without an id`);
           continue;
@@ -91,6 +115,7 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo, exam
           err(`group ${g.id} has skill id ${s.id} written as a number; quote ids, e.g. id: '${s.id}'`);
           continue;
         }
+        checkId('skill', String(s.id), { kind: 'group', id: String(g.id) }, skillPos, /^\d+\.\d+\.\d+$/, '<group>.<n>, e.g. 1.2.3');
         const key = `${exam}:${s.id}`;
         domain.keys.push(key);
         if (!nonEmpty(s.summary) || !Array.isArray(s.learnModules)) err(`skill ${key} needs summary and learnModules (a list, may be empty)`);
