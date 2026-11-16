@@ -1,0 +1,66 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const DEMO = '/about/lesson-components/';
+const live = (page: Page) => page.locator('.flow-live');
+
+test('Next advances and Back returns', async ({ page }) => {
+  await page.goto(DEMO);
+  await expect(live(page)).toContainText('Order 1042 is saved');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(live(page)).toContainText('A copy of order 1042');
+  await expect(page.getByText('Step 2 of 6')).toBeVisible();
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(live(page)).toContainText('Order 1042 is saved');
+});
+
+test('Back disabled on step 1, Next disabled on last step, Replay returns to step 1', async ({ page }) => {
+  await page.goto(DEMO);
+  const back = page.getByRole('button', { name: 'Back' });
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(back).toBeDisabled();
+  for (let i = 0; i < 5; i++) await next.click();
+  await expect(page.getByText('Step 6 of 6')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await page.getByRole('button', { name: 'Replay' }).click();
+  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+});
+
+test('nothing changes without a click', async ({ page }) => {
+  await page.goto(DEMO);
+  await page.waitForTimeout(3000);
+  await expect(page.getByText('Step 1 of 6')).toBeVisible();
+  await expect(live(page)).toContainText('Order 1042 is saved');
+});
+
+test('diagram is accessible and highlights with a class', async ({ page }) => {
+  await page.goto(DEMO);
+  const svg = page.locator('svg.flow-svg');
+  await expect(svg).toHaveAttribute('role', 'img');
+  await expect(svg.locator('title')).toHaveText(/FreshMart order/);
+  await expect(svg.locator('text', { hasText: 'Azure SQL' })).toBeVisible();
+  await expect(svg.locator('.flow-node.is-active')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(svg.locator('.flow-node.is-active')).toHaveCount(2);
+});
+
+test('reduced motion steps without animation', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  await page.goto(DEMO);
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await next.click();
+  await expect(page.getByText('Step 2 of 6')).toBeVisible();
+  await next.click();
+  await expect(page.getByText('Step 3 of 6')).toBeVisible();
+  const dur = await page.locator('.flow-token').evaluate((el) => getComputedStyle(el).transitionDuration);
+  expect(dur).toBe('0s');
+  await ctx.close();
+});
+
+test('works without JavaScript', async ({ browser }) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false });
+  const page = await ctx.newPage();
+  await page.goto(DEMO);
+  await expect(page.locator('.flow-narration li:visible')).toHaveCount(6);
+  await ctx.close();
+});

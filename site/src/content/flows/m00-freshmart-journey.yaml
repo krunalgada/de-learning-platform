@@ -1,0 +1,32 @@
+title: One FreshMart order travelling through the data platform
+nodes:
+  - { id: azure-sql, label: Azure SQL, x: 80, y: 50 }
+  - { id: adls, label: ADLS Gen2, x: 240, y: 50 }
+  - { id: bronze, label: Bronze, x: 400, y: 50 }
+  - { id: silver, label: Silver, x: 400, y: 150 }
+  - { id: gold, label: Gold, x: 240, y: 150 }
+  - { id: power-bi, label: Power BI, x: 80, y: 150 }
+edges:
+  - { from: azure-sql, to: adls }
+  - { from: adls, to: bronze }
+  - { from: bronze, to: silver }
+  - { from: silver, to: gold }
+  - { from: gold, to: power-bi }
+steps:
+  - narration: "Order 1042 is saved in Azure SQL, the shop database: 3 bananas bought at Store 7. This is where every sale starts."
+    highlight: [azure-sql]
+  - narration: "A copy of order 1042 is sent to ADLS Gen2, a big storage area for files. The original row stays safe in the database."
+    highlight: [azure-sql, adls]
+    token: { from: azure-sql, to: adls }
+  - narration: "In Bronze, order 1042 is kept exactly as it arrived, mistakes and all. We never change this raw copy."
+    highlight: [bronze]
+    token: { from: adls, to: bronze }
+  - narration: "In Silver, order 1042 is cleaned: the date is made consistent and duplicate copies of the order are removed."
+    highlight: [silver]
+    token: { from: bronze, to: silver }
+  - narration: "In Gold, order 1042 is added up with the other sales: Store 7 sold 3 more bananas today, so its daily total grows."
+    highlight: [gold]
+    token: { from: silver, to: gold }
+  - narration: "Power BI reads the Gold totals and draws the chart. The Store 7 manager now sees today banana sales, including order 1042."
+    highlight: [gold, power-bi]
+    token: { from: gold, to: power-bi }

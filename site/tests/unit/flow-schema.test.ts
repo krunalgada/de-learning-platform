@@ -1,0 +1,50 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { flowSchema } from '../../src/lib/flow-schema';
+
+const demo = () =>
+  parse(readFileSync(new URL('../../src/content/flows/m00-freshmart-journey.yaml', import.meta.url), 'utf8'));
+
+const messages = (r: ReturnType<typeof flowSchema.safeParse>) =>
+  r.success ? '' : r.error.issues.map((i) => i.message).join('\n');
+
+describe('flowSchema', () => {
+  it('valid demo parses', () => {
+    const r = flowSchema.safeParse(demo());
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.steps).toHaveLength(6);
+  });
+  it('9 steps fails', () => {
+    const f = demo();
+    f.steps = Array.from({ length: 9 }, () => ({ narration: 'x', highlight: ['bronze'] }));
+    expect(flowSchema.safeParse(f).success).toBe(false);
+  });
+  it('highlight of unknown node fails, naming the id', () => {
+    const f = demo();
+    f.steps[0].highlight = ['nope-node'];
+    const r = flowSchema.safeParse(f);
+    expect(r.success).toBe(false);
+    expect(messages(r)).toContain('"nope-node"');
+  });
+  it('edge and token ids must exist', () => {
+    const f = demo();
+    f.edges[0].to = 'ghost-edge';
+    f.steps[1].token = { from: 'azure-sql', to: 'ghost-token' };
+    const msg = messages(flowSchema.safeParse(f));
+    expect(msg).toContain('"ghost-edge"');
+    expect(msg).toContain('"ghost-token"');
+  });
+  it('duplicate node id fails, naming the id', () => {
+    const f = demo();
+    f.nodes[1].id = 'azure-sql';
+    const r = flowSchema.safeParse(f);
+    expect(r.success).toBe(false);
+    expect(messages(r)).toContain('duplicate node id "azure-sql"');
+  });
+  it('narration over 240 chars fails', () => {
+    const f = demo();
+    f.steps[0].narration = 'a'.repeat(241);
+    expect(flowSchema.safeParse(f).success).toBe(false);
+  });
+});
