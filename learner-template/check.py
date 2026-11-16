@@ -7,7 +7,10 @@ Python 3.10+, standard library only.
 """
 import argparse
 import json
+import fnmatch
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -303,12 +306,118 @@ def check_sql_defines(check, repo, names):
     return True, "found all %d objects in %s" % (len(check["objects"]), rel)
 
 
+# ---------------------------------------------------------------- git
+NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
+
+
+class NotARepo(Exception):
+    pass
+
+
+def git(repo, *args):
+    """Run git (no shell, no prompts, no pager). Returns stdout. Raises NotARepo if git or the repo is missing."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C")
+    try:
+        r = subprocess.run(["git", "--no-pager"] + list(args), cwd=str(repo), env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (FileNotFoundError, NotADirectoryError, subprocess.TimeoutExpired):
+        raise NotARepo()
+    if r.returncode != 0:
+        raise NotARepo()
+    return r.stdout
+
+
+def _require_repo(repo):
+    if git(repo, "rev-parse", "--is-inside-work-tree").strip() != "true":
+        raise NotARepo()
+    # A parent folder's repo does not count: the learner's repo must be this folder.
+    top = Path(git(repo, "rev-parse", "--show-toplevel").strip())
+    try:
+        if top.resolve() != Path(repo).resolve():
+            raise NotARepo()
+    except OSError:
+        raise NotARepo()
+
+
+def _git_check(fn):
+    def wrapper(check, repo, names):
+        try:
+            _require_repo(repo)
+            return fn(check, repo, names)
+        except NotARepo:
+            return False, NOT_A_REPO
+    return wrapper
+
+
+def _commit_count(repo):
+    try:
+        return int(git(repo, "rev-list", "--count", "HEAD").strip())
+    except (NotARepo, ValueError):
+        return 0  # a repo with no commits yet
+
+
+def _merge_shas(repo):
+    try:
+        return git(repo, "rev-list", "--merges", "HEAD").split()
+    except NotARepo:
+        return []
+
+
+@_git_check
+def check_git_min_commits(check, repo, names):
+    n = _commit_count(repo)
+    if n >= check["count"]:
+        return True, "%d commits" % n
+    return False, "only %d commit(s) so far, need at least %d" % (n, check["count"])
+
+
+@_git_check
+def check_git_min_merges(check, repo, names):
+    n = len(_merge_shas(repo))
+    if n >= check["count"]:
+        return True, "%d merge commit(s)" % n
+    return False, "found %d merge commit(s), need at least %d" % (n, check["count"])
+
+
+@_git_check
+def check_git_branch_merged(check, repo, names):
+    pattern = fill(check["pattern"], names)
+    if not _merge_shas(repo):
+        return False, "no merge commit found, so no branch matching %s was merged" % pattern
+    words = set()
+    for sha in _merge_shas(repo):
+        subject = git(repo, "log", "-1", "--format=%s", sha)
+        words.update(re.findall(r"[\w./-]+", subject))
+    try:
+        words.update(b.strip().lstrip("*+ ").strip() for b in git(repo, "branch", "--merged", "HEAD", "--format=%(refname:short)").splitlines())
+    except NotARepo:
+        pass
+    hits = sorted(w for w in words if w and fnmatch.fnmatchcase(w, pattern))
+    if hits:
+        return True, "merged " + hits[0]
+    return False, "no merge commit mentions a branch like %s" % pattern
+
+
+@_git_check
+def check_git_conflict_resolved(check, repo, names):
+    for sha in _merge_shas(repo):
+        # A combined diff is only non-empty when the merge result differs from BOTH parents,
+        # which is what a hand-resolved conflict looks like.
+        if "@@@" in git(repo, "diff-tree", "--cc", sha):
+            return True, "merge %s was resolved by hand" % sha[:7]
+    return False, "no merge commit shows a hand-resolved conflict"
+
+
 CHECKS = {
     "file_exists": check_file_exists,
     "mermaid_entities": check_mermaid_entities,
     "mermaid_relationships": check_mermaid_relationships,
     "mermaid_keys": check_mermaid_keys,
     "sql_defines": check_sql_defines,
+    "git_min_commits": check_git_min_commits,
+    "git_branch_merged": check_git_branch_merged,
+    "git_min_merges": check_git_min_merges,
+    "git_conflict_resolved": check_git_conflict_resolved,
 }
 
 
