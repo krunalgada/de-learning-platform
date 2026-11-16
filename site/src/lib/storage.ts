@@ -19,46 +19,61 @@ function usable(backend: Storage | null | undefined): backend is Storage {
   }
 }
 
-export function createStore(backend?: Storage | null): Store {
+export function createStore(
+  backend?: Storage | null,
+  events?: Pick<EventTarget, 'addEventListener'> | null,
+): Store {
   const memory = new Map<string, string>();
   const listeners = new Map<string, Set<(value: unknown) => void>>();
   const persistent = usable(backend) ? backend : null;
 
-  // Keys removed in this session whose backend removal may have failed.
-  const removed = new Set<string>();
+  // Keys whose LAST backend write/remove threw: for these, memory is the truth
+  // (a missing memory entry means "removed"). Cleared by the next successful one.
+  const failed = new Set<string>();
 
-  // Memory wins (it always holds the latest write); the backend hydrates on a miss.
+  // The backend is the truth whenever it works, so other tabs' writes are seen.
   const read = (k: string): string | null => {
-    if (removed.has(k)) return null;
-    const cached = memory.get(k);
-    if (cached !== undefined) return cached;
-    if (persistent) {
+    if (!failed.has(k) && persistent) {
       try {
         return persistent.getItem(k);
       } catch {
-        /* nothing more to try */
+        /* fall back to memory */
       }
     }
-    return null;
+    return memory.get(k) ?? null;
   };
 
   const write = (k: string, v: string): void => {
     memory.set(k, v);
-    removed.delete(k);
-    if (persistent) {
-      try {
-        persistent.setItem(k, v);
-      } catch {
-        /* memory copy keeps the value */
-      }
+    if (!persistent) return;
+    try {
+      persistent.setItem(k, v);
+      failed.delete(k);
+    } catch {
+      failed.add(k);
     }
   };
 
   const notify = (key: string, value: unknown): void => {
-    listeners.get(key)?.forEach((cb) => cb(value));
+    listeners.get(key)?.forEach((cb) => {
+      try {
+        cb(value);
+      } catch {
+        /* one broken subscriber must not stop the others */
+      }
+    });
   };
 
-  return {
+  const parse = (raw: string | null): unknown => {
+    if (raw === null) return undefined;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const store: Store = {
     get<T>(key: string, fallback: T): T {
       const raw = read(PREFIX + key);
       if (raw === null) return fallback;
@@ -73,13 +88,14 @@ export function createStore(backend?: Storage | null): Store {
       notify(key, value);
     },
     remove(key: string): void {
-      memory.delete(PREFIX + key);
-      removed.add(PREFIX + key);
+      const k = PREFIX + key;
+      memory.delete(k);
       if (persistent) {
         try {
-          persistent.removeItem(PREFIX + key);
+          persistent.removeItem(k);
+          failed.delete(k);
         } catch {
-          /* ignore */
+          failed.add(k);
         }
       }
       notify(key, undefined);
@@ -93,6 +109,20 @@ export function createStore(backend?: Storage | null): Store {
       };
     },
   };
+
+  // Another tab changed storage: tell our subscribers so the page re-renders.
+  events?.addEventListener('storage', (e) => {
+    const key = (e as Event & { key?: string | null }).key;
+    if (key == null) {
+      // storage.clear(): refresh everything we know about
+      for (const k of listeners.keys()) notify(k, parse(read(PREFIX + k)));
+    } else if (key.startsWith(PREFIX) && key !== PREFIX + '__probe') {
+      const k = key.slice(PREFIX.length);
+      notify(k, parse(read(key)));
+    }
+  });
+
+  return store;
 }
 
 function browserStorage(): Storage | null {
@@ -103,4 +133,7 @@ function browserStorage(): Storage | null {
   }
 }
 
-export const store: Store = createStore(browserStorage());
+export const store: Store = createStore(
+  browserStorage(),
+  typeof window !== 'undefined' ? window : null,
+);
