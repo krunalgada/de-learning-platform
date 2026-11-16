@@ -27,7 +27,16 @@ The site was built and checked in the browser first (`npm run build`,
 | `git commit -m "…"` | Saves the staged files as a snapshot with a message, your name/email and a timestamp. | Write *why*, not just *what*. Messages here use `type: summary` (e.g. `feat:`, `fix:`, `docs:`, `chore:`). |
 | `git log --oneline` | Lists commits, newest first, one line each. `6e8cc94` is the first commit's short ID. | The ID is a fingerprint of the exact snapshot — any change makes a new ID. |
 
-_Next entry: creating a branch for the platform work._
+## 2026-11-16 — A branch for the platform work
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git switch -c feat/platform` | Creates a new branch called `feat/platform` and moves onto it. New commits land here; `main` stays as it was. | `-c` means *create*. Without it, `git switch name` just moves to an existing branch. |
+| `git branch` | Lists branches; `*` marks the one you are on. | Check it before committing. |
+
+Why a branch: all of Plan 1's work happens on `feat/platform`. When every check
+passes, it gets **merged** into `main` — the same flow learners use in M02, and
+later on GitHub as a *pull request*.
 
 ## 2026-11-16 — Task 3 (storage module)
 
