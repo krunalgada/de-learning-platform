@@ -1,11 +1,13 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import starlightLinksValidator from 'starlight-links-validator';
 
 // https://astro.build/config
 export default defineConfig({
 	integrations: [
 		starlight({
+			plugins: [starlightLinksValidator()],
 			title: 'Data Engineering, Start to Finish',
 			description: 'Learn real-world Azure and Microsoft Fabric data engineering by building two projects.',
 			components: {

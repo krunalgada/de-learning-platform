@@ -50,3 +50,10 @@ later on GitHub as a *pull request*.
 | Command | What it does | Watch out for |
 |---|---|---|
 | `git rm -r <folder>` | Deletes a folder from your working copy and tells Git to record the deletion in the next commit (here: the Starlight template's example pages). | The files are still recoverable from earlier commits; plain `rm` would delete them but Git would still need `git add` to notice. |
+
+## 2026-11-16 — Task 13 (verify command)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git reset -q <file>` | Takes a file out of the staging area (un-stages it). Without `--hard` it never touches your edits: the file keeps its changes, it just isn't in the next commit. `-q` means quiet. | `git reset --hard` is the dangerous form: it throws away uncommitted work. Never use it unless you mean to. |
+| `git rev-list --count main..HEAD` | Counts how many commits this branch has that `main` doesn't. | Read `main..HEAD` as "in HEAD but not in main". |
