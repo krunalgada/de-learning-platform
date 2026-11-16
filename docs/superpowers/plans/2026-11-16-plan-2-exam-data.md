@@ -125,3 +125,24 @@ Model: Sonnet 5.5 implementer.
 ### Task 7: Owner checkpoint (end of all v0 plans)
 
 Not executed by an agent. The owner reads `docs/exam-map/proposed-mapping.md`, approves or edits it, and approves any candidate exclusions. After approval: excluded entries get `status: excluded` with the owner's reason, and `mappingApproved` becomes `true`. Recorded in the ledger as pending until then.
+
+---
+
+## Execution record (2026-11-16)
+
+Built with subagent-driven development; merged into `main` as 75868ff. Final verify: 111 unit, 57 e2e, all checks green. Owner checkpoint (Task 7) still open: `docs/exam-map/proposed-mapping.md` → "Decisions for you".
+
+Rulings the controller made (each: decision — why — cost if wrong):
+- R1 Research Tasks 2–4 ran in parallel without committing; the controller committed each file — saves wall time — messier history at worst.
+- R2 One cleanup pass after research for shared-module mismatches — cheap guard — one extra dispatch.
+- R3 The Exam Map "proposal" note is driven by `mappingApproved` in `exam-map/index.mdx` only — static and simple — someone must flip it at approval.
+- R4 `check:exams` includes the shared-module title/url check — it is exam-file data — none.
+- R5 Task 1 (code) ran alongside research — no file overlap — a re-run of Task 1 checks.
+- R6 Study guides print no "skills measured as of" date; `skillsAsOf` holds the page's last-updated date and the site labels it "Study guide updated" — honest — a label tweak if Microsoft adds the date back.
+- R7 The 6-line DP-600/800 wording fix was re-reviewed by the controller reading the diff — mechanical — a missed typo at worst.
+- R8 `exam-mapper` has no shell, so the controller ran its checks and commits — none.
+- R9 Task 6 ran while Task 5 was in review — no file overlap — re-check of Task 6 tests (it happened: one demo-tag assertion updated).
+- R10 Task 5's 5-line round-2 fix was re-reviewed by the controller reading it — mechanical — a missed typo at worst.
+- R11 The controller repaired two invalid UTF-8 bytes after the fix wave (no second fix wave allowed) — mechanical — none.
+
+Deferred minors (fix later): `--exams-only` summary line for unreadable exam files; CLI output test; invalid first entry can cause a spurious "differs" error; Exam Map: bare slug for unknown module id (already blocked by check:coverage), "open lab" link aria-label, proposal note wording/repeat, test that the note hides when approved (do with Task 7).
