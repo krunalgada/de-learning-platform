@@ -24,19 +24,27 @@ export function createStore(backend?: Storage | null): Store {
   const listeners = new Map<string, Set<(value: unknown) => void>>();
   const persistent = usable(backend) ? backend : null;
 
+  // Keys removed in this session whose backend removal may have failed.
+  const removed = new Set<string>();
+
+  // Memory wins (it always holds the latest write); the backend hydrates on a miss.
   const read = (k: string): string | null => {
+    if (removed.has(k)) return null;
+    const cached = memory.get(k);
+    if (cached !== undefined) return cached;
     if (persistent) {
       try {
         return persistent.getItem(k);
       } catch {
-        /* fall through to memory */
+        /* nothing more to try */
       }
     }
-    return memory.get(k) ?? null;
+    return null;
   };
 
   const write = (k: string, v: string): void => {
     memory.set(k, v);
+    removed.delete(k);
     if (persistent) {
       try {
         persistent.setItem(k, v);
@@ -66,6 +74,7 @@ export function createStore(backend?: Storage | null): Store {
     },
     remove(key: string): void {
       memory.delete(PREFIX + key);
+      removed.add(PREFIX + key);
       if (persistent) {
         try {
           persistent.removeItem(PREFIX + key);
