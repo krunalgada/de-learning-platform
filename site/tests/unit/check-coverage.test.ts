@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, copyFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error plain .mjs script without types
-import { checkCoverage, checkExams } from '../../scripts/check-coverage.mjs';
+import { checkCoverage, checkExams, examCounts } from '../../scripts/check-coverage.mjs';
 
 type Result = { errors: string[]; summary: Record<string, { covered: number; planned: number; excluded: number }> };
 const FIXTURES = join(__dirname, '..', 'fixtures', 'coverage');
@@ -184,5 +184,23 @@ describe('checkCoverage', () => {
     expect(checkExams(examDir)).toEqual({ errors: [], skills: 3, modules: 2 });
     writeFileSync(join(examDir, 'dp-700.yml'), 'exam: DP-700\ndomains:\n  - id: "1"\n    groups:\n      - id: "1.1"\n        skills:\n          - id: 1.1\n            summary: x\n            learnModules: []\nlearnModules: []\n');
     expect(checkExams(examDir).errors.some((e) => e.includes('quote'))).toBe(true);
+  });
+  it('counts a shared Learn module for every exam that lists it', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam-shared-a.yml'), join(examDir, 'dp-600.yml'));
+    copyFileSync(join(FIXTURES, 'exam-shared-b-same.yml'), join(examDir, 'dp-800.yml'));
+    const r = examCounts(examDir);
+    expect(r.errors).toEqual([]);
+    expect(r.perExam).toEqual({ 'DP-600': { skills: 1, modules: 1 }, 'DP-800': { skills: 1, modules: 1 } });
+    expect(checkExams(examDir).modules).toBe(1);
+  });
+  it('does not read a file like dp-700xyml as an exam file', () => {
+    const examDir = join(root, 'exams');
+    mkdirSync(examDir);
+    copyFileSync(join(FIXTURES, 'exam.yml'), join(examDir, 'dp-700xyml'));
+    const r = checkExams(examDir);
+    expect(r.skills).toBe(0);
+    expect(r.errors.some((e) => e.includes('no exam files'))).toBe(true);
   });
 });

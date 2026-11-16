@@ -41,7 +41,7 @@ function lessonInfo(dir) {
 }
 
 /** Validates one exam file's shape, collecting skills and Learn modules. Errors name file + id. */
-function readExam(file, data, errors, skills, modules, domains, moduleInfo) {
+function readExam(file, data, errors, skills, modules, domains, moduleInfo, examModules) {
   const err = (msg) => errors.push(`${file}: ${msg}`);
   if (!isObj(data)) return void err('top level must be a mapping with exam, domains, learnModules');
   if (!EXAMS.includes(data.exam)) return void err(`exam must be one of ${EXAMS.join(', ')}`);
@@ -61,6 +61,7 @@ function readExam(file, data, errors, skills, modules, domains, moduleInfo) {
     if (localModules.has(m.id)) err(`duplicate learnModules id ${m.id}`);
     localModules.add(m.id);
     modules.set(m.id, exam);
+    (examModules[exam] ??= new Set()).add(m.id);
     // The same Learn module may sit in several exams, but it must be the same module.
     const seen = moduleInfo.get(m.id);
     if (!seen) moduleInfo.set(m.id, { file, title: m.title, url: m.url });
@@ -127,18 +128,35 @@ function scanExams(examDir, errors) {
   const skills = new Map();
   const modules = new Map();
   const moduleInfo = new Map();
+  const examModules = {}; // exam -> Set of Learn module ids it lists (shared ids count for each exam)
   const domainSummary = {};
   const failedExams = new Set(); // exam files that could not be read at all: skip "unknown skill" noise for them
-  const examFiles = existsSync(examDir) ? readdirSync(examDir).filter((f) => /^dp-.*.ya?ml$/.test(f)).sort() : [];
+  const examFiles = existsSync(examDir) ? readdirSync(examDir).filter((f) => /^dp-.*\.ya?ml$/.test(f)).sort() : [];
   if (examFiles.length === 0) errors.push(`${examDir}: no exam files (dp-*.yml) found`);
   for (const f of examFiles) {
     const data = load(join(examDir, f), errors);
     const domains = [];
-    const ok = data !== undefined && readExam(f, data, errors, skills, modules, domains, moduleInfo) === true;
+    const ok = data !== undefined && readExam(f, data, errors, skills, modules, domains, moduleInfo, examModules) === true;
     if (ok) domainSummary[data.exam] = domains;
-    else failedExams.add(isObj(data) && EXAMS.includes(data.exam) ? data.exam : f.replace(/.ya?ml$/, '').toUpperCase());
+    else failedExams.add(isObj(data) && EXAMS.includes(data.exam) ? data.exam : f.replace(/\.ya?ml$/, '').toUpperCase());
   }
-  return { skills, modules, domainSummary, failedExams };
+  return { skills, modules, domainSummary, failedExams, examModules };
+}
+
+/**
+ * Per-exam counts of skills and Learn modules; a shared module counts for every exam that lists it.
+ * @returns {{ errors: string[]; perExam: Record<string, {skills: number; modules: number}> }}
+ */
+export function examCounts(examDir) {
+  const errors = [];
+  const { skills, examModules } = scanExams(examDir, errors);
+  const perExam = {};
+  for (const exam of EXAMS) {
+    const n = [...skills.values()].filter((e) => e === exam).length;
+    const m = examModules[exam]?.size ?? 0;
+    if (n || m) perExam[exam] = { skills: n, modules: m };
+  }
+  return { errors, perExam };
 }
 
 /**
@@ -233,13 +251,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const args = process.argv.slice(2);
   if (args.includes('--exams-only')) {
     const examDir = args.find((a) => !a.startsWith('--')) ?? 'src/data/exams';
-    const errors = [];
-    const { skills, modules, failedExams } = scanExams(examDir, errors);
-    const perExam = {};
-    for (const exam of EXAMS) perExam[exam] = { skills: [...skills.values()].filter((e) => e === exam).length, modules: [...modules.values()].filter((e) => e === exam).length };
-    for (const [exam, c] of Object.entries(perExam)) {
-      if (c.skills || c.modules || failedExams.has(exam)) console.log(`${exam}: ${c.skills} skills, ${c.modules} Learn modules`);
-    }
+    const { errors, perExam } = examCounts(examDir);
+    for (const [exam, c] of Object.entries(perExam)) console.log(`${exam}: ${c.skills} skills, ${c.modules} Learn modules`);
     for (const e of errors) console.log(`ERROR ${e}`);
     process.exit(errors.length ? 1 : 0);
   }
