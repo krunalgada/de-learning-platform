@@ -22,10 +22,20 @@ class CheckError(Exception):
 
 
 # ---------------------------------------------------------------- config / names
+def _decode(data):
+    """UTF-8 (with or without BOM) or UTF-16 with BOM (PowerShell 5.1 writes this)."""
+    try:
+        if data[:2] in (bytes([0xff, 0xfe]), bytes([0xfe, 0xff])):
+            return data.decode("utf-16")
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise CheckError("%s is not plain text. Open it in VS Code and save it with UTF-8 encoding." % CONFIG_NAME)
+
+
 def read_config(path):
     """Flat `KEY: value` lines. `#` starts a comment. No PyYAML needed."""
     out = {}
-    for raw in Path(path).read_text(encoding="utf-8-sig").splitlines():
+    for raw in _decode(Path(path).read_bytes()).splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or ":" not in line:
             continue
@@ -94,33 +104,42 @@ def load_json(path, what):
 
 
 def modules(rubrics):
-    return sorted({k.split("-")[0] for k in rubrics})
+    return sorted({k.split("-")[0] for k, v in rubrics.items() if v.get("checks")})
+
+
+EXAMPLE = "Example: python check.py M03"
+
+
+def usage_error(rubrics, problem):
+    return CheckError("%s %s Known modules: %s" % (problem, EXAMPLE + ".", ", ".join(modules(rubrics))))
 
 
 def select(rubrics, wanted):
     wanted = wanted.upper()
     if not ID_RE.match(wanted):
-        raise CheckError("'%s' is not a lesson id. Try one of: %s" % (wanted, ", ".join(modules(rubrics))))
+        raise usage_error(rubrics, "'%s' is not a lesson id." % wanted)
     if "-L" in wanted:
-        picked = [rubrics[k] for k in sorted(rubrics) if k.upper() == wanted]
+        picked = [rubrics[k] for k in sorted(rubrics) if k.upper() == wanted and rubrics[k].get("checks")]
     else:
-        picked = [rubrics[k] for k in sorted(rubrics) if k.upper().startswith(wanted + "-")]
+        picked = [rubrics[k] for k in sorted(rubrics) if k.upper().startswith(wanted + "-") and rubrics[k].get("checks")]
     if not picked:
-        raise CheckError("No checks for %s. Available modules: %s" % (wanted, ", ".join(modules(rubrics))))
+        raise usage_error(rubrics, "No checks for %s." % wanted)
     return picked
 
 
 def run(argv):
     ap = argparse.ArgumentParser(prog="check.py", description="Check your repo against a lesson checklist (works offline).")
-    ap.add_argument("lesson", help="module or lesson id, e.g. M03 or M03-L01")
+    ap.add_argument("lesson", nargs="?", help="module or lesson id, e.g. M03 or M03-L01")
     args = ap.parse_args(argv)
 
     repo = Path.cwd()
+    rubrics = load_json(HERE / "checks" / "rubrics.json", "checks/rubrics.json")
+    if not args.lesson:
+        raise usage_error(rubrics, "Tell me which module to check.")
     cfg_path = repo / CONFIG_NAME
     if not cfg_path.is_file():
         raise CheckError("%s not found here. Run it in your repo folder (the one with %s)." % (CONFIG_NAME, CONFIG_NAME))
     config = read_config(cfg_path)
-    rubrics = load_json(HERE / "checks" / "rubrics.json", "checks/rubrics.json")
     names_json = load_json(HERE / "checks" / "names.json", "checks/names.json")
     names = resolve_names(config, names_json)
     chosen = select(rubrics, args.lesson)
@@ -152,6 +171,8 @@ def main():
         code = run(sys.argv[1:])
     except CheckError as exc:
         print(ascii_only("Problem: %s" % exc), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
         return 2
     except SystemExit as exc:  # argparse usage errors (it prints the usage text itself)
         return 2 if exc.code not in (0, None) else 0

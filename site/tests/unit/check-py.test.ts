@@ -26,7 +26,9 @@ describe('check.py core', () => {
   it('no argument: exit 2 with usage', () => {
     const r = py([], work);
     expect(r.code).toBe(2);
-    expect(r.out).toMatch(/usage/i);
+    expect(r.out).toContain('python check.py M03');
+    expect(r.out).toContain('M02, M03');
+    expect(r.out).not.toMatch(/usage:|Traceback/);
   });
 
   it('unknown id M3: exit 2 and lists M02, M03', () => {
@@ -35,6 +37,19 @@ describe('check.py core', () => {
     expect(r.out).toContain('M02');
     expect(r.out).toContain('M03');
     expect(r.out).not.toContain('Traceback');
+    expect(r.out).toContain('python check.py M03');
+    for (const bad of ['m3', 'M03-L1']) {
+      const t = py([bad], work);
+      expect(t.code).toBe(2);
+      expect(t.out).toContain('python check.py M03');
+    }
+  });
+
+  it('M99 (no checks) is not a known module', () => {
+    const r = py(['M99'], work);
+    expect(r.code).toBe(2);
+    expect(r.out).not.toContain('M99,');
+    expect(r.out).toContain('M02, M03');
   });
 
   it('outside a learner repo: exit 2 "Run it in your repo folder"', () => {
@@ -95,8 +110,40 @@ describe('check.py core', () => {
   });
 
   it('unknown check types SKIP with "update check.py"', () => {
-    const r = py(['M02'], work);
-    expect(r.out).toMatch(/\[SKIP\].*update check\.py/);
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'));
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M51-L01': {
+          lessonId: 'M51-L01',
+          title: 'Bogus',
+          checks: [{ type: 'no_such_type', id: 'x', label: 'bogus check', hint: 'n/a' }],
+          selfCheck: [],
+        },
+      }),
+    );
+    const r = spawnSync('python', [join(work, 'check.py'), 'M51'], { cwd: work, encoding: 'utf8' });
+    expect(r.stdout).toMatch(/\[SKIP\].*update check\.py/);
+    expect(r.status).toBe(0);
+  });
+
+  it('UTF-16 config with BOM works', () => {
+    const txt = readFileSync(join(work, 'learner.config.yml'), 'utf8').replace('PROJECT: fm', 'PROJECT: abc');
+    writeFileSync(join(work, 'learner.config.yml'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(txt, 'utf16le')]));
+    const r = py(['M03'], work);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('3 passed');
+  });
+
+  it('non-UTF-8 config gives a friendly message, exit 2', () => {
+    writeFileSync(join(work, 'learner.config.yml'), Buffer.from([0x4c, 0x45, 0x41, 0x52, 0x4e, 0x45, 0x52, 0x3a, 0x20, 0xe9, 0x0a]));
+    const r = py(['M03'], work);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('not plain text');
+    expect(r.out).toContain('UTF-8');
+    expect(r.out).not.toContain('Traceback');
   });
 
   it('output is plain ASCII', () => {
