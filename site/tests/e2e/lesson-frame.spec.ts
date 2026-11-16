@@ -39,8 +39,8 @@ test('meta line and exam tag link to exam map anchor', async ({ page }) => {
     '10 min · Free — this page only shows the lesson components · Last verified 2026-11-16',
   );
   const tag = page.locator('.exam-tag');
-  await expect(tag).toHaveText('DP-700 · 1.1.1');
-  await expect(tag).toHaveAttribute('href', '/exam-map/#DP-700-1.1.1');
+  await expect(tag).toHaveText('DP-700 · 1.1.3');
+  await expect(tag).toHaveAttribute('href', '/exam-map/#DP-700-1.1.3');
 });
 
 test('QA answer hidden until clicked', async ({ page }) => {

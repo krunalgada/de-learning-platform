@@ -40,6 +40,14 @@ describe('checkContent', () => {
     const p = run('duplicate-id-a.mdx', 'duplicate-id-b.mdx');
     expect(p.some((x) => x.problem.includes('duplicate lessonId M00-L01'))).toBe(true);
   });
+  it('flags a lessonId that does not start with the lesson module', () => {
+    const p = run('lessonid-wrong-module.mdx');
+    expect(p.some((x) => x.problem.includes('lessonId M01-L01') && x.problem.includes('module M00'))).toBe(true);
+  });
+  it('flags a module that is not in MODULE_NAMES', () => {
+    const p = run('unknown-module.mdx');
+    expect(p.some((x) => x.problem.includes('module M77') && x.problem.includes('modules.ts'))).toBe(true);
+  });
   it('flags stages out of order', () => {
     const p = run('stages-out-of-order.mdx');
     expect(p.some((x) => x.problem.includes('Stage'))).toBe(true);

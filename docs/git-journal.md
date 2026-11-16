@@ -73,3 +73,8 @@ later on GitHub as a *pull request*.
 | `git switch main` | Moves you onto the existing `main` branch. Your files change to how `main` looks. | Commit (or stash) your edits first, or Git refuses to switch. |
 | `git merge --no-ff feat/platform` | Brings every commit from `feat/platform` into `main`. `--no-ff` ("no fast-forward") always makes a separate **merge commit**, so history shows "this whole feature arrived here". | If both branches changed the same lines you get a *conflict* to resolve by hand (M02 teaches this). |
 | `git branch -d feat/platform` | Deletes the branch *name* after merging. The commits stay in `main`'s history. | `-d` refuses if the branch isn't merged yet; `-D` forces it, so avoid `-D`. |
+
+## 2026-11-16 — Plan 2 (exam data)
+
+- We made a branch `feat/exam-data` from `main` with `git switch -c feat/exam-data` (the same command as in "A branch for the platform work").
+- Research agents wrote the exam files, and the controller committed each file separately, so every commit holds one change. If one file turns out wrong, only that commit needs fixing or undoing.
