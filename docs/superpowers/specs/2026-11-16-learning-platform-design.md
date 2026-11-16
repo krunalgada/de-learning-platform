@@ -211,10 +211,14 @@ The sidebar groups by phase; a "you are here" strip shows all four.
 
 ### 5.6 Evaluation (R3.6)
 
-- The learner works in their own Git repo created from `learner-template/`
-  (folders per module, `learner.config.yml`, evidence conventions: SQL
-  scripts, SQL Database Project, exported notebooks, Fabric Git-integration
-  item folders, Power BI `.pbip` project, query-result CSVs, screenshots).
+- The learner makes **two repos from the same `learner-template/`**:
+  `fm-data-platform` for the FreshMart follow-along (not evaluated) and
+  `ss-data-platform` for the SwiftShip your-turn work (the only one `check.py`
+  checks). This matches the `{{REPO}}` token. Module folders sit at the repo
+  root (`m03-requirements/`), next to `learner.config.yml` and the evidence
+  conventions: SQL scripts, SQL Database Project, exported notebooks, Fabric
+  Git-integration item folders, Power BI `.pbip` project, query-result CSVs,
+  screenshots.
 - **v0 and v1 use free checks only (owner decision): no AI, no account, no cost
   for anyone.** Each lesson has two layers:
   1. **Check script.** `learner-template/check.py` (Python, installed in M01).

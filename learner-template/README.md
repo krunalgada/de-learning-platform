@@ -1,0 +1,52 @@
+# My Data Engineering Repo
+
+This is the starter folder for your course repos. You make two repos from it:
+
+- `fm-data-platform` - the FreshMart follow-along. `check.py` does not check it.
+- `ss-data-platform` - your SwiftShip work. **This is the one `check.py` checks.**
+
+`check.py` is a small program that tells you what is missing in your SwiftShip work.
+It works offline. It sends nothing anywhere.
+
+## What you need
+
+- Python 3.10 or newer. Test it: open a terminal and type `python --version`.
+- If `python` opens the Microsoft Store instead, type `py --version`. If that works, use `py` wherever this page says `python`.
+
+## How to run a check
+
+1. Open File Explorer and go to your `ss-data-platform` folder (the one that contains `check.py`).
+2. Right-click an empty spot in the folder and choose **Open in Terminal**.
+3. Open `learner.config.yml` and make sure your names are right. Copy them from the **My Names** page on the course site.
+4. Type the module you want to check, for example:
+
+```
+python check.py M03
+```
+
+   (or `py check.py M03` if `python` opens the Microsoft Store)
+
+5. Read the result. Fix anything marked FAIL, then run it again.
+6. When there is no FAIL, go back to the lesson page and tick **Check your own work**.
+
+You can check one lesson only: `python check.py M03-L01`.
+
+## What the results mean
+
+- **PASS** - this check is done. Nice.
+- **FAIL** - something is missing or wrong. The line under it starts with `Next step:` and says what to do. Sometimes a `Re-read:` line tells you which part of the lesson to open.
+- **SKIP** - this check needs a newer `check.py`. See "Getting a newer copy" below. It is not your fault.
+
+The last line shows how many passed and failed. No FAIL means the lesson is done.
+
+## Please do not edit these
+
+Do not change `check.py` or anything in the `checks/` folder. They get replaced when you update. Your own files and `learner.config.yml` are yours to change.
+
+## Getting a newer copy
+
+For now, copy the newest `check.py` and `checks/` folder from the `learner-template` folder of the course repo into your repo.
+
+## If it says "Run it in your repo folder"
+
+You are in the wrong folder. Open the terminal from the folder that has `learner.config.yml` (step 1 and 2 above).

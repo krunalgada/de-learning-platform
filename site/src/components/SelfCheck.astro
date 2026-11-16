@@ -1,0 +1,109 @@
+---
+import { getCollection } from 'astro:content';
+import { moduleOf } from '../lib/self-check';
+
+const lessonId = Astro.locals.starlightRoute?.entry?.data?.lessonId as string | undefined;
+if (!lessonId) {
+  throw new Error(`<SelfCheck /> on page ${Astro.url.pathname}: the page needs a lessonId in its frontmatter.`);
+}
+const rubric = (await getCollection('rubrics')).find((r) => r.data.lessonId === lessonId);
+if (!rubric) {
+  throw new Error(`<SelfCheck /> on lesson ${lessonId}: no rubric found at evaluation/rubrics/${lessonId}.yml.`);
+}
+const { selfCheck, checks } = rubric.data;
+const hasChecks = checks.length > 0;
+const mod = moduleOf(lessonId);
+---
+
+<section class="self-check" data-lesson-id={lessonId} aria-labelledby={`self-check-title-${lessonId}`}>
+  <h3 id={`self-check-title-${lessonId}`}>Check your own work</h3>
+  <p class="self-check-intro">
+    Tick each one when you can say yes. <strong class="self-check-count" role="status">0 of {selfCheck.length}</strong>
+  </p>
+  <ul class="self-check-list">
+    {
+      selfCheck.map((item) => (
+        <li class="self-check-item">
+          <p class="self-check-row">
+            <input
+              type="checkbox"
+              class="self-check-box"
+              id={`self-check-${lessonId}-${item.id}`}
+              data-item-id={item.id}
+            />
+            <label for={`self-check-${lessonId}-${item.id}`}>{item.question}</label>
+          </p>
+          <details class="self-check-example">
+            <summary>What good looks like</summary>
+            <p>
+              <em>FreshMart example:</em> {item.goodExample}
+            </p>
+          </details>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    hasChecks && (
+      <p class="self-check-script">
+        To check your repo automatically, run this in your repo folder: <code>python check.py {mod}</code>
+      </p>
+    )
+  }
+</section>
+
+<script>
+  import '../scripts/self-check.ts';
+</script>
+
+<style is:global>
+  .self-check {
+    border: 1px solid var(--sl-color-gray-5);
+    border-inline-start: 0.25rem solid var(--sl-color-accent);
+    border-radius: 0.4rem;
+    padding: 0.25rem 1rem 0.75rem;
+    margin: 1.25rem 0;
+  }
+  .self-check .self-check-list {
+    list-style: none;
+    padding: 0;
+    margin: 0.5rem 0 0;
+  }
+  .self-check .self-check-item {
+    margin: 0.75rem 0;
+    padding: 0;
+  }
+  .self-check .self-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    margin: 0;
+    font-weight: 600;
+  }
+  .self-check .self-check-box {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.2rem;
+    accent-color: var(--sl-color-accent);
+  }
+  .self-check .self-check-count {
+    margin-inline-start: 0.5rem;
+    min-width: 4.5rem;
+    display: inline-block;
+  }
+  .self-check .self-check-example {
+    margin: 0.25rem 0 0 1.85rem;
+    font-size: var(--sl-text-sm);
+  }
+  .self-check .self-check-example summary {
+    cursor: pointer;
+    color: var(--sl-color-gray-2);
+  }
+  .self-check .self-check-example p {
+    margin: 0.4rem 0 0;
+  }
+  .self-check .self-check-script {
+    margin: 0.75rem 0 0;
+  }
+</style>

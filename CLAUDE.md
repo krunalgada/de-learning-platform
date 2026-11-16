@@ -108,6 +108,8 @@ npm test                 # unit tests
 npm run test:e2e         # browser smoke tests
 npm run check:content    # validate lesson frontmatter and content rules
 npm run check:coverage   # every exam skill and Learn module has a status (covered / planned / excluded)
+npm run build:rubrics    # compile evaluation/rubrics/*.yml for check.py (run after editing a rubric)
+npm run check:rubrics    # fail if the compiled rubrics are stale or invalid
 npm run verify           # everything above in order; must exit 0 before merging
 ```
 

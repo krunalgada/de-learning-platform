@@ -1,0 +1,630 @@
+#!/usr/bin/env python3
+"""check.py - checks your repo against a lesson's checklist. Works offline.
+
+Usage:  python check.py M03        (every lesson in module M03)
+        python check.py M03-L01    (one lesson)
+Python 3.10+, standard library only.
+"""
+import argparse
+import json
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIG_NAME = "learner.config.yml"
+TOKEN_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+ID_RE = re.compile(r"^M\d{2}(-L\d{2})?$", re.IGNORECASE)
+
+
+class CheckError(Exception):
+    """A problem the learner can fix. The message is one plain line."""
+
+
+# ---------------------------------------------------------------- config / names
+def _decode(data):
+    """UTF-8 (with or without BOM) or UTF-16 with BOM (PowerShell 5.1 writes this)."""
+    try:
+        if data[:2] in (bytes([0xff, 0xfe]), bytes([0xfe, 0xff])):
+            return data.decode("utf-16")
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise CheckError("%s is not plain text. Open it in VS Code and save it with UTF-8 encoding." % CONFIG_NAME)
+
+
+def read_config(path):
+    """Flat `KEY: value` lines. `#` starts a comment. No PyYAML needed."""
+    out = {}
+    for raw in _decode(Path(path).read_bytes()).splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        value = re.sub(r"\s+#.*$", "", value).strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        out[key.strip()] = value
+    return out
+
+
+def fill(text, names):
+    """Replace {{TOKEN}} with its value. Unknown tokens are left as they are."""
+    return TOKEN_RE.sub(lambda m: names.get(m.group(1), m.group(0)), text)
+
+
+def _non_blank(v):
+    return v.strip() if isinstance(v, str) and v.strip() else None
+
+
+def resolve_names(config, names_json):
+    """Same rules as the website: base value or default, then derived name."""
+    out = {}
+    for tok, default in names_json["baseDefaults"].items():
+        out[tok] = _non_blank(config.get(tok)) or default
+    for tok, template in names_json["derivedTemplates"].items():
+        out[tok] = _non_blank(config.get(tok)) or fill(template, out)
+    return out
+
+
+# ---------------------------------------------------------------- check types
+def check_file_exists(check, repo, names):
+    rel = fill(check["path"], names)
+    if (repo / rel).is_file():
+        return True, "found " + rel
+    return False, "cannot find " + rel
+
+
+# ---------------------------------------------------------------- shared helpers for file checks
+def read_text(path):
+    """Read a learner file as text. UTF-8, or UTF-16 with BOM; anything else is read leniently."""
+    data = Path(path).read_bytes()
+    if data[:2] in (bytes([0xff, 0xfe]), bytes([0xfe, 0xff])):
+        text = data.decode("utf-16", errors="replace")
+    else:
+        text = data.decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def load_learner_file(check, repo, names):
+    """Returns (rel_path, text, None) or (rel_path, None, failure_reason)."""
+    rel = fill(check["path"], names)
+    target = repo / rel
+    if not target.is_file():
+        return rel, None, "cannot find " + rel
+    return rel, read_text(target), None
+
+
+# ---------------------------------------------------------------- mermaid
+FENCE_RE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})[ \t]*mermaid[^\n]*\n(.*?)^[ \t]*(?:`{3,}|~{3,})[ \t]*$", re.S | re.M | re.I)
+# Cardinality ends look like ||  |o  o|  }o  o{  }|  |{  (kept loose on purpose)
+REL_RE = re.compile(
+    r'^\s*("[^"]+"|[\w.-]+)\s+[|}{o][|}{o]\s*(?:--|\.\.)\s*[|}{o][|}{o]\s+("[^"]+"|[\w.-]+)\s*(?::.*)?$'
+)
+ER_BLOCK_RE = re.compile(r'^[ \t]*("[^"]+"|[\w.-]+)(?:\[[^\]]*\])?[ \t]*\{([^}]*)\}', re.M)
+SHAPED_RE = re.compile(
+    r'([A-Za-z_]\w*)[ \t]*(?:\[\[|\[\(|\(\[|\(\(|\{\{|\[|\(|\{|>)[ \t]*"?([^\]\)\}"\n]*?)"?[ \t]*(?:\]\]|\)\]|\]\)|\)\)|\}\}|\]|\)|\})'
+)
+FLOW_WORDS = {"subgraph", "end", "direction", "style", "classdef", "class", "click", "linkstyle", "flowchart", "graph",
+              "td", "tb", "bt", "lr", "rl", "default"}
+
+
+def mermaid_blocks(text):
+    """The inside of every fenced mermaid block in a Markdown file."""
+    return [m.group(1) for m in FENCE_RE.finditer(text)]
+
+
+def _clean_lines(block):
+    """Lines of a mermaid block without %% comments or blank lines."""
+    out = []
+    for raw in block.splitlines():
+        line = re.sub(r"\s*%%.*$", "", raw).strip()
+        if line:
+            out.append(line)
+    return out
+
+
+def _diagram_blocks(text, kinds):
+    """Cleaned lines (after the keyword line) of blocks starting with one of the diagram keywords."""
+    found = []
+    for block in mermaid_blocks(text):
+        lines = _clean_lines(block)
+        if lines and lines[0] == "---":  # Mermaid frontmatter (title: ...) comes before the diagram keyword
+            try:
+                lines = lines[lines.index("---", 1) + 1:]
+            except ValueError:
+                lines = []
+        if lines and re.match(r"(?:%s)\b" % "|".join(kinds), lines[0]):
+            found.append(lines[1:])
+    return found
+
+
+def _norm(name):
+    return name.strip().strip('"').strip().strip("?!.:,;").strip().lower()
+
+
+def er_parse(lines):
+    """Returns (entities {key: name}, relationship pairs, {key: [attribute lines]}) for one erDiagram block."""
+    entities, pairs, attrs = {}, [], {}
+    rest = []
+    for line in lines:
+        m = REL_RE.match(line)
+        if m:
+            a, b = m.group(1).strip('"'), m.group(2).strip('"')
+            entities.setdefault(_norm(a), a)
+            entities.setdefault(_norm(b), b)
+            pairs.append((_norm(a), _norm(b)))
+        else:
+            rest.append(line)
+    for m in ER_BLOCK_RE.finditer("\n".join(rest)):
+        name = m.group(1).strip('"')
+        entities.setdefault(_norm(name), name)
+        body = [re.sub(r'"[^"]*"', " ", x) for x in re.split(r"[\n;]", m.group(2))]
+        attrs.setdefault(_norm(name), []).extend(x for x in body if x.strip())
+    return entities, pairs, attrs
+
+
+def flow_names(lines):
+    """Node ids, node labels and subgraph titles in one flowchart block (lowercased)."""
+    names = set()
+
+    def keep(m):
+        names.update([_norm(m.group(1)), _norm(m.group(2))])
+        return m.group(1)
+
+    for line in lines:
+        if re.match(r"subgraph\b", line, re.I):
+            title = line[len("subgraph"):].strip()
+            m = re.match(r'([A-Za-z_]\w*)\s*\[\s*"?([^\]"]*)"?\s*\]', title)
+            if m:
+                names.update([_norm(m.group(1)), _norm(m.group(2))])
+            else:
+                names.add(_norm(title.strip('"')))
+            continue
+        line = re.sub(r"\|[^|]*\|", " ", line)               # edge labels
+        line = re.sub(r"--\s+[^->]+?\s+-->", "-->", line)    # -- text -->
+        line = SHAPED_RE.sub(keep, line)
+        for tok in re.findall(r"[A-Za-z_]\w*", line):
+            if tok.lower() not in FLOW_WORDS:
+                names.add(tok.lower())
+    names.discard("")
+    return names
+
+
+def _word_forms(word):
+    word = word.lower()
+    return {word, word[:-1]} if len(word) > 3 and word.endswith("s") else {word}
+
+
+def flow_index(names):
+    """Everything a wanted entity may match: whole names, names without spaces, and every word (plural or not)."""
+    have = set()
+    for name in names:
+        words = re.findall(r"[a-z0-9]+", name)
+        have.add("".join(words))
+        for w in words:
+            have |= _word_forms(w)
+    return have
+
+
+def flow_has(have, wanted):
+    """True when all words of `wanted` are in the index (Customers = Customer, "Swift Ship" = SwiftShip)."""
+    words = re.findall(r"[a-z0-9]+", wanted.lower())
+    if "".join(words) in have:
+        return True
+    return bool(words) and all(have & _word_forms(w) for w in words)
+
+
+def _er_blocks_or_reason(text, rel):
+    if not mermaid_blocks(text):
+        return None, "No ```mermaid block found in " + rel
+    blocks = _diagram_blocks(text, ["erDiagram"])
+    if not blocks:
+        return None, "No erDiagram found in " + rel + " (the mermaid block must start with erDiagram)"
+    return blocks, None
+
+
+def _er_all(blocks):
+    entities, pairs, attrs = {}, [], {}
+    for lines in blocks:
+        e, p, a = er_parse(lines)
+        for k, v in e.items():
+            entities.setdefault(k, v)
+        pairs.extend(p)
+        for k, v in a.items():
+            attrs.setdefault(k, []).extend(v)
+    return entities, pairs, attrs
+
+
+def check_mermaid_entities(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    wanted = check["entities"]
+    if check.get("diagram") == "flowchart":
+        if not mermaid_blocks(text):
+            return False, "No ```mermaid block found in " + rel
+        blocks = _diagram_blocks(text, ["flowchart", "graph"])
+        if not blocks:
+            return False, "No flowchart found in " + rel + " (the mermaid block must start with flowchart)"
+        names_seen = set()
+        for lines in blocks:
+            names_seen |= flow_names(lines)
+        have = flow_index(names_seen)
+        where = "your diagram"
+    else:
+        blocks, reason = _er_blocks_or_reason(text, rel)
+        if reason:
+            return False, reason
+        have = set(_er_all(blocks)[0])
+        where = "your ER diagram"
+    if check.get("diagram") == "flowchart":
+        missing = [e for e in wanted if not flow_has(have, e)]
+    else:
+        missing = [e for e in wanted if _norm(e) not in have]
+    if missing:
+        return False, "; ".join("%s is not in %s" % (e, where) for e in missing)
+    return True, "found all %d in %s" % (len(wanted), rel)
+
+
+def check_mermaid_relationships(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    blocks, reason = _er_blocks_or_reason(text, rel)
+    if reason:
+        return False, reason
+    pairs = _er_all(blocks)[1]
+    linked = {frozenset(p) for p in pairs}
+    missing = [(a, b) for a, b in check["pairs"] if frozenset((_norm(a), _norm(b))) not in linked]
+    if missing:
+        return False, "; ".join("no relationship line between %s and %s" % (a, b) for a, b in missing)
+    return True, "found all %d relationships in %s" % (len(check["pairs"]), rel)
+
+
+def check_mermaid_keys(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    blocks, reason = _er_blocks_or_reason(text, rel)
+    if reason:
+        return False, reason
+    entities, _, attrs = _er_all(blocks)
+    problems = []
+    for e in check["entities"]:
+        k = _norm(e)
+        if k not in entities:
+            problems.append("%s is not in your ER diagram" % e)
+            continue
+        has_pk = any("PK" in re.split(r"[\s,]+", line.strip().upper())[2:] for line in attrs.get(k, []))
+        if not has_pk:
+            problems.append("%s has no PK attribute" % e)
+    if problems:
+        return False, "; ".join(problems)
+    return True, "every listed entity has a PK in " + rel
+
+
+# ---------------------------------------------------------------- sql
+SQL_KINDS = {
+    "table": r"CREATE\s+(?:OR\s+ALTER\s+)?(?:EXTERNAL\s+|(?:GLOBAL\s+)?TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?",
+    "view": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?",
+    "procedure": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:PROCEDURE|PROC)\s+",
+}
+SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
+
+
+SQL_TOKEN_RE = re.compile(r"'(?:[^']|'')*'?|--[^\n]*|/\*.*?(?:\*/|\Z)", re.S)
+
+
+def strip_sql_comments(sql):
+    """Blank out string literals and comments (an unclosed /* runs to the end of the file)."""
+    return SQL_TOKEN_RE.sub(" ", sql)
+
+
+def check_sql_defines(check, repo, names):
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    code = strip_sql_comments(text)
+    missing = []
+    for obj in check["objects"]:
+        kind, name = obj["kind"], obj["name"]
+        pattern = SQL_KINDS[kind] + SQL_QUALIFIER + r"[\[\"`]?" + re.escape(name) + r"[\]\"`]?(?!\w)"
+        if not re.search(pattern, code, re.I):
+            missing.append("no CREATE for %s %s in %s" % (kind, name, rel))
+    if missing:
+        return False, "; ".join(missing)
+    return True, "found all %d objects in %s" % (len(check["objects"]), rel)
+
+
+# ---------------------------------------------------------------- git
+NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
+
+
+class NotARepo(Exception):
+    """Git cannot work here. The message (if any) replaces the default "not a Git repo yet" line."""
+
+
+def trust_message(stderr, repo):
+    """The fix for Git's "dubious ownership" refusal, or None for any other git error."""
+    if "dubious ownership" in (stderr or ""):
+        return "Git does not trust this folder yet. Run: git config --global --add safe.directory %s" % str(repo).replace("\\", "/")
+    return None
+
+
+def git_run(repo, *args):
+    """Run git (no shell, no prompts, no pager). Returns (exit code, stdout). Raises NotARepo if git cannot run."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_PAGER="cat", LC_ALL="C")
+    try:
+        r = subprocess.run(["git", "--no-pager"] + list(args), cwd=str(repo), env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (FileNotFoundError, NotADirectoryError, subprocess.TimeoutExpired):
+        raise NotARepo()
+    if r.returncode != 0:
+        msg = trust_message(r.stderr, repo)
+        if msg:
+            raise NotARepo(msg)
+    return r.returncode, r.stdout
+
+
+def git(repo, *args):
+    """Like git_run but any git failure raises NotARepo. Returns stdout."""
+    code, out = git_run(repo, *args)
+    if code != 0:
+        raise NotARepo()
+    return out
+
+
+def _require_repo(repo):
+    if git(repo, "rev-parse", "--is-inside-work-tree").strip() != "true":
+        raise NotARepo()
+    # A parent folder's repo does not count: the learner's repo must be this folder.
+    top = Path(git(repo, "rev-parse", "--show-toplevel").strip())
+    try:
+        if top.resolve() != Path(repo).resolve():
+            raise NotARepo()
+    except OSError:
+        raise NotARepo()
+
+
+def _git_check(fn):
+    def wrapper(check, repo, names):
+        try:
+            _require_repo(repo)
+            return fn(check, repo, names)
+        except NotARepo as exc:
+            return False, str(exc) or NOT_A_REPO
+    return wrapper
+
+
+FF_HINT = " If you merged without a merge commit (a fast-forward), redo the merge with git merge --no-ff"
+
+
+def _commit_count(repo):
+    try:
+        return int(git(repo, "rev-list", "--count", "HEAD").strip())
+    except (NotARepo, ValueError):
+        return 0  # a repo with no commits yet
+
+
+def _merge_shas(repo):
+    try:
+        return git(repo, "rev-list", "--merges", "HEAD").split()
+    except NotARepo:
+        return []
+
+
+@_git_check
+def check_git_min_commits(check, repo, names):
+    n = _commit_count(repo)
+    if n >= check["count"]:
+        return True, "%d commits" % n
+    return False, "only %d commit(s) so far, need at least %d" % (n, check["count"])
+
+
+@_git_check
+def check_git_min_merges(check, repo, names):
+    n = len(_merge_shas(repo))
+    if n >= check["count"]:
+        return True, "%d merge commit(s)" % n
+    return False, "found %d merge commit(s), need at least %d.%s" % (n, check["count"], FF_HINT if n == 0 else "")
+
+
+@_git_check
+def check_git_branch_merged(check, repo, names):
+    pattern = fill(check["pattern"], names)
+    if not _merge_shas(repo):
+        return False, "no merge commit found, so no branch matching %s was merged.%s" % (pattern, FF_HINT)
+    words = set()
+    for sha in _merge_shas(repo):
+        subject = git(repo, "log", "-1", "--format=%s", sha)
+        words.update(re.findall(r"[\w./-]+", subject))
+    try:
+        words.update(b.strip().lstrip("*+ ").strip() for b in git(repo, "branch", "--merged", "HEAD", "--format=%(refname:short)").splitlines())
+    except NotARepo:
+        pass
+    hits = set()
+    for w in words:
+        parts = w.split("/")
+        for i in range(len(parts)):  # every "/"-suffix: user/feature/x also tries feature/x and x
+            cand = "/".join(parts[i:])
+            if cand and fnmatch.fnmatchcase(cand, pattern):
+                hits.add("/".join(parts[i:]))
+    hits = sorted(hits)
+    if hits:
+        return True, "merged " + hits[0]
+    return False, ("Your merge commit's first line does not name the branch. Keep Git's default first line "
+                   "(Merge branch '%s') and write your why on the next lines." % pattern.replace("*", "..."))
+
+
+def _redo_conflicts(repo, p1, p2):
+    """True/False: would merging p1 and p2 again conflict? None if this Git cannot tell (older than 2.38)."""
+    code, _ = git_run(repo, "merge-tree", "--write-tree", "--no-messages", p1, p2)
+    if code == 1:
+        return True
+    if code == 0:
+        return False
+    return None
+
+
+def _changed_on_both_sides(repo, p1, p2):
+    try:
+        base = git(repo, "merge-base", p1, p2).split()[0]
+        a = set(git(repo, "diff", "--name-only", base, p1).splitlines())
+        b = set(git(repo, "diff", "--name-only", base, p2).splitlines())
+    except (NotARepo, IndexError):
+        return False
+    return bool(a & b)
+
+
+@_git_check
+def check_git_conflict_resolved(check, repo, names):
+    for sha in _merge_shas(repo):
+        parents = git(repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+        if len(parents) < 2:
+            continue
+        # Resolving by taking one side (--ours / --theirs / "Accept Current") leaves no combined diff,
+        # so also ask whether re-doing the merge would conflict.
+        redo = _redo_conflicts(repo, parents[0], parents[1])
+        if redo is None:
+            redo = _changed_on_both_sides(repo, parents[0], parents[1])
+        if redo or "@@@" in git(repo, "diff-tree", "--cc", sha):
+            return True, "merge %s had a conflict that was resolved" % sha[:7]
+    return False, "no merge commit shows a resolved conflict"
+
+
+CHECKS = {
+    "file_exists": check_file_exists,
+    "mermaid_entities": check_mermaid_entities,
+    "mermaid_relationships": check_mermaid_relationships,
+    "mermaid_keys": check_mermaid_keys,
+    "sql_defines": check_sql_defines,
+    "git_min_commits": check_git_min_commits,
+    "git_branch_merged": check_git_branch_merged,
+    "git_min_merges": check_git_min_merges,
+    "git_conflict_resolved": check_git_conflict_resolved,
+}
+
+
+def run_check(check, repo, names):
+    """Returns (status, reason); status is PASS, FAIL or SKIP."""
+    fn = CHECKS.get(check.get("type"))
+    if fn is None:
+        return "SKIP", "this check type is new - update check.py (get the latest from the course repo)"
+    try:
+        ok, reason = fn(check, repo, names)
+    except Exception as exc:  # never show a traceback to the learner
+        return "FAIL", "could not run this check (%s)" % type(exc).__name__
+    return ("PASS" if ok else "FAIL"), reason
+
+
+# ---------------------------------------------------------------- main
+def ascii_only(text):
+    return text.encode("ascii", "replace").decode("ascii")
+
+
+def load_json(path, what):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise CheckError("%s is missing. Get the latest check.py and checks/ folder from the course repo." % what)
+    except ValueError:
+        raise CheckError("%s is damaged. Get a fresh copy from the course repo." % what)
+
+
+def modules(rubrics):
+    return sorted({k.split("-")[0] for k, v in rubrics.items() if v.get("checks")})
+
+
+EXAMPLE = "Example: python check.py M03"
+
+
+def usage_error(rubrics, problem):
+    return CheckError("%s %s Known modules: %s" % (problem, EXAMPLE + ".", ", ".join(modules(rubrics))))
+
+
+def select(rubrics, wanted):
+    wanted = wanted.upper()
+    if not ID_RE.match(wanted):
+        raise usage_error(rubrics, "'%s' is not a lesson id." % wanted)
+    if "-L" in wanted:
+        picked = [rubrics[k] for k in sorted(rubrics) if k.upper() == wanted and rubrics[k].get("checks")]
+    else:
+        picked = [rubrics[k] for k in sorted(rubrics) if k.upper().startswith(wanted + "-") and rubrics[k].get("checks")]
+    if not picked:
+        raise usage_error(rubrics, "No checks for %s." % wanted)
+    return picked
+
+
+def run(argv):
+    ap = argparse.ArgumentParser(prog="check.py", description="Check your repo against a lesson checklist (works offline).")
+    ap.add_argument("lesson", nargs="?", help="module or lesson id, e.g. M03 or M03-L01")
+    args = ap.parse_args(argv)
+
+    repo = Path.cwd()
+    rubrics = load_json(HERE / "checks" / "rubrics.json", "checks/rubrics.json")
+    if not args.lesson:
+        raise usage_error(rubrics, "Tell me which module to check.")
+    cfg_path = repo / CONFIG_NAME
+    if not cfg_path.is_file():
+        raise CheckError("%s not found here. Run it in your repo folder (the one with %s)." % (CONFIG_NAME, CONFIG_NAME))
+    config = read_config(cfg_path)
+    names_json = load_json(HERE / "checks" / "names.json", "checks/names.json")
+    names = resolve_names(config, names_json)
+    chosen = select(rubrics, args.lesson)
+
+    passed = failed = skipped = 0
+    missing_files = set()
+    for rub in chosen:
+        print("")
+        print(ascii_only("%s - %s" % (rub["lessonId"], rub["title"])))
+        for check in rub["checks"]:
+            rel = fill(check["path"], names) if check.get("path") else None
+            if rel and rel in missing_files:  # the file is already reported missing: say so once, no repeated hints
+                print(ascii_only("  [FAIL] %s - needs %s first" % (fill(check["label"], names), rel)))
+                failed += 1
+                continue
+            status, reason = run_check(check, repo, names)
+            if rel and status == "FAIL" and not (repo / rel).is_file():
+                missing_files.add(rel)
+            print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))
+            if status == "PASS":
+                passed += 1
+            elif status == "FAIL":
+                failed += 1
+                print(ascii_only("         Next step: %s" % fill(check["hint"], names)))
+                if check.get("section"):
+                    print(ascii_only("         Re-read: %s" % fill(check["section"], names)))
+            else:
+                skipped += 1
+    print("")
+    line = "%d passed, %d failed" % (passed, failed)
+    if skipped:
+        line += ", %d skipped" % skipped
+    print(line)
+    if skipped and not passed and not failed:
+        print("Nothing was checked: get the latest check.py and checks/ folder from the course repo.")
+        return 1
+    return 1 if failed else 0
+
+
+def main():
+    try:
+        code = run(sys.argv[1:])
+    except CheckError as exc:
+        print(ascii_only("Problem: %s" % exc), file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 2
+    except SystemExit as exc:  # argparse usage errors (it prints the usage text itself)
+        return 2 if exc.code not in (0, None) else 0
+    except Exception as exc:
+        print("Problem: check.py hit an unexpected error (%s). Get the latest check.py from the course repo." % type(exc).__name__, file=sys.stderr)
+        return 2
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
