@@ -28,3 +28,10 @@ The site was built and checked in the browser first (`npm run build`,
 | `git log --oneline` | Lists commits, newest first, one line each. `6e8cc94` is the first commit's short ID. | The ID is a fingerprint of the exact snapshot — any change makes a new ID. |
 
 _Next entry: creating a branch for the platform work._
+
+## 2026-11-16 — Task 3 (storage module)
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git branch --show-current` | Prints the name of the branch you are on (here `feat/platform`). | Handy sanity check before committing so work lands on the right branch. |
+| `git diff --stat` | Summarises which files changed and by how many lines, without showing the changes. | Only shows unstaged changes; use `--staged` after `git add`. |
