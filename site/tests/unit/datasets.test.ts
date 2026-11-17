@@ -11,9 +11,10 @@ let out: string;
 function runGenerator(dir: string) {
   for (const exe of ['python', 'python3']) {
     const r = spawnSync(exe, [GENERATOR, '--out', dir], { encoding: 'utf8' });
-    if (!r.error) return r;
+    // the Windows Store "python" stub exits non-zero with no real output
+    if (!r.error && (r.status === 0 || (r.stdout ?? '').trim())) return r;
   }
-  throw new Error('python not found');
+  throw new Error('python not found or generator failed');
 }
 
 function listFiles(dir: string): string[] {
@@ -78,6 +79,10 @@ describe('seed datasets', () => {
     const orders = csv(fm, 'orders.csv');
     const lines = csv(fm, 'order_lines.csv');
     expect(stores.length).toBe(40);
+    const set = (rows: Record<string, string>[], k: string) => new Set(rows.map((r) => r[k]));
+    expect(set(stores, 'region')).toEqual(new Set(['North', 'Midlands', 'South', 'London', 'Scotland', 'Wales']));
+    expect(set(products, 'category')).toEqual(new Set(['Fruit', 'Vegetables', 'Dairy', 'Bakery', 'Drinks', 'Household']));
+    expect(set(customers, 'loyalty_tier')).toEqual(new Set(['None', 'Silver', 'Gold']));
     expect(products.length).toBe(120);
     expect(customers.length).toBe(500);
     expect(orders.length).toBe(2000);

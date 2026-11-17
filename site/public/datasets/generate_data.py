@@ -52,12 +52,12 @@ FIRST_NAMES = [
 # city -> region (FreshMart uses six regions)
 FM_CITIES = {
     "Leeds": "North", "Manchester": "North", "Newcastle": "North", "Sheffield": "North",
-    "Birmingham": "Midlands", "Nottingham": "Midlands", "Leicester": "Midlands", "Coventry": "Midlands",
+    "Birmingham": "Midlands", "Nottingham": "Midlands", "Leicester": "Midlands",
     "Bristol": "South", "Southampton": "South", "Brighton": "South", "Exeter": "South",
-    "London": "London", "Croydon": "London", "Ealing": "London", "Stratford": "London",
-    "Edinburgh": "Scotland", "Glasgow": "Scotland", "Aberdeen": "Scotland", "Dundee": "Scotland",
-    "Cardiff": "Wales", "Swansea": "Wales", "Newport": "Wales", "Wrexham": "Wales",
-}
+    "London": "London", "Croydon": "London", "Ealing": "London",
+    "Edinburgh": "Scotland", "Glasgow": "Scotland", "Aberdeen": "Scotland",
+    "Cardiff": "Wales", "Swansea": "Wales", "Newport": "Wales",
+}  # 20 cities x 2 stores each = 40 stores, covering all six regions
 STORE_SUFFIXES = ["Central", "Market"]
 
 # category -> (product names, low price, high price)
@@ -135,16 +135,13 @@ def add_quirks(rng, rows, date_column):
 # ---------- FreshMart ----------
 
 def make_stores(rng):
+    """Two stores in each of the 20 cities = exactly 40 stores."""
     rows = []
-    store_id = 1
     for city, region in FM_CITIES.items():
         for suffix in STORE_SUFFIXES:
-            if store_id > 40:
-                break
             opened = random_date(rng, date(2012, 1, 1), date(2025, 12, 31))
-            rows.append([store_id, f"FreshMart {city} {suffix}", city, region, opened.isoformat()])
-            store_id += 1
-    return rows[:40]
+            rows.append([len(rows) + 1, f"FreshMart {city} {suffix}", city, region, opened.isoformat()])
+    return rows
 
 
 def make_products(rng):
