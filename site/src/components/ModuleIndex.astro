@@ -1,0 +1,49 @@
+---
+import { getLessonIndex } from '../lib/lessons';
+import { COURSE_MODULES } from '../data/modules';
+
+const lessons = await getLessonIndex();
+const modules = Object.entries(COURSE_MODULES)
+  .filter(([id]) => /^M(0\d|1[0-6])$/.test(id))
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([id, name]) => ({
+    id,
+    name,
+    lessons: lessons.filter((l) => l.module === id),
+  }));
+---
+
+<div class="module-index">
+  {
+    modules.map((m) => (
+      <section class="mi-module" data-module-index={m.id}>
+        <h2>
+          {m.id} — {m.name}
+        </h2>
+        {m.lessons.length > 0 ? (
+          <ul>
+            {m.lessons.map((l) => (
+              <li>
+                <a href={l.href}>{l.title}</a> <span class="mi-id">{l.lessonId}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul>
+            <li class="mi-empty">Not written yet</li>
+          </ul>
+        )}
+      </section>
+    ))
+  }
+</div>
+
+<style is:global>
+  .module-index .mi-id {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  .module-index .mi-empty {
+    color: var(--sl-color-gray-3);
+  }
+</style>
