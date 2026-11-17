@@ -2,9 +2,11 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import starlightLinksValidator from 'starlight-links-validator';
+import remarkMermaid from './src/lib/remark-mermaid.mjs';
 
 // https://astro.build/config
 export default defineConfig({
+	markdown: { remarkPlugins: [remarkMermaid] },
 	integrations: [
 		starlight({
 			plugins: [starlightLinksValidator()],

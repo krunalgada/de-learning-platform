@@ -36,6 +36,7 @@ The live demo with every component is at `/about/lesson-components/` (source:
 the lesson, e.g. `import Step from '../../../components/Step.astro';` (the
 number of `../` depends on how deep the lesson folder is).
 
+- **Mermaid** — a ```` ```mermaid ```` code block renders as a diagram with a "Show the Mermaid code" toggle.
 - **`Step`** — `<Step id="create-rg" title="Create the resource group">`.
   `id` is kebab-case and unique within the lesson (the content check rejects
   duplicates); `title` is plain text. Gives the Done tick and Focus mode.
