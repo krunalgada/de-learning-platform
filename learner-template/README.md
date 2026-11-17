@@ -45,7 +45,7 @@ Do not change `check.py` or anything in the `checks/` folder. They get replaced 
 
 ## Getting a newer copy
 
-For now, copy the newest `check.py` and `checks/` folder from the `learner-template` folder of the course repo into your repo.
+Download the newest template zip from the course site's Setup page (it is the file `learner-template.zip`). Extract it to a new folder, then copy the new `check.py` and the whole `checks/` folder into your repo, replacing the old ones.
 
 ## If it says "Run it in your repo folder"
 
