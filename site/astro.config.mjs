@@ -30,6 +30,7 @@ export default defineConfig({
 						items: [
 							{ label: 'Overview', slug: 'use-cases' },
 							{ label: 'FreshMart', items: [{ autogenerate: { directory: 'use-cases/freshmart' } }] },
+							{ label: 'SwiftShip', items: [{ autogenerate: { directory: 'use-cases/swiftship' } }] },
 						],
 					},
 				{ label: 'Tracks', items: [{ autogenerate: { directory: 'tracks' } }] },

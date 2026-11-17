@@ -1,0 +1,128 @@
+---
+title: SwiftShip data dictionary
+description: Every column of every SwiftShip table and landing file, with examples and the planted data problems.
+sidebar:
+  label: Data dictionary
+  order: 3
+---
+
+**TL;DR**
+
+- A [data dictionary](/glossary/#data-dictionary) explains every column: its type, meaning and an example.
+- Five tables come from the booking database. Two kinds of landing file come from outside.
+- The last section lists the data problems we planted on purpose, so you can practise fixing them.
+
+The **Type** column says what kind of value each column holds (see [data type](/glossary/#data-type)).
+
+How to read the **Key** column: PK is the [primary key](/glossary/#primary-key), the column whose value is different on every row. Which tables link to which is for you to work out from the [business brief](/use-cases/swiftship/); the meaning column hints at it in plain words.
+
+## Booking database tables
+
+### depots (12 rows)
+
+One row per SwiftShip depot. File: [depots.csv](/datasets/swiftship/depots.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| depot_id | whole number | Unique number of the depot | 1 | PK |
+| depot_name | text | Depot name | SwiftShip Leeds Depot | |
+| city | text | City where the depot is | Leeds | |
+| opened_on | date | Day the depot opened (year-month-day) | 2013-04-08 | |
+
+### routes (30 rows)
+
+One row per planned journey between two depots. File: [routes.csv](/datasets/swiftship/routes.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| route_id | whole number | Unique number of the route | 1 | PK |
+| from_depot_id | whole number | The depot the route starts from | 9 | |
+| to_depot_id | whole number | The depot the route ends at | 3 | |
+| distance_km | whole number | Length of the journey in kilometres | 238 | |
+
+### customers (400 rows)
+
+One row per customer account. File: [customers.csv](/datasets/swiftship/customers.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| customer_id | whole number | Unique number of the customer | 1 | PK |
+| first_name | text | First name only (invented) | Maya | |
+| city | text | City of the customer | Southampton | |
+| account_type | text | personal or business | personal | |
+| joined_on | date | Day they opened the account | 2022-12-08 | |
+
+### shipments (1500 rows)
+
+One row per booking. Bookings run from 2026-09-01 to 2026-10-31. File: [shipments.csv](/datasets/swiftship/shipments.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| shipment_id | whole number | Unique number of the shipment | 1 | PK |
+| customer_id | whole number | The customer who booked it | 110 | |
+| route_id | whole number | The route that carries it | 4 | |
+| booked_ts | date and time | When it was booked (year-month-dayThh:mm:ss) | 2026-09-01T08:06:52 | |
+| promised_date | date | The day SwiftShip promised to deliver by | 2026-09-04 | |
+| delivered_ts | date and time, may be empty | When it arrived. **Empty unless the status is delivered.** | 2026-09-06T11:23:19 | |
+| status | text | booked, in_transit, delivered or failed | delivered | |
+
+Some delivered shipments arrived after their promised date. That is realistic: it is the late-delivery problem in the brief.
+
+### parcels (2491 rows)
+
+One row per physical parcel. File: [parcels.csv](/datasets/swiftship/parcels.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| parcel_id | whole number | Unique number of the parcel | 1 | PK |
+| shipment_id | whole number | The shipment this parcel is part of | 1 | |
+| weight_kg | decimal | Weight in kilograms | 14.3 | |
+| length_cm | whole number | Length in centimetres | 22 | |
+| width_cm | whole number | Width in centimetres | 32 | |
+| height_cm | whole number | Height in centimetres | 13 | |
+
+## Landing files
+
+These arrive as files, not as tables. Each name ends with the month, such as `2026-11`.
+
+### Carrier rate cards (CSV, 3 files, 14 data rows each: 12 weight bands plus the 2 duplicate rows)
+
+One file per [carrier](/glossary/#carrier) (CAR-A, CAR-B, CAR-C). It is a [rate card](/glossary/#rate-card): the price for a parcel up to a given weight. Files: [CAR-A](/datasets/swiftship/landing/rate_cards/rate_card_CAR-A_2026-11.csv), [CAR-B](/datasets/swiftship/landing/rate_cards/rate_card_CAR-B_2026-11.csv), [CAR-C](/datasets/swiftship/landing/rate_cards/rate_card_CAR-C_2026-11.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| carrier_code | text | CAR-A, CAR-B or CAR-C | CAR-A | |
+| max_weight_kg | whole number | The heaviest parcel this price covers | 5 | |
+| price_gbp | decimal | Price per parcel for this weight band, in pounds | 6.92 | |
+| valid_from | date (see quirks) | First day the price applies | 2026-11-01 | |
+
+There is no key column here. Without one, nothing stops a row from appearing twice.
+
+### Fuel surcharges (JSON, 1 file, 9 weeks)
+
+A list of weekly extras, each one a group of named values (called keys), listed below. File: [fuel_surcharges_2026-11.json](/datasets/swiftship/landing/fuel_surcharges/fuel_surcharges_2026-11.json)
+
+| Field | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| week_starting | date | The Monday the surcharge starts to apply | 2026-09-07 | |
+| surcharge_pct | decimal | Percent added to the price that week | 6.8 | |
+
+## Known quirks (on purpose)
+
+The data is [synthetic](/glossary/#seed-data): a script made it up. It plants two problems, only in the landing files, because real carrier files are always messy.
+
+| Quirk | Where | What it looks like | Why it matters |
+|---|---|---|---|
+| Duplicate rows | Each of the 3 rate cards | Exactly 2 extra rows are copies of rows already in the file. See [duplicate row](/glossary/#duplicate-row). | Counting rows or averaging prices gives wrong answers. |
+| Two date formats | `valid_from` in each rate card | Roughly every 4th row of the original 12 is written day/month/year, for example 01/11/2026. The rest are year-month-day. | A date column that mixes formats cannot be sorted or compared safely. |
+
+Notes:
+
+- The booking database tables and the fuel surcharge file are clean.
+- An empty `delivered_ts` on a shipment that is not yet delivered is normal, not a quirk.
+- The rate cards are a sample month (November 2026). In this exercise they are applied to all shipments, even though the shipments were booked in September and October.
+- Weight bands in a rate card start on two different dates (some on 2026-11-01, some on 2026-11-15). That is real-looking data, not an error.
+
+## Make the data yourself
+
+[generate_data.py](/datasets/generate_data.py) builds all the files. It only needs Python and uses a fixed seed, so every run gives the same files. The script also writes the data for the other company; you only need the SwiftShip folder for your own project.
