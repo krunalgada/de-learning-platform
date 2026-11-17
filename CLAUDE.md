@@ -3,6 +3,18 @@
 This file is the **system context** for every Claude Code session in this repo.
 Read it fully before doing anything. Deeper context lives in `docs/`.
 
+## Current status (update at the end of every plan)
+
+- **Done and merged into `main` (local only, nothing pushed):** Plan 1 platform,
+  Plan 2 exam data + coverage, Plan 3 evaluation toolkit (`check.py`), and the
+  owner-approved exam mapping.
+- **Next:** Plan 4 — content (Mermaid setup, FreshMart/SwiftShip requirement
+  packs, glossary, lessons M00–M03). Start from the handoff:
+  `docs/handoff/2026-11-17-plan-4-handoff.md`.
+- **After that:** Plan 5 — GitHub, only when the owner says so.
+- Each plan in `docs/superpowers/plans/` ends with an execution record: the
+  rulings made on the owner's behalf and the deferred minor fixes.
+
 ## What this project is
 
 A local-first learning website that takes a **fresher who only knows basic SQL**
@@ -63,6 +75,28 @@ content that breaks any of them.
 - The project starts **local only**. Do not create a GitHub repo, push, or
   publish anything until the owner says so.
 - Verify before claiming done: run the build and tests and show the result.
+- The owner wants continuous progress: build plan after plan, record decisions
+  as rulings, and let them review everything at the end. Stop only for
+  irreversible steps, pushes/publishing, or real ambiguity.
+- Work process: superpowers writing-plans → subagent-driven-development (one
+  Sonnet implementer per task, a task review after each, one Opus whole-branch
+  review, one fix wave), one branch per plan, merged with `git merge --no-ff`.
+
+## Project conventions learned the hard way
+
+- **Two learner repos from one template:** `fm-data-platform` (FreshMart
+  follow-along, not checked) and `ss-data-platform` (SwiftShip, checked by
+  `python check.py Mxx`). Module folders sit at the repo root.
+- **Stage 3 (SwiftShip) content goes inside `<SwiftShip>`** so name tokens use
+  the SwiftShip project code (`SS_PROJECT`).
+- **Exam coverage:** `site/src/data/exams/coverage.yml` is the single source;
+  `note:` fields are instructions for lesson authors; `delivery: read-only`
+  marks walkthrough-only skills. Move a skill to `covered` in the same change as
+  the lesson that teaches it.
+- **Rubrics:** edit `evaluation/rubrics/*.yml`, then `npm run build:rubrics`.
+  Hints never list answers; rubric text is ASCII only.
+- **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
+  written Windows-1252 bytes into this repo before.
 
 ## Model routing (short version)
 
