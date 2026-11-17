@@ -69,6 +69,24 @@ describe('rubricSchema text rules', () => {
   });
 });
 
+describe('command_works schema', () => {
+  const withCheck = (c: Record<string, unknown>) => {
+    const d = parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+    d.checks = [{ id: 'git-works', label: 'Git works', hint: 'Install Git.', type: 'command_works', ...c }];
+    return rubricSchema.safeParse(d);
+  };
+  it('accepts a command with an optional minVersion', () => {
+    expect(withCheck({ command: ['git', '--version'] }).success).toBe(true);
+    expect(withCheck({ command: ['git', '--version'], minVersion: '2.38' }).success).toBe(true);
+  });
+  it('rejects an empty command', () => {
+    expect(withCheck({ command: [] }).success).toBe(false);
+  });
+  it('rejects a minVersion that is not dotted numbers', () => {
+    expect(withCheck({ command: ['git', '--version'], minVersion: 'v2' }).success).toBe(false);
+  });
+});
+
 describe('schema and check.py agree', () => {
   it('every check type in the schema has a check.py handler, and the other way round', () => {
     const schema = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'rubric-schema.ts'), 'utf8');

@@ -189,6 +189,7 @@ Every lesson that has a "Your turn" needs a rubric: `evaluation/rubrics/<lessonI
   - `git_branch_merged` — a branch matching a pattern was merged.
   - `git_min_merges` — at least N merge commits.
   - `git_conflict_resolved` — a merge conflict was resolved.
+  - `command_works` — a tool runs on the laptop: `command: [exe, ...args]` (its own version command, no shell), optional `minVersion` such as `"2.38"` (dotted numbers). Used by the M01 health check.
 - **Rules for `checks` text and types:**
   - Checks only test what the SwiftShip brief states (required entities, keys, names, Git
     steps). If the brief does not say it, do not check it.

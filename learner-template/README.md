@@ -6,7 +6,7 @@ This is the starter folder for your course repos. You make two repos from it:
 - `ss-data-platform` - your SwiftShip work. **This is the one `check.py` checks.**
 
 `check.py` is a small program that tells you what is missing in your SwiftShip work.
-It works offline. It sends nothing anywhere.
+It works offline. It sends nothing anywhere. The M01 checks run your tools' own version commands (like `git --version`) and only read the answer.
 
 ## What you need
 

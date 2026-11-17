@@ -10,6 +10,7 @@ import json
 import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +76,39 @@ def check_file_exists(check, repo, names):
     if (repo / rel).is_file():
         return True, "found " + rel
     return False, "cannot find " + rel
+
+
+# ---------------------------------------------------------------- tools on this laptop
+VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
+
+
+def _version_tuple(text):
+    return tuple(int(p) for p in text.split("."))
+
+
+def check_command_works(check, repo, names):
+    """Run a tool's own version command (no shell, nothing is sent anywhere). Never prints the command's output."""
+    exe, args = check["command"][0], check["command"][1:]
+    resolved = shutil.which(exe)  # finds git.exe and npm.cmd on Windows
+    if not resolved:
+        return False, "cannot find %s - is it installed?" % exe
+    try:
+        r = subprocess.run([resolved] + list(args), cwd=str(repo), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=30)
+    except subprocess.TimeoutExpired:
+        return False, "%s took too long to answer" % exe
+    except OSError:
+        return False, "cannot find %s - is it installed?" % exe
+    if r.returncode != 0:
+        return False, "%s did not work (exit %d)" % (exe, r.returncode)
+    found = VERSION_RE.search((r.stdout or "") + " " + (r.stderr or ""))
+    need = check.get("minVersion")
+    if need:
+        if not found:
+            return False, "%s worked but I could not read its version, need %s or newer" % (exe, need)
+        if _version_tuple(found.group(0)) < _version_tuple(need):
+            return False, "found version %s, need %s or newer" % (found.group(0), need)
+    return True, ("version " + found.group(0)) if found else "works"
 
 
 # ---------------------------------------------------------------- shared helpers for file checks
@@ -505,6 +539,7 @@ CHECKS = {
     "git_branch_merged": check_git_branch_merged,
     "git_min_merges": check_git_min_merges,
     "git_conflict_resolved": check_git_conflict_resolved,
+    "command_works": check_command_works,
 }
 
 

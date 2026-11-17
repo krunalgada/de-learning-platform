@@ -179,3 +179,57 @@ describe('check.py core', () => {
     expect(/^[\x00-\x7F]*$/.test(r.out)).toBe(true);
   });
 });
+
+describe('command_works', () => {
+  function runCommand(check: Record<string, unknown>) {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M53-L01': {
+          lessonId: 'M53-L01',
+          title: 'Tools',
+          checks: [{ type: 'command_works', id: 'tool', label: 'tool works', hint: 'Install it.', ...check }],
+          selfCheck: [],
+        },
+      }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M53'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M53'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+
+  it('passes when the command runs and prints a version', () => {
+    const r = runCommand({ command: ['python', '--version'] });
+    expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
+    expect(r.code).toBe(0);
+  });
+
+  it('fails when the version is older than minVersion', () => {
+    const r = runCommand({ command: ['python', '--version'], minVersion: '99' });
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('need 99 or newer');
+    expect(r.code).toBe(1);
+  });
+
+  it('fails kindly when the tool is not installed', () => {
+    const r = runCommand({ command: ['no-such-tool-fm', '--version'] });
+    expect(r.out).toContain('cannot find no-such-tool-fm');
+    expect(r.out).not.toContain('Traceback');
+    expect(r.code).toBe(1);
+  });
+
+  it('fails with the exit code when the command fails', () => {
+    const r = runCommand({ command: ['python', '-c', 'import sys; sys.exit(3)'] });
+    expect(r.out).toContain('exit 3');
+    expect(r.out).not.toContain('Traceback');
+    expect(r.code).toBe(1);
+  });
+
+  it('passes with "works" when no version is needed', () => {
+    const r = runCommand({ command: ['python', '-c', 'print(1)'] });
+    expect(r.out).toContain('[PASS] tool works - works');
+  });
+});
