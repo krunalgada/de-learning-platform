@@ -111,7 +111,8 @@ def check_command_works(check, repo, names):
         size = max(len(found.group(0).split(".")), len(need.split(".")))
         if _version_tuple(found.group(0), size) < _version_tuple(need, size):
             return False, "found version %s, need %s or newer" % (found.group(0), need)
-    return True, ("version " + found.group(0)) if found else "works"
+    wants_version = bool(need) or any(a in ("--version", "version") for a in args)
+    return True, ("version " + found.group(0)) if (found and wants_version) else "works"
 
 
 # ---------------------------------------------------------------- shared helpers for file checks

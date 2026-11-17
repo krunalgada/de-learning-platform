@@ -238,4 +238,10 @@ describe('command_works', () => {
     const r = runCommand({ command: ['python', '-c', 'print(1)'] });
     expect(r.out).toContain('[PASS] tool works - works');
   });
+
+  it('says "works" and not a version when the output has a number but no version was asked for', () => {
+    const r = runCommand({ command: ['python', '-c', "print('1.2.3')"] });
+    expect(r.out).toContain('[PASS] tool works - works');
+    expect(r.out).not.toContain('version 1.2.3');
+  });
 });

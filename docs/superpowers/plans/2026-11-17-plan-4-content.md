@@ -258,3 +258,60 @@ Frontmatter shared rules: `lastVerified: 2026-11-17`; `costNote` says "Free" whe
 - [ ] Opus whole-branch review; one fix wave; `E2E_PORT=4329 npm run verify` → exit 0.
 - [ ] Append the execution record (rulings, deferred minors) to this file; update `CLAUDE.md` "Current status" and the handoff; log Git steps in `docs/git-journal.md`.
 - [ ] `git switch main && git merge --no-ff feat/content && git branch -d feat/content`; delete `.superpowers/sdd/plan-4/`.
+
+---
+
+## Execution record (2026-11-17)
+
+Executed with subagent-driven development on `feat/content`: Sonnet implementers
+and `lesson-author`s, a task review or `lesson-reviewer` PASS for every task,
+one Opus whole-branch review, one fix wave. Final `npm run verify`: exit 0.
+
+**What changed from the plan.** M01 became six lessons (not two) and M03-L01
+gained the Mermaid-preview step; every lesson fits 25 minutes. Rubrics exist
+for all 15 lessons (M00-L01, M01-L01…L06, M02-L01…L04, M03-L01…L02).
+
+### Rulings made on the owner's behalf
+
+Plan-time rulings P1–P9 are listed at the top of this plan.
+
+| # | Ruling | Cost if wrong |
+|---|---|---|
+| R1 | M01 Stage 3 cleanup = close the FreshMart folder; deleting the zip is an optional last step | one reworded step |
+| R2 | Task 5 written while Task 4 was in review (no file overlap) | a data-dictionary edit |
+| R3 | Sidebar groups use `{ label, items: [{ autogenerate }] }` (Starlight ≥ 0.39) | none |
+| R4 | The SwiftShip brief keeps business sentences with "one/many"; diagrams, FK arrows and cardinality notation stay hidden (the self-check asks learners to match the brief) | one paragraph |
+| R5 | No separate re-review after Should-only fixes once a Must was ruled | final review covered it |
+| R6 | Focus mode on/off is one step with two numbered actions (the second step would be hidden) | one step |
+| R7 | No Mermaid extension: VS Code 1.121 (May 2026) has Mermaid built in; spec §5.1's "Mermaid preview extension" is now built in | one install step |
+| R8 | The Mermaid preview step moved from M01 to M03-L01 | one step back |
+| R9 | The SQL extension (`ms-mssql.mssql`) installs in M05, not M01 — **M05 plan must include it** | M05 forgets it |
+| R10 | Account lesson split (first into GitHub+Azure / work account+Fabric+DevOps) | superseded by R14/R19 |
+| R11 | One short navigation sentence (open an app, a menu path, pick in a dialog) = one action | lessons get re-split |
+| R12 | M01-L01 split into "Install your tools" (Stage 3: learner installs Azure CLI + Power BI alone) and "Get the course folders" | renumbering |
+| R13 | Power BI Desktop stays in M01 (spec §5.4) | — |
+| R14 | Accounts = GitHub / Azure + work user / Fabric + DevOps; the work user creates an Entra-backed DevOps organisation (needed later for Fabric Git integration) | two more pages |
+| R15 | A code block of ≤ 3 lines doing one named job = one step | — |
+| R16 | From M02 on, Stage 3 = cleanup + brief + collapsed hints + how to submit (M01 keeps a stepwise health check) | — |
+| R17 | Collapsed hints may show commands; files are created in VS Code | — |
+| R18 | One form screen = one step (fields as a bullet list) | lessons get re-split |
+| R19 | M01 = six lessons so each fits 25 minutes | — |
+| R20 | Fabric Administrator role assigned on the create-user Assignments tab (L04); Contributor role at the start of L06 | role steps move |
+| R21 | The conflicted merge in M02-L03 is finished with `git commit --no-edit` (M02-L02 already practised merge reasons) | — |
+| R22 | M03-L01's Git cycle collapsed into two R15 steps | — |
+| R23 | M01-L04…L06 set to 25 minutes; the owner's clean-VM run before v1 (spec §7) re-times M01 | estimates off |
+| R24 | Final review: fixed I1–I4 and minors 1–11; minor 12 (python.org winget install puts Python first on PATH) waits for the owner's clean-VM run | wrong PATH claim |
+
+### Deferred minors (can wait; triaged by the final review)
+
+- D1 mermaid-render: serialise renders, try/catch around import/run.
+- D2 Mermaid SVGs: add `accTitle`/`accDescr` lines when later diagrams land.
+- D3 e2e theme test should prove a re-render happened.
+- D5/D6 zip: test UTF-8 names and the `__pycache__` exclusion; Python Store-stub fallback in the zip test.
+- D7 `command_works`: an OSError for a bad working folder blames the tool.
+- D8 Windows timeout with a grandchild process (az.cmd → python); consider timeout 60 for az.
+- D10 Astro warns `markdown.remarkPlugins` is deprecated — move to `unified({...})` before the next Astro major.
+- D11/D12 leak test: also scan `.md`; guard more than the ER lines.
+- D13 the broken sample does not plant `requirements-exists`.
+- Data: duplicate-row placement is cosmetic; the generator test accepts a non-zero exit with output.
+- Not run on a real laptop: every M01 install/sign-up screen and every Git output quote are "checked against docs only".

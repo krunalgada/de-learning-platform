@@ -171,6 +171,34 @@ yours here — the My Names page can fill it in for you."*
   the top"), not pixel positions.
 - If a product feature is in preview, label it **Preview** and give the GA alternative.
 
+## 9a. Step size and Stage 3 (rulings from Plan 4)
+
+- One action per step. One short navigation sentence still counts as one
+  action (open an app, a menu path, picking in a dialog).
+- A code block of up to 3 lines that does one named job is one step.
+- One form screen is one step: list the fields as a bullet list, then the
+  screen's button. Separate screens are separate steps.
+- A pair whose second step would be invisible (for example Focus mode on, then
+  off) is one step with two numbered actions.
+- "You should now see:" quotes real on-screen text (button labels, messages,
+  headings). Never "you now understand".
+- Stage 3 has no back-references such as "repeat steps 13 to 16". Write the
+  actions inline.
+- From M02 on, Stage 3 = cleanup steps, then the brief, then collapsed hints
+  (commands inline are fine; files are created in VS Code), then how to submit.
+  M01 setup lessons keep a step-by-step health check instead.
+- Stage 4 walks every Stage 1 step: what it did, why, and one alternative.
+  Fix the step numbers if steps move.
+- Add a Troubleshoot box after steps that commonly fail (blocked downloads, UAC
+  prompt, "command not found" until a new terminal, sign-in prompts).
+- Time-sensitive facts (versions, package ids, product limits) are checked
+  against current docs. Steps not run on a real laptop get
+  **Checked against docs only. Not run on a real laptop.** in bold at the top
+  of that Stage 4 section.
+- Rubric `section` labels start with the lesson id, for example
+  `M02-L03 Stage 1, step 4`.
+- Honest `estMinutes` of 25 or less. Split a lesson rather than exceed it.
+
 ## 10. Evaluation rubrics
 
 Every lesson that has a "Your turn" needs a rubric: `evaluation/rubrics/<lessonId>.yml`
