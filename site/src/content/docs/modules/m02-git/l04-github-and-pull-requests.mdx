@@ -1,0 +1,504 @@
+---
+title: GitHub and pull requests
+description: Put your repository on GitHub, open a pull request for a FreshMart change, review it, merge it on GitHub and bring it back to your laptop.
+sidebar:
+  order: 4
+lessonId: M02-L04
+module: M02
+useCase: both
+estMinutes: 25
+costNote: "Free (private GitHub repositories are free)"
+lastVerified: 2026-11-17
+whereAmI: git-repo
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: '2.3.5' }
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will put your FreshMart repository on [GitHub](/glossary/#github) as a [private repository](/glossary/#private-repository), then send one change through a [pull request](/glossary/#pull-request): open it, review it, merge it on GitHub and [pull](/glossary/#pull) the result back.
+- Time: about 25 minutes. Cost: nothing, because private GitHub repositories are free.
+- Then you do the same on your own for SwiftShip and run `python check.py M02`.
+:::
+
+**Why this matters:** until now your history lived only on your laptop. A laptop can break, and nobody else can read it. A pull request puts a change in front of other people before it reaches `main`. That habit is where "never deploy straight to production" starts.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the FreshMart repository from lessons M02-L01 to M02-L03, on `main`, and the GitHub account with two-factor sign-in from lesson M01-L03. Use the browser where you are signed in to GitHub. Type the Git commands in the VS Code terminal.
+
+A [remote](/glossary/#remote) is a copy of your repository that lives somewhere else. Today the remote is GitHub. Your laptop calls it `origin`.
+
+**Privacy:** the repository you create is private. Never paste a password or token into a terminal, a pull request or a file. GitHub shows your no-reply email, set in M01-L03, on your commits, not your real one.
+
+<Step id="new-repo-menu" title="1. Start a new repository on GitHub">
+
+Open [github.com](https://github.com) in your browser, click the **+** icon in the top-right corner, then click **New repository**.
+
+You should now see: a page titled "Create a new repository".
+
+</Step>
+
+<Step id="new-repo-form" title="2. Fill in the form and create it">
+
+On the "Create a new repository" page:
+
+- Owner: your own account.
+- Repository name: `{{REPO}}`
+- Visibility: **Private**.
+- README, .gitignore and licence: leave all three off. Your laptop already has files, and an empty repository makes the first push clean.
+
+Then click **Create repository**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+You should now see: a "Quick setup" page with a web address ending in `{{REPO}}.git` and the text "…or push an existing repository from the command line".
+
+</Step>
+
+<Troubleshoot>
+
+If GitHub says the repository name already exists, you made it earlier. Open it from your profile, check it has no files, and carry on. If it has files, create a new repository with a different name and use that name everywhere.
+
+</Troubleshoot>
+
+<Step id="copy-url" title="3. Copy the repository address">
+
+Click the copy icon next to the web address (the **HTTPS** button should already be selected).
+
+You should now see: a short "Copied" tooltip or tick next to the address.
+
+</Step>
+
+<Step id="open-folder" title="4. Open your FreshMart folder in VS Code">
+
+In VS Code click **File** > **Open Folder...**, open **Documents**, click the folder `{{REPO}}` and click **Select Folder**.
+
+You should now see: `check.py`, `README.md` and a `notes` folder in the left panel.
+
+</Step>
+
+<Troubleshoot>
+
+If VS Code asks "Do you trust the authors of the files in this folder?", click **Yes, I trust the authors**.
+
+</Troubleshoot>
+
+<Step id="open-terminal" title="5. Open a terminal in this folder">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with `{{REPO}}`.
+
+</Step>
+
+<Step id="status-clean" title="6. Check that main is clean">
+
+```powershell
+git status
+```
+
+You should now see: "On branch main" and "nothing to commit, working tree clean".
+
+</Step>
+
+<Troubleshoot>
+
+If Git lists changes, finish them first: `git add .` then `git commit -m "..."` with a message that says why.
+
+</Troubleshoot>
+
+<Step id="add-remote" title="7. Link your repository to GitHub">
+
+`git remote add origin` gives the GitHub copy the name `origin`. Replace `PASTE-THE-ADDRESS` with the address you copied (right-click in the terminal to paste). Then `git remote -v` lists your remotes so you can check.
+
+```powershell
+git remote add origin PASTE-THE-ADDRESS
+git remote -v
+```
+
+You should now see: two lines, `origin` followed by your address and "(fetch)", then `origin` and the same address with "(push)".
+
+</Step>
+
+<Troubleshoot>
+
+- If Git says "remote origin already exists", you linked it earlier. Run `git remote -v`. If the address is right, go on. If it is wrong, run `git remote set-url origin PASTE-THE-ADDRESS`.
+- The address must start with `https://github.com/` and end with `.git`.
+
+</Troubleshoot>
+
+<Step id="first-push" title="8. Push main to GitHub">
+
+[Push](/glossary/#push) sends your commits up to the remote. `-u` also remembers that your local `main` goes with `origin/main`, so later you can type just `git push` and `git pull`.
+
+```powershell
+git push -u origin main
+```
+
+You should now see: a browser window or tab opens asking you to sign in to GitHub. This is [Git Credential Manager](/glossary/#git-credential-manager), a helper that comes with Git for Windows.
+
+</Step>
+
+<Troubleshoot>
+
+- If a window offers several ways to sign in, choose the **browser** option.
+- If the terminal asks for a "Password", do not type your GitHub password. GitHub no longer accepts it there. Press **Ctrl+C** and update Git with `winget upgrade --id Git.Git`, then repeat this step.
+- If no window appears, look at the taskbar. It may be hidden behind VS Code.
+
+</Troubleshoot>
+
+<Step id="sign-in" title="9. Sign in and approve">
+
+In the browser window, click **Sign in with your browser**, complete GitHub's sign-in with your two-factor code, and click **Authorize** if GitHub asks.
+
+You should now see: the terminal prints lines ending with "branch 'main' set up to track 'origin/main'." Your commits are now on GitHub.
+
+</Step>
+
+<Step id="make-branch" title="10. Make a feature branch">
+
+```powershell
+git switch -c feature/delivery-days
+```
+
+You should now see: "Switched to a new branch 'feature/delivery-days'".
+
+</Step>
+
+<Step id="write-note" title="11. Write a note about delivery days">
+
+```powershell
+Set-Content -Path notes\freshmart-delivery-days.md -Value "Leeds Central receives fresh produce on Monday and Thursday mornings, so shelf stock is highest on those days." -Encoding ascii
+```
+
+You should now see: `freshmart-delivery-days.md` in the `notes` folder.
+
+</Step>
+
+<Step id="commit-note" title="12. Save the note as a snapshot">
+
+```powershell
+git add notes\freshmart-delivery-days.md
+git commit -m "Add delivery days so planners know when Leeds Central shelves are fullest"
+```
+
+You should now see: a line starting `[feature/delivery-days` and your message, then "1 file changed, 1 insertion(+)".
+
+</Step>
+
+<Step id="push-branch" title="13. Push the branch to GitHub">
+
+```powershell
+git push -u origin feature/delivery-days
+```
+
+You should now see: no sign-in window this time, because Git remembered you. The terminal shows "Create a pull request for 'feature/delivery-days' on GitHub by visiting:" and a web address.
+
+</Step>
+
+<Troubleshoot>
+
+If Git says "src refspec feature/delivery-days does not match any", the branch name has a typo or step 10 was skipped. Run `git branch` to see the real name.
+
+</Troubleshoot>
+
+<Step id="compare-banner" title="14. Open the pull request page">
+
+Go to your repository page on GitHub (reload it if it is open) and click **Compare & pull request** in the yellow banner.
+
+You should now see: an "Open a pull request" page. The **base** box says `main` and the **compare** box says `feature/delivery-days`. That means "bring the branch into main".
+
+</Step>
+
+<Troubleshoot>
+
+If there is no yellow banner, click the **Pull requests** tab, then **New pull request**. Set **base** to `main` and **compare** to `feature/delivery-days`.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="15. Say why, then create the pull request">
+
+On the "Open a pull request" page:
+
+- Title: `Add FreshMart delivery days`
+- Description: `Planners need to know that Leeds Central gets produce on Monday and Thursday mornings, so they plan staff and stock around it.`
+
+Then click **Create pull request**.
+
+You should now see: the pull request page with your title and "#1" beside it, your description, and a green **Merge pull request** button.
+
+</Step>
+
+<Step id="files-changed" title="16. Read the pull request">
+
+Click the **Files changed** tab and read it. This is the review: you read exactly what would change in `main` before it does. Then click the **Conversation** tab to go back.
+
+You should now see: on **Files changed**, `notes/freshmart-delivery-days.md` with your sentence on a green line starting with `+` (green means added). After you click **Conversation**, your description and the green **Merge pull request** button again.
+
+</Step>
+
+<Step id="merge-pr" title="17. Start the merge">
+
+Click **Merge pull request**. Leave the default choice, "Create a merge commit".
+
+You should now see: a box with a commit message and a **Confirm merge** button.
+
+</Step>
+
+<Step id="confirm-merge" title="18. Confirm the merge">
+
+Click **Confirm merge**.
+
+You should now see: a purple "Merged" label and a grey **Delete branch** button.
+
+</Step>
+
+<Step id="delete-remote-branch" title="19. Delete the branch on GitHub">
+
+Click **Delete branch**.
+
+You should now see: the button changes to **Restore branch**. The commits stay in `main`.
+
+</Step>
+
+<Step id="switch-main" title="20. Go back to main on your laptop">
+
+```powershell
+git switch main
+```
+
+You should now see: "Switched to branch 'main'" and "Your branch is up to date with 'origin/main'". The delivery-days note is not in your `notes` folder yet, because your laptop does not know about the merge.
+
+</Step>
+
+<Step id="pull" title="21. Pull the merge down">
+
+[Pull](/glossary/#pull) brings new commits from the remote to your laptop.
+
+```powershell
+git pull
+```
+
+You should now see: "Updating" with two short codes, "Fast-forward", and "notes/freshmart-delivery-days.md | 1 +". The note is now in your `notes` folder.
+
+</Step>
+
+<Step id="delete-local-branch" title="22. Delete the branch on your laptop">
+
+```powershell
+git branch -d feature/delivery-days
+```
+
+You should now see: "Deleted branch feature/delivery-days (was" followed by a short code and ")".
+
+</Step>
+
+<Step id="log-graph" title="23. Look at the history">
+
+```powershell
+git log --oneline --graph
+```
+
+You should now see: a top line "Merge pull request #1 from" your GitHub username and "/feature/delivery-days", then a side line with "Add delivery days...", then your older commits.
+
+</Step>
+
+<Troubleshoot>
+
+If the terminal shows a `:` or `(END)` at the bottom, press **q**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is `origin`?">
+
+The name your laptop uses for the remote, which is the copy of the repository on GitHub. It is a nickname for the address.
+
+</QA>
+
+<QA q="Why did the repository have to be created without a README?">
+
+Your laptop already had commits. A README made on GitHub would be a commit your laptop does not have, and the first push would be rejected or need a merge.
+
+</QA>
+
+<QA q="What does `git push -u origin main` do?">
+
+It sends your `main` commits to `origin`, and `-u` remembers that local `main` goes with `origin/main`, so later `git push` and `git pull` need no extra words.
+
+</QA>
+
+<QA q="What is a pull request for, when you could just merge on your laptop?">
+
+It puts the change in front of other people to review and discuss before it reaches `main`, and it keeps a record of why the change was made.
+
+</QA>
+
+<QA q="After you merged on GitHub, why was the delivery-days note missing from your laptop?">
+
+The merge happened on GitHub's copy. Your laptop changes only when you run `git pull`.
+
+</QA>
+
+<QA q="Should you type your GitHub password into the terminal when it asks?">
+
+No. GitHub does not accept passwords there. Git Credential Manager signs you in through the browser, with your two-factor code, and nothing secret is typed or saved in a file.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+<Cleanup>
+
+If VS Code already says "NO FOLDER OPENED", skip this step.
+
+Close the FreshMart folder in VS Code first. This removes nothing: your FreshMart repository stays on your laptop and on GitHub. It only stops VS Code showing it. If you skip it, you may type the SwiftShip commands in the FreshMart folder and link the wrong repository to GitHub.
+
+1. In VS Code, click **File** > **Close Folder**.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own online home and a reviewed first change. Open the folder `{{REPO}}` in VS Code and open a terminal in it. Do the work there, with its history and merges from lessons M02-L01 to M02-L03.
+
+- Create a new **private** repository on GitHub named `{{REPO}}` with no README, .gitignore or licence.
+- Link your SwiftShip folder to it as `origin` and push `main`.
+- Create a branch whose name starts with `feature/`, and commit one small note from the [SwiftShip brief](/use-cases/swiftship/) with a message that says why.
+- Push the branch, open a pull request with a description that says why, read **Files changed**, and merge it on GitHub with the default "Create a merge commit".
+- Switch to `main`, run `git pull`, and delete the branch on GitHub and on your laptop.
+
+Done looks like: `git remote -v` shows `origin` pointing at your SwiftShip repository, `git log --oneline --graph` shows a "Merge pull request #1 from" line, `git branch` lists only `main`, and `git status` says "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Sign in at [github.com](https://github.com), click the **+** icon, then **New repository**. Pick **Private** and leave the README, .gitignore and licence off.
+- On the Quick setup page, select **HTTPS**, copy the address, then run `git remote add origin ` followed by the address.
+- `git push -u origin main` opens a browser sign-in only the first time on this laptop. If it does not appear this time, Git remembered you.
+- A branch name such as `feature/depot-hours` works. Create it with `git switch -c feature/depot-hours`.
+- Push the branch with `git push -u origin feature/depot-hours`, then click **Compare & pull request** on GitHub.
+- Put the reason in the description, for example why the note helps SwiftShip's planners.
+- Click **Files changed** before you merge. Then **Merge pull request**, **Confirm merge** and **Delete branch**.
+- Finish on your laptop with `git switch main`, `git pull` and `git branch -d feature/depot-hours`.
+- If `git remote add` says "remote origin already exists", check with `git remote -v` that you are in the SwiftShip folder and not the FreshMart one.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M02
+```
+
+If `python` opens the Microsoft Store, type `py check.py M02` instead. This runs the checks for all four M02 lessons. The check reads your history on your laptop and asks Git for the address of `origin`. It sends nothing anywhere.
+
+You should now see: a line starting "[PASS] Your repo is linked to GitHub (origin)", more [PASS] lines for the earlier lessons, and a last line ending "0 failed". If you see [FAIL], read the Next step line, fix it and run it again. Re-running is free.
+
+Then tick each box below that is true for you.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The GitHub steps were checked against GitHub's pages on [creating a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-new-repository), [adding a remote](https://docs.github.com/en/get-started/git-basics/managing-remote-repositories), [caching your credentials with Git Credential Manager](https://docs.github.com/en/get-started/git-basics/caching-your-github-credentials-in-git), [creating a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request) and [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Those pages did not spell out the first-push sign-in wording or the **Delete branch** button, so those two steps rest on how GitHub currently behaves and may be worded differently on your screen. GitHub changes its screens often, so expect small differences in button names.
+
+- **Steps 1 and 2, create the repository.** What: you made an empty private home on GitHub. Why: private keeps your practice work to yourself, and empty means no commit on GitHub that your laptop lacks. Alternative: create it from the terminal with the GitHub CLI, or clone an existing repository instead of creating one.
+- **Step 3, copy the address.** What: you copied the HTTPS address. Why: it tells Git exactly where the remote lives. Alternative: an SSH address works too, but needs an SSH key, which is more setup.
+- **Steps 4 and 5, folder and terminal.** What: you pointed VS Code and its terminal at the FreshMart repository. Why: Git commands act on the folder the terminal is in. Alternative: right-click the folder and choose **Open in Terminal**.
+- **Step 6, `git status`.** What: you checked `main` was clean. Why: you want to push only what you meant to commit. Alternative: `git status -s` gives a shorter list.
+- **Step 7, `git remote add origin` and `git remote -v`.** What: you gave the GitHub copy the name `origin` and checked it. Why: later commands say `origin` instead of the long address. This is the step `check.py` looks at. Alternative: `git remote rename` or `git remote set-url` fix a wrong remote.
+- **Steps 8 and 9, the first push and sign-in.** What: you uploaded `main` and signed in once. Why: GitHub must know who you are before it accepts changes. Git Credential Manager does this through the browser, so your two-factor code protects you and no password is typed or stored in a file. Alternative: a personal access token typed at a prompt works but is a secret you must guard. The browser route is safer.
+- **Step 10, `git switch -c`.** What: you made a branch for the change, as in M02-L02. Why: `main` stays safe while the change is reviewed. Alternative: `git checkout -b`.
+- **Step 11, the note.** What: you wrote a small real change. Why: a pull request needs something to review. Alternative: edit a file in VS Code.
+- **Step 12, commit.** What: you saved a snapshot with a message that says why. Why: the pull request carries your commit messages, so they matter. Alternative: several small commits.
+- **Step 13, push the branch.** What: you uploaded the branch. Why: a pull request is made on GitHub, and GitHub can only compare a branch it has. Alternative: `git push` alone also works after `-u` has been used once for that branch.
+- **Steps 14 and 15, open the pull request.** What: you asked GitHub to merge the branch into `main` and gave a reason. Why: the description is the record of why, which a reviewer and your future self will read. Alternative: a draft pull request, for work that is not ready for review yet.
+- **Step 16, review.** What: you read the **Files changed** tab and came back. Why: reviewing your own change catches typos and files you did not mean to include. On a team, a colleague would comment or approve here. Alternative: set GitHub so a pull request needs an approval before merge. M14 returns to this.
+- **Steps 17 and 18, merge.** What: you merged with "Create a merge commit". Why: this gives the same two-parent merge commit as `--no-ff` in M02-L02, with the pull request number in its message. Alternatives: **Squash and merge** squashes the branch into one commit, and **Rebase and merge** replays the commits one by one on `main`. They give a straighter history but hide the side line.
+- **Step 19, delete the branch on GitHub.** What: you removed the finished branch name from GitHub. Why: old branches clutter the list, and it is restorable. Alternative: tick GitHub's setting to delete branches automatically after merge.
+- **Step 20, `git switch main`.** What: you moved to `main`. Why: you pull into the branch you stand on. Alternative: `git switch -`.
+- **Step 21, `git pull`.** What: your laptop fetched the merge commit and moved `main` forward. Why: GitHub's `main` was ahead of yours. It was a [fast-forward](/glossary/#fast-forward) because your laptop's `main` had nothing new of its own. Alternative: `git fetch` downloads without changing your files, and you merge when ready.
+- **Step 22, `git branch -d`.** What: you deleted the local branch name. Why: GitHub's copy and your copy are separate, so each needs its own delete. Alternative: `git fetch --prune` also removes your laptop's stale `origin/feature/...` pointers to branches deleted on GitHub.
+- **Step 23, `--graph`.** What: you saw the merge in the history. Why: the "Merge pull request #1 from" line is how `check.py` recognises a branch merged through GitHub. Alternative: the repository's **Commits** page on GitHub.
+
+### What happened, step by step
+
+<Flow id="m02-l04-pull-request" />
+
+### Remote versus local
+
+Your laptop and GitHub each hold a full copy of the history. Nothing syncs by itself.
+
+| | Local (your laptop) | Remote (`origin` on GitHub) |
+|---|---|---|
+| Where | Your Documents folder | GitHub's servers |
+| Changes when | You commit, switch or merge | You push, or merge a pull request on GitHub |
+| Gets the other's changes with | `git pull` | `git push` |
+| Who can see it | You | You, and people you invite |
+
+If the two copies differ, one is ahead. Git tells you in `git status`, for example "Your branch is behind 'origin/main' by 1 commit".
+
+### What a pull request is for
+
+A pull request is not a Git feature. It is a GitHub feature built on branches. It gives a change three things a plain merge does not:
+
+- **Review.** Others read the exact changes before they join `main`.
+- **Discussion.** Questions and answers sit next to the lines they are about.
+- **A record of why.** The description and conversation stay with the change for ever.
+
+### Why approvals start "never straight to production"
+
+In this course changes reach production only after passing Dev, then Test, then Prod, with approvals. The pull request is the first approval gate: nothing reaches `main` without someone looking. Later, lesson M14 adds automatic tests and approvals before each environment, and a rule that nobody can push to `main` directly. The habit begins here.
+
+### How the exam asks about this
+
+This lesson covers the pull request part of skill 2.3.5.
+
+<QA q="A FreshMart developer finished a change to the `stores` table file on `feature/store-regions`. Other developers should see it and comment before it reaches `main`. What should they do? (DP-800 skill 2.3.5)">
+
+Push the branch to the remote and open a pull request from `feature/store-regions` into `main`. Reviewers comment on it, and it is merged only after review.
+
+</QA>
+
+<QA q="SwiftShip merged a pull request on GitHub, but the developer's laptop still shows the old `main`. Which command brings the merge to the laptop? (DP-800 skill 2.3.5)">
+
+`git pull`, run while standing on `main`. The merge happened on GitHub's copy, so the laptop must fetch it.
+
+</QA>
+
+<QA q="A SwiftShip team wants every change to `main` to be reviewed first. Which GitHub workflow supports this? (DP-800 skill 2.3.5)">
+
+Work on feature branches and merge only through pull requests. A branch rule can also require an approval before the merge button works.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.5, "Coordinate branches, pull requests and merge conflicts": pull requests and remotes. See every skill and the lessons that cover it on the [Exam Map](/exam-map/). Microsoft's training module [Implement CI/CD by using SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) has a unit on managing branching, pull requests and conflict resolution.

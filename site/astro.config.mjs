@@ -24,7 +24,14 @@ export default defineConfig({
 			sidebar: [
 				{ label: 'Start here', items: [{ autogenerate: { directory: 'start-here' } }] },
 				{ label: 'Setup', items: [{ autogenerate: { directory: 'setup' } }] },
-				{ label: 'Modules', items: [{ autogenerate: { directory: 'modules' } }] },
+				{
+					label: 'Modules',
+					items: [
+						{ label: 'Overview', slug: 'modules' },
+						{ label: 'M02 — Git and GitHub', items: [{ autogenerate: { directory: 'modules/m02-git' } }] },
+						{ label: 'M03 — Requirements and diagrams', items: [{ autogenerate: { directory: 'modules/m03-requirements' } }] },
+					],
+				},
 				{
 						label: 'Use cases',
 						items: [

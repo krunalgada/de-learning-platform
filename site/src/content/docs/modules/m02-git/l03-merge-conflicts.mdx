@@ -1,0 +1,489 @@
+---
+title: Merge conflicts
+description: Cause a merge conflict on purpose, read the markers Git leaves in the file, choose the right result and finish the merge.
+sidebar:
+  order: 3
+lessonId: M02-L03
+module: M02
+useCase: both
+estMinutes: 25
+costNote: "Free — Git runs on your laptop and nothing here touches Azure"
+lastVerified: 2026-11-17
+whereAmI: git-repo
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: '2.3.5' }
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will make a [merge conflict](/glossary/#merge-conflict) on purpose in FreshMart, read the [conflict markers](/glossary/#conflict-marker) Git leaves, choose the result and finish the merge.
+- Time: about 25 minutes. Cost: nothing, because Git runs on your laptop.
+- Then you do the same on your own for SwiftShip and run `python check.py M02-L03`.
+:::
+
+**Why this matters:** on a real team, two people will sooner or later change the same line. A conflict is not an error. It is Git asking a human to decide. If you have never seen one, the first real one feels like a disaster. After today it will not.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the FreshMart repository from lessons M02-L01 and M02-L02, with `main` clean and the file `notes\freshmart-opening-hours.md` in it. You type every command in the VS Code terminal.
+
+The plan: two branches both rewrite line 1 of that note, in different ways. Merging the first is fine. Merging the second makes Git stop. Here is the plan as a picture:
+
+<Flow id="m02-l03-conflict" />
+
+<Step id="open-folder-menu" title="1. Choose Open Folder">
+
+Start VS Code if it is closed, then click **File** > **Open Folder...**.
+
+You should now see: a window to pick a folder.
+
+</Step>
+
+<Step id="pick-fm-folder" title="2. Pick your FreshMart folder">
+
+In the picker, open **Documents**, click the folder named `{{REPO}}` and click **Select Folder**.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+You should now see: the file list on the left showing `check.py`, `README.md` and a `notes` folder.
+
+</Step>
+
+<Step id="open-terminal" title="3. Open a terminal in this folder">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with `{{REPO}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- If VS Code asks "Do you trust the authors of the files in this folder?", click **Yes, I trust the authors**.
+- If the path does not end with your folder name, a different folder is open. Check the name at the top of the left panel, then repeat steps 1 and 2.
+
+</Troubleshoot>
+
+<Step id="status-clean" title="4. Check that you start from a clean main">
+
+```powershell
+git status
+```
+
+You should now see: "On branch main" and "nothing to commit, working tree clean".
+
+</Step>
+
+<Troubleshoot>
+
+- If Git lists changed files, save them as a commit first (`git add .` then `git commit -m "..."` with a message that says why).
+- If the `notes` folder has no `freshmart-opening-hours.md`, lesson M02-L02 is not finished. Finish it first, because this lesson changes that file.
+
+</Troubleshoot>
+
+<Step id="make-branch-a" title="5. Make the first branch">
+
+```powershell
+git switch -c feature/early-opening
+```
+
+You should now see: "Switched to a new branch 'feature/early-opening'".
+
+</Step>
+
+<Step id="write-a" title="6. Rewrite line 1 of the note on this branch">
+
+`Set-Content` replaces the whole file with this one line. The line is now a different sentence from the one you wrote in M02-L02.
+
+```powershell
+Set-Content -Path notes\freshmart-opening-hours.md -Value "Leeds Central opens at 6:30am Monday to Saturday, so the first delivery must arrive before then." -Encoding ascii
+```
+
+You should now see: nothing printed, and the prompt comes back.
+
+</Step>
+
+<Step id="commit-a" title="7. Save it as a snapshot on the branch">
+
+```powershell
+git add notes\freshmart-opening-hours.md
+git commit -m "Open Leeds Central at 6:30am Monday to Saturday so early deliveries are planned"
+```
+
+You should now see: a line starting `[feature/early-opening` and your message, then "1 file changed, 1 insertion(+), 1 deletion(-)".
+
+</Step>
+
+<Step id="make-branch-b" title="8. Make the second branch, starting from main">
+
+Adding `main` at the end says "start from main", not from the branch you are on. Both branches must begin at the same place, or there would be no conflict.
+
+```powershell
+git switch -c feature/sunday-opening main
+```
+
+You should now see: "Switched to a new branch 'feature/sunday-opening'".
+
+</Step>
+
+<Step id="write-b" title="9. Rewrite the same line, differently">
+
+This is line 1 again, with a different sentence.
+
+```powershell
+Set-Content -Path notes\freshmart-opening-hours.md -Value "Leeds Central opens at 9am on Sunday, so the Sunday delivery can arrive later." -Encoding ascii
+```
+
+You should now see: nothing printed, and the prompt comes back.
+
+</Step>
+
+<Step id="commit-b" title="10. Save it as a snapshot on this branch">
+
+```powershell
+git add notes\freshmart-opening-hours.md
+git commit -m "Open Leeds Central at 9am on Sunday so the Sunday delivery is not too early"
+```
+
+You should now see: a line starting `[feature/sunday-opening` and your message, then "1 file changed, 1 insertion(+), 1 deletion(-)".
+
+</Step>
+
+<Step id="back-to-main" title="11. Go back to main">
+
+```powershell
+git switch main
+```
+
+You should now see: "Switched to branch 'main'". The note still has your M02-L02 sentence, because neither branch is merged yet.
+
+</Step>
+
+<Step id="merge-a" title="12. Merge the first branch (this one is easy)">
+
+`--no-edit` tells Git to keep its default message and not open a text editor. You wrote the reasons in the commits already.
+
+```powershell
+git merge --no-ff --no-edit feature/early-opening
+```
+
+You should now see: "Merge made by the 'ort' strategy." and "1 file changed". The note now holds the 6:30am sentence.
+
+</Step>
+
+<Step id="merge-b" title="13. Merge the second branch (this one conflicts)">
+
+Both branches changed line 1, starting from the same old line. Git cannot pick a winner.
+
+```powershell
+git merge --no-ff feature/sunday-opening
+```
+
+You should now see: "CONFLICT (content): Merge conflict in notes/freshmart-opening-hours.md" and a last line "Automatic merge failed; fix conflicts and then commit the result." Nothing is broken. Git has paused halfway and is waiting for you.
+
+</Step>
+
+<Troubleshoot>
+
+- If Git says "Merge made by the 'ort' strategy" and no CONFLICT, the two branches did not change the same line. Check that step 9 wrote to `notes\freshmart-opening-hours.md` and that step 8 ended with `main`.
+- If you want to undo and start this merge again, run `git merge --abort`. It puts everything back as it was before step 13.
+
+</Troubleshoot>
+
+<Step id="open-file" title="14. Open the conflicted file">
+
+In the left panel, click `freshmart-opening-hours.md` inside the `notes` folder.
+
+You should now see: the file open in the editor, with coloured blocks and a line of small links above them starting **Accept Current Change**.
+
+</Step>
+
+<Step id="read-markers" title="15. Read the markers">
+
+Read the lines between the markers. They look like this:
+
+```text
+<<<<<<< HEAD
+Leeds Central opens at 6:30am Monday to Saturday, so the first delivery must arrive before then.
+=======
+Leeds Central opens at 9am on Sunday, so the Sunday delivery can arrive later.
+>>>>>>> feature/sunday-opening
+```
+
+`HEAD` means the branch you are standing on now. Above `=======` is the **current** change: what `main` has now. Below it is the **incoming** change: what the branch you are merging brings. `=======` separates the two versions, and `>>>>>>>` ends the incoming one. Both sentences are true, because they are about different days.
+
+You should now see: the same four marker lines and two sentences in your editor. This lesson's Stage 4 explains each marker.
+
+</Step>
+
+<Step id="accept-both" title="16. Keep both sentences">
+
+Click **Accept Both Changes** in the line above the first marker.
+
+You should now see: the three marker lines gone, and the 6:30am sentence on line 1 with the Sunday sentence on line 2.
+
+</Step>
+
+<Troubleshoot>
+
+- If you cannot see the links above the markers, delete the three marker lines by hand: the `<<<<<<< HEAD` line, the `=======` line and the `>>>>>>> feature/sunday-opening` line. Keep both sentences.
+- If you want to see the same conflict as three panes instead, right-click the file under **Merge Changes** in Source Control and choose **Open in Merge Editor**. Stage 4 explains it.
+
+</Troubleshoot>
+
+<Step id="save-file" title="17. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot on the `freshmart-opening-hours.md` tab turns into an **x**.
+
+</Step>
+
+<Step id="finish-commit" title="18. Mark it resolved and finish the merge">
+
+`git add` tells Git "I have fixed this file". `git commit --no-edit` finishes the merge with Git's default message, so no editor opens. You practised writing a merge reason in M02-L02, and your two branch commits already say why.
+
+```powershell
+git add notes\freshmart-opening-hours.md
+git commit --no-edit
+```
+
+You should now see: a line starting "[main" followed by a short code and "Merge branch 'feature/sunday-opening'". The conflict is resolved.
+
+</Step>
+
+<Troubleshoot>
+
+If Git says "Committing is not possible because you have unmerged files", a marker is still in the file or you skipped `git add`. Look in the file for a line starting `<<<<<<<`, `=======` or `>>>>>>>`, remove it, save, and run step 18 again.
+
+</Troubleshoot>
+
+<Step id="log-graph" title="19. Look at the shape of your history">
+
+```powershell
+git log --oneline --graph
+```
+
+You should now see: two lines starting `*` with "Merge branch..." (the Sunday one on top), `|\` lines beside them holding the two feature commits, then your older commits.
+
+</Step>
+
+<Troubleshoot>
+
+If the terminal shows a `:` or `(END)` at the bottom and will not give the prompt back, press **q**.
+
+</Troubleshoot>
+
+<Step id="delete-branches" title="20. Delete both finished branches">
+
+Both are merged, so `-d` can delete them and cannot lose work.
+
+```powershell
+git branch -d feature/early-opening
+git branch -d feature/sunday-opening
+```
+
+You should now see: "Deleted branch feature/early-opening (was" and "Deleted branch feature/sunday-opening (was", each followed by a short code and ")".
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the first merge go through but the second one stopped?">
+
+The first branch changed line 1 of a file that `main` had not touched since the branches began. The second branch then changed that same line again, and Git cannot know which sentence is right.
+
+</QA>
+
+<QA q="Which two marker lines tell you where the two versions start and end?">
+
+`<<<<<<<` starts the current version, `=======` separates the two versions and `>>>>>>>` ends the incoming version. Everything between `<<<<<<<` and `=======` is current. Everything between `=======` and `>>>>>>>` is incoming.
+
+</QA>
+
+<QA q="What is the difference between the current change and the incoming change?">
+
+Current is what the branch you are standing on (here `main`) already has. Incoming is what the branch you are merging in brings.
+
+</QA>
+
+<QA q="You resolved the file but Git still says unmerged. What did you forget?">
+
+Either a marker line is still in the file, or you did not run `git add` on it. `git add` is how you tell Git the file is fixed.
+
+</QA>
+
+<QA q="You started a merge, got a conflict and want to go back to how things were. What do you type?">
+
+`git merge --abort`. It cancels the merge and restores your files.
+
+</QA>
+
+<QA q="Is it a mistake to keep only one of the two versions?">
+
+No. Sometimes one side is simply right. What matters is that you read both and decided. Keeping both, as you did here, is right when both are true.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+<Cleanup>
+
+If VS Code is not open, or the left panel already says "NO FOLDER OPENED", skip this step.
+
+Close the FreshMart folder in VS Code first. This removes nothing from your laptop. It only tells VS Code to stop showing that folder, and your FreshMart repository stays on disk. If you skip it, you might type commands in the FreshMart folder, and the SwiftShip check would find no conflict.
+
+1. In VS Code, click **File** > **Close Folder**.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depots open at different times, and two planners are about to edit the same note. Open the folder `{{REPO}}` in VS Code, with `main` clean, and cause and resolve one conflict.
+
+- On `main`, add a small note with one line about one depot. Name one depot from the [SwiftShip brief](/use-cases/swiftship/) (for example Leeds) and invent its opening time, for example "SwiftShip Leeds Depot opens at 6am." Commit it with a message that says why.
+- Create two branches from that commit, each starting with `feature/`. On each, change that one line differently, and commit.
+- Merge the first branch into `main` with `--no-ff`. Merge the second the same way. Git must report a conflict.
+- Open the file, read both versions, choose the result (one side, or both blended) and remove every marker. Save, `git add`, then `git commit --no-edit`.
+- Delete both branches.
+
+Done looks like: `git log --oneline --graph` shows two merge commits, no line in your note starts with `<<<<<<<`, `=======` or `>>>>>>>`, `git branch` lists only `main`, and `git status` says "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Run `git status` first. You want "On branch main" and a clean tree.
+- Make the note with `Set-Content` (one line naming a depot and an invented opening time), then `git add` and `git commit -m "..."` on `main`.
+- Make each branch with `git switch -c feature/depot-opening-early main`, and then the same with another name, so both begin at the same commit.
+- Change the line with another `Set-Content` using different words, then add and commit on that branch.
+- Merge the first branch with `git merge --no-ff --no-edit feature/depot-opening-early`. Merge the second with `git merge --no-ff feature/depot-opening-late`.
+- Git printing "CONFLICT (content)" is the goal here. Open the file from the left panel and use the links above the markers, or delete the marker lines by hand.
+- After saving, run `git add` on the file and then `git commit --no-edit`.
+- If the merge goes wrong, `git merge --abort` returns you to before it.
+- Delete each merged branch with `git branch -d`.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M02-L03
+```
+
+If `python` opens the Microsoft Store, type `py check.py M02-L03` instead. The check reads your history on your laptop and sends nothing anywhere.
+
+You should now see: a line starting "[PASS] A merge conflict was resolved" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again. Re-running is free.
+
+Then tick each box below that is true for you.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The Git steps were checked against the Git documentation for [`git merge`](https://git-scm.com/docs/git-merge) and [`git switch`](https://git-scm.com/docs/git-switch). The VS Code link names ("Accept Current Change", "Accept Incoming Change", "Accept Both Changes", "Open in Merge Editor") were checked against the VS Code page [Resolve merge conflicts](https://code.visualstudio.com/docs/sourcecontrol/merge-conflicts).
+- **Steps 1 to 3, open the folder and a terminal.** What: you pointed VS Code and its terminal at the FreshMart repository. Why: Git commands act on the folder the terminal is in. Alternative: right-click the folder in File Explorer and choose **Open in Terminal**.
+- **Step 4, `git status`.** What: you confirmed `main` was clean. Why: a conflict is hard to read if other unsaved changes are mixed in. Alternative: `git status -s` prints a shorter list.
+- **Step 5, first branch.** What: you made `feature/early-opening`. Why: it plays one planner's work, kept apart from `main`. Alternative: `git checkout -b`, the older command.
+- **Step 6, rewrite line 1.** What: you replaced the note with a different sentence. Why: you need a change to the same line that the other branch will also change. Alternative: edit the file by hand in the VS Code editor.
+- **Step 7, commit on the branch.** What: you staged and committed. Why: Git merges commits, not unsaved edits. Alternative: `git commit -am "..."` stages tracked files and commits in one go.
+- **Step 8, second branch from `main`.** What: you made `feature/sunday-opening` starting at `main`. Why: if it started from the first branch it would already contain that change, and there would be no conflict. Alternative: switch to `main` first, then `git switch -c` with no ending.
+- **Step 9, rewrite line 1 again.** What: you made a different change to the same line. Why: two changes to one line from the same starting point is the recipe for a conflict. Alternative: change two neighbouring lines, which Git often merges without help, so it is a useful experiment to try later.
+- **Step 10, commit.** What: second planner's snapshot. Why: both pieces of work are now saved separately. Alternative: several commits per branch; the conflict looks the same.
+- **Step 11, `git switch main`.** What: you went to the branch that receives the work. Why: you always merge into the branch you stand on. Alternative: `git switch -` goes back to the previous branch.
+- **Step 12, first merge.** What: you merged with `--no-ff --no-edit`. Why: `main` had not changed since the branches began, so this merge was clean. `--no-edit` skips the message editor to keep this step short. Alternative: leave out `--no-edit` and write a reason, as in M02-L02.
+- **Step 13, second merge.** What: Git stopped with a conflict. Why: `main` now had the first branch's version of line 1, and the second branch had a different one, both changed from the same older line. Alternative: `git merge --abort` ends the attempt and puts everything back.
+- **Step 14, open the file.** What: you opened the file Git named. Why: the conflict lives in the file, not in a log. Alternative: `git status` lists every conflicted file under "Unmerged paths", which matters when there are several.
+- **Step 15, read the markers.** What: you read both versions. Why: you cannot choose without knowing what each side meant. Alternative: `git diff` shows the conflict in a compact form.
+- **Step 16, Accept Both Changes.** What: you kept both sentences and removed the markers in one click. Why: both facts were true. Alternatives: **Accept Current Change** keeps only the top version, **Accept Incoming Change** keeps only the bottom one, and editing by hand lets you write a new sentence that blends them. The comparison below helps you pick.
+
+<Compare id="m02-l03-accept-options" />
+- **Step 17, save.** What: you wrote the file to disk. Why: Git reads the disk, not what is on screen. Alternative: turn on **File** > **Auto Save**.
+- **Step 18, `git add` then `git commit --no-edit`.** What: you marked the file resolved and finished the merge. Why: `git add` is the signal "this file is fixed", and `git commit` ends the paused merge. `--no-edit` keeps Git's default message because the branch commits already say why. Alternative: plain `git commit` opens the message in VS Code so you can add a reason under the first line, as in M02-L02.
+- **Step 19, `--graph`.** What: you drew the history. Why: you can see both branches leave and rejoin. Alternative: `git log --oneline --graph --all` also shows branches that are not merged.
+- **Step 20, `git branch -d`.** What: you removed both merged branch names. Why: old names clutter the list. Alternative: `git branch -D` forces deletion of an unmerged branch and can lose work, so avoid it until you are sure.
+
+### Why conflicts happen
+
+Git merges by comparing three versions of each file: where the two branches started, what one branch did and what the other did. If only one side changed a line, Git takes that change. If both changed the same line and the changes differ, Git cannot decide. It does not guess, because the wrong guess would silently lose someone's work.
+
+Conflicts are normal. The longer a branch lives, the more of `main` it drifts away from and the more conflicts it meets. So keep branches short: one piece of work, merged and deleted within days.
+
+### Reading the markers
+
+```text
+<<<<<<< HEAD
+the version on the branch you are standing on
+=======
+the version from the branch you are merging in
+>>>>>>> feature/sunday-opening
+```
+
+| Marker | Meaning |
+|---|---|
+| `<<<<<<< HEAD` | Start. What follows is the **current** change (the branch you are on). |
+| `=======` | The divider between the two versions. |
+| `>>>>>>> feature/sunday-opening` | End. What came just before is the **incoming** change, labelled with the branch name. |
+
+The markers are plain text in your file. If you commit them, they go into your project like any other words. That is why you must remove all three before `git add`.
+
+### The VS Code merge editor
+
+Instead of the inline links, VS Code can show a three-pane view: incoming on one side, current on the other and the result at the bottom. Right-click the file under **Merge Changes** in the Source Control view and choose **Open in Merge Editor**. Tick the boxes beside the lines you want, then click **Complete Merge**. Completing stages the file, but you still run `git commit` to finish the merge. For one line, the inline links are quicker. For a big file with many conflicts, the merge editor is easier to read.
+
+### Escape hatch and good habits
+
+- `git merge --abort` returns you to the moment before the merge. Use it whenever you feel lost.
+- `git status` during a conflict lists "Unmerged paths", the files you still have to fix.
+- Talk to the person who made the other change if you do not understand it. A conflict is sometimes a sign that two people are doing the same work.
+- Merge `main` into your branch often, so each conflict stays small.
+
+### How the exam asks about this
+
+This lesson covers the merge-conflict part of skill 2.3.5. Pull requests come in lesson M02-L04.
+
+<QA q="A FreshMart developer merges `feature/early-opening` into `main` and Git reports a conflict in the opening-hours note. What must they do before the merge can finish? (DP-800 skill 2.3.5)">
+
+Open the file, choose or combine the versions, remove every conflict marker, save, `git add` the file and then `git commit`.
+
+</QA>
+
+<QA q="Inside a conflicted SwiftShip depot note, which lines belong to the branch being merged in, and which belong to the branch the developer is on? (DP-800 skill 2.3.5)">
+
+The lines between `<<<<<<<` and `=======` are the current change, from the branch the developer is on. The lines between `=======` and `>>>>>>>` are the incoming change, from the branch being merged in.
+
+</QA>
+
+<QA q="Halfway through resolving a FreshMart conflict, the developer is unsure and wants to return to the state before the merge. Which command does it? (DP-800 skill 2.3.5)">
+
+`git merge --abort`.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.5, "Coordinate branches, pull requests and merge conflicts": merge conflicts. See every skill and the lessons that cover it on the [Exam Map](/exam-map/). Microsoft's training module [Implement CI/CD by using SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) has a unit on managing branching, pull requests and conflict resolution.

@@ -1,0 +1,406 @@
+---
+title: Branches and merges
+description: Do new work on a feature branch, join it back into main with a merge commit that says why, and delete the branch.
+sidebar:
+  order: 2
+lessonId: M02-L02
+module: M02
+useCase: both
+estMinutes: 25
+costNote: "Free — Git runs on your laptop and nothing here touches Azure"
+lastVerified: 2026-11-17
+whereAmI: git-repo
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: '2.3.5' }
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will do one FreshMart change on a [feature branch](/glossary/#feature-branch), [merge](/glossary/#merge) it into `main` with a [merge commit](/glossary/#merge-commit) that says why, and delete the branch.
+- Time: about 25 minutes. Cost: nothing, because Git runs on your laptop.
+- Then you do the same on your own for SwiftShip and run `python check.py M02-L02`.
+:::
+
+**Why this matters:** when several people change FreshMart's code, nobody should edit `main` directly. A branch lets you try a change safely, and a merge brings it back with a record of why.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the FreshMart repository from lesson M02-L01, with three commits on `main`. You type every command in the VS Code terminal.
+
+A [branch](/glossary/#branch) is one line of history. A new branch starts as a copy of where you are, and commits you make on it do not touch `main`.
+
+<Step id="open-folder-menu" title="1. Choose Open Folder">
+
+Start VS Code if it is closed, then click **File** > **Open Folder...**.
+
+You should now see: a window to pick a folder.
+
+</Step>
+
+<Step id="pick-fm-folder" title="2. Pick your FreshMart folder">
+
+In the picker, open **Documents**, click the folder named `{{REPO}}` and click **Select Folder**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+You should now see: the file list on the left showing `check.py`, `README.md` and a `notes` folder.
+
+</Step>
+
+<Step id="open-terminal" title="3. Open a terminal in this folder">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with `{{REPO}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- If VS Code asks "Do you trust the authors of the files in this folder?", click **Yes, I trust the authors**.
+- If the path does not end with your folder name, VS Code has a different folder open. Check the name at the top of the left panel, then repeat steps 1 and 2.
+- If the left panel shows no `notes` folder, you are in the wrong folder, or lesson M02-L01 is not finished. Finish it first.
+
+</Troubleshoot>
+
+<Step id="status-clean" title="4. Check that you start from a clean main">
+
+```powershell
+git status
+```
+
+You should now see: "On branch main" and "nothing to commit, working tree clean".
+
+</Step>
+
+<Troubleshoot>
+
+If Git lists changed or untracked files, save them as a commit first (`git add .` then `git commit -m "..."` with a message that says why). A branch should start from a clean place.
+
+</Troubleshoot>
+
+<Step id="set-editor" title="5. Tell Git to use VS Code for long messages">
+
+When you merge, Git opens a text editor so you can write the message. Git's built-in editor is hard for a beginner to leave, so this one-time setting makes it open a VS Code tab instead. The `--wait` part makes Git wait until you close that tab.
+
+```powershell
+git config --global core.editor "code --wait"
+```
+
+You should now see: nothing printed, and the prompt comes back. No news is good news here.
+
+</Step>
+
+<Step id="make-branch" title="6. Make a feature branch">
+
+`git switch -c` creates a new branch and moves you onto it. The name says what the work is about: `feature/` plus a few words.
+
+```powershell
+git switch -c feature/store-opening-hours
+```
+
+You should now see: "Switched to a new branch 'feature/store-opening-hours'". The bottom-left corner of VS Code also shows the branch name.
+
+</Step>
+
+<Step id="write-hours" title="7. Write a note about opening hours">
+
+This writes a new file inside your `notes` folder. The store comes from the FreshMart `stores` table.
+
+```powershell
+Set-Content -Path notes\freshmart-opening-hours.md -Value "Leeds Central opens at 7am every day, so the first delivery must arrive before then." -Encoding ascii
+```
+
+You should now see: `freshmart-opening-hours.md` in the `notes` folder in the file list.
+
+</Step>
+
+<Step id="save-hours" title="8. Save the note as a snapshot on the branch">
+
+```powershell
+git add notes\freshmart-opening-hours.md
+git commit -m "Add Leeds Central opening hours so deliveries are planned before the store opens"
+```
+
+You should now see: a line starting `[feature/store-opening-hours` and your message, then "1 file changed, 1 insertion(+)". The branch name in the square brackets shows where the commit went.
+
+</Step>
+
+<Step id="back-to-main" title="9. Go back to main">
+
+```powershell
+git switch main
+```
+
+You should now see: "Switched to branch 'main'", and `freshmart-opening-hours.md` has disappeared from the `notes` folder. It is safe on the branch, and `main` does not have it yet.
+
+</Step>
+
+<Step id="merge" title="10. Merge the branch into main">
+
+`--no-ff` means "no [fast-forward](/glossary/#fast-forward)". It makes Git record a merge commit even when it could skip one. Stage 4 explains why you want that.
+
+```powershell
+git merge --no-ff feature/store-opening-hours
+```
+
+You should now see: a new tab in VS Code named `MERGE_MSG`. Its first line is "Merge branch 'feature/store-opening-hours'". Lines starting with `#` below it are only instructions for you.
+
+</Step>
+
+<Troubleshoot>
+
+- If Git says `cannot run code` or `'code' is not recognized`, run `git merge --abort`, close and reopen VS Code (or reinstall it with "Add to PATH" ticked), then repeat step 5.
+- If the terminal fills with `~` marks and a bottom line starting `"…/MERGE_MSG"`, you are in [Vim](/glossary/#vim), an older text editor that some computers open by default, because you skipped step 5. Press **Esc**, type `:wq` and press **Enter**. That saves and leaves. Then run step 5 so it never happens again.
+- If nothing seems to happen, look at the VS Code window or taskbar. The `MERGE_MSG` tab may be open but hidden. The terminal waits until you close it.
+- If Git says "merge: feature/store-opening-hours - not something we can merge", the branch name has a typo. Run `git branch` to see the real names.
+
+</Troubleshoot>
+
+<Step id="write-why" title="11. Add the reason under the first line">
+
+Keep the first line exactly as Git wrote it. Click at the end of line 1, press **Enter** twice and type your reason. The top of the tab should then read:
+
+```text
+Merge branch 'feature/store-opening-hours'
+
+Add opening hours so planners know when each store is ready for deliveries
+```
+
+You should now see: your sentence on line 3, with an empty line 2 between it and the first line.
+
+</Step>
+
+<Step id="save-message" title="12. Save the message">
+
+Press **Ctrl+S**.
+
+You should now see: the dot on the `MERGE_MSG` tab turns into an **x**, which means the tab is saved.
+
+</Step>
+
+<Troubleshoot>
+
+If VS Code asks "Do you want to save…", click **Save**. Do not click Cancel, or Git keeps waiting.
+
+</Troubleshoot>
+
+<Step id="close-message" title="13. Close the tab to finish the merge">
+
+Click the **x** on the `MERGE_MSG` tab.
+
+You should now see: the terminal prompt comes back with a line like "Merge made by the 'ort' strategy.", then "notes/freshmart-opening-hours.md | 1 +" (the wording can differ slightly). The note is back in your `notes` folder.
+
+</Step>
+
+<Step id="log-graph" title="14. Look at the shape of your history">
+
+`--graph` draws the branch lines next to the commits.
+
+```powershell
+git log --oneline --graph
+```
+
+You should now see: a `*` line at the top starting with "Merge branch 'feature/store-opening-hours'", then a `|\` and a side line with "Add Leeds Central opening hours...", then your three older commits.
+
+</Step>
+
+<Troubleshoot>
+
+If the terminal shows a `:` or `(END)` at the bottom and will not give the prompt back, press **q**.
+
+</Troubleshoot>
+
+<Step id="delete-branch" title="15. Delete the finished branch">
+
+The work is now part of `main`, so the branch name is clutter. `-d` only deletes a branch that is already merged, so it cannot lose work.
+
+```powershell
+git branch -d feature/store-opening-hours
+```
+
+You should now see: "Deleted branch feature/store-opening-hours (was" followed by a short code and ")". The commits stay in the history.
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the opening-hours note vanish when you ran `git switch main`?">
+
+The note was committed only on the feature branch. `main` did not have it until you merged.
+
+</QA>
+
+<QA q="What does `--no-ff` do?">
+
+It makes Git create a merge commit even when a [fast-forward](/glossary/#fast-forward) would be possible. The history then shows that a branch existed.
+
+</QA>
+
+<QA q="The first line of the merge message was `Merge branch 'feature/store-opening-hours'`. Should you change it?">
+
+No. Keep it and add the reason on the lines below. Tools and `check.py` read that first line to find which branch was merged.
+
+</QA>
+
+<QA q="You are stuck in a strange editor full of `~` marks. How do you leave?">
+
+Press **Esc**, type `:wq` and press **Enter**. It is Vim. Set VS Code as Git's editor so it does not happen again.
+
+</QA>
+
+<QA q="Does `git branch -d` delete the commits you made on the branch?">
+
+No. It only removes the branch name. The commits are part of `main` after the merge. Git refuses `-d` if the branch is not merged yet.
+
+</QA>
+
+<QA q="Why use a branch name like `feature/store-opening-hours` rather than `my-branch-2`?">
+
+The name tells everyone what the work is about, and it appears in the merge message.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+<Cleanup>
+
+If VS Code is not open, or the left panel already says "NO FOLDER OPENED", skip this step.
+
+Close the FreshMart folder in VS Code first. This removes nothing from your laptop. It only tells VS Code to stop showing that folder, and your FreshMart repository stays on disk. If you skip it, you might type commands in the FreshMart folder, and the SwiftShip check would find no merge.
+
+1. In VS Code, click **File** > **Close Folder**.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip is adding a note about its depots. Open the folder `{{REPO}}` in VS Code, with its five or more commits from lesson M02-L01, and do the work on a branch.
+
+- Create a branch whose name starts with `feature/` and says what it is about.
+- Make at least one commit on it, adding one small note from the [SwiftShip brief](/use-cases/swiftship/). The message must say why.
+- Go back to `main` and merge the branch with `--no-ff`. Keep Git's first message line and add the reason below it.
+- Delete the branch.
+
+Done looks like: `git log --oneline --graph` shows a merge commit whose first line names your `feature/` branch, `git branch` lists only `main`, and `git status` says "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Open a terminal in the SwiftShip folder first and run `git status`. You want "On branch main" and a clean tree.
+- A branch name such as `feature/depot-names` works. Create it with `git switch -c feature/depot-names`.
+- Make the note with `Set-Content` or **File** > **New File** in VS Code, then `git add` and `git commit -m "..."`.
+- Leave the branch with `git switch main`, then run `git merge --no-ff feature/depot-names`.
+- The `MERGE_MSG` tab opens. Keep line 1, add an empty line and your reason, press **Ctrl+S**, then close the tab.
+- If Git opens Vim instead, press **Esc**, type `:wq` and press **Enter**, then run `git config --global core.editor "code --wait"`.
+- Delete the merged branch with `git branch -d feature/depot-names`.
+- If `check.py` says no feature branch was merged, check your branch name starts with `feature/` and that you used `--no-ff`.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M02-L02
+```
+
+If `python` opens the Microsoft Store, type `py check.py M02-L02` instead. The check reads your history on your laptop and sends nothing anywhere.
+
+You should now see: a line starting "[PASS] A feature branch was merged", a line "[PASS] At least 1 merge commit" and a last line "2 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again. Re-running is free.
+
+Then tick each box below that is true for you.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The Git steps were checked against the Git documentation for [`git switch`](https://git-scm.com/docs/git-switch), [`git merge`](https://git-scm.com/docs/git-merge) and [`git branch`](https://git-scm.com/docs/git-branch). Git may add "into main" to the end of the first merge line in some versions. Keep whatever Git wrote.
+
+- **Steps 1 to 3, open the folder and a terminal.** What: you pointed VS Code and its terminal at the FreshMart repository. Why: Git commands act on the folder the terminal is in. Alternative: right-click the folder in File Explorer and choose **Open in Terminal**.
+- **Step 4, `git status`.** What: you confirmed `main` was clean. Why: a branch starts from your current commit, and uncommitted changes would travel along and confuse you. Alternative: `git status -s` prints a shorter list.
+- **Step 5, set the editor.** What: you told Git to use VS Code for messages. Why: Git otherwise opens its default editor, often Vim, which beginners cannot easily leave. Alternative: `git merge --no-ff -m "..."` gives the message on the command line and opens no editor, but then you must type the first line yourself. `git config --global` sets it for every repository on this laptop.
+- **Step 6, `git switch -c`.** What: it created the branch and moved onto it in one go. Why: your work is kept apart from `main`, so a half-finished change cannot break it. Alternatives: `git branch name` then `git switch name` as two commands, or the older `git checkout -b name`.
+- **Step 7, the note.** What: you wrote a new file. Why: you need a real change to put on the branch. Alternative: edit in the VS Code editor instead.
+- **Step 8, commit on the branch.** What: you staged and committed, as in M02-L01. Why: the commit lands only on the branch, which is the whole point. Alternative: several small commits, one reason each. A real branch usually has several.
+- **Step 9, `git switch main`.** What: you returned to the main line. Why: you always merge into the branch you are standing on, so you must stand on `main`. Seeing the file disappear proves branches are separate. Alternative: `git switch -` goes back to the previous branch.
+- **Step 10, `git merge --no-ff`.** What: it started a merge of the branch into `main`. Why: `--no-ff` forces a merge commit, so the history keeps the shape of the work. Alternative: a plain `git merge` may fast-forward and leave no merge commit, which `check.py` would not count.
+- **Steps 11 to 13, the message.** What: you kept the default first line, added a reason, saved and closed. Why: closing the tab is what tells Git you are done, and the reason helps future readers. Alternative: `git merge --no-ff -m "..."` skips the editor.
+- **Step 14, `--graph`.** What: you drew the history as lines. Why: it shows the branch leaving and rejoining. Alternative: `git log --oneline --graph --all` also shows branches that are not merged.
+- **Step 15, `git branch -d`.** What: you removed the merged branch name. Why: a long list of old branches makes the real ones hard to find. Alternative: `git branch -D` forces deletion of an unmerged branch and can lose work, so avoid it until you are sure.
+
+### What happened, step by step
+
+<Flow id="m02-l02-branching" />
+
+### Fast-forward versus a merge commit
+
+Suppose nobody touched `main` while you worked on the branch. Git can then just slide `main` forward to the branch's last commit. That is a [fast-forward](/glossary/#fast-forward). It is tidy but leaves no sign that a branch existed.
+
+A [merge commit](/glossary/#merge-commit) is a commit with two parents: the old `main` and the branch. The graph shows the work as one side line that rejoins `main`.
+
+| | Fast-forward | Merge commit (`--no-ff`) |
+|---|---|---|
+| New commit made? | No | Yes |
+| History shape | One straight line | A side line that rejoins |
+| Easy to see where the feature began and ended? | No | Yes |
+| Easy to undo the whole feature? | Hard | One commit to revert |
+
+If other people changed `main` meanwhile, Git must make a merge commit anyway. `--no-ff` makes the result the same every time.
+
+### Why the default first line matters
+
+"Merge branch 'feature/store-opening-hours'" is the line that names the branch. Git hosts and history tools use it to group the work, and `check.py` reads it to find which branch you merged. Your reason goes below it, where a reader looking for the why will find it. So never delete or reword that first line.
+
+### What a feature branch is for
+
+A feature branch is short-lived: one piece of work, one reason. You make it, merge it and delete it. Long-lived branches drift away from `main` and cause conflicts. Conflicts and pull requests, the way teams review a branch before merging, come in the next lessons.
+
+### How the exam asks about this
+
+This lesson covers the branch and merge part of skill 2.3.5. Merge conflicts and pull requests come in lessons M02-L03 and M02-L04.
+
+<QA q="A FreshMart developer is changing the `stores` table file in a SQL database project and wants `main` to stay safe until the change is reviewed. What should they do first? (DP-800 skill 2.3.5)">
+
+Create a feature branch such as `feature/store-opening-hours`, commit the change there, and merge into `main` only when it is ready.
+
+</QA>
+
+<QA q="SwiftShip's team wants the history to show clearly where each feature began and ended. Which merge option helps, and why? (DP-800 skill 2.3.5)">
+
+`git merge --no-ff`. It always creates a merge commit, so each feature shows as a side line that rejoins `main`. A fast-forward would leave no trace of the branch.
+
+</QA>
+
+<QA q="After SwiftShip's `feature/depot-names` branch is merged, which command removes the branch name safely? (DP-800 skill 2.3.5)">
+
+`git branch -d feature/depot-names`. The lowercase `-d` refuses to delete a branch that is not merged, so work cannot be lost.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.5, "Coordinate branches, pull requests and merge conflicts": branches and merges. See every skill and the lessons that cover it on the [Exam Map](/exam-map/). Microsoft's training module [Implement CI/CD by using SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) has a unit on managing branching, pull requests and conflict resolution.
