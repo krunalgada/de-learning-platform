@@ -1,0 +1,353 @@
+"""Make the fictional seed data for FreshMart (grocery) and SwiftShip (parcels).
+
+EVERYTHING HERE IS MADE UP. The companies, people, stores, prices and orders
+are fictional and are not real data about anybody.
+
+How to run it (Python 3.10 or newer, nothing to install):
+
+    python generate_data.py                 # writes next to this file
+    python generate_data.py --out my_folder # writes somewhere else
+
+The same command always produces exactly the same files, because the random
+numbers start from a fixed seed (20261116) and all dates are fixed in
+2026-09-01 .. 2026-10-31. Nothing depends on today's date.
+
+Rules for every file: plain ASCII text, one header row, no commas or quotes
+inside a value, lines end with LF, an empty value means "none".
+
+PLANTED QUIRKS (only in the landing files, on purpose, for the Silver cleaning
+lessons). The data dictionaries copy this list:
+
+  1. Every supplier price list (price_list_SUP-x_2026-11.csv) and every carrier
+     rate card (rate_card_CAR-x_2026-11.csv) contains exactly 2 rows that are
+     exact duplicates of other rows in the same file.
+  2. In the same files, some valid_from values are written DD/MM/YYYY
+     (for example 01/11/2026) while the rest are YYYY-MM-DD (2026-11-01).
+     Both formats appear in every file.
+"""
+
+import argparse
+import csv
+import json
+import random
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+SEED = 20261116
+PERIOD_START = date(2026, 9, 1)  # all orders and shipments are booked in this window
+PERIOD_END = date(2026, 10, 31)
+
+# Plain-English copy of the quirks above, so other tools can print it.
+PLANTED_QUIRKS = [
+    "Each supplier price list and carrier rate card has 2 exact duplicate rows.",
+    "Some valid_from values are DD/MM/YYYY instead of YYYY-MM-DD in those files.",
+]
+
+FIRST_NAMES = [
+    "Aisha", "Ben", "Chloe", "Dev", "Ella", "Farid", "Grace", "Hamza", "Isla", "Jack",
+    "Kavya", "Liam", "Maya", "Noah", "Olivia", "Priya", "Quinn", "Ravi", "Sofia", "Tom",
+    "Uma", "Victor", "Wendy", "Yusuf", "Zara", "Aaron", "Bella", "Callum", "Dana", "Evan",
+]
+
+# city -> region (FreshMart uses six regions)
+FM_CITIES = {
+    "Leeds": "North", "Manchester": "North", "Newcastle": "North", "Sheffield": "North",
+    "Birmingham": "Midlands", "Nottingham": "Midlands", "Leicester": "Midlands", "Coventry": "Midlands",
+    "Bristol": "South", "Southampton": "South", "Brighton": "South", "Exeter": "South",
+    "London": "London", "Croydon": "London", "Ealing": "London", "Stratford": "London",
+    "Edinburgh": "Scotland", "Glasgow": "Scotland", "Aberdeen": "Scotland", "Dundee": "Scotland",
+    "Cardiff": "Wales", "Swansea": "Wales", "Newport": "Wales", "Wrexham": "Wales",
+}
+STORE_SUFFIXES = ["Central", "Market"]
+
+# category -> (product names, low price, high price)
+CATEGORIES = {
+    "Fruit": (["Apples", "Bananas", "Grapes", "Oranges", "Pears", "Strawberries", "Blueberries", "Mango", "Pineapple", "Plums"], 0.8, 4.5),
+    "Vegetables": (["Carrots", "Potatoes", "Onions", "Broccoli", "Spinach", "Peppers", "Tomatoes", "Cucumber", "Leeks", "Mushrooms"], 0.6, 3.2),
+    "Dairy": (["Milk", "Butter", "Cheddar", "Yoghurt", "Cream", "Eggs", "Mozzarella", "Feta", "Cottage Cheese", "Kefir"], 0.9, 5.5),
+    "Bakery": (["White Loaf", "Brown Loaf", "Bagels", "Croissants", "Baguette", "Muffins", "Rolls", "Sourdough", "Flatbread", "Scones"], 0.7, 4.0),
+    "Drinks": (["Orange Juice", "Sparkling Water", "Cola", "Green Tea", "Coffee Beans", "Apple Juice", "Lemonade", "Oat Drink", "Ginger Beer", "Cold Brew"], 0.7, 6.5),
+    "Household": (["Dish Soap", "Bin Bags", "Kitchen Roll", "Laundry Liquid", "Sponges", "Foil", "Bleach", "Light Bulbs", "Batteries", "Floor Cleaner"], 1.0, 8.5),
+}
+PRODUCT_SIZES = ["Small", "Large"]  # 6 categories x 10 names x 2 sizes = 120 products
+
+SUPPLIERS = ["SUP-A", "SUP-B", "SUP-C"]
+CARRIERS = ["CAR-A", "CAR-B", "CAR-C"]
+
+# SwiftShip depots, one per city
+SS_CITIES = ["Leeds", "Bristol", "Birmingham", "Manchester", "London", "Glasgow",
+             "Cardiff", "Newcastle", "Nottingham", "Southampton", "Edinburgh", "Sheffield"]
+
+SS_STATUS_WEIGHTS = {"delivered": 70, "in_transit": 12, "booked": 8, "failed": 10}
+
+
+# ---------- small helpers ----------
+
+def money(value):
+    """Format a number as money with exactly 2 decimals."""
+    return f"{value:.2f}"
+
+
+def random_date(rng, first, last):
+    """A random date between first and last (both included)."""
+    return first + timedelta(days=rng.randint(0, (last - first).days))
+
+
+def random_timestamp(rng, day, first_hour=7, last_hour=21):
+    """A random time on the given day, as YYYY-MM-DDTHH:MM:SS."""
+    moment = datetime(day.year, day.month, day.day, rng.randint(first_hour, last_hour),
+                      rng.randint(0, 59), rng.randint(0, 59))
+    return moment.isoformat(timespec="seconds")
+
+
+def write_csv(path, header, rows):
+    """Write a CSV with a header row and LF line endings."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="ascii") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(rows)
+
+
+def write_json(path, data):
+    """Write JSON with 2-space indent and a final newline."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", newline="", encoding="ascii") as f:
+        f.write(json.dumps(data, indent=2) + "\n")
+
+
+def add_quirks(rng, rows, date_column):
+    """Plant the two landing-file quirks (see the top of this file).
+
+    rows are lists. Rows at every 4th position get their date rewritten as
+    DD/MM/YYYY. Then 2 randomly chosen rows are copied (exact duplicates) and
+    inserted at random places.
+    """
+    for i, row in enumerate(rows):
+        if i % 4 == 3:
+            y, m, d = row[date_column].split("-")
+            row[date_column] = f"{d}/{m}/{y}"
+    for source in rng.sample(range(len(rows)), 2):
+        rows.insert(rng.randint(0, len(rows)), list(rows[source]))
+    return rows
+
+
+# ---------- FreshMart ----------
+
+def make_stores(rng):
+    rows = []
+    store_id = 1
+    for city, region in FM_CITIES.items():
+        for suffix in STORE_SUFFIXES:
+            if store_id > 40:
+                break
+            opened = random_date(rng, date(2012, 1, 1), date(2025, 12, 31))
+            rows.append([store_id, f"FreshMart {city} {suffix}", city, region, opened.isoformat()])
+            store_id += 1
+    return rows[:40]
+
+
+def make_products(rng):
+    rows = []
+    product_id = 1
+    for category, (names, low, high) in CATEGORIES.items():
+        for name in names:
+            for size in PRODUCT_SIZES:
+                price = round(rng.uniform(low, high) * (1.0 if size == "Small" else 1.6), 2)
+                is_active = 0 if rng.random() < 0.06 else 1  # a few discontinued products
+                rows.append([product_id, f"{name} {size}", category, money(price), is_active])
+                product_id += 1
+    return rows
+
+
+def make_fm_customers(rng):
+    cities = list(FM_CITIES)
+    tiers = ["None", "Silver", "Gold"]
+    rows = []
+    for customer_id in range(1, 501):
+        tier = rng.choices(tiers, weights=[60, 28, 12])[0]
+        joined = random_date(rng, date(2022, 1, 1), date(2026, 8, 31))
+        rows.append([customer_id, rng.choice(FIRST_NAMES), rng.choice(cities), tier, joined.isoformat()])
+    return rows
+
+
+def make_orders_and_lines(rng, stores, products, customers):
+    """Return (orders, order_lines). Orders are numbered in time order."""
+    moments = []
+    for _ in range(2000):
+        day = random_date(rng, PERIOD_START, PERIOD_END)
+        moments.append(random_timestamp(rng, day))
+    moments.sort()
+
+    orders, lines = [], []
+    for order_id, moment in enumerate(moments, start=1):
+        walk_in = rng.random() < 0.30  # 30% of shoppers have no customer record
+        customer_id = "" if walk_in else rng.choice(customers)[0]
+        payment = rng.choices(["card", "cash", "mobile"], weights=[55, 20, 25])[0]
+        orders.append([order_id, rng.choice(stores)[0], customer_id, moment, payment])
+        how_many = rng.choices([1, 2, 3, 4, 5], weights=[2, 3, 3, 1, 1])[0]
+        for line_no, product in enumerate(rng.sample(products, how_many), start=1):
+            quantity = rng.choices([1, 2, 3, 4], weights=[6, 3, 2, 1])[0]
+            lines.append([order_id, line_no, product[0], quantity, product[3]])
+    return orders, lines
+
+
+def make_price_lists(rng, products):
+    """One price list per supplier: 40 products each, then the quirks."""
+    files = {}
+    for supplier in SUPPLIERS:
+        rows = []
+        for product in rng.sample(products, 40):
+            cost = round(float(product[3]) * rng.uniform(0.55, 0.8), 2)
+            rows.append([supplier, product[0], money(cost), "2026-11-01"])
+        files[f"price_list_{supplier}_2026-11.csv"] = add_quirks(rng, rows, 3)
+    return files
+
+
+def make_promotions(rng, products):
+    promos = []
+    for promotion_id, product in enumerate(rng.sample(products, 30), start=1):
+        start = random_date(rng, date(2026, 11, 1), date(2026, 11, 20))
+        end = start + timedelta(days=rng.randint(3, 10))
+        promos.append({
+            "promotion_id": promotion_id,
+            "product_id": product[0],
+            "discount_pct": rng.choice([5, 10, 15, 20, 25]),
+            "starts_on": start.isoformat(),
+            "ends_on": end.isoformat(),
+        })
+    return promos
+
+
+def generate_freshmart(out):
+    rng = random.Random(SEED)
+    root = out / "freshmart"
+    stores = make_stores(rng)
+    products = make_products(rng)
+    customers = make_fm_customers(rng)
+    orders, lines = make_orders_and_lines(rng, stores, products, customers)
+
+    write_csv(root / "stores.csv", ["store_id", "store_name", "city", "region", "opened_on"], stores)
+    write_csv(root / "products.csv", ["product_id", "product_name", "category", "unit_price", "is_active"], products)
+    write_csv(root / "customers.csv", ["customer_id", "first_name", "city", "loyalty_tier", "joined_on"], customers)
+    write_csv(root / "orders.csv", ["order_id", "store_id", "customer_id", "order_ts", "payment_method"], orders)
+    write_csv(root / "order_lines.csv", ["order_id", "line_no", "product_id", "quantity", "unit_price"], lines)
+
+    for name, rows in make_price_lists(rng, products).items():
+        write_csv(root / "landing" / "supplier_price_lists" / name,
+                  ["supplier_code", "product_id", "cost_price", "valid_from"], rows)
+    write_json(root / "landing" / "promotions" / "promotions_2026-11.json", make_promotions(rng, products))
+
+
+# ---------- SwiftShip ----------
+
+def make_depots(rng):
+    rows = []
+    for depot_id, city in enumerate(SS_CITIES, start=1):
+        opened = random_date(rng, date(2010, 1, 1), date(2025, 12, 31))
+        rows.append([depot_id, f"SwiftShip {city} Depot", city, opened.isoformat()])
+    return rows
+
+
+def make_routes(rng, depots):
+    """30 different (from, to) pairs. A route never starts and ends at the same depot."""
+    ids = [d[0] for d in depots]
+    pairs = [(a, b) for a in ids for b in ids if a != b]
+    rows = []
+    for route_id, (a, b) in enumerate(rng.sample(pairs, 30), start=1):
+        rows.append([route_id, a, b, rng.randint(40, 700)])
+    return rows
+
+
+def make_ss_customers(rng):
+    rows = []
+    for customer_id in range(1, 401):
+        account = rng.choices(["personal", "business"], weights=[70, 30])[0]
+        joined = random_date(rng, date(2022, 1, 1), date(2026, 8, 31))
+        rows.append([customer_id, rng.choice(FIRST_NAMES), rng.choice(SS_CITIES), account, joined.isoformat()])
+    return rows
+
+
+def make_shipments_and_parcels(rng, customers, routes):
+    statuses = list(SS_STATUS_WEIGHTS)
+    weights = list(SS_STATUS_WEIGHTS.values())
+    booked_times = sorted(random_timestamp(rng, random_date(rng, PERIOD_START, PERIOD_END), 8, 18)
+                          for _ in range(1500))
+    shipments, parcels = [], []
+    parcel_id = 1
+    for shipment_id, booked in enumerate(booked_times, start=1):
+        booked_at = datetime.fromisoformat(booked)
+        promised = booked_at.date() + timedelta(days=rng.randint(2, 5))
+        status = rng.choices(statuses, weights=weights)[0]
+        delivered = ""
+        if status == "delivered":
+            # usually on time, sometimes 1-3 days late
+            late_days = rng.choices([0, 1, 2, 3], weights=[75, 14, 8, 3])[0]
+            arrival = promised - timedelta(days=rng.randint(0, 1)) + timedelta(days=late_days)
+            delivered = random_timestamp(rng, max(arrival, booked_at.date() + timedelta(days=1)), 8, 19)
+        shipments.append([shipment_id, rng.choice(customers)[0], rng.choice(routes)[0],
+                          booked, promised.isoformat(), delivered, status])
+        for _ in range(rng.choices([1, 2, 3], weights=[4, 4, 1])[0]):
+            weight = round(rng.uniform(0.2, 25.0), 1)
+            parcels.append([parcel_id, shipment_id, f"{weight:.1f}", rng.randint(10, 80),
+                            rng.randint(10, 60), rng.randint(5, 50)])
+            parcel_id += 1
+    return shipments, parcels
+
+
+def make_rate_cards(rng):
+    """One rate card per carrier: 12 weight bands, then the quirks."""
+    bands = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30, 40, 50]
+    files = {}
+    for carrier in CARRIERS:
+        base = rng.uniform(3.0, 4.5)
+        rows = []
+        for i, max_weight in enumerate(bands):
+            price = round(base + max_weight * rng.uniform(0.35, 0.55), 2)
+            valid_from = "2026-11-01" if i < 8 else "2026-11-15"
+            rows.append([carrier, max_weight, money(price), valid_from])
+        files[f"rate_card_{carrier}_2026-11.csv"] = add_quirks(rng, rows, 3)
+    return files
+
+
+def make_fuel_surcharges(rng):
+    """Nine weekly surcharges, each week starting on a Monday."""
+    monday = PERIOD_START + timedelta(days=(7 - PERIOD_START.weekday()) % 7)
+    return [{"week_starting": (monday + timedelta(weeks=i)).isoformat(),
+             "surcharge_pct": round(rng.uniform(3.0, 9.0), 1)} for i in range(9)]
+
+
+def generate_swiftship(out):
+    rng = random.Random(SEED + 1)  # a different stream, so FreshMart changes never move SwiftShip
+    root = out / "swiftship"
+    depots = make_depots(rng)
+    routes = make_routes(rng, depots)
+    customers = make_ss_customers(rng)
+    shipments, parcels = make_shipments_and_parcels(rng, customers, routes)
+
+    write_csv(root / "depots.csv", ["depot_id", "depot_name", "city", "opened_on"], depots)
+    write_csv(root / "routes.csv", ["route_id", "from_depot_id", "to_depot_id", "distance_km"], routes)
+    write_csv(root / "customers.csv", ["customer_id", "first_name", "city", "account_type", "joined_on"], customers)
+    write_csv(root / "shipments.csv", ["shipment_id", "customer_id", "route_id", "booked_ts",
+                                       "promised_date", "delivered_ts", "status"], shipments)
+    write_csv(root / "parcels.csv", ["parcel_id", "shipment_id", "weight_kg", "length_cm",
+                                     "width_cm", "height_cm"], parcels)
+
+    for name, rows in make_rate_cards(rng).items():
+        write_csv(root / "landing" / "rate_cards" / name,
+                  ["carrier_code", "max_weight_kg", "price_gbp", "valid_from"], rows)
+    write_json(root / "landing" / "fuel_surcharges" / "fuel_surcharges_2026-11.json", make_fuel_surcharges(rng))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate the fictional FreshMart and SwiftShip data.")
+    parser.add_argument("--out", default=str(Path(__file__).resolve().parent),
+                        help="folder to write into (default: the folder this script is in)")
+    out = Path(parser.parse_args().out)
+    generate_freshmart(out)
+    generate_swiftship(out)
+    print(f"Wrote FreshMart and SwiftShip data into {out}")
+
+
+if __name__ == "__main__":
+    main()

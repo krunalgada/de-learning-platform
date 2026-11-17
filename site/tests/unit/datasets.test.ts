@@ -1,0 +1,185 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const DATASETS = join(__dirname, '..', '..', 'public', 'datasets');
+const GENERATOR = join(DATASETS, 'generate_data.py');
+let out: string;
+
+function runGenerator(dir: string) {
+  for (const exe of ['python', 'python3']) {
+    const r = spawnSync(exe, [GENERATOR, '--out', dir], { encoding: 'utf8' });
+    if (!r.error) return r;
+  }
+  throw new Error('python not found');
+}
+
+function listFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) found.push(...listFiles(p));
+    else if (name !== 'generate_data.py' && /\.(csv|json)$/.test(name)) found.push(p);
+  }
+  return found.sort();
+}
+
+function csv(root: string, rel: string): Record<string, string>[] {
+  const text = readFileSync(join(root, rel), 'utf8');
+  const lines = text.split('\n');
+  expect(lines[lines.length - 1]).toBe('');
+  lines.pop();
+  const header = lines[0].split(',');
+  return lines.slice(1).map((l) => {
+    const cells = l.split(',');
+    expect(cells.length).toBe(header.length);
+    return Object.fromEntries(header.map((h, i) => [h, cells[i]]));
+  });
+}
+
+beforeAll(() => {
+  out = mkdtempSync(join(tmpdir(), 'datasets-'));
+  const r = runGenerator(out);
+  expect(r.status).toBe(0);
+});
+afterAll(() => rmSync(out, { recursive: true, force: true }));
+
+describe('seed datasets', () => {
+  it('generator output equals the committed files byte for byte', () => {
+    const committed = listFiles(DATASETS).map((p) => relative(DATASETS, p));
+    const generated = listFiles(out).map((p) => relative(out, p));
+    expect(generated).toEqual(committed);
+    expect(generated.length).toBe(18);
+    for (const rel of committed) {
+      expect(readFileSync(join(out, rel)).equals(readFileSync(join(DATASETS, rel))), rel).toBe(true);
+    }
+  });
+
+  it('files are ASCII, LF only, no quotes, and CSV fields have no commas', () => {
+    let total = 0;
+    for (const p of listFiles(DATASETS)) {
+      const bytes = readFileSync(p);
+      total += bytes.length;
+      const text = bytes.toString('latin1');
+      expect(/[^\x00-\x7f]/.test(text), p).toBe(false);
+      expect(text.includes('\r'), p).toBe(false);
+      if (p.endsWith('.csv')) expect(text.includes('"'), p).toBe(false);
+    }
+    expect(total).toBeLessThan(1_000_000);
+  });
+
+  it('FreshMart row counts, headers and foreign keys', () => {
+    const fm = join(DATASETS, 'freshmart');
+    const stores = csv(fm, 'stores.csv');
+    const products = csv(fm, 'products.csv');
+    const customers = csv(fm, 'customers.csv');
+    const orders = csv(fm, 'orders.csv');
+    const lines = csv(fm, 'order_lines.csv');
+    expect(stores.length).toBe(40);
+    expect(products.length).toBe(120);
+    expect(customers.length).toBe(500);
+    expect(orders.length).toBe(2000);
+    expect(lines.length).toBeGreaterThan(4500);
+    expect(lines.length).toBeLessThan(5500);
+    expect(Object.keys(stores[0])).toEqual(['store_id', 'store_name', 'city', 'region', 'opened_on']);
+    expect(Object.keys(products[0])).toEqual(['product_id', 'product_name', 'category', 'unit_price', 'is_active']);
+    expect(Object.keys(customers[0])).toEqual(['customer_id', 'first_name', 'city', 'loyalty_tier', 'joined_on']);
+    expect(Object.keys(orders[0])).toEqual(['order_id', 'store_id', 'customer_id', 'order_ts', 'payment_method']);
+    expect(Object.keys(lines[0])).toEqual(['order_id', 'line_no', 'product_id', 'quantity', 'unit_price']);
+    const ids = (rows: Record<string, string>[], k: string) => new Set(rows.map((r) => r[k]));
+    const storeIds = ids(stores, 'store_id');
+    const custIds = ids(customers, 'customer_id');
+    const prodIds = ids(products, 'product_id');
+    const orderIds = ids(orders, 'order_id');
+    expect(orders.every((o) => storeIds.has(o.store_id))).toBe(true);
+    expect(orders.every((o) => o.customer_id === '' || custIds.has(o.customer_id))).toBe(true);
+    expect(orders.some((o) => o.customer_id === '')).toBe(true);
+    expect(lines.every((l) => orderIds.has(l.order_id) && prodIds.has(l.product_id))).toBe(true);
+    expect(new Set(orders.map((o) => o.payment_method))).toEqual(new Set(['card', 'cash', 'mobile']));
+    expect(orders.every((o) => /^2026-(09|10)-\d\dT\d\d:\d\d:\d\d$/.test(o.order_ts))).toBe(true);
+  });
+
+  it('FreshMart landing files', () => {
+    const fm = join(DATASETS, 'freshmart');
+    const prodIds = new Set(csv(fm, 'products.csv').map((p) => p.product_id));
+    const dir = join(fm, 'landing', 'supplier_price_lists');
+    const names = readdirSync(dir).sort();
+    expect(names).toEqual([
+      'price_list_SUP-A_2026-11.csv',
+      'price_list_SUP-B_2026-11.csv',
+      'price_list_SUP-C_2026-11.csv',
+    ]);
+    for (const n of names) {
+      const rows = csv(dir, n);
+      expect(Object.keys(rows[0])).toEqual(['supplier_code', 'product_id', 'cost_price', 'valid_from']);
+      expect(rows.every((r) => prodIds.has(r.product_id))).toBe(true);
+      const keys = rows.map((r) => r.supplier_code + '|' + r.product_id + '|' + r.cost_price + '|' + r.valid_from);
+      expect(keys.length - new Set(keys).size).toBe(2);
+      expect(rows.some((r) => /^\d\d\/\d\d\/\d{4}$/.test(r.valid_from))).toBe(true);
+      expect(rows.some((r) => /^\d{4}-\d\d-\d\d$/.test(r.valid_from))).toBe(true);
+    }
+    const promos = JSON.parse(readFileSync(join(fm, 'landing', 'promotions', 'promotions_2026-11.json'), 'utf8'));
+    expect(Array.isArray(promos)).toBe(true);
+    expect(Object.keys(promos[0])).toEqual(['promotion_id', 'product_id', 'discount_pct', 'starts_on', 'ends_on']);
+    expect(promos.every((p: { product_id: number }) => prodIds.has(String(p.product_id)))).toBe(true);
+  });
+
+  it('SwiftShip row counts, headers and foreign keys', () => {
+    const ss = join(DATASETS, 'swiftship');
+    const depots = csv(ss, 'depots.csv');
+    const routes = csv(ss, 'routes.csv');
+    const customers = csv(ss, 'customers.csv');
+    const shipments = csv(ss, 'shipments.csv');
+    const parcels = csv(ss, 'parcels.csv');
+    expect(depots.length).toBe(12);
+    expect(routes.length).toBe(30);
+    expect(customers.length).toBe(400);
+    expect(shipments.length).toBe(1500);
+    expect(parcels.length).toBeGreaterThan(2250);
+    expect(parcels.length).toBeLessThan(2750);
+    expect(Object.keys(depots[0])).toEqual(['depot_id', 'depot_name', 'city', 'opened_on']);
+    expect(Object.keys(routes[0])).toEqual(['route_id', 'from_depot_id', 'to_depot_id', 'distance_km']);
+    expect(Object.keys(customers[0])).toEqual(['customer_id', 'first_name', 'city', 'account_type', 'joined_on']);
+    expect(Object.keys(shipments[0])).toEqual(['shipment_id', 'customer_id', 'route_id', 'booked_ts', 'promised_date', 'delivered_ts', 'status']);
+    expect(Object.keys(parcels[0])).toEqual(['parcel_id', 'shipment_id', 'weight_kg', 'length_cm', 'width_cm', 'height_cm']);
+    const ids = (rows: Record<string, string>[], k: string) => new Set(rows.map((r) => r[k]));
+    const depotIds = ids(depots, 'depot_id');
+    expect(routes.every((r) => depotIds.has(r.from_depot_id) && depotIds.has(r.to_depot_id))).toBe(true);
+    expect(routes.every((r) => r.from_depot_id !== r.to_depot_id)).toBe(true);
+    const custIds = ids(customers, 'customer_id');
+    const routeIds = ids(routes, 'route_id');
+    const shipIds = ids(shipments, 'shipment_id');
+    expect(shipments.every((s) => custIds.has(s.customer_id) && routeIds.has(s.route_id))).toBe(true);
+    expect(parcels.every((p) => shipIds.has(p.shipment_id))).toBe(true);
+    expect(new Set(shipments.map((s) => s.status))).toEqual(new Set(['booked', 'in_transit', 'delivered', 'failed']));
+    expect(shipments.every((s) => (s.status === 'delivered') === (s.delivered_ts !== ''))).toBe(true);
+    const delivered = shipments.filter((s) => s.status === 'delivered');
+    const late = delivered.filter((s) => s.delivered_ts.slice(0, 10) > s.promised_date);
+    expect(late.length).toBeGreaterThan(0);
+    expect(late.length).toBeLessThan(delivered.length);
+    expect(new Set(customers.map((c) => c.account_type))).toEqual(new Set(['personal', 'business']));
+  });
+
+  it('SwiftShip landing files', () => {
+    const ss = join(DATASETS, 'swiftship');
+    const dir = join(ss, 'landing', 'rate_cards');
+    const names = readdirSync(dir).sort();
+    expect(names).toEqual([
+      'rate_card_CAR-A_2026-11.csv',
+      'rate_card_CAR-B_2026-11.csv',
+      'rate_card_CAR-C_2026-11.csv',
+    ]);
+    for (const n of names) {
+      const rows = csv(dir, n);
+      expect(Object.keys(rows[0])).toEqual(['carrier_code', 'max_weight_kg', 'price_gbp', 'valid_from']);
+      const keys = rows.map((r) => Object.values(r).join('|'));
+      expect(keys.length - new Set(keys).size).toBe(2);
+      expect(rows.some((r) => /^\d\d\/\d\d\/\d{4}$/.test(r.valid_from))).toBe(true);
+      expect(rows.some((r) => /^\d{4}-\d\d-\d\d$/.test(r.valid_from))).toBe(true);
+    }
+    const fuel = JSON.parse(readFileSync(join(ss, 'landing', 'fuel_surcharges', 'fuel_surcharges_2026-11.json'), 'utf8'));
+    expect(Object.keys(fuel[0])).toEqual(['week_starting', 'surcharge_pct']);
+  });
+});
