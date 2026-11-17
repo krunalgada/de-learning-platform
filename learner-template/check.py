@@ -82,8 +82,10 @@ def check_file_exists(check, repo, names):
 VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
 
 
-def _version_tuple(text):
-    return tuple(int(p) for p in text.split("."))
+def _version_tuple(text, size=0):
+    """'2.38' -> (2, 38). Padded with zeros so 2.38 equals 2.38.0."""
+    parts = [int(p) for p in text.split(".")]
+    return tuple(parts + [0] * (size - len(parts)))
 
 
 def check_command_works(check, repo, names):
@@ -94,7 +96,7 @@ def check_command_works(check, repo, names):
         return False, "cannot find %s - is it installed?" % exe
     try:
         r = subprocess.run([resolved] + list(args), cwd=str(repo), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=30)
+                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=30)
     except subprocess.TimeoutExpired:
         return False, "%s took too long to answer" % exe
     except OSError:
@@ -106,7 +108,8 @@ def check_command_works(check, repo, names):
     if need:
         if not found:
             return False, "%s worked but I could not read its version, need %s or newer" % (exe, need)
-        if _version_tuple(found.group(0)) < _version_tuple(need):
+        size = max(len(found.group(0).split(".")), len(need.split(".")))
+        if _version_tuple(found.group(0), size) < _version_tuple(need, size):
             return False, "found version %s, need %s or newer" % (found.group(0), need)
     return True, ("version " + found.group(0)) if found else "works"
 

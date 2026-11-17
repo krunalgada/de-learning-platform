@@ -228,6 +228,12 @@ describe('command_works', () => {
     expect(r.code).toBe(1);
   });
 
+  it('passes when a shorter found version meets a longer minVersion', () => {
+    const r = runCommand({ command: ['python', '--version'], minVersion: '3.0.0' });
+    expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
+    expect(r.code).toBe(0);
+  });
+
   it('passes with "works" when no version is needed', () => {
     const r = runCommand({ command: ['python', '-c', 'print(1)'] });
     expect(r.out).toContain('[PASS] tool works - works');

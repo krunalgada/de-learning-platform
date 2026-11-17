@@ -82,6 +82,9 @@ describe('command_works schema', () => {
   it('rejects an empty command', () => {
     expect(withCheck({ command: [] }).success).toBe(false);
   });
+  it('rejects a non-ASCII command', () => {
+    expect(withCheck({ command: ['gït', '--version'] }).success).toBe(false);
+  });
   it('rejects a minVersion that is not dotted numbers', () => {
     expect(withCheck({ command: ['git', '--version'], minVersion: 'v2' }).success).toBe(false);
   });
