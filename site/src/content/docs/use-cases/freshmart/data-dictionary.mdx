@@ -1,0 +1,130 @@
+---
+title: FreshMart data dictionary
+description: Every column of every FreshMart table and landing file, with examples and the planted data problems.
+sidebar:
+  label: Data dictionary
+  order: 4
+---
+
+**TL;DR**
+
+- A [data dictionary](/glossary/#data-dictionary) explains every column: its type, meaning and an example.
+- Five tables come from the shop database. Two kinds of landing file come from outside.
+- The last section lists the data problems we planted on purpose, so you can practise fixing them.
+
+The **Type** column says what kind of value each column holds (see [data type](/glossary/#data-type)).
+
+How to read the **Key** column: PK is the [primary key](/glossary/#primary-key). FK points at the table named after the arrow: that is a [foreign key](/glossary/#foreign-key).
+
+## Shop database tables
+
+### stores (40 rows)
+
+One row per FreshMart store. File: [stores.csv](/datasets/freshmart/stores.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| store_id | whole number | Unique number of the store | 1 | PK |
+| store_name | text | Store name | FreshMart Leeds Central | |
+| city | text | City where the store is | Leeds | |
+| region | text | North (8 stores), South (8), London (6), Midlands (6), Scotland (6) or Wales (6) | North | |
+| opened_on | date | Day the store opened (year-month-day) | 2016-09-19 | |
+
+### products (120 rows)
+
+One row per product on sale. File: [products.csv](/datasets/freshmart/products.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| product_id | whole number | Unique number of the product | 1 | PK |
+| product_name | text | Product name, with a size | Apples Small | |
+| category | text | Fruit, Vegetables, Dairy, Bakery, Drinks or Household | Fruit | |
+| unit_price | decimal | Shelf price for one item, in pounds | 2.60 | |
+| is_active | 1 or 0 | 1 if still sold, 0 if retired (about 8 percent (10 of 120) are 0) | 1 | |
+
+### customers (500 rows)
+
+One row per loyalty-card holder. File: [customers.csv](/datasets/freshmart/customers.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| customer_id | whole number | Unique number of the customer | 1 | PK |
+| first_name | text | First name only (invented) | Ben | |
+| city | text | City of the customer | London | |
+| loyalty_tier | text | None, Silver or Gold | None | |
+| joined_on | date | Day they joined | 2025-09-26 | |
+
+### orders (2000 rows)
+
+One row per shopping basket paid at a till. Dates run from 2026-09-01 to 2026-10-31. File: [orders.csv](/datasets/freshmart/orders.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| order_id | whole number | Unique number of the order | 1 | PK |
+| store_id | whole number | Store where it was bought | 26 | FK to stores |
+| customer_id | whole number, may be empty | Loyalty customer. **Empty for walk-in shoppers (about 30 percent of orders).** | 112 | FK to customers |
+| order_ts | date and time | When the order was paid (year-month-dayThh:mm:ss) | 2026-09-01T07:16:31 | |
+| payment_method | text | card, cash or mobile | card | |
+
+### order_lines (5269 rows)
+
+One row per product in an order. File: [order_lines.csv](/datasets/freshmart/order_lines.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| order_id | whole number | The order this line belongs to | 1 | PK, FK to orders |
+| line_no | whole number | Position of the line inside the order: 1, 2, 3... | 2 | PK |
+| product_id | whole number | The product bought | 115 | FK to products |
+| quantity | whole number | How many items | 2 | |
+| unit_price | decimal | Price per item at the till, in pounds | 6.55 | |
+
+The primary key of `order_lines` is the pair (`order_id`, `line_no`). Neither column alone is unique.
+
+## Landing files
+
+These arrive as files, not as tables. Each name ends with the month, such as `2026-11`.
+
+### Supplier price lists (CSV, 3 files, 42 data rows each: 40 products plus the 2 duplicate rows)
+
+One file per supplier (SUP-A, SUP-B, SUP-C), saying what each product costs FreshMart to buy. Files: [SUP-A](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-A_2026-11.csv), [SUP-B](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-B_2026-11.csv), [SUP-C](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-C_2026-11.csv)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| supplier_code | text | SUP-A, SUP-B or SUP-C | SUP-A | |
+| product_id | whole number | Product the price is for | 58 | FK to products |
+| cost_price | decimal | What FreshMart pays per item, in pounds | 4.70 | |
+| valid_from | date (see quirks) | First day the price applies | 2026-11-01 | |
+
+There is no key column here. That is part of the lesson: without one, nothing stops a row from appearing twice.
+
+### Promotions (JSON, 1 file, 30 promotions)
+
+A list of promotions, each one a group of named values (called keys), listed below. File: [promotions_2026-11.json](/datasets/freshmart/landing/promotions/promotions_2026-11.json)
+
+| Field | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| promotion_id | whole number | Unique number of the promotion | 1 | PK |
+| product_id | whole number | Product on offer | 106 | FK to products |
+| discount_pct | whole number | Percent taken off the price | 20 | |
+| starts_on | date | First day of the offer | 2026-11-03 | |
+| ends_on | date | Last day of the offer | 2026-11-13 | |
+
+## Known quirks (on purpose)
+
+The data is [synthetic](/glossary/#seed-data): a script made it up. It plants two problems, only in the landing files, because real supplier files are always messy.
+
+| Quirk | Where | What it looks like | Why it matters |
+|---|---|---|---|
+| Duplicate rows | Each of the 3 supplier price lists | Exactly 2 rows appear twice, identical to the first copy. See [duplicate row](/glossary/#duplicate-row). | Counting rows or summing costs gives wrong totals. |
+| Two date formats | `valid_from` in each supplier price list | Roughly every 4th row (the 4th, 8th, 12th of the original 40) is written day/month/year, for example 01/11/2026. The rest are year-month-day. | A date column that mixes formats cannot be sorted or compared safely. |
+
+Notes:
+
+- The shop database tables (stores, products, customers, orders, order lines) and the promotions file are clean.
+- Walk-in orders with no `customer_id` are normal, not a quirk.
+- Retired products (`is_active` = 0) still appear in October orders. That is realistic: they sold before they were discontinued. Do not treat those lines as errors.
+- Order line prices equal the product's current price. The data has no price history.
+
+## Make the data yourself
+
+[generate_data.py](/datasets/generate_data.py) builds all the files. It only needs Python and uses a fixed seed, so every run gives the same files. The script also writes the data for the other company; you only need the FreshMart folder for the teach-along lessons.

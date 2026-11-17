@@ -6,19 +6,22 @@
 node evaluation/samples/build-samples.mjs <some-empty-folder>
 ```
 
-It creates `good/` (every check passes) and `broken/` (planted mistakes below). Both play the learner's **SwiftShip repo** (`ss-data-platform`): they start as a copy of `learner-template/`, with module folders at the repo root (for example `m03-requirements/`). The FreshMart repo is never checked. Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
+It creates `good/` (every M02 and M03 check passes) and `broken/` (planted mistakes below). The good repo's M03 files are copied from the reference answer in `evaluation/reference/swiftship/m03-requirements/` (it never goes on the site), and it has an `origin` remote, `https://github.com/example-learner/ss-data-platform.git`, which is only an address: nothing is pushed or contacted. The broken variants are written inline in the script. Both play the learner's **SwiftShip repo** (`ss-data-platform`): they start as a copy of `learner-template/`, with module folders at the repo root (for example `m03-requirements/`). The FreshMart repo is never checked. Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
 
 ## Planted mistakes in `broken/`
 
 | Planted mistake | Check id that catches it | Lesson |
 |---|---|---|
 | Only 3 commits | `min-commits` | M02-L01 |
-| No feature branch was merged | `feature-branch-merged` | M02-L01 |
-| No merge commit at all | `has-merge` | M02-L01 |
-| No merge conflict was resolved | `conflict-resolved` | M02-L01 |
+| No feature branch was merged | `feature-branch-merged` | M02-L02 |
+| No merge commit at all | `has-merge` | M02-L02 |
+| No merge conflict was resolved | `conflict-resolved` | M02-L03 |
+| No `origin` remote (not linked to GitHub) | `github-remote` | M02-L04 |
 | `context-diagram.md` is missing | `context-diagram-exists` and `context-actors` | M03-L01 |
-| `ROUTE` entity is missing from the ER diagram | `er-entities`, `er-relationships` (DEPOT-ROUTE, ROUTE-SHIPMENT), `er-keys` | M03-L01 |
-| `PARCEL` has no `PK` attribute | `er-keys` | M03-L01 |
+| `ROUTE` entity is missing from the ER diagram | `er-entities`, `er-relationships` (DEPOT-ROUTE, ROUTE-SHIPMENT), `er-keys` | M03-L02 |
+| `PARCEL` has no `PK` attribute | `er-keys` | M03-L02 |
+
+M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azure-cli-installed`, `git-name-set`, `git-email-set`, `azure-signed-in`) depend on the tools installed on the machine, so the sample repos and the tests never run them.
 
 ## What the Git checks look for (plain English)
 

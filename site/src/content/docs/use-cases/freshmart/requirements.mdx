@@ -1,0 +1,58 @@
+---
+title: FreshMart requirements
+description: The numbered, testable things the FreshMart data platform must do.
+sidebar:
+  label: Requirements
+  order: 2
+---
+
+**TL;DR**
+
+- A [requirement](/glossary/#requirement) says what the platform must do, in a way you can test.
+- Each one below has a number, so lessons can point back to it (for example "this builds R3").
+- Business requirements come first, then rules about cost, security and safe releases.
+
+## Business requirements
+
+| ID | The platform must... | How we test it |
+|---|---|---|
+| R1 | Show every store's sales for the previous day by **7am** each morning. | Open the report at 7am: yesterday's totals are there. |
+| R2 | Show sales by store, product, category and day. | Pick Store 7 and the day 2026-10-15: the report total equals the sum of that store's orders for that day in the shop database. Repeat with one product and one category. |
+| R3 | Show **margin** (sales minus supplier cost) per product and per category. | A product with a known price and cost shows the right margin. |
+| R4 | Flag products at risk of a [stock-out](/glossary/#stock-out) in each store, refreshed at least every **hour** during opening times. A product is at risk when its sales in the last hour are **at least double** the average for the same hour of the day over the past 4 weeks. | Make one product's sales jump to more than double its usual pace: it appears in the list within the hour. |
+| R5 | Load supplier price lists with **no duplicate rows** and one standard date format. | Count rows per supplier and product: each appears once, and every date reads year-month-day. |
+| R6 | Load promotions and show sales during a promotion next to sales outside it. | Pick one promotion: the days it ran are shown next to days it did not run, for the same product, and both show a sales total. |
+| R7 | Keep the raw files exactly as received, so any report can be traced back to its source. | Open the raw copy of a file: it still has its original mistakes. |
+| R8 | Let a store manager see **only their own store** in the report. | Sign in as a manager of one store: other stores are not visible. |
+| R9 | Match the till: total sales in the report equal total sales in the shop database for the same day. | Compare the two totals for one day: the difference is zero. |
+
+## Rules about how we build it
+
+These are [non-functional requirements](/glossary/#non-functional-requirement): not what the platform does, but how well and how safely.
+
+R1 (ready by 7am) and R4 (refreshed every hour) are the **performance targets**. The rules below cover everything else.
+
+| ID | Rule | Why | How we test it |
+|---|---|---|---|
+| N1 | **Cost:** use only free offers and trials during this course. When you stop for the day, delete or pause anything that could bill. | A learner should never get a surprise bill. | After cleanup, the Azure billing page shows 0 pounds for the course. |
+| N2 | **Security:** no passwords or keys in code or in [Git](/glossary/#git) (the tool that stores your work's history). Staff see only the data their job needs. | Leaked secrets are the most common cause of data incidents. | Search the repo for passwords or keys: none found. |
+| N3 | **Environments:** every change goes through [dev, test and prod](/glossary/#environment), in that order. Nothing is built directly in prod. | A mistake in dev hurts nobody. A mistake in prod hurts every store. | Each change can be found in dev and test before it is in prod. |
+| N4 | **Approvals:** a change moves from test to prod only after someone approves it. | A second pair of eyes catches what the author missed. | The release record shows a named approver. |
+| N5 | **Repeatable:** the data can be rebuilt from the raw files and the code at any time. | If something breaks, you can start again. | Delete the built tables, rerun, and the same totals come back. |
+| N6 | **Data quality:** bad rows are fixed or set aside, never silently dropped. | Quiet data loss makes every number untrustworthy. | Rows in = rows out + rows set aside. |
+| N7 | **Names:** every resource name follows one pattern, set on the My Names page. | Anyone can tell what a resource is and which environment it belongs to. | Every resource name matches the pattern. |
+
+## What we will not build
+
+Scope matters. These are left out on purpose:
+
+- Online shopping, delivery or a mobile app. FreshMart is stores only.
+- Staff rosters, payroll or any HR data.
+- Forecasting with machine learning. (Lessons later touch on AI helpers, but the core platform does not depend on them.)
+- Real shoppers' personal data. All names are first names only, and all data is invented.
+- Changing the till software. We only read what it records.
+
+## Where these show up
+
+- The [diagrams](/use-cases/freshmart/diagrams/) show how R1 to R9 fit together.
+- The [data dictionary](/use-cases/freshmart/data-dictionary/) lists the columns each requirement needs.

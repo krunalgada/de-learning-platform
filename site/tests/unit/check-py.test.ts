@@ -27,15 +27,14 @@ describe('check.py core', () => {
     const r = py([], work);
     expect(r.code).toBe(2);
     expect(r.out).toContain('python check.py M03');
-    expect(r.out).toContain('M02, M03');
+    expect(r.out).toContain('M01, M02, M03');
     expect(r.out).not.toMatch(/usage:|Traceback/);
   });
 
-  it('unknown id M3: exit 2 and lists M02, M03', () => {
+  it('unknown id M3: exit 2 and lists M01, M02, M03', () => {
     const r = py(['M3'], work);
     expect(r.code).toBe(2);
-    expect(r.out).toContain('M02');
-    expect(r.out).toContain('M03');
+    expect(r.out).toContain('M01, M02, M03');
     expect(r.out).not.toContain('Traceback');
     expect(r.out).toContain('python check.py M03');
     for (const bad of ['m3', 'M03-L1']) {
@@ -49,7 +48,7 @@ describe('check.py core', () => {
     const r = py(['M99'], work);
     expect(r.code).toBe(2);
     expect(r.out).not.toContain('M99,');
-    expect(r.out).toContain('M02, M03');
+    expect(r.out).toContain('M01, M02, M03');
   });
 
   it('outside a learner repo: exit 2 "Run it in your repo folder"', () => {
@@ -68,10 +67,11 @@ describe('check.py core', () => {
 
   it('missing file: FAIL, Next step line, exit 1, summary', () => {
     unlinkSync(join(work, 'm03-requirements/er-diagram.md'));
-    const r = py(['M03-L01'], work);
+    const r = py(['M03-L02'], work);
     expect(r.out).toMatch(/\[FAIL\] er-diagram\.md exists/);
     expect(r.out).toContain('Next step: Put your entity relationship diagram');
-    expect(r.out).not.toContain('Re-read:');
+    // The real M03-L02 rubric has a section, so check.py points back at the lesson step.
+    expect(r.out).toMatch(/Re-read: M03-L02 Stage 1, step \d+/);
     expect(r.out).toMatch(/\d+ passed, [1-9]\d* failed/);
     expect(r.code).toBe(1);
   });
@@ -177,5 +177,71 @@ describe('check.py core', () => {
     const r = py(['M03'], work);
     // eslint-disable-next-line no-control-regex
     expect(/^[\x00-\x7F]*$/.test(r.out)).toBe(true);
+  });
+});
+
+describe('command_works', () => {
+  function runCommand(check: Record<string, unknown>) {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M53-L01': {
+          lessonId: 'M53-L01',
+          title: 'Tools',
+          checks: [{ type: 'command_works', id: 'tool', label: 'tool works', hint: 'Install it.', ...check }],
+          selfCheck: [],
+        },
+      }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M53'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M53'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+
+  it('passes when the command runs and prints a version', () => {
+    const r = runCommand({ command: ['python', '--version'] });
+    expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
+    expect(r.code).toBe(0);
+  });
+
+  it('fails when the version is older than minVersion', () => {
+    const r = runCommand({ command: ['python', '--version'], minVersion: '99' });
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('need 99 or newer');
+    expect(r.code).toBe(1);
+  });
+
+  it('fails kindly when the tool is not installed', () => {
+    const r = runCommand({ command: ['no-such-tool-fm', '--version'] });
+    expect(r.out).toContain('cannot find no-such-tool-fm');
+    expect(r.out).not.toContain('Traceback');
+    expect(r.code).toBe(1);
+  });
+
+  it('fails with the exit code when the command fails', () => {
+    const r = runCommand({ command: ['python', '-c', 'import sys; sys.exit(3)'] });
+    expect(r.out).toContain('exit 3');
+    expect(r.out).not.toContain('Traceback');
+    expect(r.code).toBe(1);
+  });
+
+  it('passes when a shorter found version meets a longer minVersion', () => {
+    const r = runCommand({ command: ['python', '--version'], minVersion: '3.0.0' });
+    expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
+    expect(r.code).toBe(0);
+  });
+
+  it('passes with "works" when no version is needed', () => {
+    const r = runCommand({ command: ['python', '-c', 'print(1)'] });
+    expect(r.out).toContain('[PASS] tool works - works');
+  });
+
+  it('says "works" and not a version when the output has a number but no version was asked for', () => {
+    const r = runCommand({ command: ['python', '-c', "print('1.2.3')"] });
+    expect(r.out).toContain('[PASS] tool works - works');
+    expect(r.out).not.toContain('version 1.2.3');
   });
 });

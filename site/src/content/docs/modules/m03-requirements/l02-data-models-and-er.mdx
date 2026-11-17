@@ -1,0 +1,467 @@
+---
+title: From requirements to an ER diagram
+description: Turn the sentences of a business brief into entities, relationships and keys, and draw an ER diagram in Mermaid.
+sidebar:
+  order: 2
+lessonId: M03-L02
+module: M03
+useCase: both
+estMinutes: 25
+costNote: "Free — you write one text file on your laptop and nothing here touches Azure"
+lastVerified: 2026-11-17
+whereAmI: requirements
+lifecycle:
+  project: design
+  sdlc: design
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M03-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will turn FreshMart's business brief into an [ER diagram](/glossary/#er-diagram): five [entities](/glossary/#entity), the lines between them, and a [primary key](/glossary/#primary-key) for each.
+- Time: about 25 minutes. Cost: nothing, because the diagram is a plain text file on your laptop.
+- Then you do the same for SwiftShip and run `python check.py M03`.
+:::
+
+**Why this matters:** before FreshMart builds a database, everyone must agree what the tables are and how they link. An ER diagram is that agreement on one page, and a mistake is cheap to fix while it is still only text.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need VS Code open on your FreshMart folder `{{REPO}}`, with a terminal opened in it, and the `m03-requirements` folder from lesson M03-L01.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+You will draw the same picture three times, each time with more detail: first only the things and their lines (a [conceptual diagram](/glossary/#conceptual-diagram)), then the columns (a [logical diagram](/glossary/#logical-diagram)), then the real column types and keys (the ER diagram). It all lives in one file, and you add to it as you go.
+
+<Step id="read-brief" title="1. Find the things FreshMart tracks">
+
+Open the [FreshMart business brief](/use-cases/freshmart/) and find the section "The data you will work with".
+
+You should now see: the bullet "The shop database" naming five tables: stores, products, customers, orders and order lines. Each one is an entity: a kind of thing FreshMart keeps facts about.
+
+</Step>
+
+<Step id="make-branch" title="2. Start a feature branch">
+
+```powershell
+git switch -c feature/er-diagram
+```
+
+You should now see: "Switched to a new branch 'feature/er-diagram'".
+
+</Step>
+
+<Troubleshoot>
+
+If Git says you have changes that would be overwritten, finish lesson M03-L01 first (its steps 12 and 13 save and merge your files). Then run the step again.
+
+</Troubleshoot>
+
+<Step id="new-file-menu" title="3. Start a new file for the diagram">
+
+In the file list on the left, right-click the `m03-requirements` folder and click **New File...**.
+
+You should now see: an empty name box inside that folder.
+
+</Step>
+
+<Step id="name-file" title="4. Name the file">
+
+Type `er-diagram.md` and press **Enter**.
+
+You should now see: `er-diagram.md` under `m03-requirements`, and an empty tab with the same name.
+
+</Step>
+
+<Step id="type-conceptual" title="5. Paste the conceptual diagram">
+
+Click inside the empty tab and paste the text below. Each word in capitals is an entity. Each line is a [relationship](/glossary/#relationship), and the odd symbols at its ends say how many (the [cardinality](/glossary/#cardinality)). The line starting `erDiagram` says "draw an entity-relationship diagram".
+
+The four lines say: a store takes many orders; a customer places many orders, and an order may have no customer; an order contains lines; a product is sold as many lines. At a line end, `||` means exactly one, `o{` zero or many, `|o` zero or one, and `|{` one or many.
+
+````text
+# FreshMart ER diagram
+
+```mermaid
+erDiagram
+    STORE ||--o{ ORDER : takes
+    CUSTOMER |o--o{ ORDER : places
+    ORDER ||--|{ ORDER_LINE : contains
+    PRODUCT ||--o{ ORDER_LINE : sold_as
+```
+````
+
+You should now see: the text in the tab, including the lines that start with three backticks, and a dot on the tab title that means "not saved yet".
+
+</Step>
+
+<Step id="save-conceptual" title="6. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot on the tab turns into an **x**, which means the file is saved.
+
+</Step>
+
+<Step id="preview-conceptual" title="7. Look at the conceptual diagram">
+
+With the `er-diagram.md` tab selected, press **Ctrl+Shift+V**.
+
+You should now see: a new tab named "Preview er-diagram.md" with the heading "FreshMart ER diagram" and five boxes (STORE, CUSTOMER, ORDER, ORDER_LINE, PRODUCT) joined by lines. The boxes have names only, no columns yet.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see the code as plain text and no boxes, your VS Code is too old to draw Mermaid. Click **Help** > **Check for Updates**, restart, and press **Ctrl+Shift+V** again. VS Code 1.121 or newer draws it.
+- If nothing opens, click inside the `er-diagram.md` tab first, so VS Code knows which file you mean.
+- If the drawing shows an error, compare your text with step 5. The usual cause is a missing symbol in a relationship line, such as `||--o{`.
+
+</Troubleshoot>
+
+<Step id="click-line-end" title="8. Make room for the columns">
+
+Click at the very end of the line `PRODUCT ||--o{ ORDER_LINE : sold_as`, then press **Enter**.
+
+You should now see: a new empty line just under that one, above the line with the closing three backticks.
+
+</Step>
+
+<Step id="type-simple-boxes" title="9. Add the columns of three entities">
+
+Paste the text below. Each box lists the facts FreshMart keeps about that thing (its [attributes](/glossary/#attribute)). Each line is a [data type](/glossary/#data-type), a column name, and sometimes a key. In the data dictionary, "whole number" is `int`, "text" is `varchar`, "date and time" is `datetime2`, and "date" is `date`. Also `decimal` is a number with decimals and `bit` is 1 or 0. `PK` marks the primary key, the column that is different on every row.
+
+```text
+    STORE {
+        int store_id PK
+        varchar store_name
+        varchar city
+        varchar region
+        date opened_on
+    }
+    CUSTOMER {
+        int customer_id PK
+        varchar first_name
+        varchar city
+        varchar loyalty_tier
+        date joined_on
+    }
+    PRODUCT {
+        int product_id PK
+        varchar product_name
+        varchar category
+        decimal unit_price
+        bit is_active
+    }
+```
+
+You should now see: three boxes of text between the relationship lines and the closing three backticks, each ending with a `}`.
+
+</Step>
+
+<Step id="type-linked-boxes" title="10. Add the two entities that link to others">
+
+Press **End**, then **Enter**, then paste this text. `FK` marks a [foreign key](/glossary/#foreign-key): a column that holds the primary key of another box, which is how the two are joined. `datetime2` is a date plus a time of day. `ORDER_LINE` has two `PK` marks, because one order has several lines and only the pair (order number, line number) is different on every row. In `ORDER_LINE`, `order_id` is both: part of the key and a pointer to ORDER.
+
+```text
+    ORDER {
+        int order_id PK
+        int store_id FK
+        int customer_id FK
+        datetime2 order_ts
+        varchar payment_method
+    }
+    ORDER_LINE {
+        int order_id PK, FK
+        int line_no PK
+        int product_id FK
+        int quantity
+        decimal unit_price
+    }
+```
+
+You should now see: two more boxes directly under the first three, and then the closing three backticks.
+
+</Step>
+
+<Step id="save-full" title="11. Save the file again">
+
+Press **Ctrl+S**.
+
+You should now see: the dot on the tab turns into an **x**.
+
+</Step>
+
+<Step id="preview-full" title="12. Look at the full ER diagram">
+
+Click the tab "Preview er-diagram.md". If it is not open, click the `er-diagram.md` tab and press **Ctrl+Shift+V**.
+
+You should now see: the same five boxes, now with a list of columns inside each, `PK` and `FK` beside the key columns, and the lines joining them.
+
+</Step>
+
+<Troubleshoot>
+
+- If the preview shows an error after you added the columns, one of the `{` or `}` brackets is missing. Each box needs exactly one opening and one closing bracket.
+- If a box name sits on the same line as a `}`, press Enter between them.
+
+</Troubleshoot>
+
+<Step id="check-dictionary" title="13. Check your columns against the data dictionary">
+
+Open the [FreshMart data dictionary](/use-cases/freshmart/data-dictionary/) and compare the "orders" table with your ORDER box, column by column.
+
+You should now see: the same five columns, with `order_id` as PK and `store_id` and `customer_id` as FK. A diagram that disagrees with the real data is the commonest mistake, so do this check every time.
+
+</Step>
+
+<Step id="commit-work" title="14. Save the diagram as a snapshot">
+
+```powershell
+git add m03-requirements
+git commit -m "Add FreshMart ER diagram so the team agrees how the data links"
+```
+
+You should now see: a line starting `[feature/er-diagram` and your message, then "1 file changed".
+
+</Step>
+
+<Step id="merge-into-main" title="15. Merge the branch into main and delete it">
+
+These three lines go back to `main`, merge the branch with a merge commit (`--no-ff`, and `--no-edit` keeps Git's default message so no editor opens) and delete the finished branch.
+
+```powershell
+git switch main
+git merge --no-ff --no-edit feature/er-diagram
+git branch -d feature/er-diagram
+```
+
+You should now see: "Switched to branch 'main'", then "Merge made by the 'ort' strategy." with a line naming `m03-requirements/er-diagram.md`, then "Deleted branch feature/er-diagram (was" and a short code.
+
+</Step>
+
+<Troubleshoot>
+
+If Git says "not something we can merge", the branch name has a typo. Run `git branch` to see the real names.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Which words in the FreshMart brief became the five entities?">
+
+The five tables of the shop database: stores, products, customers, orders and order lines. Each is a kind of thing FreshMart keeps facts about.
+
+</QA>
+
+<QA q="What is the difference between a conceptual diagram and the full ER diagram?">
+
+The conceptual one has only the entities and the lines between them. The ER diagram also lists every column with its type and marks the primary and foreign keys.
+
+</QA>
+
+<QA q="In ORDER, what does `FK` next to `store_id` mean?">
+
+`store_id` holds a store's primary key, so each order points at exactly one store. That is how the two boxes are joined.
+
+</QA>
+
+<QA q="Why does ORDER_LINE have two `PK` columns?">
+
+One order can have many lines. Neither the order number nor the line number is different on every row alone, but the pair is.
+
+</QA>
+
+<QA q="Why can one order have no customer?">
+
+Walk-in shoppers do not use a loyalty card, so their orders have no customer. The line `CUSTOMER |o--o{ ORDER` says an order has zero or one customer.
+
+</QA>
+
+<QA q="Why do you compare the diagram with the data dictionary?">
+
+The dictionary describes the real data. A diagram that names a column the data does not have, or misses one it does, would send the build down the wrong path.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+<Cleanup>
+
+If VS Code shows "NO FOLDER OPENED" in the left panel, skip this step.
+
+Close the FreshMart folder in VS Code first. This removes nothing from your laptop. It only tells VS Code to stop showing that folder, and your FreshMart repository stays on disk. If you skip it, you may write your SwiftShip diagram into the FreshMart folder, and the SwiftShip check would not find it.
+
+1. In VS Code, click **File** > **Close Folder**.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs an ER diagram of its booking data. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder…**, pick the folder, then click **Select Folder**), with a terminal opened in it. Make sure `git status` says "nothing to commit" on `main` before you start, then work on a feature branch as you did above.
+
+Read the [SwiftShip business brief](/use-cases/swiftship/), especially "What SwiftShip keeps track of" and "How the five things belong together". Keep the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/) open. Then, in the folder `m03-requirements`:
+
+- Write `er-diagram.md` with one Mermaid `erDiagram`.
+- Add one entity for each of the five things the brief says SwiftShip tracks. Write each name in UPPERCASE, singular, using the business word.
+- Join the entities with one relationship line for each of the four sentences in the brief, with the right "one" or "many" at each end.
+- Give each entity its columns from the data dictionary, with a type for each, and `PK` on the key. Mark the columns that point at another entity as `FK`.
+- Look at the drawing with **Ctrl+Shift+V**, then commit, merge with `--no-ff` and delete the branch.
+
+Done looks like: the preview draws five boxes with columns, the boxes are joined by lines, every column agrees with the data dictionary, and `git status` says "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Copy the shape of the FreshMart file above: relationship lines first, then one box of columns for each entity.
+- The brief's five numbered things are your five entities. Use the singular of each word.
+- Each of the four sentences under "How the five things belong together" is one relationship line. The verb in the sentence is the word after the colon.
+- Read each sentence for "one" and "many". "A store takes many orders" means one on the store end and many on the order end.
+- The Type column of the data dictionary maps to the types in Stage 1 step 9.
+- A column that holds another entity's key is the foreign key. The Meaning column of the data dictionary hints at which columns they are.
+- Draw only the four lines the brief states. Do not add extra lines of your own.
+- The entity names must be written the same way in the relationship lines and in the boxes of columns.
+- If `check.py` says a file is missing, check that `er-diagram.md` sits in the `m03-requirements` folder, not next to it.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M03
+```
+
+If `python` opens the Microsoft Store, type `py check.py M03` instead. The check reads files on your laptop and sends nothing anywhere. It runs both M03 lessons, so your lesson M03-L01 files must be there too.
+
+You should now see: lines starting "[PASS]" for the requirements files, the context diagram and the four ER checks, and a last line "7 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again. Re-running is free.
+
+Then tick each box below that is true for you.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The Mermaid notation (relationship symbols, `PK` and `FK` marks, several keys on one column) comes from the Mermaid page [Entity Relationship Diagrams](https://mermaid.js.org/syntax/entityRelationshipDiagram.html) (checked 2026-11-17). Preview of Mermaid in VS Code needs version 1.121 or newer.
+
+- **Step 1, find the things.** What: you picked the nouns FreshMart keeps facts about. Why: every ER diagram starts from the words of the business, not from tools. Alternative: ask the people who work in the stores to list what they write down each day.
+- **Step 2, `git switch -c`.** What: you made a branch for the design. Why: a design is a proposal that should be reviewed before it reaches `main`. Alternative: `git checkout -b`, the older command.
+- **Steps 3 and 4, the new file.** What: you created `er-diagram.md` in the right folder. Why: Git can only keep files it can see, and the folder name tells everyone what is inside. Alternative: **File** > **New File** and **Save As**, or `New-Item` in the terminal.
+- **Step 5, the conceptual diagram.** What: you pasted entities and the four lines between them. Why: agreeing the big picture first costs a few minutes. Changing a table later costs days. Alternative: a few sentences, like the brief's "A customer books shipments".
+- **Step 6, save.** What: you wrote the tab to disk. Why: Git sees only what is saved. Alternative: turn on **File** > **Auto Save**.
+- **Step 7, the first preview.** What: you looked at the drawing. Why: a typing slip shows up at once as an error. Alternative: paste the code into the Mermaid live editor on the web, but never paste company data there.
+- **Step 8, make room.** What: you put the cursor on a new line inside the code block. Why: the columns must sit between `erDiagram` and the closing backticks, or the preview breaks. Alternative: select everything and paste a full replacement.
+- **Step 9, three simple entities.** What: you added columns, types and primary keys. Why: this is the logical step. Each table needs a column that is different on every row, so one row can always be found. Alternative: a spreadsheet with one tab per entity.
+- **Step 10, the linked entities.** What: you added foreign keys and a two-column primary key. Why: a foreign key is how a database knows which store an order belongs to. Alternative: leave out the keys until the build, but then the lines in the picture have nothing to stand on.
+- **Step 11, save.** What and why as step 6.
+- **Step 12, the full preview.** What: you checked boxes, columns and lines together. Why: it catches a missing bracket before anyone else reads the file. Alternative: a diagram tool like draw.io (see below).
+- **Step 13, the dictionary check.** What: you compared one table with the data dictionary. Why: the diagram must match the real data, or it misleads the people who build from it. Alternative: check all five tables, or load the CSV files and read their headings.
+- **Step 14, commit.** What: you saved the diagram as one snapshot with a reason. Why: the history now shows when and why the design was agreed. Alternative: commit after each box, which gives smaller steps to review.
+- **Step 15, switch, merge and delete.** What: you went back to `main`, merged with `--no-ff` and deleted the branch name. Why: you merge into the branch you stand on, `--no-ff` leaves a merge commit that shows the branch, and a short list of branches is easier to read. Alternative: leave out `--no-edit` and write the message in the editor tab, as in lesson M02-L02, or keep the branch until the release if your team asks for it.
+
+Working alone on notes, a local merge is enough; run `git push` so GitHub has it too. From M14 every change to main goes through a pull request.
+
+<Flow id="m03-l02-requirement-to-er" />
+
+### From sentence to diagram
+
+The steps always run in the same order:
+
+1. **Requirement sentence.** "A store takes many orders."
+2. **Entity.** The noun the sentence is about: STORE and ORDER.
+3. **Attribute.** A fact to keep about it: the store's name, the order's time.
+4. **Relationship.** The verb between two nouns: takes.
+5. **Key.** The column that is different on every row, and the column that points at another box.
+
+If a noun has no facts worth keeping, it is not an entity. "Shelf" would be an entity only if FreshMart decided to record facts about shelves.
+
+### Reading the line ends (crow's foot notation)
+
+The symbols at the ends of a relationship line are called [crow's foot notation](/glossary/#crows-foot-notation). A bar means "one". A three-pronged foot, like a crow's foot, means "many". A circle means "zero, none is allowed".
+
+| Symbol at one end | Plain words |
+|---|---|
+| `\|\|` | exactly one |
+| `\|o` (left) or `o\|` (right) | zero or one |
+| `}o` (left) or `o{` (right) | zero or many |
+| `}\|` (left) or `\|{` (right) | one or many |
+
+Three whole lines from your diagram, in words:
+
+| Line | Read as |
+|---|---|
+| `STORE \|\|--o{ ORDER` | One store takes zero or many orders. Each order belongs to exactly one store. |
+| `ORDER \|\|--\|{ ORDER_LINE` | One order contains one or many lines. A line belongs to exactly one order. |
+| `CUSTOMER \|o--o{ ORDER` | One customer places zero or many orders. An order has zero or one customer. |
+
+A line with `}o--o{` would say "many on both sides". ORDER and PRODUCT are like that: an order holds many products, and a product is in many orders. Databases cannot store that directly. You add a middle table that holds a pair of keys, and each side points at it with a one-to-many line. ORDER_LINE is that middle table, which is why you drew two lines into it instead of one line between ORDER and PRODUCT.
+
+In Mermaid, `--` draws a solid line and `..` draws a dashed line. Mermaid's docs use solid for "identifying" links, where the child cannot exist without its parent. This course draws solid lines throughout and takes the "zero or one" meaning only from the symbols at the line ends.
+
+### Three kinds of model
+
+<Compare id="m03-data-models" />
+
+The three pictures you built in Stage 1 sit like this:
+
+- **Step 5** is the conceptual model: things and lines only. The store manager can read it.
+- **Steps 9 and 10** are the logical model: every table and column, and the keys that join them, but no database product yet.
+- The types you wrote (`int`, `varchar`, `datetime2`) lean towards the physical model, which fixes types for one database. The real physical design for Azure SQL comes in a later module.
+
+### Naming entities
+
+Name each entity in the words the business uses: STORE, PRODUCT, ORDER. Avoid names like TBL_PRD_MST, which only the person who wrote them understands. Singular names read better in a line: "one STORE takes many ORDERs".
+
+The [FreshMart diagrams page](/use-cases/freshmart/diagrams/) draws the same design with lowercase table names such as `stores` and `orders` in its last version. That is the same design written two ways: business names in the diagram you drew, table names in the database.
+
+### Other ways to draw it
+
+Mermaid is text, so Git can show exactly what changed in a diagram. Tools such as draw.io (free) let you drag boxes with a mouse and give a nicer picture. Git cannot compare that picture line by line, which is why this course draws in Mermaid. If you like a mouse tool, draw one there too, but keep the Mermaid file as the one that goes in the repo.
+
+### How the exam asks about this
+
+This lesson tags no exam skill, because it draws the design before any Fabric product exists. It prepares you for DP-600 skills 2.3.2 (build a star schema) and 2.3.3 (build bridge tables) in module M09, and 3.1.1 (choose a storage mode) in module M10. Real questions describe a business and ask what the model should look like. These three are original practice questions.
+
+<QA q="FreshMart wants a daily sales report by store. In the model, which column in ORDER lets you add up sales for one store?">
+
+`store_id`, the foreign key to STORE. Group the orders by it.
+
+</QA>
+
+<QA q="On the line STORE to ORDER, which entity holds the foreign key, and which end is 'many'?">
+
+ORDER holds the foreign key, `store_id`. The ORDER end of the line is "many", because one store takes many orders.
+
+</QA>
+
+<QA q="A FreshMart analyst says ORDER_LINE should have only `line_no` as its key. Why would that fail?">
+
+Line number 1 exists in every order, so `line_no` alone repeats. The key must be the pair (`order_id`, `line_no`), which is different on every row.
+
+</QA>
+
+## Exam links
+
+This lesson covers no skill on its own. The sentence-to-entity work builds on DP-600 skill 1.1.1, "Gather solution needs, including components, performance targets and capacity SKUs", which lesson M03-L01 teaches. It also prepares you for DP-600 skills 2.3.2 (build a star schema) and 2.3.3 (build bridge tables) in module M09, and for 3.1.1 (choose a storage mode) in module M10. See every skill and the lessons that cover it on the [Exam Map](/exam-map/). Mermaid's own page [Entity Relationship Diagrams](https://mermaid.js.org/syntax/entityRelationshipDiagram.html) lists every symbol.

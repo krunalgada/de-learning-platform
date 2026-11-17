@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, cpSync, m
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 // @ts-expect-error plain .mjs helper, no type declarations
 import { buildSamples } from '../../../evaluation/samples/build-samples.mjs';
 
@@ -29,6 +31,9 @@ function label(lesson: string, id: string): string {
   return c.label;
 }
 const failLine = (text: string, lesson: string, id: string) => text.includes('[FAIL] ' + label(lesson, id));
+const LESSON_OF: Record<string, string> = {
+  'min-commits': 'M02-L01', 'feature-branch-merged': 'M02-L02', 'has-merge': 'M02-L02', 'conflict-resolved': 'M02-L03', 'github-remote': 'M02-L04',
+};
 
 beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
@@ -42,9 +47,49 @@ describe('repo layout (one template, two repos)', () => {
     expect(existsSync(join(TEMPLATE, 'swiftship'))).toBe(false);
     expect(existsSync(join(TEMPLATE, 'm03-requirements', 'README.md'))).toBe(true);
   });
-  it('M02 keeps only the four Git checks', () => {
-    const ids = rubrics['M02-L01'].checks.map((c: { id: string }) => c.id);
-    expect(ids).toEqual(['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved']);
+  it('M02 splits the Git checks across its four lessons', () => {
+    const ids = (l: string) => rubrics[l].checks.map((c: { id: string }) => c.id);
+    expect(ids('M02-L01')).toEqual(['min-commits']);
+    expect(ids('M02-L02')).toEqual(['feature-branch-merged', 'has-merge']);
+    expect(ids('M02-L03')).toEqual(['conflict-resolved']);
+    expect(ids('M02-L04')).toEqual(['github-remote']);
+  });
+  it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
+    for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
+      expect(rubrics[l], l).toBeDefined();
+    }
+    expect(rubrics['M00-L01'].checks).toEqual([]);
+  });
+  it('command_works checks carry command and minVersion from the YAML into rubrics.json', () => {
+    const dir = join(ROOT, 'evaluation', 'rubrics');
+    let seen = 0;
+    for (const f of readdirSync(dir).filter((n) => /^M\d\d-L\d\d\.yml$/.test(n))) {
+      const lesson = f.replace('.yml', '');
+      const yml = parseYaml(readFileSync(join(dir, f), 'utf8'));
+      for (const y of yml.checks.filter((c: { type: string }) => c.type === 'command_works')) {
+        const built = rubrics[lesson].checks.find((x: { id: string }) => x.id === y.id);
+        expect(built, lesson + ' ' + y.id).toBeDefined();
+        expect(built.command, lesson + ' ' + y.id).toEqual(y.command);
+        if (y.minVersion !== undefined) expect(built.minVersion, lesson + ' ' + y.id).toBe(y.minVersion);
+        else expect(built.minVersion, lesson + ' ' + y.id).toBeUndefined();
+        seen++;
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(7);
+    const ids = (l: string) => rubrics[l].checks.map((x: { id: string }) => x.id);
+    expect(ids('M01-L01')).toEqual(['git-installed', 'vscode-installed', 'azure-cli-installed']);
+    expect(ids('M01-L03')).toEqual(['git-name-set', 'git-email-set']);
+    expect(ids('M01-L04')).toEqual(['azure-signed-in']);
+  });
+  it('good sample has an origin remote', () => {
+    const r = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: good, encoding: 'utf8' });
+    expect(r.stdout.trim()).toBe('https://github.com/example-learner/ss-data-platform.git');
+  });
+  it('good sample module files are the reference answer', () => {
+    for (const f of ['requirements.md', 'context-diagram.md', 'er-diagram.md']) {
+      const ref = readFileSync(join(ROOT, 'evaluation', 'reference', 'swiftship', 'm03-requirements', f), 'utf8');
+      expect(readFileSync(join(good, 'm03-requirements', f), 'utf8')).toBe(ref);
+    }
   });
   it('good sample keeps module files at the repo root', () => {
     expect(existsSync(join(good, 'm03-requirements', 'er-diagram.md'))).toBe(true);
@@ -68,20 +113,23 @@ describe('broken sample', () => {
   it('M02 fails every planted Git mistake', () => {
     const r = py(['M02'], broken);
     expect(r.code).toBe(1);
-    for (const id of ['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved']) {
-      expect(failLine(r.out, 'M02-L01', id), id + '\n' + r.out).toBe(true);
+    for (const id of ['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved', 'github-remote']) {
+      expect(failLine(r.out, LESSON_OF[id], id), id + '\n' + r.out).toBe(true);
     }
   }, 60_000);
 
   it('M03 fails every planted diagram mistake', () => {
     const r = py(['M03'], broken);
     expect(r.code).toBe(1);
-    for (const id of ['context-diagram-exists', 'er-entities', 'er-relationships', 'er-keys', 'context-actors']) {
+    for (const id of ['context-diagram-exists', 'context-actors']) {
       expect(failLine(r.out, 'M03-L01', id), id + '\n' + r.out).toBe(true);
+    }
+    for (const id of ['er-entities', 'er-relationships', 'er-keys']) {
+      expect(failLine(r.out, 'M03-L02', id), id + '\n' + r.out).toBe(true);
     }
     expect(r.out).toContain('PARCEL has no PK');
     expect(r.out).toContain('ROUTE is not in your ER diagram');
-    expect(r.out).toContain('[PASS] ' + label('M03-L01', 'er-diagram-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M03-L02', 'er-diagram-exists'));
   }, 60_000);
 });
 
@@ -93,8 +141,8 @@ describe('folder without Git', () => {
     expect(existsSync(join(plain, '.git'))).toBe(false);
     const r = py(['M02'], plain);
     expect(r.code).toBe(1);
-    for (const id of ['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved']) {
-      expect(failLine(r.out, 'M02-L01', id), id + '\n' + r.out).toBe(true);
+    for (const id of ['min-commits', 'feature-branch-merged', 'has-merge', 'conflict-resolved', 'github-remote']) {
+      expect(failLine(r.out, LESSON_OF[id], id), id + '\n' + r.out).toBe(true);
     }
     expect(r.out).toContain('This folder is not a Git repo yet - see M02 Stage 1');
     expect(r.out).not.toContain('Traceback');
@@ -124,7 +172,7 @@ function save(d: string, msg: string, files: Record<string, string>) {
   g(d, ['commit', '-m', msg]);
 }
 const lineOf = (text: string, id: string) =>
-  text.split('\n').find((l) => l.includes(label('M02-L01', id))) ?? '';
+  text.split('\n').find((l) => l.includes(label(LESSON_OF[id], id))) ?? '';
 
 /** main and a feature branch both change README.md; merge; resolve how asked. */
 function conflictRepo(name: string, how: 'ours' | 'theirs' | 'blend' | 'clean', branch = 'feature/add-depots') {
@@ -177,7 +225,7 @@ describe('git_branch_merged and merge count wording', () => {
     g(d, ['merge', '--no-ff', 'feature/depots', '-m', 'Add depots so routes can be planned']);
     g(d, ['branch', '-D', 'feature/depots']);
     const r = py(['M02'], d);
-    const line = r.out.split('\n').find((l) => l.includes('[FAIL] ' + label('M02-L01', 'feature-branch-merged'))) ?? '';
+    const line = r.out.split('\n').find((l) => l.includes('[FAIL] ' + label('M02-L02', 'feature-branch-merged'))) ?? '';
     expect(line, r.out).toContain("Your merge commit's first line does not name the branch");
     expect(line).toContain("Merge branch 'feature/...'");
     expect(lineOf(r.out, 'has-merge'), r.out).toContain('[PASS]');
@@ -224,7 +272,7 @@ describe('Git trust and missing-file output', () => {
     const r = py(['M03'], d);
     expect(r.code).toBe(1);
     expect(r.out.match(/cannot find m03-requirements\/er-diagram\.md/g)?.length).toBe(1);
-    expect(r.out).toContain('[FAIL] ' + label('M03-L01', 'er-entities') + ' - needs m03-requirements/er-diagram.md first');
+    expect(r.out).toContain('[FAIL] ' + label('M03-L02', 'er-entities') + ' - needs m03-requirements/er-diagram.md first');
     expect(r.out).toContain('[FAIL] ' + label('M03-L01', 'context-actors') + ' - needs m03-requirements/context-diagram.md first');
     expect(r.out.match(/Next step:/g)?.length).toBe(3);
   }, 60_000);

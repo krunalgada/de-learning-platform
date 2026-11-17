@@ -1,0 +1,207 @@
+---
+title: FreshMart diagrams
+description: Six diagrams of FreshMart, from the big picture down to the columns of each table.
+sidebar:
+  label: Diagrams
+  order: 3
+---
+
+**TL;DR**
+
+- Six diagrams, from far away to up close. Read them in order.
+- Each has a two-line "how to read it". Click "Show the Mermaid code" under a diagram to see the text it is drawn from. That text format is called [Mermaid](/glossary/#mermaid).
+- In module M03 you will draw the same six kinds for SwiftShip, by hand.
+
+## 1. Context diagram
+
+A [context diagram](/glossary/#context-diagram) shows the system as one box and everyone who talks to it.
+
+```mermaid
+flowchart LR
+    Shoppers[Shoppers] -->|buy groceries| FM[FreshMart data platform]
+    PayProv[Payment provider] -->|card and phone payments| FM
+    Suppliers[Suppliers] -->|price lists| FM
+    FM -->|stock orders and margin| Suppliers
+    FM -->|daily sales and stock-out risks| Managers[Store managers]
+    FM -->|weekly and monthly reports| HeadOffice[Head office]
+```
+
+**How to read it:** the middle box is what we build. Each arrow is information moving in or out, and the words say what.
+
+## 2. Conceptual diagram
+
+A [conceptual diagram](/glossary/#conceptual-diagram) lists the things the business cares about and how they relate. No columns yet.
+
+```mermaid
+erDiagram
+    STORE ||--o{ ORDER : takes
+    CUSTOMER |o--o{ ORDER : places
+    ORDER ||--|{ ORDER_LINE : contains
+    PRODUCT ||--o{ ORDER_LINE : sold_as
+```
+
+**How to read it:** each word is an [entity](/glossary/#entity), a kind of thing. A line between two is a [relationship](/glossary/#relationship); the end markers show [cardinality](/glossary/#cardinality) (how many).
+
+Plain-English version:
+
+- A store takes many orders. An order belongs to one store.
+- A customer places many orders. An order has at most one customer (walk-in orders have none).
+- An order contains one or more lines. A line belongs to one order.
+- A product appears on many lines. A line is for one product.
+
+## 3. Logical diagram
+
+A [logical diagram](/glossary/#logical-diagram) adds the [attributes](/glossary/#attribute) of each entity, and marks the keys. It does not yet say how a database stores them.
+
+```mermaid
+erDiagram
+    STORE ||--o{ ORDER : takes
+    CUSTOMER |o--o{ ORDER : places
+    ORDER ||--|{ ORDER_LINE : contains
+    PRODUCT ||--o{ ORDER_LINE : sold_as
+    STORE {
+        id store_id PK
+        text store_name
+        text city
+        text region
+        date opened_on
+    }
+    CUSTOMER {
+        id customer_id PK
+        text first_name
+        text city
+        text loyalty_tier
+        date joined_on
+    }
+    PRODUCT {
+        id product_id PK
+        text product_name
+        text category
+        money unit_price
+        flag is_active
+    }
+    ORDER {
+        id order_id PK
+        id store_id FK
+        id customer_id FK
+        timestamp order_ts
+        text payment_method
+    }
+    ORDER_LINE {
+        id order_id PK, FK
+        number line_no PK
+        id product_id FK
+        number quantity
+        money unit_price
+    }
+```
+
+The words before each name are loose, plain types: id is an identifying number, text is words, money is a price, flag is yes or no (1 or 0), number is a count, timestamp is a date and time.
+
+**How to read it:** the boxes now list what we know about each thing. PK is the [primary key](/glossary/#primary-key) (the column that is different on every row). FK is the [foreign key](/glossary/#foreign-key) (a column that points at another box's PK).
+
+## 4. ER diagram
+
+An [ER diagram](/glossary/#er-diagram) is the logical diagram with the real table and column names. The column names match the CSV files you downloaded exactly. The types are the ones a database would use.
+
+Type key:
+
+| Type | Means |
+|---|---|
+| int | whole number |
+| varchar | text |
+| decimal | number with decimals |
+| bit | 1 or 0 |
+| datetime2 | date and time |
+| date | a calendar day |
+
+```mermaid
+erDiagram
+    stores ||--o{ orders : takes
+    customers |o--o{ orders : places
+    orders ||--|{ order_lines : contains
+    products ||--o{ order_lines : sold_as
+    stores {
+        int store_id PK
+        varchar store_name
+        varchar city
+        varchar region
+        date opened_on
+    }
+    customers {
+        int customer_id PK
+        varchar first_name
+        varchar city
+        varchar loyalty_tier
+        date joined_on
+    }
+    products {
+        int product_id PK
+        varchar product_name
+        varchar category
+        decimal unit_price
+        bit is_active
+    }
+    orders {
+        int order_id PK
+        int store_id FK
+        int customer_id FK
+        datetime2 order_ts
+        varchar payment_method
+    }
+    order_lines {
+        int order_id PK
+        int line_no PK
+        int product_id FK
+        int quantity
+        decimal unit_price
+    }
+```
+
+**How to read it:** one box is one table, one line in the box is one column. A line between boxes is a foreign key. `order_lines` has a two-column primary key: an order id plus a line number.
+
+Note: `orders.customer_id` is empty for walk-in shoppers (about 30 percent of orders), so a customer is optional.
+
+In lesson M03-L02 you draw this with singular UPPERCASE entity names (STORE, ORDER); that is the style check.py expects for SwiftShip. This version shows the real table names.
+
+## 5. Architecture diagram
+
+An [architecture diagram](/glossary/#architecture-diagram) shows the tools we use and where data rests. The tools are [Azure SQL](/glossary/#azure-sql) and [Microsoft Fabric](/glossary/#microsoft-fabric). Each layer is explained properly in later modules; here is just the shape.
+
+```mermaid
+flowchart LR
+    SQL[Azure SQL database] --> ADLS[ADLS Gen2 storage]
+    Files[Supplier and promotion files] --> ADLS
+    ADLS --> Bronze
+    subgraph Lakehouse[Fabric lakehouse]
+        Bronze[Bronze raw] --> Silver[Silver clean] --> Gold[Gold ready to report]
+    end
+    Gold --> WH[Fabric warehouse]
+    WH --> SM[Semantic model]
+    SM --> PBI[Power BI reports]
+```
+
+**How to read it:** follow the arrows left to right. Data starts at the sources, rests in storage, is cleaned in three steps ([medallion](/glossary/#medallion-architecture): [bronze](/glossary/#bronze), [silver](/glossary/#silver), [gold](/glossary/#gold)), then feeds the [warehouse](/glossary/#warehouse), the [semantic model](/glossary/#semantic-model) and the reports.
+
+Other tools in the picture: [ADLS Gen2](/glossary/#adls-gen2), [lakehouse](/glossary/#lakehouse), [Power BI](/glossary/#power-bi).
+
+## 6. Data-flow diagram
+
+A [data flow diagram](/glossary/#data-flow-diagram) follows one piece of data on its trip. Here it is order 1042: 3 bananas bought at Store 7. The same trip is animated in module M00.
+
+```mermaid
+flowchart LR
+    A[1 Order 1042 saved in Azure SQL] --> B[2 Copy lands in ADLS Gen2]
+    B --> C[3 Bronze keeps it as received]
+    C --> D[4 Silver cleans dates and removes duplicates]
+    D --> E[5 Gold adds it to Store 7 daily total]
+    E --> F[6 Power BI shows the new total]
+```
+
+**How to read it:** the numbers are the order of events. The raw copy at step 3 never changes; cleaning happens only from step 4 on.
+
+## Check your reading
+
+- Which table has a two-column primary key? (`order_lines`)
+- Why is `customer_id` allowed to be empty in `orders`? (walk-in shoppers)
+- At which step of the data flow are duplicates removed? (step 4, Silver)

@@ -62,10 +62,50 @@ describe('rubricSchema text rules', () => {
       expect(JSON.stringify(r.error?.issues)).toContain('{{');
     }
   });
-  it('real rubrics never list answers: er-relationships hint names no pair', () => {
-    const rub = parse(readFileSync(join(__dirname, '..', '..', '..', 'evaluation', 'rubrics', 'M03-L01.yml'), 'utf8'));
-    const hint = rub.checks.find((c: { id: string }) => c.id === 'er-relationships').hint as string;
-    for (const w of ['CUSTOMER', 'SHIPMENT', 'PARCEL', 'DEPOT', 'ROUTE']) expect(hint).not.toContain(w);
+  it('real rubrics never list answers: hints name no entity, actor or relationship pair', () => {
+    const { rubrics, errors } = loadRubrics(join(__dirname, '..', '..', '..', 'evaluation', 'rubrics'));
+    expect(errors).toEqual([]);
+    for (const id of ['er-entities', 'er-relationships', 'er-keys']) {
+      const hint = rubrics['M03-L02'].checks.find((c: { id: string }) => c.id === id).hint as string;
+      for (const w of ['CUSTOMER', 'SHIPMENT', 'PARCEL', 'DEPOT', 'ROUTE']) expect(hint, id).not.toContain(w);
+    }
+    const actors = rubrics['M03-L01'].checks.find((c: { id: string }) => c.id === 'context-actors').hint as string;
+    for (const w of ['Customer', 'Depot', 'Carrier', 'Fuel', 'manager', 'Finance']) expect(actors).not.toContain(w);
+  });
+  it('all M00-M03 rubrics exist and have at least two selfCheck items; any section is ASCII and starts with its lessonId', () => {
+    const { rubrics, errors } = loadRubrics(join(__dirname, '..', '..', '..', 'evaluation', 'rubrics'));
+    expect(errors).toEqual([]);
+    const lessons = ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02'];
+    for (const l of lessons) {
+      expect(rubrics[l], l).toBeDefined();
+      for (const c of rubrics[l].checks) {
+        if (c.section === undefined) continue;
+        expect(c.section, l + ' ' + c.id).toMatch(/^[ -~]+$/);
+        expect(c.section.startsWith(l), l + ' ' + c.id + ' section: ' + c.section).toBe(true);
+      }
+      expect(rubrics[l].selfCheck.length, l).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+describe('command_works schema', () => {
+  const withCheck = (c: Record<string, unknown>) => {
+    const d = parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+    d.checks = [{ id: 'git-works', label: 'Git works', hint: 'Install Git.', type: 'command_works', ...c }];
+    return rubricSchema.safeParse(d);
+  };
+  it('accepts a command with an optional minVersion', () => {
+    expect(withCheck({ command: ['git', '--version'] }).success).toBe(true);
+    expect(withCheck({ command: ['git', '--version'], minVersion: '2.38' }).success).toBe(true);
+  });
+  it('rejects an empty command', () => {
+    expect(withCheck({ command: [] }).success).toBe(false);
+  });
+  it('rejects a non-ASCII command', () => {
+    expect(withCheck({ command: ['gït', '--version'] }).success).toBe(false);
+  });
+  it('rejects a minVersion that is not dotted numbers', () => {
+    expect(withCheck({ command: ['git', '--version'], minVersion: 'v2' }).success).toBe(false);
   });
 });
 

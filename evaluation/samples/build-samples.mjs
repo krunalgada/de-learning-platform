@@ -1,51 +1,21 @@
 // Builds two sample learner repos (one good, one broken) with real Git history.
 // Used by tests and by humans: node evaluation/samples/build-samples.mjs <outDir>
-import { cpSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = join(HERE, '..', '..', 'learner-template');
+// The good sample's M03 files are the reference answer, so the sample and the answer never drift apart.
+const REFERENCE = join(HERE, '..', 'reference', 'swiftship', 'm03-requirements');
+const ref = (name) => readFileSync(join(REFERENCE, name), 'utf8');
 
+// Broken variants stay inline: a short requirements file is enough to pass the file-exists check.
 const REQUIREMENTS = `# SwiftShip requirements
 
 1. A customer can book a shipment with one or more parcels.
 2. Every parcel is scanned at each SwiftShip depot it passes through.
-3. A route links two depots and carries many shipments.
-`;
-
-const ER_FULL = `# SwiftShip ER diagram
-
-\`\`\`mermaid
-erDiagram
-    CUSTOMER ||--o{ SHIPMENT : books
-    SHIPMENT ||--|{ PARCEL : contains
-    DEPOT ||--o{ ROUTE : starts
-    ROUTE ||--o{ SHIPMENT : carries
-    CUSTOMER {
-        int customer_id PK
-        string name
-    }
-    SHIPMENT {
-        int shipment_id PK
-        int customer_id FK
-        int route_id FK
-    }
-    PARCEL {
-        int parcel_id PK
-        int shipment_id FK
-        decimal weight_kg
-    }
-    DEPOT {
-        int depot_id PK
-        string city
-    }
-    ROUTE {
-        int route_id PK
-        int depot_id FK
-    }
-\`\`\`
 `;
 
 // Broken on purpose: ROUTE is missing (so DEPOT-ROUTE and ROUTE-SHIPMENT are missing too) and PARCEL has no PK.
@@ -71,16 +41,6 @@ erDiagram
         int depot_id PK
         string city
     }
-\`\`\`
-`;
-
-const CONTEXT = `# SwiftShip context diagram
-
-\`\`\`mermaid
-flowchart LR
-    Customer --> SwiftShip
-    SwiftShip --> Depot
-    Depot --> SwiftShip
 \`\`\`
 `;
 
@@ -134,13 +94,13 @@ function buildGood(dir) {
     '.gitignore': '.env\n*.env\n__pycache__/\n',
   });
   commit(dir, 'Write SwiftShip requirements so the team agrees what to build', {
-    [M03 + 'requirements.md']: REQUIREMENTS,
+    [M03 + 'requirements.md']: ref('requirements.md'),
   });
   commit(dir, 'Add the ER diagram: the five things SwiftShip must remember', {
-    [M03 + 'er-diagram.md']: ER_FULL,
+    [M03 + 'er-diagram.md']: ref('er-diagram.md'),
   });
   commit(dir, 'Add the context diagram to show who talks to SwiftShip', {
-    [M03 + 'context-diagram.md']: CONTEXT,
+    [M03 + 'context-diagram.md']: ref('context-diagram.md'),
   });
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
@@ -156,6 +116,8 @@ function buildGood(dir) {
   put(dir, 'README.md', README('adding depots and routes'));
   git(dir, ['add', 'README.md']);
   git(dir, ['commit', '-m', "Merge branch 'feature/add-depots' (resolved README conflict)"]);
+  // M02 Stage 4: the repo is linked to GitHub. Nothing is pushed or contacted; this only records the address.
+  git(dir, ['remote', 'add', 'origin', 'https://github.com/example-learner/ss-data-platform.git']);
 }
 
 function buildBroken(dir) {

@@ -6,7 +6,7 @@ This is the starter folder for your course repos. You make two repos from it:
 - `ss-data-platform` - your SwiftShip work. **This is the one `check.py` checks.**
 
 `check.py` is a small program that tells you what is missing in your SwiftShip work.
-It works offline. It sends nothing anywhere.
+It works offline. It sends nothing anywhere (the Azure CLI may send its own usage data; turn it off with `az config set core.collect_telemetry=false`). The M01 checks run your tools' own version commands (like `git --version`) and only read the answer.
 
 ## What you need
 
@@ -45,7 +45,7 @@ Do not change `check.py` or anything in the `checks/` folder. They get replaced 
 
 ## Getting a newer copy
 
-For now, copy the newest `check.py` and `checks/` folder from the `learner-template` folder of the course repo into your repo.
+Download the newest template zip from lesson M01-L02 (Get the course folders) on the course site (it is the file `learner-template.zip`). Extract it to a new folder, then copy the new `check.py` and the whole `checks/` folder into your repo, replacing the old ones.
 
 ## If it says "Run it in your repo folder"
 
