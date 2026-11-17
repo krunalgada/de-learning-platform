@@ -96,3 +96,10 @@ later on GitHub as a *pull request*.
 
 - We made a branch `feat/mapping-approval` from the Plan 3 work with `git switch -c feat/mapping-approval`. Nothing was pushed.
 - Each topic got its own commit with `git add <file paths>` (we name the files, never `git add .`) and `git commit -m "..."`: the data model, the coverage map, the site badge, the "approved" flag, then the docs. If one turns out wrong, only that commit needs undoing.
+
+## 2026-11-17 — Plan 4 (content M00–M03)
+
+- We made a branch `feat/content` from `main` with `git switch -c feat/content`. Nothing was pushed.
+- Lessons were committed one module at a time with `git add <paths>` and `git commit -m "..."`, so each module's lessons, rubrics and diagrams arrive together.
+- New Git ideas the learners now meet in M02 (and the owner can read there): `git init -b main`, `git switch -c`, `git merge --no-ff`, resolving a merge conflict, `git merge --abort`, `git remote add origin`, `git push -u origin main`, pull requests and `git pull`.
+- At the end: `git switch main`, `git merge --no-ff feat/content` (one merge commit for the whole plan), then `git branch -d feat/content`.

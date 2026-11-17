@@ -6,11 +6,13 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
 ## Current status (update at the end of every plan)
 
 - **Done and merged into `main` (local only, nothing pushed):** Plan 1 platform,
-  Plan 2 exam data + coverage, Plan 3 evaluation toolkit (`check.py`), and the
-  owner-approved exam mapping.
-- **Next:** Plan 4 — content (Mermaid setup, FreshMart/SwiftShip requirement
-  packs, glossary, lessons M00–M03). Start from the handoff:
-  `docs/handoff/2026-11-17-plan-4-handoff.md`.
+  Plan 2 exam data + coverage, Plan 3 evaluation toolkit (`check.py`), the
+  owner-approved exam mapping, and Plan 4 content: Mermaid diagrams, the
+  FreshMart/SwiftShip requirement packs and seed data, the glossary, and 15
+  lessons (M00 ×1, M01 ×6, M02 ×4, M03 ×2) each with a `lesson-reviewer` PASS.
+- **Next:** the owner reviews the site (`cd site && npm run dev`) and works
+  through at least one lesson (spec §7). Notes for later plans are in
+  `docs/handoff/2026-11-17-after-plan-4.md`.
 - **After that:** Plan 5 — GitHub, only when the owner says so.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
@@ -95,6 +97,9 @@ content that breaks any of them.
   the lesson that teaches it.
 - **Rubrics:** edit `evaluation/rubrics/*.yml`, then `npm run build:rubrics`.
   Hints never list answers; rubric text is ASCII only.
+- **Lesson step-size and Stage 3 rules** (from Plan 4 reviews) are in the
+  authoring guide; lessons must honestly fit 25 minutes — split, don't stretch.
+- **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.
 
