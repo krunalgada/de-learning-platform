@@ -70,7 +70,8 @@ describe('check.py core', () => {
     const r = py(['M03-L02'], work);
     expect(r.out).toMatch(/\[FAIL\] er-diagram\.md exists/);
     expect(r.out).toContain('Next step: Put your entity relationship diagram');
-    expect(r.out).not.toContain('Re-read:');
+    // The real M03-L02 rubric has a section, so check.py points back at the lesson step.
+    expect(r.out).toMatch(/Re-read: M03-L02 Stage 1, step \d+/);
     expect(r.out).toMatch(/\d+ passed, [1-9]\d* failed/);
     expect(r.code).toBe(1);
   });

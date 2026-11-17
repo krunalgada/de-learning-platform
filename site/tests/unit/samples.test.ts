@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, cpSync, m
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 // @ts-expect-error plain .mjs helper, no type declarations
 import { buildSamples } from '../../../evaluation/samples/build-samples.mjs';
 
@@ -52,18 +54,32 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L03')).toEqual(['conflict-resolved']);
     expect(ids('M02-L04')).toEqual(['github-remote']);
   });
-  it('all nine M00-M03 lessons have a rubric; M00 has no checks', () => {
-    for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
+  it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
+    for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
       expect(rubrics[l], l).toBeDefined();
     }
     expect(rubrics['M00-L01'].checks).toEqual([]);
   });
-  it('M01 command checks carry command and minVersion into rubrics.json', () => {
-    const c = (id: string) => rubrics['M01-L01'].checks.find((x: { id: string }) => x.id === id);
-    expect(c('git-installed').command).toEqual(['git', '--version']);
-    expect(c('git-installed').minVersion).toBe('2.38');
-    expect(c('azure-cli-installed').command).toEqual(['az', 'version']);
-    expect(rubrics['M01-L02'].checks.map((x: { id: string }) => x.id)).toEqual(['git-name-set', 'git-email-set', 'azure-signed-in']);
+  it('command_works checks carry command and minVersion from the YAML into rubrics.json', () => {
+    const dir = join(ROOT, 'evaluation', 'rubrics');
+    let seen = 0;
+    for (const f of readdirSync(dir).filter((n) => /^M\d\d-L\d\d\.yml$/.test(n))) {
+      const lesson = f.replace('.yml', '');
+      const yml = parseYaml(readFileSync(join(dir, f), 'utf8'));
+      for (const y of yml.checks.filter((c: { type: string }) => c.type === 'command_works')) {
+        const built = rubrics[lesson].checks.find((x: { id: string }) => x.id === y.id);
+        expect(built, lesson + ' ' + y.id).toBeDefined();
+        expect(built.command, lesson + ' ' + y.id).toEqual(y.command);
+        if (y.minVersion !== undefined) expect(built.minVersion, lesson + ' ' + y.id).toBe(y.minVersion);
+        else expect(built.minVersion, lesson + ' ' + y.id).toBeUndefined();
+        seen++;
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(7);
+    const ids = (l: string) => rubrics[l].checks.map((x: { id: string }) => x.id);
+    expect(ids('M01-L01')).toEqual(['git-installed', 'vscode-installed', 'azure-cli-installed']);
+    expect(ids('M01-L03')).toEqual(['git-name-set', 'git-email-set']);
+    expect(ids('M01-L04')).toEqual(['azure-signed-in']);
   });
   it('good sample has an origin remote', () => {
     const r = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: good, encoding: 'utf8' });
