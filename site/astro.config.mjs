@@ -25,7 +25,13 @@ export default defineConfig({
 				{ label: 'Start here', items: [{ autogenerate: { directory: 'start-here' } }] },
 				{ label: 'Setup', items: [{ autogenerate: { directory: 'setup' } }] },
 				{ label: 'Modules', items: [{ autogenerate: { directory: 'modules' } }] },
-				{ label: 'Use cases', items: [{ autogenerate: { directory: 'use-cases' } }] },
+				{
+						label: 'Use cases',
+						items: [
+							{ label: 'Overview', slug: 'use-cases' },
+							{ label: 'FreshMart', items: [{ autogenerate: { directory: 'use-cases/freshmart' } }] },
+						],
+					},
 				{ label: 'Tracks', items: [{ autogenerate: { directory: 'tracks' } }] },
 				{ label: 'Exam map', slug: 'exam-map' },
 				{ label: 'My names', slug: 'my-names' },
