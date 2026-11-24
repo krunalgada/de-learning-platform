@@ -101,4 +101,18 @@ describe('checkContent', () => {
   it('accepts Stage 3 tokens inside <SwiftShip>', () => {
     expect(run('valid-lesson.mdx').filter((x) => x.problem.includes('Stage 3'))).toEqual([]);
   });
+  it('flags a hard-coded region and resource name in an M04+ lesson', () => {
+    const p = run('hardcoded-name.mdx');
+    expect(p.some((x) => x.problem.includes('uksouth') && x.problem.includes('{{REGION}}'))).toBe(true);
+    expect(p.some((x) => x.problem.includes('rg-fm-dev') && x.problem.includes('{{RG}}'))).toBe(true);
+  });
+  it('does not flag plain prose like "UK South" in an M04+ lesson', () => {
+    expect(run('valid-m04.mdx')).toEqual([]);
+  });
+  it('reports exactly the two hard-coded names in the fixture', () => {
+    expect(run('hardcoded-name.mdx').length).toBe(2);
+  });
+  it('leaves M00-M03 lessons alone', () => {
+    expect(run('hardcoded-name-m00.mdx')).toEqual([]);
+  });
 });

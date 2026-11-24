@@ -98,6 +98,22 @@ describe('command_works schema', () => {
     expect(withCheck({ command: ['git', '--version'] }).success).toBe(true);
     expect(withCheck({ command: ['git', '--version'], minVersion: '2.38' }).success).toBe(true);
   });
+  it('accepts timeoutSeconds from 5 to 600 and rejects values outside', () => {
+    expect(withCheck({ command: ['az', '--version'], timeoutSeconds: 5 }).success).toBe(true);
+    expect(withCheck({ command: ['az', '--version'], timeoutSeconds: 600 }).success).toBe(true);
+    expect(withCheck({ command: ['az', '--version'], timeoutSeconds: 1000 }).success).toBe(false);
+    expect(withCheck({ command: ['az', '--version'], timeoutSeconds: 4 }).success).toBe(false);
+    expect(withCheck({ command: ['az', '--version'], timeoutSeconds: 10.5 }).success).toBe(false);
+  });
+  it('accepts every sql_defines object kind and rejects an unknown one', () => {
+    const sql = (kind: string) => {
+      const d = parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+      d.checks = [{ id: 'sql-x', label: 'SQL', hint: 'Write it.', type: 'sql_defines', path: 'a.sql', objects: [{ kind, name: 'x' }] }];
+      return rubricSchema.safeParse(d).success;
+    };
+    for (const k of ['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index']) expect(sql(k)).toBe(true);
+    expect(sql('schema')).toBe(false);
+  });
   it('rejects an empty command', () => {
     expect(withCheck({ command: [] }).success).toBe(false);
   });

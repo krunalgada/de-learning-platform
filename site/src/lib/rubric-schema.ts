@@ -29,7 +29,7 @@ export const checkSchema = z.discriminatedUnion('type', [
     ...base,
     type: z.literal('sql_defines'),
     path,
-    objects: z.array(z.object({ kind: z.enum(['table', 'view', 'procedure']), name: z.string().min(1) })).min(1),
+    objects: z.array(z.object({ kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index']), name: z.string().min(1) })).min(1),
   }),
   z.object({ ...base, type: z.literal('git_min_commits'), count: z.number().int().min(1) }),
   z.object({ ...base, type: z.literal('git_branch_merged'), pattern: z.string().min(1) }),
@@ -40,6 +40,7 @@ export const checkSchema = z.discriminatedUnion('type', [
     type: z.literal('command_works'),
     command: z.array(z.string().regex(/^[ -~]+$/, 'must be printable ASCII: check.py prints the tool name')).min(1),
     minVersion: z.string().regex(/^\d+(\.\d+)*$/).optional(),
+    timeoutSeconds: z.number().int().min(5).max(600).optional(),
   }),
 ]);
 

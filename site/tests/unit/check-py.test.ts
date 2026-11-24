@@ -201,6 +201,13 @@ describe('command_works', () => {
     return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
   }
 
+  it('fails with "took longer than N seconds" when the command is slow', () => {
+    const r = runCommand({ command: ['python', '-c', 'import time; time.sleep(8)'], timeoutSeconds: 5 });
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('took longer than 5 seconds');
+    expect(r.code).toBe(1);
+  }, 30000);
+
   it('passes when the command runs and prints a version', () => {
     const r = runCommand({ command: ['python', '--version'] });
     expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
@@ -243,5 +250,64 @@ describe('command_works', () => {
     const r = runCommand({ command: ['python', '-c', "print('1.2.3')"] });
     expect(r.out).toContain('[PASS] tool works - works');
     expect(r.out).not.toContain('version 1.2.3');
+  });
+});
+
+describe('sql_defines kinds', () => {
+  function runSql(sql: string, objects: { kind: string; name: string }[]) {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(join(work, 'a.sql'), sql);
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M54-L01': {
+          lessonId: 'M54-L01',
+          title: 'SQL',
+          checks: [{ type: 'sql_defines', id: 'sql', label: 'sql objects', hint: 'Write them.', path: 'a.sql', objects }],
+          selfCheck: [],
+        },
+      }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M54'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M54'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+  const SQL = [
+    'CREATE FUNCTION dbo.fn_x() RETURNS int AS BEGIN RETURN 1; END;',
+    'GO',
+    'CREATE OR ALTER TRIGGER dbo.tr_x ON dbo.orders AFTER INSERT AS BEGIN SET NOCOUNT ON; END;',
+    'CREATE SEQUENCE dbo.seq_x START WITH 1;',
+    'CREATE UNIQUE NONCLUSTERED INDEX ix_x ON dbo.orders (id);',
+    'CREATE CLUSTERED COLUMNSTORE INDEX cci_y ON dbo.sales;',
+    'CREATE INDEX [ix_z] ON dbo.orders (id);',
+    "-- CREATE FUNCTION dbo.fn_commented() ...",
+    "SELECT 'CREATE SEQUENCE dbo.seq_string';",
+  ].join('\n');
+
+  it.each([
+    ['function', 'fn_x'],
+    ['trigger', 'tr_x'],
+    ['sequence', 'seq_x'],
+    ['index', 'ix_x'],
+    ['index', 'cci_y'],
+    ['index', 'ix_z'],
+  ])('PASS for %s %s', (kind, name) => {
+    const r = runSql(SQL, [{ kind, name }]);
+    expect(r.out).toContain('[PASS] sql objects');
+    expect(r.code).toBe(0);
+  });
+
+  it('FAIL names the missing object', () => {
+    const r = runSql(SQL, [{ kind: 'function', name: 'fn_missing' }]);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('no CREATE for function fn_missing');
+    expect(r.code).toBe(1);
+  });
+
+  it('ignores names inside comments and strings', () => {
+    expect(runSql(SQL, [{ kind: 'function', name: 'fn_commented' }]).out).toContain('no CREATE for function fn_commented');
+    expect(runSql(SQL, [{ kind: 'sequence', name: 'seq_string' }]).out).toContain('no CREATE for sequence seq_string');
   });
 });

@@ -91,14 +91,15 @@ def _version_tuple(text, size=0):
 def check_command_works(check, repo, names):
     """Run a tool's own version command (no shell, nothing is sent anywhere). Never prints the command's output."""
     exe, args = check["command"][0], check["command"][1:]
+    seconds = check.get("timeoutSeconds", 30)
     resolved = shutil.which(exe)  # finds git.exe and npm.cmd on Windows
     if not resolved:
         return False, "cannot find %s - is it installed?" % exe
     try:
         r = subprocess.run([resolved] + list(args), cwd=str(repo), capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=30)
+                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=seconds)
     except subprocess.TimeoutExpired:
-        return False, "%s took too long to answer" % exe
+        return False, "%s took longer than %d seconds" % (exe, seconds)
     except OSError:
         return False, "cannot find %s - is it installed?" % exe
     if r.returncode != 0:
@@ -349,6 +350,10 @@ SQL_KINDS = {
     "table": r"CREATE\s+(?:OR\s+ALTER\s+)?(?:EXTERNAL\s+|(?:GLOBAL\s+)?TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?",
     "view": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?",
     "procedure": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:PROCEDURE|PROC)\s+",
+    "function": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?FUNCTION\s+",
+    "trigger": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?TRIGGER\s+",
+    "sequence": r"CREATE\s+SEQUENCE\s+",
+    "index": r"CREATE\s+(?:UNIQUE\s+)?(?:(?:CLUSTERED|NONCLUSTERED)\s+)?(?:COLUMNSTORE\s+)?INDEX\s+",
 }
 SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
 
