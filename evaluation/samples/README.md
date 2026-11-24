@@ -6,7 +6,7 @@
 node evaluation/samples/build-samples.mjs <some-empty-folder>
 ```
 
-It creates `good/` (every M02 and M03 check passes) and `broken/` (planted mistakes below). The good repo's M03 files are copied from the reference answer in `evaluation/reference/swiftship/m03-requirements/` (it never goes on the site), and it has an `origin` remote, `https://github.com/example-learner/ss-data-platform.git`, which is only an address: nothing is pushed or contacted. The broken variants are written inline in the script. Both play the learner's **SwiftShip repo** (`ss-data-platform`): they start as a copy of `learner-template/`, with module folders at the repo root (for example `m03-requirements/`). The FreshMart repo is never checked. Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
+It creates `good/` (every M02 to M05 check passes; its `m05-source-db/` is a copy of the reference SQL project without `bin/` and `obj/`, and the M04 files are short sample texts) and `broken/` (planted mistakes below). The good repo's M03 files are copied from the reference answer in `evaluation/reference/swiftship/m03-requirements/` (it never goes on the site), and it has an `origin` remote, `https://github.com/example-learner/ss-data-platform.git`, which is only an address: nothing is pushed or contacted. The broken variants are written inline in the script. Both play the learner's **SwiftShip repo** (`ss-data-platform`): they start as a copy of `learner-template/`, with module folders at the repo root (for example `m03-requirements/`). The FreshMart repo is never checked. Each gets its own Git settings, so your global Git config is never used. The tests (`site/tests/unit/samples.test.ts`) build them in your temp folder and delete them afterwards.
 
 ## Planted mistakes in `broken/`
 
@@ -20,6 +20,9 @@ It creates `good/` (every M02 and M03 check passes) and `broken/` (planted mista
 | `context-diagram.md` is missing | `context-diagram-exists` and `context-actors` | M03-L01 |
 | `ROUTE` entity is missing from the ER diagram | `er-entities`, `er-relationships` (DEPOT-ROUTE, ROUTE-SHIPMENT), `er-keys` | M03-L02 |
 | `PARCEL` has no `PK` attribute | `er-keys` | M03-L02 |
+| `cleanup-log.md` and `gateway-choices.md` are missing | `cleanup-log-exists`, `gateway-choices-exists` | M04-L02, M04-L03 |
+| No `ss_source.sqlproj` (so the build fails too), no `PostDeployment.sql`, no `special-tables.md` | `sqlproj-exists`, `project-builds`, `post-deploy-script-exists`, `special-tables-exists` | M05-L02, M05-L04, M05-L08 |
+| `fn_route_shipments.sql` is missing from the project folder | `functions-defined` (the other M05 `sql_defines` checks pass) | M05-L05 |
 
 M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azure-cli-installed`, `git-name-set`, `git-email-set`, `azure-signed-in`) depend on the tools installed on the machine, so the sample repos and the tests never run them.
 

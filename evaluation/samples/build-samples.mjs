@@ -10,6 +10,43 @@ const TEMPLATE = join(HERE, '..', '..', 'learner-template');
 // The good sample's M03 files are the reference answer, so the sample and the answer never drift apart.
 const REFERENCE = join(HERE, '..', 'reference', 'swiftship', 'm03-requirements');
 const ref = (name) => readFileSync(join(REFERENCE, name), 'utf8');
+// The good sample's M05 project is a copy of the reference SQL project (build output left out).
+const REFERENCE_DB = join(HERE, '..', 'reference', 'swiftship', 'm05-source-db');
+const copyDb = (dest, skip = []) =>
+  cpSync(REFERENCE_DB, dest, {
+    recursive: true,
+    filter: (src) => {
+      const p = src.split('\\').join('/');
+      return !/\/(bin|obj)(\/|$)/.test(p) && !skip.some((s) => p.endsWith('/' + s));
+    },
+  });
+
+// Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
+const NAMING_PLAN = `# SwiftShip naming plan
+
+Pattern: <what it is>-<project>-<environment>, all lowercase.
+
+| Thing | Name |
+|---|---|
+| Resource group | rg-ss-dev |
+| Storage account | stssdev |
+| SQL server | sql-ss-dev |
+
+Region: UK South, because most SwiftShip depots are in the UK.
+Tags on every group: project=ss, env=dev, owner=sample-learner.
+`;
+const CLEANUP_LOG = `# SwiftShip cleanup log
+
+- Deleted the empty test group rg-ss-cleanup-test with the portal Delete button.
+- Created rg-ss-cleanup-test again to practise, then deleted it once more.
+- Budget alerts only email me; they do not stop anything, so I delete test groups myself.
+`;
+const GATEWAY_CHOICES = `# SwiftShip gateway choices
+
+1. Depot scanner database inside the depot network: on-premises gateway, because Fabric cannot reach it from the internet.
+2. Booking database in an Azure virtual network: virtual network gateway, because it has no public address.
+3. One analyst's Excel file on a laptop: personal gateway, because only one person uses it and it is not shared.
+`;
 
 // Broken variants stay inline: a short requirements file is enough to pass the file-exists check.
 const REQUIREMENTS = `# SwiftShip requirements
@@ -86,6 +123,7 @@ function newRepo(dir) {
 }
 
 const M03 = 'm03-requirements/';
+const M04 = 'm04-azure-foundations/';
 
 function buildGood(dir) {
   newRepo(dir);
@@ -101,6 +139,14 @@ function buildGood(dir) {
   });
   commit(dir, 'Add the context diagram to show who talks to SwiftShip', {
     [M03 + 'context-diagram.md']: ref('context-diagram.md'),
+  });
+  commit(dir, 'M04: write the SwiftShip naming plan', { [M04 + 'naming-plan.md']: NAMING_PLAN });
+  commit(dir, 'M04: log the cleanup practice', { [M04 + 'cleanup-log.md']: CLEANUP_LOG });
+  commit(dir, 'M04: choose a gateway for each source', { [M04 + 'gateway-choices.md']: GATEWAY_CHOICES });
+  // M05: the SQL project is a copy of the reference answer; the written answers are short.
+  copyDb(join(dir, 'm05-source-db'));
+  commit(dir, 'M05: add the SwiftShip SQL project', {
+    'm05-source-db/special-tables.md': '# Special tables\n\nShipment status history fits a temporal table. It is explained here, not built.\n',
   });
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
@@ -127,7 +173,11 @@ function buildBroken(dir) {
     '.gitignore': '.env\n',
   });
   commit(dir, 'Write requirements', { [M03 + 'requirements.md']: REQUIREMENTS });
-  commit(dir, 'Add ER diagram', { [M03 + 'er-diagram.md']: ER_BROKEN });
+  // M04: only the naming plan (cleanup-log.md and gateway-choices.md are missing).
+  // M05: no project file, no post-deployment script and no fn_route_shipments.sql, no special-tables.md.
+  // These ride in the third commit so the repo still has only 3 commits (the min-commits mistake).
+  copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
+  commit(dir, 'Add ER diagram', { [M03 + 'er-diagram.md']: ER_BROKEN, [M04 + 'naming-plan.md']: NAMING_PLAN });
   // No context-diagram.md, no branch, no merge.
 }
 
