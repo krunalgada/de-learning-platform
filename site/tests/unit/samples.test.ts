@@ -39,7 +39,8 @@ beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
   ({ good, broken } = await buildSamples(out));
 }, 60_000);
-afterAll(() => rmSync(out, { recursive: true, force: true }));
+// retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
+afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
 describe('repo layout (one template, two repos)', () => {
   it('template has no freshmart/ or swiftship/ folders; module folders sit at the root', () => {

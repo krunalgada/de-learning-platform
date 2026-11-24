@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -370,5 +370,23 @@ describe('sql_defines with a folder path', () => {
     const r = runFolder(FILES, [{ kind: 'table', name: 'routes' }]);
     expect(r.out.match(/no CREATE for table routes/g)?.length).toBe(2);
     expect(r.out).not.toContain('needs db first');
+  });
+  it('a folder with no .sql files says so once instead of one line per object', () => {
+    const r = runFolder({ 'readme.md': 'nothing here' }, [{ kind: 'table', name: 'a' }, { kind: 'table', name: 'b' }]);
+    expect(r.out).toContain('no .sql files found in db');
+    expect(r.out).not.toContain('no CREATE for');
+  });
+  it('does not follow a link (junction or symlink) out of the folder', () => {
+    const outside = join(work, 'outside');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'secret.sql'), 'CREATE TABLE dbo.linked (id int);');
+    mkdirSync(join(work, 'db'), { recursive: true });
+    try {
+      symlinkSync(outside, join(work, 'db', 'link'), 'junction');
+    } catch {
+      return; // links not allowed on this machine: nothing to test
+    }
+    const r = runFolder({ 'Tables/depots.sql': 'CREATE TABLE dbo.depots (id int);' }, [{ kind: 'table', name: 'linked' }]);
+    expect(r.out).toContain('no CREATE for table linked in db');
   });
 });

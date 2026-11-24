@@ -42,14 +42,26 @@ describe('the SwiftShip reference answer never reaches the site', () => {
     expect(hits).toEqual([]);
   });
 
-  it('no SwiftShip M05 SQL object name from the reference appears in site/src/content or site/public', () => {
+  it('no line of reference SQL code appears in site/src/content or site/public', () => {
     const ref = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm05-source-db');
-    const names = ['usp_book_shipment', 'usp_late_shipments_by_depot', 'tr_shipments_status_change', 'shipment_status_log', 'seq_tracking_no', 'fn_parcel_volume_cm3', 'fn_route_shipments', 'v_daily_depot_bookings'];
-    // every guarded name must really exist in the reference, so the guard cannot rot silently
-    const refText = walk(ref).filter((f) => f.endsWith('.sql')).map((f) => readFileSync(f, 'utf8')).join(' ');
-    for (const n of names) expect(refText, n).toContain(n);
-    const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(sql|csv)$/i.test(f));
-    const hits = files.filter((f) => names.some((n) => readFileSync(f, 'utf8').includes(n))).map((f) => relative(ROOT, f));
+    const sqlFiles = walk(ref).filter((f) => f.endsWith('.sql') && !/[\/](bin|obj)[\/]/.test(f));
+    const lines = new Set<string>();
+    for (const f of sqlFiles) {
+      for (const raw of readFileSync(f, 'utf8').split(/\r?\n/)) {
+        const l = raw.trim();
+        if (l.length >= 30 && !l.startsWith('--') && !l.startsWith('/*') && !l.startsWith('*')) lines.add(l);
+      }
+    }
+    // the guarded material must exist, so the guard cannot rot silently
+    expect(lines.size).toBeGreaterThanOrEqual(20);
+    const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(sql|csv)$/i.test(f))
+      // the published seed insert scripts share data rows and INSERT headers with the reference on purpose
+      .filter((f) => !/datasets[/\\][^/\\]+[/\\]sql[/\\]/.test(f));
+    const hits: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8');
+      for (const l of lines) if (text.includes(l)) hits.push(`${relative(ROOT, f)}: ${l}`);
+    }
     expect(hits).toEqual([]);
   });
 });

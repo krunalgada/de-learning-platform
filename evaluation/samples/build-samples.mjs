@@ -129,7 +129,7 @@ function buildGood(dir) {
   newRepo(dir);
   commit(dir, 'Start the SwiftShip repo with a README and .gitignore', {
     'README.md': README('just started'),
-    '.gitignore': '.env\n*.env\n__pycache__/\n',
+    '.gitignore': '.env\n*.env\n__pycache__/\nbin/\nobj/\n',
   });
   commit(dir, 'Write SwiftShip requirements so the team agrees what to build', {
     [M03 + 'requirements.md']: ref('requirements.md'),

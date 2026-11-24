@@ -108,7 +108,9 @@ def _kill_tree(proc):
 def run_limited(cmd, repo, seconds):
     """Run cmd with a time limit that also covers child processes. Output goes to temp files, not pipes,
     so a leftover child cannot keep us waiting. Returns an object with returncode, stdout, stderr."""
-    env = dict(os.environ, MSBUILDDISABLENODEREUSE="1")
+    # No build servers left running after dotnet build: they would hold locks on bin/obj.
+    env = dict(os.environ, MSBUILDDISABLENODEREUSE="1", DOTNET_CLI_USE_MSBUILD_SERVER="0",
+               UseSharedCompilation="false", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1")
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         extra = {"start_new_session": True} if os.name != "nt" else {}
         proc = subprocess.Popen(cmd, cwd=str(repo), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **extra)
@@ -409,10 +411,22 @@ def strip_sql_comments(sql):
 SKIPPED_FOLDERS = {"bin", "obj", ".git", "node_modules"}
 
 
+def _is_junction(path):
+    """True for a Windows junction (Python 3.12+ has Path.is_junction; older versions need the attribute)."""
+    try:
+        if hasattr(path, "is_junction"):
+            return path.is_junction()
+        return bool(os.stat(str(path), follow_symlinks=False).st_file_attributes & 0x400)
+    except (OSError, AttributeError):
+        return False
+
+
 def sql_files_under(folder):
     """Every .sql file under a folder (sub-folders too), leaving out build output such as bin and obj."""
     found = []
     for item in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+        if item.is_symlink() or _is_junction(item):
+            continue  # never follow links out of the folder
         if item.is_dir():
             if item.name.lower() not in SKIPPED_FOLDERS:
                 found.extend(sql_files_under(item))
@@ -426,7 +440,10 @@ def check_sql_defines(check, repo, names):
     rel = fill(check["path"], names)
     target = repo / rel
     if target.is_dir():
-        code = "\n".join(strip_sql_comments(read_text(f)) for f in sql_files_under(target))
+        files = sql_files_under(target)
+        if not files:
+            return False, "no .sql files found in " + rel
+        code = "\n".join(strip_sql_comments(read_text(f)) for f in files)
     else:
         rel, text, bad = load_learner_file(check, repo, names)
         if bad:
