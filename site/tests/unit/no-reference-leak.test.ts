@@ -41,4 +41,15 @@ describe('the SwiftShip reference answer never reaches the site', () => {
     }
     expect(hits).toEqual([]);
   });
+
+  it('no SwiftShip M05 SQL object name from the reference appears in site/src/content or site/public', () => {
+    const ref = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm05-source-db');
+    const names = ['usp_book_shipment', 'usp_late_shipments_by_depot', 'tr_shipments_status_change', 'shipment_status_log', 'seq_tracking_no', 'fn_parcel_volume_cm3', 'fn_route_shipments', 'v_daily_depot_bookings'];
+    // every guarded name must really exist in the reference, so the guard cannot rot silently
+    const refText = walk(ref).filter((f) => f.endsWith('.sql')).map((f) => readFileSync(f, 'utf8')).join(' ');
+    for (const n of names) expect(refText, n).toContain(n);
+    const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(sql|csv)$/i.test(f));
+    const hits = files.filter((f) => names.some((n) => readFileSync(f, 'utf8').includes(n))).map((f) => relative(ROOT, f));
+    expect(hits).toEqual([]);
+  });
 });

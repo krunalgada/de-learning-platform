@@ -33,6 +33,14 @@ describe('CI workflow verify.yml', () => {
     expect(uses('actions/setup-python@')?.with['python-version']).toBe('3.11');
   });
 
+  it('sets up .NET 10 for the SQL project builds, before npm ci', () => {
+    const idx = steps.findIndex((s) => String(s.uses ?? '').startsWith('actions/setup-dotnet@'));
+    expect(idx).toBeGreaterThan(-1);
+    expect(steps[idx].uses).toBe('actions/setup-dotnet@v6');
+    expect(steps[idx].with['dotnet-version']).toBe('10.0.x');
+    expect(idx).toBeLessThan(steps.findIndex((s) => String(s.run ?? '').trim() === 'npm ci'));
+  });
+
   it('runs install, browser install, then verify in order', () => {
     const runs = steps.filter((s) => s.run).map((s) => String(s.run).trim());
     expect(runs).toEqual([
