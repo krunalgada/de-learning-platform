@@ -483,10 +483,16 @@ Order of work after this design is approved:
 - No DP-600/700/800 skill or Learn module may be missed; enforced by the coverage check (§5.8).
 - Complex topics get animated, interactive explainers (§5.10).
 
-## Decided before v1 (open for now)
+## Decided before v1
 
-- Free host: Azure Static Web Apps Free (Claude's recommendation) or GitHub Pages.
-- Licences for code and lesson content.
+- **Free host: Azure Static Web Apps, Free plan** (owner, 2026-11-24).
+  Checked the same day: Microsoft Fabric Apps (Rayfin SDK) is still listed under
+  "Features currently in preview" on Microsoft Learn, needs a Fabric capacity,
+  and deployed apps allow only Entra (Fabric SSO) sign-in, so it cannot host the
+  free public site. It may become an optional later lesson.
+- At v1 (repo public): add a GitHub ruleset on `main` requiring a pull request
+  and the `verify` check (GitHub Free does not enforce rules on private repos).
+- Still open: licences for code and lesson content.
 
 ## 10. Claude's calls (owner can override)
 
