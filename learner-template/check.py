@@ -406,11 +406,32 @@ def strip_sql_comments(sql):
     return SQL_TOKEN_RE.sub(" ", sql)
 
 
+SKIPPED_FOLDERS = {"bin", "obj", ".git", "node_modules"}
+
+
+def sql_files_under(folder):
+    """Every .sql file under a folder (sub-folders too), leaving out build output such as bin and obj."""
+    found = []
+    for item in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+        if item.is_dir():
+            if item.name.lower() not in SKIPPED_FOLDERS:
+                found.extend(sql_files_under(item))
+        elif item.suffix.lower() == ".sql":
+            found.append(item)
+    return found
+
+
 def check_sql_defines(check, repo, names):
-    rel, text, bad = load_learner_file(check, repo, names)
-    if bad:
-        return False, bad
-    code = strip_sql_comments(text)
+    """`path` is one .sql file, or a folder: then every .sql file under it is searched (each with comments stripped)."""
+    rel = fill(check["path"], names)
+    target = repo / rel
+    if target.is_dir():
+        code = "\n".join(strip_sql_comments(read_text(f)) for f in sql_files_under(target))
+    else:
+        rel, text, bad = load_learner_file(check, repo, names)
+        if bad:
+            return False, bad
+        code = strip_sql_comments(text)
     missing = []
     for obj in check["objects"]:
         kind, name = obj["kind"], obj["name"]
@@ -671,7 +692,7 @@ def run(argv):
                 failed += 1
                 continue
             status, reason = run_check(check, repo, names)
-            if rel and status == "FAIL" and not (repo / rel).is_file():
+            if rel and status == "FAIL" and not (repo / rel).exists():
                 missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))
             if status == "PASS":

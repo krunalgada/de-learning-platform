@@ -320,3 +320,55 @@ describe('sql_defines kinds', () => {
     expect(runSql(SQL, [{ kind: 'sequence', name: 'seq_string' }]).out).toContain('no CREATE for sequence seq_string');
   });
 });
+
+describe('sql_defines with a folder path', () => {
+  function runFolder(files: Record<string, string>, objects: { kind: string; name: string }[], path = 'db') {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(join(work, 'db', rel, '..'), { recursive: true });
+      writeFileSync(join(work, 'db', rel), text);
+    }
+    const mk = (id: string) => ({ type: 'sql_defines', id, label: 'sql ' + id, hint: 'Write them.', path, objects });
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({ 'M55-L01': { lessonId: 'M55-L01', title: 'SQL', checks: [mk('one'), mk('two')], selfCheck: [] } }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M55'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M55'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+  const FILES = {
+    'Tables/depots.sql': 'CREATE TABLE dbo.depots (id int);',
+    'Views/deep/v_x.sql': 'CREATE VIEW dbo.v_x AS SELECT 1 AS a;',
+    'Tables/notes.sql': '-- CREATE TABLE dbo.only_in_comment (id int)\nSELECT 1;',
+    'bin/Debug/skip.sql': 'CREATE TABLE dbo.in_bin (id int);',
+  };
+
+  it('finds objects spread over several files, including sub-folders', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'depots' }, { kind: 'view', name: 'v_x' }]);
+    expect(r.out).toContain('[PASS] sql one');
+    expect(r.out).toContain('found all 2 objects in db');
+    expect(r.code).toBe(0);
+  });
+  it('FAIL names the folder and the missing object', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'routes' }]);
+    expect(r.out).toContain('no CREATE for table routes in db');
+    expect(r.code).toBe(1);
+  });
+  it('ignores comments in each file and build output folders', () => {
+    expect(runFolder(FILES, [{ kind: 'table', name: 'only_in_comment' }]).out).toContain('no CREATE for table only_in_comment in db');
+    expect(runFolder(FILES, [{ kind: 'table', name: 'in_bin' }]).out).toContain('no CREATE for table in_bin in db');
+  });
+  it('a missing folder is reported once; the second check says needs <folder> first', () => {
+    const r = runFolder({}, [{ kind: 'table', name: 'depots' }], 'nowhere');
+    expect(r.out.match(/cannot find nowhere/g)?.length).toBe(1);
+    expect(r.out).toContain('needs nowhere first');
+  });
+  it('an existing folder with a missing object does not hide the next check', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'routes' }]);
+    expect(r.out.match(/no CREATE for table routes/g)?.length).toBe(2);
+    expect(r.out).not.toContain('needs db first');
+  });
+});
