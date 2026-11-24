@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -37,19 +38,58 @@ function findDacpacs(dir: string): string[] {
   return out;
 }
 
+// No build servers may linger after a build (they hold locks on bin/obj); same env as learner-template/check.py.
+function dotnetBuild(cwd: string, proj: string) {
+  return spawnSync('dotnet', ['build', proj, '--nologo', '-nodeReuse:false'], {
+    cwd,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    env: {
+      ...process.env,
+      MSBUILDDISABLENODEREUSE: '1',
+      DOTNET_CLI_USE_MSBUILD_SERVER: '0',
+      UseSharedCompilation: 'false',
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+      DOTNET_NOLOGO: '1',
+    },
+  });
+}
+
 describe('reference SQL projects build', () => {
   for (const { company, proj } of PROJECTS) {
     it.skipIf(!HAS_DOTNET)(`${company}: dotnet build succeeds and writes a .dacpac`, () => {
       const dir = projDir(company);
       expect(existsSync(join(dir, proj))).toBe(true);
-      const r = spawnSync('dotnet', ['build', proj, '--nologo'], {
-        cwd: dir,
-        encoding: 'utf8',
-        shell: process.platform === 'win32',
-        env: { ...process.env, MSBUILDDISABLENODEREUSE: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1' },
-      });
+      const r = dotnetBuild(dir, proj);
       expect(r.status, (r.stdout ?? '') + (r.stderr ?? '')).toBe(0);
       expect(findDacpacs(dir).length).toBeGreaterThan(0);
+    }, 240_000);
+  }
+});
+
+// Ruling S9: stages/<lessonId>/<path> holds the earlier version of a file a lesson shows. Each stage, laid over
+// the final project, must still build.
+const STAGES = join(ROOT, 'evaluation', 'reference', 'freshmart', 'stages');
+const stageIds = existsSync(STAGES)
+  ? readdirSync(STAGES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
+  : [];
+
+describe('FreshMart lesson stages build', () => {
+  for (const id of stageIds) {
+    it.skipIf(!HAS_DOTNET)(`${id}: final project with this stage's files overlaid builds and writes a .dacpac`, () => {
+      const tmp = mkdtempSync(join(tmpdir(), `fm-stage-${id}-`));
+      try {
+        cpSync(projDir('freshmart'), tmp, {
+          recursive: true,
+          filter: (src) => !/[\\/](bin|obj)$/.test(src),
+        });
+        cpSync(join(STAGES, id), tmp, { recursive: true });
+        const r = dotnetBuild(tmp, 'fm_source.sqlproj');
+        expect(r.status, (r.stdout ?? '') + (r.stderr ?? '')).toBe(0);
+        expect(findDacpacs(tmp).length).toBeGreaterThan(0);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+      }
     }, 240_000);
   }
 });
