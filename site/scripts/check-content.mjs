@@ -35,13 +35,13 @@ function checkTokens(text, add) {
 }
 
 /** Literal default values that a token resolves to (M04+ lessons must write the token instead). */
-const HARD_CODED = [
-  ['REGION', BASE_DEFAULTS.REGION],
+const HARD_CODED = ['dev', 'test', 'prod'].flatMap((env) => [
+  ...(env === 'dev' ? [['REGION', BASE_DEFAULTS.REGION]] : []),
   ...['RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE'].map((t) => [
     t,
-    DERIVED_TEMPLATES[t].replace(TOKEN, (_, base) => BASE_DEFAULTS[base]),
+    DERIVED_TEMPLATES[t].replace(TOKEN, (_, base) => (base === 'ENV' ? env : BASE_DEFAULTS[base])),
   ]),
-];
+]);
 
 /** Reports default resource names written out in full instead of as a token. */
 function checkHardCodedNames(body, add) {

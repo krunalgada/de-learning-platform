@@ -208,6 +208,15 @@ describe('command_works', () => {
     expect(r.code).toBe(1);
   }, 30000);
 
+  it('time limit also covers a child process that keeps running', () => {
+    const code = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(20)']); time.sleep(20)";
+    const t0 = Date.now();
+    const r = runCommand({ command: ['python', '-c', code], timeoutSeconds: 5 });
+    expect(Date.now() - t0).toBeLessThan(15000);
+    expect(r.out).toContain('took longer than 5 seconds');
+    expect(r.code).toBe(1);
+  }, 30000);
+
   it('passes when the command runs and prints a version', () => {
     const r = runCommand({ command: ['python', '--version'] });
     expect(r.out).toMatch(/\[PASS\] tool works - version \d/);

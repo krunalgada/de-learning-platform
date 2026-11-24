@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -88,6 +89,46 @@ def _version_tuple(text, size=0):
     return tuple(parts + [0] * (size - len(parts)))
 
 
+def _kill_tree(proc):
+    """Stop the command and every process it started."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        else:
+            os.killpg(proc.pid, 9)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_limited(cmd, repo, seconds):
+    """Run cmd with a time limit that also covers child processes. Output goes to temp files, not pipes,
+    so a leftover child cannot keep us waiting. Returns an object with returncode, stdout, stderr."""
+    env = dict(os.environ, MSBUILDDISABLENODEREUSE="1")
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        extra = {"start_new_session": True} if os.name != "nt" else {}
+        proc = subprocess.Popen(cmd, cwd=str(repo), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **extra)
+        try:
+            proc.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            raise
+
+        def read(f):
+            f.seek(0)
+            return f.read().decode("utf-8", errors="replace")
+
+        return subprocess.CompletedProcess(cmd, proc.returncode, read(out), read(err))
+
+
 def check_command_works(check, repo, names):
     """Run a tool's own version command (no shell, nothing is sent anywhere). Never prints the command's output."""
     exe, args = check["command"][0], check["command"][1:]
@@ -96,8 +137,7 @@ def check_command_works(check, repo, names):
     if not resolved:
         return False, "cannot find %s - is it installed?" % exe
     try:
-        r = subprocess.run([resolved] + list(args), cwd=str(repo), capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=seconds)
+        r = run_limited([resolved] + list(args), repo, seconds)
     except subprocess.TimeoutExpired:
         return False, "%s took longer than %d seconds" % (exe, seconds)
     except OSError:

@@ -109,8 +109,11 @@ describe('checkContent', () => {
   it('does not flag plain prose like "UK South" in an M04+ lesson', () => {
     expect(run('valid-m04.mdx')).toEqual([]);
   });
-  it('reports exactly the two hard-coded names in the fixture', () => {
-    expect(run('hardcoded-name.mdx').length).toBe(2);
+  it('also flags the test and prod names, and reports exactly the four in the fixture', () => {
+    const p = run('hardcoded-name.mdx');
+    expect(p.some((x) => x.problem.includes('rg-fm-test'))).toBe(true);
+    expect(p.some((x) => x.problem.includes('sql-fm-ab-prod') && x.problem.includes('{{SQL_SERVER}}'))).toBe(true);
+    expect(p.length).toBe(4);
   });
   it('leaves M00-M03 lessons alone', () => {
     expect(run('hardcoded-name-m00.mdx')).toEqual([]);
