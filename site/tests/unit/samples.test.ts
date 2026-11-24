@@ -56,7 +56,7 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L04')).toEqual(['github-remote']);
   });
   it('all eleven M04-M05 lessons have a rubric; M05-L01 has no checks', () => {
-    for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08']) {
+    for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08']) {
       expect(rubrics[l], l).toBeDefined();
     }
     expect(rubrics['M05-L01'].checks).toEqual([]);
@@ -170,8 +170,8 @@ describe('broken sample M04 and M05', () => {
   it('M04 fails each missing file', () => {
     const r = py(['M04'], broken);
     expect(r.code).toBe(1);
-    expect(r.out).toContain('[PASS] ' + label('M04-L01', 'naming-plan-exists'));
-    for (const [l, id] of [['M04-L02', 'cleanup-log-exists'], ['M04-L03', 'gateway-choices-exists']]) {
+    expect(r.out).toContain('[PASS] ' + label('M04-L02', 'naming-plan-exists'));
+    for (const [l, id] of [['M04-L03', 'cleanup-log-exists'], ['M04-L04', 'gateway-choices-exists']]) {
       expect(failLine(r.out, l, id), id + '\n' + r.out).toBe(true);
     }
   }, 60_000);
