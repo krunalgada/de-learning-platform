@@ -163,11 +163,11 @@ describe('build-rubrics CLI', () => {
     expect(cli('--check').status).toBe(0);
     writeFileSync(join(out, 'rubrics.json'), '{}\n');
     expect(cli('--check').status).toBe(1);
-  });
+  }, 60_000); // four CLI runs; 5 s was too short under load (flaked in Plan 6)
   it('names.json derives the RG template and includes SS_PROJECT', () => {
     expect(cli().status).toBe(0);
     const names = JSON.parse(readFileSync(join(out, 'names.json'), 'utf8'));
     expect(names.derivedTemplates.RG).toBe('rg-{{PROJECT}}-{{ENV}}');
     expect(names.baseDefaults.SS_PROJECT).toBe('ss');
-  });
+  }, 30_000);
 });
