@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Progress</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --done: #1f7a4d; --done-bg: #e3f3ea; --active: #1b5fb4; --active-bg: #e2ecfa;
+    --wait: #9a5b00; --wait-bg: #fbefd9; --plan: #5d5d58; --plan-bg: #efefeb;
+    --open: #b3261e; --open-bg: #fbe6e4; --bar: #1b5fb4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161615; --card: #20201e; --text: #ecebe6; --muted: #a3a29c; --line: #34332f;
+      --done: #6fd19c; --done-bg: #1c3528; --active: #8ab8f5; --active-bg: #1c2a40;
+      --wait: #f0bd6a; --wait-bg: #3a2c14; --plan: #b8b7b0; --plan-bg: #2b2b28;
+      --open: #f19b94; --open-bg: #3d1f1d; --bar: #8ab8f5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 36px 0 10px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .now { margin-top: 14px; padding: 12px 14px; background: var(--active-bg); border-radius: 8px;
+    border-left: 4px solid var(--active); }
+  .now b { color: var(--active); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .kpi .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kpi .v small { font-size: 14px; color: var(--muted); font-weight: 400; }
+  .kpi .l { font-size: 13px; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
+  .tablewrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .s-done { color: var(--done); background: var(--done-bg); }
+  .s-active, .s-next { color: var(--active); background: var(--active-bg); }
+  .s-waiting { color: var(--wait); background: var(--wait-bg); }
+  .s-planned { color: var(--plan); background: var(--plan-bg); }
+  .s-open { color: var(--open); background: var(--open-bg); }
+  .plan td:first-child { white-space: nowrap; font-weight: 600; }
+  .tasks { margin: 0; padding-left: 18px; }
+  .tasks li span { color: var(--muted); }
+  code { font-family: Consolas, monospace; font-size: 13px; }
+  ul.log { list-style: none; margin: 0; padding: 0; }
+  ul.log li { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  ul.log li:last-child { border-bottom: 0; }
+  ul.log time { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 10px; }
+  .err { color: var(--open); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Build Progress — Data Engineering Learning Platform</h1>
+  <div class="sub">Data: <code>docs/status/progress-data.js</code> · re-read every 20 s · <span id="updated"></span></div>
+  <div id="app"><p class="sub">Loading…</p></div>
+</main>
+<script>
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const pill = s => `<span class="pill s-${esc(s)}">${esc(s)}</span>`;
+  const table = (heads, rows) =>
+    `<div class="tablewrap"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+
+  function render(p) {
+    document.getElementById("updated").textContent = "last updated " + p.updated;
+    const kpis = p.kpis.map(k => {
+      const pct = Math.round((k.value / k.of) * 100);
+      return `<div class="kpi"><div class="v">${k.value}<small> / ${k.of}</small></div><div class="l">${esc(k.label)}</div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+    }).join("");
+
+    const html = `
+      <div class="now"><b>Phase:</b> ${esc(p.phase)}<br><b>Now:</b> ${esc(p.now)}</div>
+      <div class="kpis">${kpis}</div>
+
+      <h2>1. What was asked</h2>
+      ${table(["ID", "Area", "Ask", "Status", "Where"], p.asks.map(a =>
+        `<tr><td>${esc(a.id)}</td><td>${esc(a.area)}</td><td>${esc(a.ask)}</td><td>${pill(a.status)}</td><td>${esc(a.where)}</td></tr>`))}
+
+      <h2>2. Plans and the model on each task</h2>
+      ${table(["Plan", "What", "Tasks → model", "Status", "Merge"], p.plans.map(pl =>
+        `<tr class="plan"><td>${esc(pl.id)}</td><td>${esc(pl.name)}</td><td><ul class="tasks">${pl.tasks.map(t =>
+          `<li>${esc(t[0])} <span>→ ${esc(t[1])}</span></li>`).join("")}</ul></td><td>${pill(pl.status)}</td><td><code>${esc(pl.merge)}</code></td></tr>`))}
+
+      <h2>3. What was achieved</h2>
+      ${table(["Delivered", "Plan"], p.achieved.map(a => `<tr><td>${esc(a.what)}</td><td>${esc(a.plan)}</td></tr>`))}
+      <h2 style="font-size:15px">v0 is done when…</h2>
+      ${table(["Criterion (spec §7)", "Status"], p.doneCriteria.map(d => `<tr><td>${esc(d.item)}</td><td>${pill(d.status)}</td></tr>`))}
+
+      <h2>4. Yet to plan / build</h2>
+      ${table(["Item", "Kind", "Gate", "Status"], p.todo.map(t =>
+        `<tr><td>${esc(t.item)}</td><td>${esc(t.kind)}</td><td>${esc(t.gate)}</td><td>${pill(t.status)}</td></tr>`))}
+
+      <h2>5. Next step — input needed from you</h2>
+      ${table(["#", "Question", "Why it matters", "Status"], p.inputs.map((q, i) =>
+        `<tr><td>${i + 1}</td><td>${esc(q.q)}</td><td>${esc(q.why)}</td><td>${pill(q.status)}</td></tr>`))}
+
+      <h2>Activity log</h2>
+      <div class="tablewrap"><ul class="log">${p.activity.map(a => `<li><time>${esc(a.when)}</time>${esc(a.what)}</li>`).join("")}</ul></div>`;
+    document.getElementById("app").innerHTML = html;
+  }
+
+  // Works from file:// — loads the data as a script and reloads it on a timer.
+  function load() {
+    const old = document.getElementById("data");
+    if (old) old.remove();
+    const s = document.createElement("script");
+    s.id = "data";
+    s.src = "progress-data.js?t=" + Date.now();
+    s.onload = () => { try { render(window.PROGRESS); } catch (e) { showErr(e); } };
+    s.onerror = () => showErr("could not read progress-data.js");
+    document.head.appendChild(s);
+  }
+  function showErr(e) {
+    document.getElementById("updated").innerHTML = `<span class="err">Data error: ${esc(e)}</span>`;
+  }
+  load();
+  setInterval(load, 20000);
+</script>
+</body>
+</html>

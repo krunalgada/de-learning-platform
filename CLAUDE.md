@@ -16,6 +16,10 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
 - **After that:** Plan 5 — GitHub, only when the owner says so.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
+- **Progress page:** `docs/status/index.html` (double-click it, or start the
+  `progress` preview → http://localhost:4330; it re-reads its data every 20 s). After **every finished task**, edit
+  `docs/status/progress-data.js`: set `updated` and `now`, change the affected
+  rows' `status`, and add one line at the top of `activity`.
 
 ## What this project is
 
