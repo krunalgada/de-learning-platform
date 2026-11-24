@@ -130,6 +130,7 @@ docs/superpowers/specs/       design docs
 docs/superpowers/plans/       implementation plans
 docs/git-journal.md           plain-English log of every Git step we took
 .claude/agents/               project subagents (with model per agent)
+.github/workflows/            CI: verify.yml runs `npm run verify` on pull requests
 site/                         the Astro Starlight website
   src/content/docs/           lessons (Markdown/MDX)
   src/data/exams/             exam skill lists extracted from Microsoft Learn
