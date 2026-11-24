@@ -7,6 +7,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    -- If this UPDATE did not touch the status column at all, there is nothing to log: stop here.
     IF NOT UPDATE(status) RETURN;
 
     INSERT INTO dbo.shipment_status_log (shipment_id, old_status, new_status, changed_at)

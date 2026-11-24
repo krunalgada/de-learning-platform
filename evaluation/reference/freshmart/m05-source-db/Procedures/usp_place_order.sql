@@ -12,6 +12,8 @@ CREATE PROCEDURE dbo.usp_place_order
 AS
 BEGIN
     SET NOCOUNT ON;
+    -- XACT_ABORT ON: if any statement fails, SQL Server cancels the whole transaction instead of
+    -- leaving a half-saved order behind.
     SET XACT_ABORT ON;
 
     BEGIN TRY
@@ -20,14 +22,18 @@ BEGIN
         DECLARE @price decimal(10, 2);
         SELECT @price = unit_price FROM dbo.products WHERE product_id = @product_id AND is_active = 1;
 
+        -- THROW raises our own error. 50001 is an error number we chose (custom numbers start at 50000),
+        -- 1 is the state, and the text is the message the caller sees.
         IF @price IS NULL
             THROW 50001, N'Product not found or no longer sold.', 1;
 
-        -- UPDLOCK + HOLDLOCK stop two people picking the same new number at the same time.
+        -- New order number = highest existing number + 1 (ISNULL gives 0 when the table is empty, so the first is 1).
+        -- UPDLOCK + HOLDLOCK lock the orders table while we read, so two people placing orders
+        -- at the same moment cannot both pick the same number.
         SELECT @order_id = ISNULL(MAX(order_id), 0) + 1 FROM dbo.orders WITH (UPDLOCK, HOLDLOCK);
 
         INSERT INTO dbo.orders (order_id, store_id, customer_id, order_ts, payment_method)
-        VALUES (@order_id, @store_id, @customer_id, SYSUTCDATETIME(), @payment_method);
+        VALUES (@order_id, @store_id, @customer_id, SYSUTCDATETIME(), @payment_method); -- SYSUTCDATETIME() = the current date and time in UTC (no time zone or summer-time surprises)
 
         INSERT INTO dbo.order_lines (order_id, line_no, product_id, quantity, unit_price)
         VALUES (@order_id, 1, @product_id, @quantity, @price);

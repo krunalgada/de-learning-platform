@@ -54,7 +54,13 @@ describe('reference SQL projects build', () => {
   }
 });
 
-function tableColumns(sql: string): string[] {
+interface Col {
+  name: string;
+  computed: boolean;
+  required: boolean; // NOT NULL with no DEFAULT and not IDENTITY: an INSERT must supply it
+}
+
+function tableColumns(sql: string): Col[] {
   const start = sql.indexOf('(', sql.search(/CREATE\s+TABLE/i));
   let depth = 0;
   let end = start;
@@ -65,43 +71,91 @@ function tableColumns(sql: string): string[] {
       break;
     }
   }
-  const cols: string[] = [];
+  const cols: Col[] = [];
   for (const raw of sql.slice(start + 1, end).split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('--')) continue;
     const m = line.match(/^\[?(\w+)\]?\s+\S/);
-    if (m && !/^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|INDEX)$/i.test(m[1])) cols.push(m[1].toLowerCase());
+    if (!m || /^(CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|INDEX)$/i.test(m[1])) continue;
+    const computed = /^\[?\w+\]?\s+AS\b/i.test(line);
+    const required = !computed && /\bNOT\s+NULL\b/i.test(line) && !/\bDEFAULT\b/i.test(line) && !/\bIDENTITY\b/i.test(line);
+    cols.push({ name: m[1].toLowerCase(), computed, required });
   }
   return cols;
 }
 
+/** Split "(1, N'a, b', 2.60)" into ["1", "a, b", "2.60"]: quotes and the N prefix removed, '' unescaped. */
+function splitTuple(line: string): string[] {
+  const inner = line.trim().replace(/^\(/, '').replace(/\)[,;]?$/, '');
+  const out: string[] = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (inQ) {
+      if (ch === "'" && inner[i + 1] === "'") {
+        cur += "'";
+        i++;
+      } else if (ch === "'") inQ = false;
+      else cur += ch;
+    } else if (ch === "'") {
+      inQ = true;
+      if (cur.trim() === 'N') cur = '';
+    } else if (ch === ',') {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function csvRowsOf(text: string): string[][] {
+  return text.trim().split(/\r?\n/).slice(1).map((l) => {
+    const f: string[] = [];
+    let cur = '';
+    let inQ = false;
+    for (const ch of l) {
+      if (ch === '"') inQ = !inQ;
+      else if (ch === ',' && !inQ) { f.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    f.push(cur);
+    return f;
+  });
+}
+
 describe('SQL projects agree with the generated seed data (no dotnet needed)', () => {
   for (const { company } of PROJECTS) {
-    it(`${company}: every generated INSERT column list fits its table`, () => {
+    it(`${company}: every generated INSERT fits its table (no computed columns, every required column present)`, () => {
       const sqlDir = join(dataDir(company), 'sql');
       const files = readdirSync(sqlDir).filter((f) => f.endsWith('.sql'));
       expect(files.length).toBeGreaterThanOrEqual(5);
       for (const f of files) {
-        const insert = readFileSync(join(sqlDir, f), 'utf8').match(/INSERT\s+INTO\s+dbo\.(\w+)\s*\(([^)]*)\)/i);
-        expect(insert, `${f} has an INSERT`).not.toBeNull();
-        const [, table, colList] = insert!;
-        const tableFile = join(projDir(company), 'Tables', `${table}.sql`);
-        expect(existsSync(tableFile), `Tables/${table}.sql exists`).toBe(true);
-        const have = tableColumns(readFileSync(tableFile, 'utf8'));
-        const want = colList.split(',').map((c) => c.trim().toLowerCase());
-        const missing = want.filter((c) => !have.includes(c));
-        expect(missing, `${table}: columns missing from the table`).toEqual([]);
+        const inserts = [...readFileSync(join(sqlDir, f), 'utf8').matchAll(/INSERT\s+INTO\s+dbo\.(\w+)\s*\(([^)]*)\)/gi)];
+        expect(inserts.length, `${f} has an INSERT`).toBeGreaterThan(0);
+        for (const [, table, colList] of inserts) {
+          const tableFile = join(projDir(company), 'Tables', `${table}.sql`);
+          expect(existsSync(tableFile), `Tables/${table}.sql exists`).toBe(true);
+          const cols = tableColumns(readFileSync(tableFile, 'utf8'));
+          const insertable = cols.filter((c) => !c.computed).map((c) => c.name);
+          const want = colList.split(',').map((c) => c.trim().toLowerCase());
+          expect(want.filter((c) => !insertable.includes(c)), `${table}: INSERT names a missing or computed column`).toEqual([]);
+          const required = cols.filter((c) => c.required).map((c) => c.name);
+          expect(required.filter((c) => !want.includes(c)), `${table}: required columns the INSERT does not supply`).toEqual([]);
+        }
       }
     });
 
-    it(`${company}: PostDeployment MERGE row counts equal the CSV row counts`, () => {
+    it(`${company}: PostDeployment MERGE rows equal the CSV rows, value for value`, () => {
       const post = readFileSync(join(projDir(company), 'Scripts', 'PostDeployment.sql'), 'utf8');
       for (const table of MERGED[company]) {
-        const csvRows = readFileSync(join(dataDir(company), `${table}.csv`), 'utf8').trim().split(/\r?\n/).length - 1;
+        const csv = csvRowsOf(readFileSync(join(dataDir(company), `${table}.csv`), 'utf8'));
         const m = post.match(new RegExp(`MERGE\\s+dbo\\.${table}\\b[\\s\\S]*?USING\\s*\\(\\s*VALUES([\\s\\S]*?)\\)\\s*AS\\s+s\\b`, 'i'));
         expect(m, `MERGE for ${table}`).not.toBeNull();
-        const rows = m![1].split(/\r?\n/).filter((l) => /^\s*\(/.test(l)).length;
-        expect(rows, table).toBe(csvRows);
+        const rows = m![1].split(/\r?\n/).filter((l) => /^\s*\(/.test(l)).map(splitTuple);
+        expect(rows.length, table).toBe(csv.length);
+        expect(rows, table).toEqual(csv);
       }
     });
   }

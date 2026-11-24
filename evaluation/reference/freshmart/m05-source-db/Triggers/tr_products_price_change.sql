@@ -10,6 +10,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
+    -- If this UPDATE did not touch the unit_price column at all, there is nothing to log: stop here.
     IF NOT UPDATE(unit_price) RETURN;
 
     INSERT INTO dbo.price_change_log (product_id, old_price, new_price, changed_at)

@@ -1,4 +1,6 @@
--- Runs after every publish. MERGE means: update rows that exist, insert rows that do not,
+-- Runs after every publish. It resets this reference data to the course values every time,
+-- so if you change a value on purpose (for example a price, to try the trigger), do it AFTER publishing.
+-- MERGE means: update rows that exist, insert rows that do not,
 -- so publishing twice never creates duplicates.
 -- Loads the SwiftShip reference tables (depots, routes). The big tables come from the generated insert scripts.
 
@@ -19,7 +21,8 @@ USING (VALUES
     (12, N'SwiftShip Sheffield Depot', N'Sheffield', N'2010-03-30')
 ) AS s (depot_id, depot_name, city, opened_on)
     ON t.depot_id = s.depot_id
-WHEN MATCHED THEN
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.depot_name, s.city, s.opened_on EXCEPT SELECT t.depot_name, t.city, t.opened_on) THEN
     UPDATE SET
         t.depot_name = s.depot_name,
         t.city = s.city,
@@ -64,7 +67,8 @@ USING (VALUES
     (30, 11, 9, 432)
 ) AS s (route_id, from_depot_id, to_depot_id, distance_km)
     ON t.route_id = s.route_id
-WHEN MATCHED THEN
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.from_depot_id, s.to_depot_id, s.distance_km EXCEPT SELECT t.from_depot_id, t.to_depot_id, t.distance_km) THEN
     UPDATE SET
         t.from_depot_id = s.from_depot_id,
         t.to_depot_id = s.to_depot_id,

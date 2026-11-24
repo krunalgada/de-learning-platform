@@ -1,4 +1,6 @@
--- Runs after every publish. MERGE means: update rows that exist, insert rows that do not,
+-- Runs after every publish. It resets this reference data to the course values every time,
+-- so if you change a value on purpose (for example a price, to try the trigger), do it AFTER publishing.
+-- MERGE means: update rows that exist, insert rows that do not,
 -- so publishing twice never creates duplicates.
 -- Loads the FreshMart reference tables (stores, products). The big tables come from the generated insert scripts.
 
@@ -47,7 +49,8 @@ USING (VALUES
     (40, N'FreshMart Newport Market', N'Newport', N'Wales', N'2020-11-14')
 ) AS s (store_id, store_name, city, region, opened_on)
     ON t.store_id = s.store_id
-WHEN MATCHED THEN
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.store_name, s.city, s.region, s.opened_on EXCEPT SELECT t.store_name, t.city, t.region, t.opened_on) THEN
     UPDATE SET
         t.store_name = s.store_name,
         t.city = s.city,
@@ -183,7 +186,8 @@ USING (VALUES
     (120, N'Floor Cleaner Large', N'Household', 11.36, 1)
 ) AS s (product_id, product_name, category, unit_price, is_active)
     ON t.product_id = s.product_id
-WHEN MATCHED THEN
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.product_name, s.category, s.unit_price, s.is_active EXCEPT SELECT t.product_name, t.category, t.unit_price, t.is_active) THEN
     UPDATE SET
         t.product_name = s.product_name,
         t.category = s.category,

@@ -11,16 +11,24 @@ CREATE PROCEDURE dbo.usp_book_shipment
 AS
 BEGIN
     SET NOCOUNT ON;
+    -- XACT_ABORT ON: if any statement fails, SQL Server cancels the whole transaction instead of
+    -- leaving a half-saved booking behind.
     SET XACT_ABORT ON;
 
     BEGIN TRY
         BEGIN TRANSACTION;
 
+        -- THROW raises our own error: 50001 is a number we chose (custom numbers start at 50000),
+        -- 1 is the state, and the text is the message the caller sees.
         IF @promised_days < 1
             THROW 50001, N'promised_days must be at least 1.', 1;
 
+        -- SYSUTCDATETIME() = the current date and time in UTC (no time zone or summer-time surprises).
         DECLARE @now datetime2(0) = SYSUTCDATETIME();
 
+        -- New shipment number = highest existing number + 1 (ISNULL gives 0 when the table is empty, so the first is 1).
+        -- UPDLOCK + HOLDLOCK lock the table while we read, so two bookings made at the same moment
+        -- cannot both pick the same number. The parcel number below works the same way.
         SELECT @shipment_id = ISNULL(MAX(shipment_id), 0) + 1 FROM dbo.shipments WITH (UPDLOCK, HOLDLOCK);
 
         INSERT INTO dbo.shipments (shipment_id, customer_id, route_id, booked_ts, promised_date, delivered_ts, status)
