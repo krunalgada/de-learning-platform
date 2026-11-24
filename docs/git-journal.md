@@ -103,3 +103,20 @@ later on GitHub as a *pull request*.
 - Lessons were committed one module at a time with `git add <paths>` and `git commit -m "..."`, so each module's lessons, rubrics and diagrams arrive together.
 - New Git ideas the learners now meet in M02 (and the owner can read there): `git init -b main`, `git switch -c`, `git merge --no-ff`, resolving a merge conflict, `git merge --abort`, `git remote add origin`, `git push -u origin main`, pull requests and `git pull`.
 - At the end: `git switch main`, `git merge --no-ff feat/content` (one merge commit for the whole plan), then `git branch -d feat/content`.
+
+## 2026-11-24 — Plan 5 (moving to GitHub)
+
+- The owner created a **private** repository on github.com (no README, .gitignore or licence, so the first push is clean).
+- Every commit already used the owner's GitHub **no-reply** email (from `git config --global user.email`), so GitHub's "Block command line pushes that expose my email" setting let the push through.
+
+| Command | What it does | Watch out for |
+|---|---|---|
+| `git remote add origin <address>` | Saves the GitHub address under the short name `origin`. | The address can end in `.git` or not; both work. |
+| `git remote -v` | Lists the remotes: `origin` twice, "(fetch)" and "(push)". | A wrong address is fixed with `git remote set-url origin <address>`. |
+| `git push -u origin main` | Uploads `main`'s commits. `-u` remembers that local `main` goes with `origin/main`, so later plain `git push` and `git pull` work. | The first time on a laptop, Git Credential Manager opens a browser sign-in. Afterwards it stays signed in and no window opens. |
+| `git push -u origin feat/ci` | Uploads a branch. GitHub then offers **Compare & pull request**. | Nothing reaches `main` until the pull request is merged. |
+| Pull request + **verify** check | GitHub Actions runs `npm run verify` on a Linux machine for every pull request to `main`. Merge only when it is green. | On a private repo with GitHub Free nothing *forces* this; it is our habit until v1. |
+| **Merge pull request → Create a merge commit** | GitHub makes the same kind of merge commit as `git merge --no-ff`: "Merge pull request #1 from …". | Squash or rebase would hide the branch shape the M02 checks look for. |
+| `git pull` | Downloads new commits from `origin` into your current branch (here: the merge made on GitHub). | Commit or stash your own edits first if they touch the same files. |
+| `git fetch --prune` | Updates what your laptop knows about GitHub, and forgets branches deleted there. | It never changes your own files. |
+| `gh auth login` / `gh pr checks 1` | The GitHub CLI: sign in once in the browser, then read a pull request's check results from the terminal. | Sign-in uses a one-time code: only the owner types it. |

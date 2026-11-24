@@ -102,3 +102,28 @@ Model: main session for docs and journal; `lesson-author` (Sonnet 5.5) for any M
   - Append the Execution record to this plan.
 - [ ] **Step 3: Ship the docs through a PR** (the new way, G5): push `docs/after-plan-5`, owner opens and merges the PR after `verify` is green, then `git switch main && git pull && git branch -d docs/after-plan-5`.
 - [ ] **Step 4: Clean up** `.superpowers/sdd/` scratch of finished plans (it is git-ignored; delete only folders of merged plans).
+
+---
+
+## Execution record (2026-11-24)
+
+Executed with subagent-driven development: Task 1 by a Sonnet implementer, a Sonnet task review, one fix round (Haiku re-review); Tasks 2–3 by the main session with the owner; Task 4's lesson fix by `lesson-author` and `lesson-reviewer` (Sonnet).
+
+- Repo: `krunalgada/de-learning-platform`, **private**. `main` pushed; PR #1 (`feat/ci`) merged by the owner as merge commit `cb589b1`.
+- First Actions run of `verify` passed on the first try in 1 m 26 s on `ubuntu-latest`: 253 unit tests (18 files), build, 75 browser tests. No Linux-only failures.
+- GitHub CLI 2.105.0 installed with winget; the owner signed in (`gh auth login --web`).
+
+### Rulings made on the owner's behalf
+
+| # | Ruling | Cost if wrong |
+|---|---|---|
+| E1 | The controller created `feat/ci` and committed the plan there first, so the plan arrived through PR #1 | none |
+| E2 | Action versions set to the newest majors found with `git ls-remote` (checkout, setup-node, setup-python v7); `cancel-in-progress` only for pull requests so runs on `main` never cancel each other | a version bump later |
+| E3 | Task 2 Step 3 (repo-local no-reply email) skipped: all 109 commits and the global config already use the owner's no-reply address, verified as an exact match | none |
+| E4 | M02-L04 truth check: the `.git` ending is optional; no sign-in window when already signed in (skip step 9); step 9 quotes the real lines. Steps 7–9 and 14–23 marked as run on a real laptop | one paragraph |
+
+### Deferred minors
+
+- The `ci-workflow` test does not assert `timeout-minutes` or `concurrency` (not in the brief).
+- `gh auth status` prints a "keyring" warning in Git Bash although `gh pr list` and `gh pr checks` work; recheck if a gh command fails.
+- The CI log shows the same harmless warnings as local runs (Git default-branch hint from sample-repo tests, Vite chunk size, empty `i18n` collection).

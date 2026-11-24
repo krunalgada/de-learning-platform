@@ -3,12 +3,13 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-24 (session start: status review)",
-  phase: "v0 — local build. Plans 1–4 merged; waiting on owner review",
-  now: "Owner reviews the site and signs off one lesson (spec §7)",
+  updated: "2026-11-24 — PR #1 merged (cb589b1); Plan 5 Task 4 docs in review",
+  phase: "v0 — Plan 5 finishing (docs PR #2); Plan 6 (M04 + M05) next; owner reviewing the site",
+  now: "Plan 5 Task 4: M02-L04 fix in review, then docs go through PR #2",
 
   kpis: [
     { label: "v0 plans merged", value: 4, of: 5 },
+    { label: "Plan 5 tasks done", value: 3, of: 4 },
     { label: "v0 'done' criteria met", value: 3, of: 5 },
     { label: "Lessons written (M00–M03)", value: 13, of: 13 },
     { label: "Exam skills taught so far", value: 3, of: 179 },
@@ -60,10 +61,19 @@ window.PROGRESS = {
       ["Review of every lesson → PASS", "lesson-reviewer (Sonnet 5.5)"],
       ["Whole-branch review + fix wave", "Opus 5.5"],
     ]},
-    { id: "Plan 5", name: "GitHub (private repo, push, PR, Actions)", status: "waiting", merge: "—", tasks: [
-      ["Write the plan", "Opus 5.5"],
-      ["Create private repo, push, branch + PR (owner signs in)", "Opus 5.5 (main) explains each Git step"],
-      ["GitHub Actions running build + tests", "Sonnet 5.5"],
+    { id: "Plan 5", name: "GitHub (private repo, push, PR, Actions)", status: "active", merge: "—", tasks: [
+      ["Write the plan (done)", "Opus 5.5"],
+      ["T1 secret scan, README, CI workflow (done, review clean)", "Sonnet 5.5 + Sonnet reviewer + Haiku re-review"],
+      ["T2 create private repo + first push (done)", "Opus 5.5 (main) explains each Git step"],
+      ["T3 first PR with Actions (done: green first time, merged cb589b1)", "Opus 5.5 + owner"],
+      ["T4 lesson truth-check (M02-L04), docs, PR-only way of working", "Opus 5.5 + lesson-author/reviewer (Sonnet)"],
+    ]},
+    { id: "Plan 6", name: "M04 Azure foundations + M05 Azure SQL (11 lessons)", status: "next", merge: "—", tasks: [
+      ["Write the plan (done)", "Opus 5.5"],
+      ["T1–T4 check.py SQL kinds, SQL seed scripts, reference SQL projects + build/sync tests, rubrics", "Sonnet 5.5"],
+      ["T5–T15 eleven lessons", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T16 owner's real run on Azure (budget, free DB)", "Owner + Opus 5.5"],
+      ["T17 final review, PR", "Opus 5.5"],
     ]},
   ],
 
@@ -88,8 +98,10 @@ window.PROGRESS = {
 
   // 4. Yet to plan / build
   todo: [
-    { item: "Plan 5 — GitHub: private repo, push, PR, GitHub Actions", kind: "Plan not written", gate: "Your go-ahead", status: "waiting" },
-    { item: "M04 Azure foundations + M05 Azure SQL source DB (M05 must install the SQL extension)", kind: "Plan not written", gate: "Needs small Azure spend", status: "planned" },
+    { item: "Plan 5 — GitHub: private repo, push, PR, GitHub Actions", kind: "Running", gate: "Owner sign-ins", status: "active" },
+    { item: "Plan 6 — M04 + M05 (free Azure SQL tier; budget ₹10,000/month PAYG, alerts only)", kind: "Plan written", gate: "Starts in its own worktree", status: "next" },
+    { item: "v1: branch ruleset (PR + verify required) once the repo is public", kind: "Settings", gate: "v1", status: "planned" },
+    { item: "Fabric Apps (Rayfin SDK): still Preview on Learn; not a host. Maybe an optional lesson later", kind: "Finding", gate: "—", status: "planned" },
     { item: "M06 ADLS Gen2 landing zone (0 exam skills by your choice — revisit)", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
@@ -102,16 +114,28 @@ window.PROGRESS = {
 
   // 5. Next step and input needed from the owner
   inputs: [
-    { q: "Review the site and sign off one lesson (suggest M02-L01 or M03-L01)", why: "Last open v0 'done' criterion", status: "open" },
-    { q: "Go-ahead for Plan 5 (GitHub)? You will sign in; repo stays private until v1", why: "Nothing is pushed without your word", status: "open" },
-    { q: "After v0: start M04 + M05 (needs a small Azure budget) or something else first?", why: "Sets the order of Plans 6+", status: "open" },
-    { q: "Keep two learner repos (fm-… and ss-…) or one? (Plan 3 ruling R5)", why: "Changes the template and M02 checks", status: "open" },
-    { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Optional, improves Learn links", status: "open" },
-    { q: "Before v1: host (Azure Static Web Apps Free vs GitHub Pages) and licences", why: "Not urgent", status: "open" },
+    { q: "Review the site (running at http://localhost:4321) and sign off one lesson", why: "Last open v0 'done' criterion", status: "open" },
+    { q: "Merge PR #2 (Plan 5 docs) when its verify is green", why: "Finishes Plan 5", status: "open" },
+    { q: "Two learner repos (fm = FreshMart, ss = SwiftShip) or one?", why: "Changes the template and M02 checks", status: "open" },
+    { q: "Install .NET SDK 10 on this laptop for Plan 6 tests? (else CI only)", why: "Lets SQL projects build locally", status: "open" },
+    { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
+    { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
   ],
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-24", what: "Task 4: M02-L04 fixed from the real run (.git optional, no window if signed in, real output lines); journal, spec (host decided), CLAUDE.md (PR-only), execution record" },
+    { when: "2026-11-24", what: "Owner merged PR #1 (cb589b1); local main pulled, feat/ci deleted" },
+    { when: "2026-11-24", what: "PR #1 verify passed first time on GitHub Actions (1m26s): 253 unit, build, 75 browser tests" },
+    { when: "2026-11-24", what: "GitHub CLI 2.105.0 installed; owner signed in; owner opened PR #1" },
+    { when: "2026-11-24", what: "feat/ci pushed; PR link ready" },
+    { when: "2026-11-24", what: "Plan 5 Task 2 done: origin linked, main pushed to private repo (commits already use the no-reply email)" },
+    { when: "2026-11-24", what: "Plan 5 Task 1 done: Actions bumped to v7 after review; re-review approved (d11d93e)" },
+    { when: "2026-11-24", what: "Plan 5 Task 1 built (CI workflow, README, secret scan clean); in review" },
+    { when: "2026-11-24", what: "Plan 6 written: M04 + M05, 11 lessons, free Azure SQL tier" },
+    { when: "2026-11-24", what: "Fabric Apps checked on Microsoft Learn: still Preview; Azure Static Web Apps Free stays" },
+    { when: "2026-11-24", what: "Plan 5 written and started on branch feat/ci" },
+    { when: "2026-11-24", what: "Progress page committed (merge d5a8e53); site dev server started for owner review" },
     { when: "2026-11-24", what: "Status review: read handoff, plans, memory; built this progress page" },
     { when: "2026-11-17", what: "Plan 4 merged (7a457a8): content M00–M03, verify exit 0" },
     { when: "2026-11-17", what: "Owner-approved exam mapping merged (9d7e69d)" },

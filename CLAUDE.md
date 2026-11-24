@@ -5,21 +5,23 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
 
 ## Current status (update at the end of every plan)
 
-- **Done and merged into `main` (local only, nothing pushed):** Plan 1 platform,
-  Plan 2 exam data + coverage, Plan 3 evaluation toolkit (`check.py`), the
-  owner-approved exam mapping, and Plan 4 content: Mermaid diagrams, the
-  FreshMart/SwiftShip requirement packs and seed data, the glossary, and 15
-  lessons (M00 ×1, M01 ×6, M02 ×4, M03 ×2) each with a `lesson-reviewer` PASS.
-- **Next:** the owner reviews the site (`cd site && npm run dev`) and works
-  through at least one lesson (spec §7). Notes for later plans are in
-  `docs/handoff/2026-11-17-after-plan-4.md`.
-- **After that:** Plan 5 — GitHub, only when the owner says so.
+- **Done and merged into `main`:** Plan 1 platform, Plan 2 exam data +
+  coverage, Plan 3 evaluation toolkit (`check.py`), the owner-approved exam
+  mapping, Plan 4 content (Mermaid, both requirement packs and seed data, the
+  glossary, 13 lessons: M00 ×1, M01 ×6, M02 ×4, M03 ×2, each with a
+  `lesson-reviewer` PASS) and Plan 5 GitHub: the repo lives in the **private**
+  GitHub repo `krunalgada/de-learning-platform`, and GitHub Actions runs
+  `npm run verify` on every pull request (`.github/workflows/verify.yml`).
+- **Next:** Plan 6 — M04 + M05 (`docs/superpowers/plans/2026-11-24-plan-6-m04-m05.md`),
+  in its own worktree. The owner reviews the site (`cd site && npm run dev`)
+  and signs off one lesson (spec §7) in parallel.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
-  `progress` preview → http://localhost:4330; it re-reads its data every 20 s). After **every finished task**, edit
-  `docs/status/progress-data.js`: set `updated` and `now`, change the affected
-  rows' `status`, and add one line at the top of `activity`.
+  `progress` preview → http://localhost:4330; it re-reads its data every
+  20 s). After **every finished task**, edit `docs/status/progress-data.js`:
+  set `updated` and `now`, change the affected rows' `status`, and add one
+  line at the top of `activity`.
 
 ## What this project is
 
@@ -78,15 +80,22 @@ content that breaks any of them.
 - The owner is **learning Git and GitHub while building this**. Whenever you run
   a Git command, say in one or two plain sentences what it does and why, before
   running it. Keep a running log in `docs/git-journal.md`.
-- The project starts **local only**. Do not create a GitHub repo, push, or
-  publish anything until the owner says so.
+- The repo is on GitHub, **private** (Plan 5). Push plan branches and merge
+  them only through a pull request whose `verify` check is green; the owner
+  clicks Merge (or says so). Never make the repo public, change repo
+  settings, invite anyone, force-push or rewrite pushed history without the
+  owner saying so. GitHub Free does not enforce branch rules on private repos,
+  so this is a habit, not a lock, until v1.
+- `gh` (GitHub CLI) is installed and signed in; use it to read PR checks
+  (`gh pr checks <n>`, `gh run view <id> --log-failed`).
 - Verify before claiming done: run the build and tests and show the result.
 - The owner wants continuous progress: build plan after plan, record decisions
   as rulings, and let them review everything at the end. Stop only for
   irreversible steps, pushes/publishing, or real ambiguity.
 - Work process: superpowers writing-plans → subagent-driven-development (one
   Sonnet implementer per task, a task review after each, one Opus whole-branch
-  review, one fix wave), one branch per plan, merged with `git merge --no-ff`.
+  review, one fix wave), one branch per plan, pushed and merged through a
+  pull request ("Create a merge commit"), then `git switch main && git pull`.
 
 ## Project conventions learned the hard way
 
