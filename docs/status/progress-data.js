@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-25 — your 7 answers recorded; lesson-author has a shell",
+  updated: "2026-11-25 — Plan 7 (M06) started: plan written",
   phase: "v0 — Plans 1–6 merged (36 lessons, M00–M05); real Azure run and one lesson sign-off pending; Plan 7 (M06) not written",
-  now: "Waiting: your lesson sign-off (you are reviewing), the real Azure run (next week), and your usage reset before Plan 7 (M06)",
+  now: "Plan 7 (M06 landing zone): plan written, building task by task. Still waiting on you: lesson sign-off, real Azure run next week",
 
   kpis: [
     { label: "Plans merged", value: 6, of: 6 },
@@ -75,6 +75,15 @@ window.PROGRESS = {
       ["T16 owner's real run on Azure (budget, free DB) — PENDING, owner-paced", "Owner + Opus 5.5"],
       ["T17 final review, PR", "Opus 5.5"],
     ]},
+    { id: "Plan 7", name: "M06 ADLS Gen2 landing zone (4 lessons) + optional online check", status: "active", merge: "—", tasks: [
+      ["Write the plan (done)", "Opus 5.5"],
+      ["T1 check.py --online (read-only az checks)", "Sonnet 5.5"],
+      ["T2 tested PowerShell, reference land-files.ps1, storage name rule", "Sonnet 5.5"],
+      ["T3 online checks for M04-L03, M05-L02, M05-L03", "Sonnet 5.5"],
+      ["T4 M06 rubrics + samples", "Sonnet 5.5"],
+      ["T5–T8 four M06 lessons (exam aside in L01 and L04)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T9 overview pages, final review, PR", "Opus 5.5"],
+    ]},
   ],
 
   // 3. What was achieved
@@ -114,7 +123,7 @@ window.PROGRESS = {
   todo: [
     { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Next week (your plan)", status: "planned" },
     { item: "Plan 6 Task 16, Part B: M05-L06–L18, ending with the M05-L18 orders rebuild (the riskiest untested step)", kind: "Owner task", gate: "After Part A", status: "planned" },
-    { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Plan not written", gate: "After your usage reset", status: "next" },
+    { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Plan not written", gate: "Your go: given 2026-11-25", status: "active" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
@@ -124,7 +133,7 @@ window.PROGRESS = {
     { item: "Clean Windows 11 VM run of M01 (fix timings, Python PATH claim)", kind: "Owner task", gate: "Before v1", status: "planned" },
     { item: "Re-time M00–M03 to the Stage 1+2 rule and add the 'Your SwiftShip turn' line", kind: "Small fixes", gate: "Any time", status: "planned" },
     { item: "Deferred minor fixes: Plans 2–4 (about 25 items) + Plan 6 (check.py partition functions, external tables line)", kind: "Small fixes", gate: "Any time", status: "planned" },
-    { item: "Delete the merged branches feat/m04-m05, docs/after-plan-6 and docs/status-audit on GitHub (the Delete branch button on PR #3, PR #4 and PR #5)", kind: "Tidy-up", gate: "Your click", status: "open" },
+    { item: "Delete the merged branches feat/m04-m05, docs/after-plan-6 and docs/status-audit on GitHub (the Delete branch button on PR #3, PR #4 and PR #5)", kind: "Tidy-up", gate: "Your click", status: "done" },
     { item: "v1: free public host (Azure Static Web Apps Free), licences, and a branch ruleset (PR + verify required) once the repo is public", kind: "Decision", gate: "Before v1", status: "planned" },
     { item: "Fabric Apps (Rayfin SDK): still Preview on Learn; not a host. Maybe an optional lesson later", kind: "Finding", gate: "—", status: "planned" },
     { item: "v2: logins, database, hosted AI evaluation", kind: "Design later", gate: "After v1", status: "planned" },
@@ -147,6 +156,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Plan 7 (M06 ADLS Gen2 landing zone) written: 4 lessons, 0 exam skills with an exam aside, optional check.py --online, tested PowerShell; branch feat/m06-landing-zone" },
+    { when: "2026-11-25", what: "Docs PR #6 merged (9a36499): your answers, the M06 exam note rule, lesson-author shell. All merged branches deleted on GitHub" },
     { when: "2026-11-25", what: "M06 exam skills decided: 0 skills, shortcuts (DP-600 2.1.2, DP-700 2.2.3) stay in M07; M06 gets a highlighted exam note (coverage notes and exam map updated)" },
     { when: "2026-11-25", what: "Your 7 answers recorded: real run next week; sign-off in progress; SwiftShip shortened now (choice after go-live); optional Azure sign-in check; keep 19 M05 lessons; Plan 7 after reset; lesson-author now has a shell" },
     { when: "2026-11-25", what: "Docs PR #5 merged (f57224c): status audit on main; local branch docs/status-audit deleted" },
