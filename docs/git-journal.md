@@ -132,3 +132,19 @@ later on GitHub as a *pull request*.
 - The owner merged the docs pull request #4 (`dd0ed76`) and the status-audit pull request #5 (`f57224c`). Each time: `git switch main`, `git pull` (download the merge made on GitHub), then `git branch -d <branch>` to delete the local branch name. These journal and progress-page lines wait on `main` as uncommitted edits and go into the next branch, because `main` only changes through a pull request.
 - The owner's answers to the audit went on a new branch, `git switch -c docs/owner-decisions`. The uncommitted log lines on `main` came along with it, because a new branch starts from wherever you are, including unsaved edits.
 - The owner merged pull request #6 (`9a36499`) and deleted the merged branches on GitHub. `git fetch --prune` then made the laptop forget those deleted branches, so `git branch -a` shows only `main`. These log lines wait uncommitted on `main` for the next branch.
+
+## 2026-11-25 — Plan 7 (M06 landing zone)
+
+- **No worktree this time.** Nothing else was using the main folder, so `git switch -c feat/m06-landing-zone` made the branch right there. The two uncommitted log lines on `main` came along and went into the first commit.
+- **Many small commits.** Each agent committed only its own files with `git add <paths>`:
+  - the online check
+  - the tested PowerShell
+  - the rubrics
+  - one commit per lesson
+  - the glossary
+  - the navigation
+  - the review fixes
+
+  A wrong commit can be undone alone.
+- **Line endings.** "CRLF will be replaced by LF" appeared again; it is harmless (see Plan 6).
+- **Pushing and merging.** The branch goes to GitHub with `git push -u origin feat/m06-landing-zone`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.

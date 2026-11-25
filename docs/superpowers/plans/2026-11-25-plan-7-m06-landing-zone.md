@@ -222,3 +222,50 @@ Task 8 also adds `site/tests/unit/m06-exam-note.test.ts`. It checks that M06-L01
   - the Git journal
   - memory
 - [ ] Push `feat/m06-landing-zone` and open the pull request. The owner merges it once `verify` is green. Then `git switch main && git pull` and `git branch -d feat/m06-landing-zone`.
+
+## Rulings made during execution (owner can override)
+
+- **T10 Online exit code.** A run where online checks are only SKIPPED and nothing fails exits 0. Skipping an optional check is not a failure.
+- **T11 Guard hardening.**
+  - `azure_cli` accepts only an exact allow-list of 8 read commands: storage account show, storage account blob-service-properties show, storage fs exists, storage fs file list, sql db show, sql server ad-only-auth get, sql server firewall-rule list, consumption budget list.
+  - A secret-word deny-list is a second layer.
+  - These flags are refused: key, SAS and connection-string flags, `--auth-mode key`, `--query`, `-o`/`--output`, `--debug`, `--verbose`.
+  - The characters `& | ^ % < > "` are refused in args and queries.
+  - Filled names must match `^[A-Za-z0-9._-]+$`.
+  - On Windows every argument is double-quoted, because the real `az.cmd` runs inside an `IF (...)` block and an unquoted `)` breaks it.
+- **T12 Rubric queries** avoid those characters, so "more than zero" is written `length(@) != \`0\``.
+- **T13 `--overwrite false` is explicit** in `land-files.ps1`. The CLI reference states no default. The script treats the real message "existing non-empty file" (and "already exists") as SKIPPED.
+- **T14 Online checks use SwiftShip names.** check.py fills `azure_cli` args with SwiftShip-scope names (the same as the site's `<SwiftShip>`). `path` tokens keep FreshMart scope. A taken SwiftShip name is set with `SS_STORAGE`, `SS_SQL_SERVER` and similar keys in `learner.config.yml`. A site-side SwiftShip override is deferred.
+- **T15 M06-L03 commit step.** The commit of the landing script happens in Stage 3 (SwiftShip) only, to keep Stage 1 + 2 at 25 minutes. The execution policy (RemoteSigned for CurrentUser) is a numbered step before the first run.
+- **T16 One verify for all four lessons.** The four lessons were written two at a time, and `verify` ran once after all of them passed review, then once again after the fix wave.
+
+## Execution record (2026-11-25)
+
+- **Built:**
+  - `check.py --online` (read-only, opt-in), with online checks in M04-L03, M05-L02, M05-L03 and M06-L01–L03.
+  - Tested PowerShell lesson code: a sync test, a parse test, and a run test against a fake `az`.
+  - Four M06 lessons, each with a lesson-reviewer PASS.
+  - 14 glossary terms and an exam-aside test.
+  - The M06 sidebar entry and start-here step.
+- **Reviews:**
+  - Each task had a spec-and-quality review, with fix rounds.
+  - The Opus whole-branch review found 3 Critical issues (SwiftShip names, the real CLI message, Windows quoting) and 6 Important ones. All were fixed in one wave.
+  - `verify` was green: 409 unit tests, the build, 75 browser tests.
+- **To confirm in the owner's real run (Part C, M06-L01–L04):**
+  - the `az storage fs create` / `file delete` / `undelete-path` output shapes
+  - the `deletionId` key
+  - the `isDirectory` and `exists` output keys
+  - `blob-service-properties update` on an account with a hierarchical namespace
+  - the "existing non-empty file" message
+  - `az consumption budget list --resource-group` (preview), for M04-L03
+- **Deferred minor fixes** (`check.py` uses `re.match` with `$`, so use `fullmatch`; the plan text at T8 still describes the old verb rule, now replaced by the T11 allow-list):
+  - "1 online checks skipped" grammar
+  - case-insensitive az-login match
+  - abbreviated-flag prefixes
+  - the yyyy-mm regex anchor
+  - pwsh/ps1 fence aliases, and an orphan check for `.ps1` files
+  - the M05-L03 firewall hint wording
+  - rubric tests that assert ids and expect values
+  - the M05 step-B output header
+  - `stssdev` in `build-samples.mjs`
+  - a site-side SwiftShip name override
