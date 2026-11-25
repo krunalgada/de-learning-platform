@@ -9,12 +9,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   coverage, Plan 3 evaluation toolkit (`check.py`), the owner-approved exam
   mapping, Plan 4 content (Mermaid, both requirement packs and seed data, the
   glossary, 13 lessons: M00 ×1, M01 ×6, M02 ×4, M03 ×2, each with a
-  `lesson-reviewer` PASS) and Plan 5 GitHub: the repo lives in the **private**
+  `lesson-reviewer` PASS), Plan 5 GitHub: the repo lives in the **private**
   GitHub repo `krunalgada/de-learning-platform`, and GitHub Actions runs
-  `npm run verify` on every pull request (`.github/workflows/verify.yml`).
-- **Next:** Plan 6 — M04 + M05 (`docs/superpowers/plans/2026-11-24-plan-6-m04-m05.md`),
-  in its own worktree. The owner reviews the site (`cd site && npm run dev`)
-  and signs off one lesson (spec §7) in parallel.
+  `npm run verify` on every pull request (`.github/workflows/verify.yml`),
+  and Plan 6 (PR #3): M04 Azure foundations ×4 and M05 Azure SQL source
+  database ×19, each with a `lesson-reviewer` PASS; 21 exam skills covered.
+- **Owner-paced:** Plan 6 Task 16, the real Azure run (M04-L01–L03 with the
+  ₹10,000 budget, M05-L01–L05, later up to M05-L18). Lessons say "Checked
+  against docs only" until it is done. See `docs/handoff/2026-11-25-after-plan-6.md`.
+- **Next:** Plan 7 — M06 ADLS Gen2 landing zone (plan not written yet).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -111,7 +114,11 @@ content that breaks any of them.
 - **Rubrics:** edit `evaluation/rubrics/*.yml`, then `npm run build:rubrics`.
   Hints never list answers; rubric text is ASCII only.
 - **Lesson step-size and Stage 3 rules** (from Plan 4 reviews) are in the
-  authoring guide; lessons must honestly fit 25 minutes — split, don't stretch.
+  authoring guide; Stage 1 + Stage 2 must honestly fit 25 minutes — split,
+  don't stretch. The SwiftShip turn is stated separately (owner ruling S24).
+- **Lesson code is tested code:** a titled `sql` block must equal the
+  reference file, or its stage snapshot under
+  `evaluation/reference/freshmart/stages/<lessonId>/` (Plan 6 ruling S9).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.
