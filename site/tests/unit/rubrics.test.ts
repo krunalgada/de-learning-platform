@@ -134,7 +134,37 @@ describe('azure_cli schema', () => {
   const show = ['storage', 'account', 'show', '--name', '{{STORAGE}}', '--resource-group', '{{RG}}'];
   it('accepts a read-only show command with name tokens', () => {
     expect(withCheck({ args: show }).success).toBe(true);
-    expect(withCheck({ args: ['group', 'exists', '--name', '{{RG}}'], expect: 'x', timeoutSeconds: 300 }).success).toBe(true);
+    expect(withCheck({ args: ['storage', 'fs', 'exists', '--name', 'landing', '--account-name', '{{STORAGE}}', '--auth-mode', 'login'], expect: 'x', timeoutSeconds: 300 }).success).toBe(true);
+  });
+  it('accepts each allowed command and nothing else', () => {
+    for (const c of [
+      'storage account show',
+      'storage account blob-service-properties show',
+      'storage fs exists',
+      'storage fs file list',
+      'sql db show',
+      'sql server ad-only-auth get',
+      'sql server firewall-rule list',
+      'consumption budget list',
+    ]) {
+      expect(withCheck({ args: [...c.split(' '), '--name', 'x'] }).success, c).toBe(true);
+    }
+    for (const c of ['webapp config appsettings list', 'search admin-key show', 'group show', 'group exists', 'storage account show extra', 'account show']) {
+      expect(withCheck({ args: [...c.split(' '), '--name', 'x'] }).success, c).toBe(false);
+    }
+  });
+  it.each(['&', '|', '^', '%', '<', '>', '"'])('rejects %s in args and in the query', (ch) => {
+    const a = withCheck({ args: ['storage', 'account', 'show', '--name', `a${ch}b`] });
+    expect(a.success).toBe(false);
+    expect(JSON.stringify(a.error?.issues)).toContain('cmd.exe');
+    const q = withCheck({ args: show, query: `isHns${ch}Enabled` });
+    expect(q.success).toBe(false);
+    expect(JSON.stringify(q.error?.issues)).toContain('cmd.exe');
+  });
+  it('accepts the real queries, with brackets, quotes, backticks and !', () => {
+    for (const query of ['length([?!isDirectory])', 'length(@) != `0`', "length([?endIpAddress=='255.255.255.255'])"]) {
+      expect(withCheck({ args: show, query }).success, query).toBe(true);
+    }
   });
   it('rejects write verbs', () => {
     expect(withCheck({ args: ['storage', 'account', 'delete', '--name', 'x'] }).success).toBe(false);
@@ -149,7 +179,7 @@ describe('azure_cli schema', () => {
   });
   it('a single-dash flag cannot hide a write verb', () => {
     expect(withCheck({ args: ['group', 'delete', '-n', 'show'] }).success).toBe(false);
-    expect(withCheck({ args: ['group', 'show', '-n', 'x'] }).success).toBe(true);
+    expect(withCheck({ args: ['sql', 'db', 'show', '-n', 'x'] }).success).toBe(true);
   });
   it('rejects secret-returning reads', () => {
     expect(withCheck({ args: ['storage', 'account', 'keys', 'list', '--account-name', 'x'] }).success).toBe(false);

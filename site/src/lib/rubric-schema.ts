@@ -8,11 +8,26 @@ const ascii = z.string().min(1).regex(/^[\x00-\x7f]*$/, 'must be plain ASCII (no
 const noTokens = z.string().min(1).refine((s) => !s.includes('{{'), 'must not contain {{TOKENS}}: FreshMart examples keep FreshMart names');
 const base = { id: kebab, label: ascii, hint: ascii, section: ascii.optional() };
 const path = z.string().min(1);
-// Read-only Azure CLI rules for `azure_cli` checks. Keep in step with AZURE_READ_VERBS in learner-template/check.py.
-const AZURE_READ_VERBS = ['show', 'list', 'exists', 'get'];
+// Read-only Azure CLI rules for `azure_cli` checks. Keep in step with learner-template/check.py.
+// The only commands an online check may run (the words before the first flag, exactly).
+export const AZURE_ALLOWED_COMMANDS = [
+  'storage account show',
+  'storage account blob-service-properties show',
+  'storage fs exists',
+  'storage fs file list',
+  'sql db show',
+  'sql server ad-only-auth get',
+  'sql server firewall-rule list',
+  'consumption budget list',
+];
 const AZURE_FORBIDDEN_FLAGS = ['--account-key', '--sas-token', '--connection-string', '--query', '--output', '-o', '--debug', '--verbose'];
 // Words that mean the command hands back a secret (whole arguments, case-insensitive).
 const AZURE_SECRET_WORDS = ['keys', 'secret', 'secrets', 'credential', 'credentials', 'connection-string', 'show-connection-string', 'token', 'get-access-token', 'generate-sas', 'sas'];
+// check.py passes args and query to az through cmd.exe on Windows, each wrapped in double quotes.
+const azText = z
+  .string()
+  .regex(/^[ -~]+$/, 'must be printable ASCII')
+  .regex(/^[^&|^%<>"]*$/, 'must not contain & | ^ % < > or a double quote: cmd.exe would act on them');
 
 export const checkSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('file_exists'), path }),
@@ -52,7 +67,7 @@ export const checkSchema = z.discriminatedUnion('type', [
     ...base,
     type: z.literal('azure_cli'),
     args: z
-      .array(z.string().regex(/^[ -~]+$/, 'must be printable ASCII'))
+      .array(azText)
       .min(1)
       .superRefine((args, ctx) => {
         const base = (a: string) => (a.startsWith('-') ? a.split('=')[0] : a).toLowerCase();
@@ -63,12 +78,12 @@ export const checkSchema = z.discriminatedUnion('type', [
         const keyMode = args.some((a, i) => (a.toLowerCase() === '--auth-mode' && args[i + 1]?.toLowerCase() === 'key') || a.toLowerCase() === '--auth-mode=key');
         if (keyMode) ctx.addIssue({ code: 'custom', message: '--auth-mode key is not allowed: use the signed-in login' });
         const firstFlag = args.findIndex((a) => a.startsWith('-'));
-        const verb = (firstFlag === -1 ? args : args.slice(0, firstFlag)).at(-1);
-        if (!verb || !AZURE_READ_VERBS.includes(verb)) {
-          ctx.addIssue({ code: 'custom', message: `the command must end in a read-only verb (${AZURE_READ_VERBS.join(', ')}) before its first flag` });
+        const command = (firstFlag === -1 ? args : args.slice(0, firstFlag)).join(' ');
+        if (!AZURE_ALLOWED_COMMANDS.includes(command)) {
+          ctx.addIssue({ code: 'custom', message: `"${command}" is not an allowed read-only command (allowed: ${AZURE_ALLOWED_COMMANDS.join('; ')})` });
         }
       }),
-    query: z.string().regex(/^[ -~]+$/, 'must be printable ASCII'),
+    query: azText,
     expect: z.union([z.string(), z.number(), z.boolean()]),
     timeoutSeconds: z.number().int().min(5).max(300).optional(),
   }),

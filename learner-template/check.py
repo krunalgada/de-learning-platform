@@ -71,6 +71,17 @@ def resolve_names(config, names_json):
     return out
 
 
+def resolve_swiftship_names(config, names_json):
+    """SwiftShip names, like the website's resolveSwiftShipNames: the same base values, PROJECT is SS_PROJECT,
+    and each derived name comes from its template. FreshMart overrides (STORAGE: ...) do not apply here;
+    a SwiftShip override is written with SS_ in front (SS_STORAGE: ...)."""
+    out = resolve_names({k: config[k] for k in names_json["baseDefaults"] if k in config}, names_json)
+    out["PROJECT"] = out["SS_PROJECT"]
+    for tok, template in names_json["derivedTemplates"].items():
+        out[tok] = _non_blank(config.get("SS_" + tok)) or fill(template, out)
+    return out
+
+
 # ---------------------------------------------------------------- check types
 def check_file_exists(check, repo, names):
     rel = fill(check["path"], names)
@@ -93,7 +104,9 @@ def _kill_tree(proc):
     """Stop the command and every process it started."""
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+            # Full path: taskkill must be found even when PATH is unusual.
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
         else:
             os.killpg(proc.pid, 9)
@@ -158,20 +171,36 @@ def check_command_works(check, repo, names):
     return True, ("version " + found.group(0)) if (found and wants_version) else "works"
 
 
-# Only read-only Azure CLI commands may ever run (owner decision 2026-11-25). Enforced again here because
-# checks/rubrics.json could be edited by hand; the rubric schema enforces the same rules.
-AZURE_READ_VERBS = {"show", "list", "exists", "get"}
+# Only these read-only Azure CLI commands may ever run (owner decision 2026-11-25). Enforced again here
+# because checks/rubrics.json could be edited by hand; the rubric schema enforces the same rules.
+# Keep in step with AZURE_ALLOWED_COMMANDS in site/src/lib/rubric-schema.ts.
+AZURE_ALLOWED_COMMANDS = [
+    "storage account show",
+    "storage account blob-service-properties show",
+    "storage fs exists",
+    "storage fs file list",
+    "sql db show",
+    "sql server ad-only-auth get",
+    "sql server firewall-rule list",
+    "consumption budget list",
+]
 AZURE_FORBIDDEN_FLAGS = {"--account-key", "--sas-token", "--connection-string",
                          "--query", "--output", "-o", "--debug", "--verbose"}
 # Words that mean the command hands back a secret. Matched against whole arguments, case-insensitively.
 AZURE_SECRET_WORDS = {"keys", "secret", "secrets", "credential", "credentials", "connection-string",
                       "show-connection-string", "token", "get-access-token", "generate-sas", "sas"}
-AZURE_UNSAFE_CHARS = set("&|^%<>")  # cmd.exe would act on these
+# Rubric text: printable ASCII without the characters cmd.exe acts on, or the quote check.py wraps args in.
+AZURE_RUBRIC_TEXT_RE = re.compile(r'^[ -~]+$')
+AZURE_UNSAFE_CHARS = set('&|^%<>"')
+# A filled-in name from learner.config.yml may only hold these characters.
+AZURE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+AZURE_RUBRIC_PROBLEM = "this check in checks/rubrics.json is not allowed (get the latest check.py and checks folder)"
+AZURE_NAME_PROBLEM = "a name in learner.config.yml contains a character check.py cannot pass to az safely"
 AZURE_ONLINE_SKIP = "online check: run python check.py %s --online after az login"
 
 
 def _azure_args_problem(args):
-    """Returns why these az arguments are not allowed, or None if they are read-only."""
+    """Returns why these az arguments are not allowed, or None if they are one of the allowed read-only commands."""
     for a in args:
         base = a.split("=")[0].lower() if a.startswith("-") else a.lower()
         if base in AZURE_FORBIDDEN_FLAGS:
@@ -188,25 +217,42 @@ def _azure_args_problem(args):
         if a.startswith("-"):
             break
         words.append(a)
-    if not words or words[-1] not in AZURE_READ_VERBS:
-        return "this check does not end in show, list, exists or get"
+    if " ".join(words) not in AZURE_ALLOWED_COMMANDS:
+        return "this command is not on the list of read-only commands"
     return None
 
 
+def _rubric_text_ok(text):
+    return isinstance(text, str) and bool(AZURE_RUBRIC_TEXT_RE.match(text)) and not any(c in AZURE_UNSAFE_CHARS for c in text)
+
+
+def _windows_command_line(cmd):
+    """Every argument in double quotes. az.cmd runs `python ... %*` inside a ( ) block, where an unquoted )
+    would end the block. Arguments never contain a double quote (checked before). Backslashes before the
+    closing quote are doubled, so the C runtime does not read them as an escaped quote."""
+    return " ".join('"%s"' % re.sub(r"(\\+)$", r"\1\1", a) for a in cmd)
+
+
 def check_azure_cli(check, repo, names):
-    """Run one read-only `az ... --query ... -o json` and compare the answer. Only reached with --online."""
+    """Run one read-only `az ... --query ... -o json` and compare the answer. Only reached with --online.
+    `names` are the SwiftShip names (resolve_swiftship_names): online checks look at SwiftShip's resources."""
+    if not isinstance(check.get("args"), list) or not all(_rubric_text_ok(a) for a in check["args"] + [check.get("query")]):
+        return False, AZURE_RUBRIC_PROBLEM
+    used = TOKEN_RE.findall(" ".join(check["args"] + [check["query"]]))
+    if any(t in names and not AZURE_NAME_RE.match(names[t]) for t in used):
+        return False, AZURE_NAME_PROBLEM
     args = [fill(a, names) for a in check["args"]]
     problem = _azure_args_problem(args)
     if problem:
         return False, "not run: only read-only Azure checks are allowed (%s)" % problem
     query = fill(check["query"], names)
-    if any(c in AZURE_UNSAFE_CHARS for c in "".join(args) + query):
-        return False, "a name in learner.config.yml contains a character check.py cannot pass to az safely"
     az = shutil.which("az")  # finds az.cmd on Windows
     if not az:
         return False, "Azure CLI not found (install it in M01)"
     seconds = check.get("timeoutSeconds", 60)
     cmd = [az] + args + ["--query", query, "-o", "json"]
+    if os.name == "nt":
+        cmd = _windows_command_line(cmd)
     try:
         r = run_limited(cmd, repo, seconds)
     except subprocess.TimeoutExpired:
@@ -770,6 +816,7 @@ def run(argv):
     config = read_config(cfg_path)
     names_json = load_json(HERE / "checks" / "names.json", "checks/names.json")
     names = resolve_names(config, names_json)
+    ss_names = resolve_swiftship_names(config, names_json)  # only for the args and query of online checks
     chosen = select(rubrics, args.lesson)
 
     passed = failed = skipped = online_skipped = 0
@@ -787,7 +834,7 @@ def run(argv):
                 print(ascii_only("  [SKIPPED] %s - %s" % (fill(check["label"], names), AZURE_ONLINE_SKIP % args.lesson.upper())))
                 online_skipped += 1
                 continue
-            status, reason = run_check(check, repo, names)
+            status, reason = run_check(check, repo, ss_names if check.get("type") == "azure_cli" else names)
             if rel and status == "FAIL" and not (repo / rel).exists():
                 missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))

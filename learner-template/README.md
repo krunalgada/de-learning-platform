@@ -8,6 +8,8 @@ This is the starter folder for your course repos. You make two repos from it:
 `check.py` is a small program that tells you what is missing in your SwiftShip work.
 It works offline by default. Some lessons also have optional online checks: sign in with `az login`, then add `--online` (for example `python check.py M06 --online`). Online checks only read from Azure (they never create, change or delete anything). Without `--online` they show as `[SKIPPED]`. check.py sends nothing anywhere (the Azure CLI may send its own usage data; turn it off with `az config set core.collect_telemetry=false`). The M01 checks run your tools' own version commands (like `git --version`) and only read the answer.
 
+The online checks look at your **SwiftShip** resources in Azure, so they use the SwiftShip names: the same names as on the My Names page, built with your SwiftShip project code (`SS_PROJECT`), for example `stssabdev` and `rg-ss-dev`. If a SwiftShip name was taken and you picked another one, add a line to `learner.config.yml` with `SS_` in front of the name, for example `SS_STORAGE: stssxyzdev` or `SS_SQL_SERVER: sql-ss-ab-dev2`. A line without `SS_` (like `STORAGE: ...`) is for FreshMart and does not change the online checks.
+
 ## What you need
 
 - Python 3.10 or newer. Test it: open a terminal and type `python --version`.

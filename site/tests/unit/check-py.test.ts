@@ -413,37 +413,60 @@ describe('azure_cli (--online)', () => {
     );
   }
 
-  /** A fake az that records its arguments, prints stdout, prints stderr and exits with code. */
-  function fakeAz(opts: { stdout?: string; stderr?: string; code?: number; sleep?: boolean }) {
-    const bin = join(work, 'fakebin');
-    mkdirSync(bin, { recursive: true });
-    const argvFile = join(work, 'argv.txt');
-    if (isWin) {
-      const lines = ['@echo off', `echo %* > "${argvFile}"`];
-      if (opts.sleep) lines.push('%SystemRoot%\\System32\\ping.exe -n 12 127.0.0.1 >nul');
-      if (opts.stdout) lines.push(`echo ${opts.stdout}`);
-      for (const e of (opts.stderr ?? '').split('|').filter(Boolean)) lines.push(`echo ${e} 1>&2`);
-      lines.push(`exit /b ${opts.code ?? 0}`);
-      writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
-    } else {
-      const lines = ['#!/bin/sh', `echo "$@" > "${argvFile}"`];
-      if (opts.sleep) lines.push('sleep 30');
-      if (opts.stdout) lines.push(`echo '${opts.stdout}'`);
-      for (const e of (opts.stderr ?? '').split('|').filter(Boolean)) lines.push(`echo "${e}" 1>&2`);
-      lines.push(`exit ${opts.code ?? 0}`);
-      const f = join(bin, 'az');
-      writeFileSync(f, lines.join('\n') + '\n');
-      chmodSync(f, 0o755);
-    }
-    return { bin, argv: () => readFileSync(argvFile, 'utf8').trim() };
-  }
-
   function pythonExe() {
     for (const exe of ['python', 'python3']) {
       const r = spawnSync(exe, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
       if (!r.error && r.status === 0) return r.stdout.trim();
     }
     throw new Error('python not found');
+  }
+
+  // The fake az is a small Python program, like the real one. It records the arguments it really
+  // received (after cmd.exe and the C runtime have parsed them), prints stdout and stderr, and exits.
+  const FAKE_AZ_PY = [
+    'import json, os, sys, time',
+    'opts = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fakeaz.json")))',
+    'with open(opts["argvFile"], "w") as f:',
+    '    json.dump(sys.argv[1:], f)',
+    'if opts.get("sleep"):',
+    '    time.sleep(30)',
+    'if opts.get("stdout"):',
+    '    print(opts["stdout"])',
+    'for e in opts.get("stderr", []):',
+    '    print(e, file=sys.stderr)',
+    'sys.exit(opts.get("code", 0))',
+  ].join('\n');
+
+  /**
+   * A fake az that records its arguments, prints stdout, prints stderr (lines split on |) and exits with code.
+   * On Windows, az.cmd has the same shape as the real MSI az.cmd: it runs python with %* inside a
+   * parenthesized IF EXIST (...) ELSE (...) block, where an unquoted ")" would end the block.
+   */
+  function fakeAz(opts: { stdout?: string; stderr?: string; code?: number; sleep?: boolean }) {
+    const bin = join(work, 'fakebin');
+    mkdirSync(bin, { recursive: true });
+    const argvFile = join(work, 'argv.json');
+    const stderr = (opts.stderr ?? '').split('|').filter(Boolean);
+    writeFileSync(join(bin, 'fakeaz.json'), JSON.stringify({ argvFile, stdout: opts.stdout, stderr, code: opts.code ?? 0, sleep: !!opts.sleep }));
+    writeFileSync(join(bin, 'fakeaz.py'), FAKE_AZ_PY + '\n');
+    const python = pythonExe();
+    if (isWin) {
+      const lines = [
+        '@IF EXIST "%~dp0fakeaz.py" (',
+        `  "${python}" "%~dp0fakeaz.py" %*`,
+        ') ELSE (',
+        `  "${python}" "%~dp0fakeaz.py" %*`,
+        ')',
+        '@exit /b %ERRORLEVEL%',
+      ];
+      writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
+    } else {
+      const f = join(bin, 'az');
+      writeFileSync(f, `#!/bin/sh\nexec "${python}" "${join(bin, 'fakeaz.py')}" "$@"\n`);
+      chmodSync(f, 0o755);
+    }
+    const list = (): string[] => JSON.parse(readFileSync(argvFile, 'utf8'));
+    return { bin, list, argv: () => list().join(' ') };
   }
 
   /** Runs check.py with PATH set to pathDir only, so a real az on this machine is never found. */
@@ -526,6 +549,7 @@ describe('azure_cli (--online)', () => {
     expect(r.out).toContain('read-only');
     expect(() => fake.argv()).toThrow();
   });
+
   it('single-dash flag cannot hide a write verb (hand-edited rubrics.json)', () => {
     setup([{ ...online, args: ['group', 'delete', '-n', 'show'] }]);
     const fake = fakeAz({ stdout: 'true' });
@@ -554,7 +578,7 @@ describe('azure_cli (--online)', () => {
 
   it('a name token that fills to a forbidden flag is refused without running az', () => {
     setup([online]);
-    writeFileSync(join(work, 'learner.config.yml'), 'LEARNER: ab\nPROJECT: fm\nSTORAGE: --account-key\n');
+    writeFileSync(join(work, 'learner.config.yml'), 'LEARNER: ab\nPROJECT: fm\nSS_STORAGE: --account-key\n');
     const fake = fakeAz({ stdout: 'true' });
     const r = run(['M54', '--online'], fake.bin);
     expect(r.out).toContain('[FAIL]');
@@ -562,13 +586,132 @@ describe('azure_cli (--online)', () => {
     expect(() => fake.argv()).toThrow();
   });
 
-  it('a name with a cmd.exe special character is refused without running az', () => {
+  const NAME_MESSAGE = 'a name in learner.config.yml contains a character check.py cannot pass to az safely';
+  const RUBRIC_MESSAGE = 'this check in checks/rubrics.json is not allowed (get the latest check.py and checks folder)';
+
+  it.each([['"a&b"'], ['"a b"'], ["'a\"b'"], ['a)b']])('a name like %s is refused without running az', (value) => {
     setup([online]);
-    writeFileSync(join(work, 'learner.config.yml'), 'LEARNER: ab\nPROJECT: fm\nSTORAGE: "a&b"\n');
+    writeFileSync(join(work, 'learner.config.yml'), `LEARNER: ab\nPROJECT: fm\nSS_STORAGE: ${value}\n`);
     const fake = fakeAz({ stdout: 'true' });
     const r = run(['M54', '--online'], fake.bin);
-    expect(r.out).toContain('a name in learner.config.yml contains a character check.py cannot pass to az safely');
+    expect(r.out).toContain(NAME_MESSAGE);
+    expect(r.out).not.toContain(RUBRIC_MESSAGE);
     expect(() => fake.argv()).toThrow();
+  });
+
+  it('a hand-edited rubrics.json with a cmd.exe special character or a non-ASCII character is refused', { timeout: 60000 }, () => {
+    const bad = [
+      { args: ['storage', 'account', 'show', '--name', 'a&b'] },
+      { args: ['storage', 'account', 'show', '--name', 'x'], query: 'isHnsEnabled|x' },
+      { args: ['storage', 'account', 'show', '--name', 'x'], query: 'a"b' },
+      { args: ['storage', 'account', 'show', '--name', 'x'], query: 'isHnsé' },
+      { args: ['storage', 'account', 'show', '--name', 'xé'] },
+    ];
+    for (const b of bad) {
+      setup([{ ...online, ...b }]);
+      const fake = fakeAz({ stdout: 'true' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out, JSON.stringify(b)).toContain(RUBRIC_MESSAGE);
+      expect(r.out).not.toContain(NAME_MESSAGE);
+      expect(() => fake.argv()).toThrow();
+    }
+  });
+
+  it('only the listed read-only commands run: webapp config appsettings list and search admin-key show are refused', () => {
+    for (const args of [
+      ['webapp', 'config', 'appsettings', 'list', '--name', 'x', '--resource-group', 'y'],
+      ['search', 'admin-key', 'show', '--service-name', 'x', '--resource-group', 'y'],
+      ['group', 'show', '--name', 'x'],
+      ['storage', 'account', 'show', 'extra', '--name', 'x'],
+    ]) {
+      setup([{ ...online, args }]);
+      const fake = fakeAz({ stdout: 'true' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out, args.join(' ')).toContain('read-only');
+      expect(() => fake.argv()).toThrow();
+    }
+  }, 60000);
+
+  it('the allowed commands are the same list in check.py and the rubric schema', () => {
+    const code = 'import importlib.util,sys,json\ns=importlib.util.spec_from_file_location("c",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)\nprint(json.dumps(m.AZURE_ALLOWED_COMMANDS))';
+    const r = spawnSync(pythonExe(), ['-c', code, join(TEMPLATE, 'check.py')], { encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    const schema = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'rubric-schema.ts'), 'utf8');
+    const list = schema.match(/AZURE_ALLOWED_COMMANDS = (\[[^\]]*\])/);
+    expect(list).not.toBeNull();
+    expect(JSON.parse(r.stdout)).toEqual(JSON.parse(list![1].replace(/'/g, '"').replace(/,\s*\]/, ']')));
+  });
+
+  describe('SwiftShip names (online checks look at the SwiftShip resources)', () => {
+    const named = { ...online, args: ['storage', 'account', 'show', '--name', '{{STORAGE}}', '--resource-group', '{{RG}}'] };
+
+    it('default config: az gets the SwiftShip storage account and resource group, never the FreshMart ones', () => {
+      setup([named]);
+      const fake = fakeAz({ stdout: 'true' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out).toContain('[PASS]');
+      expect(fake.list()).toContain('stssabdev');
+      expect(fake.list()).toContain('rg-ss-dev');
+      expect(fake.argv()).not.toMatch(/stfm|rg-fm/);
+    });
+
+    it('SS_STORAGE in learner.config.yml overrides the SwiftShip storage account name', () => {
+      setup([named]);
+      writeFileSync(join(work, 'learner.config.yml'), readFileSync(join(work, 'learner.config.yml'), 'utf8') + 'SS_STORAGE: stssxyzdev\n');
+      const fake = fakeAz({ stdout: 'true' });
+      run(['M54', '--online'], fake.bin);
+      expect(fake.list()).toContain('stssxyzdev');
+      expect(fake.list()).toContain('rg-ss-dev');
+    });
+
+    it('a FreshMart override (STORAGE: x) does not change the SwiftShip name', () => {
+      setup([named]);
+      writeFileSync(join(work, 'learner.config.yml'), readFileSync(join(work, 'learner.config.yml'), 'utf8') + 'STORAGE: stfmother\nRG: rg-fm-other\n');
+      const fake = fakeAz({ stdout: 'true' });
+      run(['M54', '--online'], fake.bin);
+      expect(fake.list()).toContain('stssabdev');
+      expect(fake.list()).toContain('rg-ss-dev');
+      expect(fake.argv()).not.toMatch(/stfmother|rg-fm-other/);
+    });
+
+    it('path tokens in an offline check keep the FreshMart names', () => {
+      setup([{ type: 'file_exists', id: 'p', label: 'path', hint: 'Make it.', path: '{{RG}}/notes.md' }, named]);
+      mkdirSync(join(work, 'rg-fm-dev'));
+      writeFileSync(join(work, 'rg-fm-dev', 'notes.md'), 'x');
+      const fake = fakeAz({ stdout: 'true' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out).toContain('found rg-fm-dev/notes.md');
+      expect(fake.list()).toContain('rg-ss-dev');
+    });
+  });
+
+  it('a query with ) and no space reaches az unchanged and PASSes (the real az.cmd runs %* inside a ( ) block)', () => {
+    setup([
+      {
+        ...online,
+        args: ['storage', 'fs', 'file', 'list', '--file-system', 'landing', '--path', 'rate_cards', '--recursive', 'true', '--account-name', '{{STORAGE}}', '--auth-mode', 'login'],
+        query: 'length([?!isDirectory])',
+        expect: 3,
+      },
+    ]);
+    const fake = fakeAz({ stdout: '3' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toMatch(/\[PASS\] Storage has hierarchical namespace - matches/);
+    expect(r.code).toBe(0);
+    expect(fake.list()).toEqual([
+      'storage', 'fs', 'file', 'list', '--file-system', 'landing', '--path', 'rate_cards', '--recursive', 'true',
+      '--account-name', 'stssabdev', '--auth-mode', 'login', '--query', 'length([?!isDirectory])', '-o', 'json',
+    ]);
+  });
+
+  it("a query with spaces, quotes and backticks reaches az unchanged (M04-L03, M05-L03)", () => {
+    for (const query of ['length(@) != `0`', "length([?endIpAddress=='255.255.255.255'])"]) {
+      setup([{ ...online, args: ['sql', 'server', 'firewall-rule', 'list', '--server', 'x', '--resource-group', 'y'], query, expect: 0 }]);
+      const fake = fakeAz({ stdout: '0' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out, query).toContain('[PASS]');
+      expect(fake.list().at(-3)).toBe(query);
+    }
   });
 
   it('FAIL when az is slower than timeoutSeconds', () => {
