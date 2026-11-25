@@ -2,7 +2,7 @@
 
 ## Where the raw files land
 
-- Storage account: stssdev (a storage account with the hierarchical namespace turned on).
+- Storage account: stssabdev (st + ss + my initials ab + dev), a storage account with the hierarchical namespace turned on.
 - File system: landing.
 
 ## Folder rule

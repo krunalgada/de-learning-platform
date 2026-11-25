@@ -163,9 +163,9 @@ You should now see: an empty Notepad window titled `land-files.ps1`.
 
 </Step>
 
-<Step id="paste-script" title="9. Paste the script">
+<Step id="paste-script" title="9. Paste the script and save it">
 
-Copy everything in the block below and paste it into Notepad. Stage 4 explains every line.
+Copy everything in the block below, paste it into Notepad, press **Ctrl+S**, then close Notepad. Stage 4 explains every line.
 
 ```powershell title="m06-landing-zone/land-files.ps1"
 # land-files.ps1 - copies the FreshMart landing files into your ADLS Gen2 account.
@@ -222,19 +222,35 @@ Write-Host "Landed $landed, skipped $skipped, failed $failed"
 if ($failed -gt 0) { exit 1 }
 ```
 
-You should now see: Notepad showing the first line `# land-files.ps1 - copies the FreshMart landing files` and the rest of the script under it.
+You should now see: before you close it, Notepad showing the first line `# land-files.ps1 - copies the FreshMart landing files` and the rest of the script under it. After **Ctrl+S**, Notepad closes with no unsaved-changes question.
 
 </Step>
 
-<Step id="save-script" title="10. Save and close">
+<Step id="allow-scripts" title="10. Allow your own scripts to run">
 
-Press **Ctrl+S**, then close Notepad.
+Windows does not run PowerShell scripts until you allow it. Its rule for this is called the [execution policy](/glossary/#execution-policy). Run this, then type `Y` and press Enter. It lets scripts written on this laptop run, for your Windows user only (`CurrentUser`), so nothing changes for anyone else.
 
-You should now see: Notepad closed, and no unsaved-changes question.
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
+
+You should now see: the question "Do you want to change the execution policy?" and, after your `Y`, the prompt again with no red text.
 
 </Step>
 
-<Step id="run-script" title="11. Run the script">
+<Step id="check-policy" title="11. Check the setting">
+
+Run this. It prints the setting for your user only.
+
+```powershell
+Get-ExecutionPolicy -Scope CurrentUser
+```
+
+You should now see: one line, `RemoteSigned`.
+
+</Step>
+
+<Step id="run-script" title="12. Run the script">
 
 Run this. It reads your four local files and uploads each one.
 
@@ -256,24 +272,22 @@ Landed 4, skipped 0, failed 0
 
 <Troubleshoot>
 
-**Windows blocks the script.** An [execution policy](/glossary/#execution-policy) is a Windows rule about which PowerShell scripts may run. If yours is strict, step 11 stops with red text such as "running scripts is disabled on this system". Use these safe steps, in this order.
+**Windows still blocks the script.**
 
-1. Allow locally written scripts for your user only. Run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` and answer `Y`. This changes nothing for other people on the laptop.
-2. Only if the text says the file is not digitally signed, Windows marked it as downloaded. Run `Unblock-File .\m06-landing-zone\land-files.ps1`.
-3. Check the result with `Get-ExecutionPolicy -List`. The `CurrentUser` row should say `RemoteSigned`.
-
-Then run the first-run step (step 11) again.
+- If the red text says "running scripts is disabled on this system", step 10 did not take effect. Run steps 10 and 11 again, then step 12.
+- If the red text says the file "is not digitally signed", Windows marked the file as downloaded. Run `Unblock-File .\m06-landing-zone\land-files.ps1`, then step 12 again.
 
 Never set `Unrestricted`, and never set anything for the whole machine (`LocalMachine`) to make a lesson work. If the error says the setting comes from Group Policy, your organisation controls it. Ask your IT team, or do the lesson on a personal laptop. Learn explains all this in [about_Execution_Policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies).
 
 **Other errors.**
 
-- If you see `FAILED` lines with AuthorizationPermissionMismatch, your role from M06-L02 has not started working yet. Wait two minutes and run step 11 again. Files that already landed are skipped, and the rest are tried again.
-- If a `FAILED` line says anything else, read it, fix the cause, and run step 11 again. Any failure makes the script finish with an error.
+- If you see `FAILED` lines with AuthorizationPermissionMismatch, your role from M06-L02 has not started working yet. Wait two minutes and run step 12 again. Files that already landed are skipped, and the rest are tried again.
+- If it says the Azure CLI (az) was not found, close this window, open a new one in `{{REPO}}` (step 1), and run steps 3 and 12 again. If it still says so, install the Azure CLI again as in M01.
+- If a `FAILED` line says anything else, read it, fix the cause, and run step 12 again. Any failure makes the script finish with an error.
 
 </Troubleshoot>
 
-<Step id="list-landed" title="12. List what landed">
+<Step id="list-landed" title="13. List what landed">
 
 Run this. It asks the storage account for every file in `landing` and prints only the paths.
 
@@ -292,7 +306,7 @@ supplier_price_lists/2026/11/price_list_SUP-C_2026-11.csv
 
 </Step>
 
-<Step id="run-again" title="13. Run the script a second time">
+<Step id="run-again" title="14. Run the script a second time">
 
 Run the same command again. Now every file is already there.
 
@@ -309,6 +323,8 @@ SKIPPED supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv: already lande
 SKIPPED supplier_price_lists/2026/11/price_list_SUP-C_2026-11.csv: already landed
 Landed 0, skipped 4, failed 0
 ```
+
+Behind each `SKIPPED`, Azure said you cannot upload to an existing non-empty file. The message may tell you to set --overwrite. Never do that: --overwrite true would replace the raw copy.
 
 </Step>
 
@@ -340,9 +356,9 @@ They are skipped, and the rest are landed. The script is safe to run again any n
 
 </QA>
 
-<QA q="Why did Windows block the script, and what is the safe fix?">
+<QA q="Why did you set the execution policy before the first run, and why only for CurrentUser?">
 
-An execution policy decides which scripts may run. The safe fix is `Unblock-File` for this one file, or `RemoteSigned` for the current user only. Never `Unrestricted`, and never for the whole machine.
+Windows runs no PowerShell scripts until you allow it. `RemoteSigned` for `CurrentUser` lets scripts written on this laptop run, for you only. Never `Unrestricted`, and never for the whole machine.
 
 </QA>
 
@@ -400,7 +416,7 @@ Done looks like: `rate_cards/2026/11/` holds three files, `fuel_surcharges/2026/
 - Keep the SwiftShip local folder under a different name from the FreshMart one, so the two can never be mixed up.
 - A script's `param` block is how it takes `-StorageAccount` and `-SourceFolder`. Stage 4 explains each line of the FreshMart script.
 - The year and month are read from the file name, so the SwiftShip names fit the same rule.
-- If Windows blocks the script, the Troubleshoot box after step 11 in Stage 1 has the safe fix.
+- The execution policy from Stage 1 steps 10 and 11 is set once per Windows user, so it already covers this script. If Windows still blocks it, the Troubleshoot box after step 12 in Stage 1 has the safe fix.
 - A commit has two parts: `git add <file>` chooses what goes in, and `git commit -m "<why>"` saves it.
 - If you see AuthorizationPermissionMismatch, your role is still new. Wait two minutes, then run the script again.
 - In the portal, open the storage account, then **Storage browser**, then **Blob containers**, then `landing`, to look at the folders.
@@ -464,10 +480,11 @@ Tick each box below that is true for you, only after you have looked at the scre
 
 - **Steps 1 and 2.** What: a terminal in the repo, and a sign-in check. Why: the script runs as the person the CLI is signed in as, and the role from M06-L02 belongs to that person.
 - **Steps 3 to 5.** What: a local folder with the same sub-folders as the landing zone, and the four files in it, saved from the site's links. Why: the script walks that folder, so the local shape drives the Azure shape. Alternative: a download command, but the links need no site address typed in.
-- **Steps 6 to 10.** What: the script, saved in the repo. Why: code that lands raw data must be saved and reviewable, not typed from memory.
-- **Step 11, the first run.** What: four uploads. Why: it proves the role, the account and the folder rule all work together.
-- **Step 12, the list.** What: the paths in Azure. Why: you check the result from Azure's side, not from the script's own words. `--query "[?!isDirectory].name"` keeps files and drops the folders that Azure also lists, and `-o tsv` prints plain lines.
-- **Step 13, the second run.** What: four refusals. Why: you see the protection work instead of taking it on trust.
+- **Steps 6 to 9.** What: the script, saved in the repo. Why: code that lands raw data must be saved and reviewable, not typed from memory.
+- **Steps 10 and 11, the execution policy.** What: `RemoteSigned` for your user. Why: Windows 11 starts with `Restricted`, which runs no scripts at all. `RemoteSigned` runs scripts written on this laptop and stops downloaded ones that are not signed. `CurrentUser` keeps the change to you; `LocalMachine` would change it for everyone and needs an administrator. Alternative: `Unblock-File` on one downloaded file, which the Troubleshoot box uses.
+- **Step 12, the first run.** What: four uploads. Why: it proves the role, the account and the folder rule all work together.
+- **Step 13, the list.** What: the paths in Azure. Why: you check the result from Azure's side, not from the script's own words. `--query "[?!isDirectory].name"` keeps files and drops the folders that Azure also lists, and `-o tsv` prints plain lines.
+- **Step 14, the second run.** What: four refusals. Why: you see the protection work instead of taking it on trust.
 - **The commit (your SwiftShip turn).** What: the script, and only the script, committed. Why: the data files are inputs, not part of the project's history.
 
 ### The script, line by line
@@ -476,6 +493,7 @@ Tick each box below that is true for you, only after you have looked at the scre
 |---|---|
 | Lines starting with `#` | Comments. PowerShell ignores them. They say what the script is for. |
 | `param( ... )` | Declares the two things you give it: `-StorageAccount` and `-SourceFolder`. `Mandatory` means PowerShell asks if you forget one. |
+| `if (-not (Get-Command az ...)) { ... exit 1 }` | Checks the Azure CLI can be found before anything else. If not, it says so and stops with exit code 1, so no file is ever reported as landed by mistake. `-ErrorAction SilentlyContinue` keeps the check quiet. |
 | `$landed`, `$skipped`, `$failed` | Three counters, all starting at 0, for the summary. |
 | `foreach ($folder in Get-ChildItem ... -Directory)` | Loops over each sub-folder of the source folder. Each is one source, like `promotions`. |
 | `foreach ($file in Get-ChildItem ... -File)` | Loops over the files in that sub-folder. |
@@ -490,7 +508,7 @@ Tick each box below that is true for you, only after you have looked at the scre
 | `$($folder.Name)` | Puts the folder's name inside a string. The `$( )` wrapper makes PowerShell work out the property first, then paste the result. |
 | `Where-Object { $_.Trim() }` then `Select-Object -First 1` | Drops blank lines, then keeps only the first line left. That line is the first line of the error, which the script prints after `FAILED`. |
 | `$LASTEXITCODE -eq 0` | The upload's exit code. An [exit code](/glossary/#exit-code) of 0 means success, so the script prints `LANDED`. |
-| `elseif ($text -match ...)` | If it failed and the error says the path exists (ignoring capital letters; the `\|` in the script means or), it is a refusal, not a fault, so it prints `SKIPPED`. |
+| `elseif ($text -match ...)` | If it failed and the error says the file exists, it is a refusal, not a fault, so it prints `SKIPPED`. The Azure CLI says "cannot upload to an existing non-empty file"; older wordings say "already exists" or `PathAlreadyExists`, so the script looks for any of the three (ignoring capital letters; the `\|` in the script means or). |
 | `else` | Any other failure prints `FAILED` with the first line of the error, for example a permission problem. |
 | `Write-Host "Landed ..."` | The summary line. |
 | `if ($failed -gt 0) { exit 1 }` | If anything truly failed, the script ends with exit code 1. Skips are not failures, so a second run ends with 0. |
