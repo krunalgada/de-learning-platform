@@ -1,0 +1,421 @@
+---
+title: Protecting and checking the raw files
+description: Delete one raw file on purpose and restore it, see who should get the read-only role, learn why there is no storage firewall yet, and check what the storage costs.
+sidebar:
+  order: 4
+lessonId: M06-L04
+module: M06
+useCase: both
+estMinutes: 20
+costNote: 'A storage account is not free. Storage is charged per GB per month plus a tiny charge per operation. For the few KB in M06 that is far below 1 rupee a month. Deleting and restoring one file adds a tiny operation charge, and the deleted copy is billed like a normal file until it is restored or 7 days pass. Keep the account, because M07 uses it. The M04 budget on the resource group covers it, but budgets only send alerts; they never stop spending. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-11-25
+whereAmI: adls
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams: []
+prerequisites: [M06-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will delete one FreshMart price list on purpose, find it in the list of deleted files, and restore it. Then you will see who should get a read-only role, why the account has no firewall yet, and what the storage costs so far.
+- Time: about 20 minutes. Your SwiftShip turn: about 10 more minutes. This lesson has no `check.py` checks, only a self-check.
+- Cost: a storage account is not free, but for these few KB it is far below 1 rupee a month. This lesson adds almost nothing. Keep the account, because M07 uses it.
+:::
+
+**Why this matters:** FreshMart's rule R7 says the raw files stay exactly as received. A mistaken delete is the one accident the soft delete from M06-L02 is there for, and you should see it work before you need it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the storage account `{{STORAGE}}` with the four landed files from M06-L03, and the Azure CLI signed in. Your role from M06-L02 (Storage Blob Data Contributor) must already work.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some messages slightly differently. Match them by meaning.
+
+Three words first, one line each:
+
+- [Soft delete](/glossary/#soft-delete) keeps a deleted file for 7 days. A file in that state is soft-deleted: hidden, but not gone.
+- A **deletion ID** is the number Azure gives to one delete, so a restore can name exactly which deleted copy to bring back.
+- [Least privilege](/glossary/#least-privilege) means giving each person or tool the smallest role that does the job.
+
+<CostNote>
+
+**This lesson adds almost nothing.** Deleting and restoring one file costs a tiny charge per operation. Until you restore it, the deleted file is billed like a normal file, which for a few KB is nothing.
+
+The account itself is not free: storage is charged per GB per month, plus a tiny charge per operation. For the few KB in M06, far below 1 rupee a month. Keep the account, because M07 uses it.
+
+A [budget](/glossary/#budget) only sends alerts (usually by email); it never stops spending. This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="list-price-lists" title="1. List the price lists you landed">
+
+Open **Windows PowerShell** and run this. It lists the files under the supplier price list folder, and only their names.
+
+```powershell
+az storage fs file list --file-system landing --path supplier_price_lists --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv
+```
+
+You should now see: three lines, one for each of the files `price_list_SUP-A_2026-11.csv`, `price_list_SUP-B_2026-11.csv` and `price_list_SUP-C_2026-11.csv`, each starting with `supplier_price_lists/2026/11/`.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see AuthorizationPermissionMismatch, your role has not started working. Wait two minutes and run it again.
+- If you see nothing at all, the files are not landed yet. Finish M06-L03 first.
+- If your files are under a different year or month, replace `2026/11` with your folder in the commands of steps 2, 5 and 6, and in the answers you expect.
+
+</Troubleshoot>
+
+Do not run the M06-L03 landing script between step 2 and step 6. A new file with the same name makes Azure refuse the restore.
+
+<Step id="delete-sup-b" title="2. Delete the SUP-B price list on purpose">
+
+This is the accident, on purpose. Run this. It deletes one file only, and `--yes` skips the question "are you sure?".
+
+```powershell
+az storage fs file delete --file-system landing --path supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv --account-name {{STORAGE}} --auth-mode login --yes
+```
+
+You should now see: `"deleted": true`, and no red error text.
+
+</Step>
+
+<Troubleshoot>
+
+If it says the path does not exist, the file was never landed, or it is already deleted. Carry on to step 3 and look at the list.
+
+</Troubleshoot>
+
+<Step id="list-after-delete" title="3. List the files again">
+
+Run the same command as step 1. The deleted file should be hidden now.
+
+```powershell
+az storage fs file list --file-system landing --path supplier_price_lists --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv
+```
+
+You should now see: two lines, for `price_list_SUP-A_2026-11.csv` and `price_list_SUP-C_2026-11.csv`. The SUP-B line is gone.
+
+</Step>
+
+<Step id="list-deleted" title="4. List the deleted paths">
+
+Soft-deleted files are invisible in a normal list, so ask for them by name. Run this.
+
+```powershell
+az storage fs list-deleted-path --file-system landing --path-prefix supplier_price_lists --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: JSON with the path `supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv`, a long deletion ID, and the number of days left before it is gone for good (7, or just under).
+
+</Step>
+
+<Troubleshoot>
+
+- If the list is empty `[]`, soft delete was not on when you deleted the file, so the file is gone for good. Check the soft delete steps of M06-L02, and land the file again with the M06-L03 script.
+- If you see "is not in the 'az storage fs' command group", run `az upgrade`, then open a new terminal and try again.
+
+</Troubleshoot>
+
+<Step id="save-deletion-id" title="5. Keep the deletion ID in a variable">
+
+Run these two lines together. The first keeps the deletion ID of that one file in `$id`, and the second prints it.
+
+```powershell
+$id = az storage fs list-deleted-path --file-system landing --path-prefix supplier_price_lists/2026/11/price_list_SUP-B --account-name {{STORAGE}} --auth-mode login --query "[0].deletion_id" -o tsv
+$id
+```
+
+You should now see: one long ID made of letters, digits and dashes.
+
+</Step>
+
+<Troubleshoot>
+
+If step 5 prints nothing, or prints `None`, the field has a different spelling on your screen. Look at the output of step 4, find the field that holds the long ID (it may be `deletionId`), and use that name in `--query "[0].deletionId"`. Keep this terminal open until step 6 is done, because `$id` lives only in this window.
+
+</Troubleshoot>
+
+<Step id="restore-sup-b" title="6. Restore the SUP-B price list">
+
+Run this. It brings back exactly that one deleted copy.
+
+```powershell
+az storage fs undelete-path --file-system landing --deleted-path-name supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv --deletion-id $id --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: no red error text. The command may print nothing, or a small block of JSON. Then run step 7; the file should be back.
+
+</Step>
+
+<Troubleshoot>
+
+- If it says the path already exists, a new file with that name was landed after the delete. Rename or delete that new file first, then run step 6 again.
+- If it complains that --deletion-id needs a value, `$id` is empty; go back to step 5.
+- If it says the deletion ID is not valid, run step 5 again and use the new value.
+
+</Troubleshoot>
+
+<Step id="list-after-restore" title="7. List the files once more">
+
+Run the same list as step 1 and step 3.
+
+```powershell
+az storage fs file list --file-system landing --path supplier_price_lists --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv
+```
+
+You should now see: three lines again, with `price_list_SUP-B_2026-11.csv` back between the other two. The raw copy is whole.
+
+</Step>
+
+The restore worked because of the soft delete you set in M06-L02. It protects against deletes. It does not protect against overwrites on this kind of account, which is why the landing script never overwrites.
+
+Now two things to read. You run nothing for them.
+
+**Who may read the raw files?** Your Storage Blob Data Contributor role can delete, so it is for the one person who lands the files. In M07, Fabric's sign-in (the identity Fabric uses to log in to your storage) only reads, so it needs the smaller role.
+
+| Who or what | Role on `{{STORAGE}}` | Why |
+|---|---|---|
+| You, landing the files | Storage Blob Data Contributor | Uploads and deletes |
+| Fabric's sign-in in M07 | Storage Blob Data Reader | Reads the price lists through a [shortcut](/glossary/#shortcut), never changes them |
+| Anyone else, for now | none | Nobody else needs the raw files yet |
+
+Do not assign the Reader role now. M07 does that, when Fabric needs it.
+
+**Why is there no firewall yet?** FreshMart's account has no firewall yet, on purpose. Fabric's safe way through a firewall (trusted workspace access) needs a paid Fabric capacity, and the free [Fabric trial](/glossary/#fabric-trial) cannot use it. A firewall now would block M07's shortcut. Stage 4 has the detail.
+
+<Step id="open-resource-groups" title="8. Open the Resource groups page in the portal">
+
+Open the [Azure portal](https://portal.azure.com). In the search box at the top, type `Resource groups` and click **Resource groups**.
+
+You should now see: a list of your resource groups, including `{{RG}}`.
+
+</Step>
+
+<Step id="open-cost-analysis" title="9. Open your resource group and click Cost analysis">
+
+Click `{{RG}}`. In its left menu, click **Cost analysis**.
+
+You should now see: a cost page for `{{RG}}` with the date range of this month and a total cost number at the top.
+
+</Step>
+
+<Troubleshoot>
+
+- Your screen may word some labels slightly differently. If there is no **Cost analysis** item, look under a **Cost Management** heading in the left menu.
+- A brand-new account can take a day before its first cost shows. If the page is empty, carry on and look again tomorrow.
+- If you cannot open it, check that your work user has a role on the subscription (M01-L06).
+
+</Troubleshoot>
+
+<Step id="find-storage-line" title="10. Find the line for your storage account">
+
+Look at the table of costs on the page.
+
+You should now see: a row for `{{STORAGE}}` whose cost is a few paise or 0.00, far below 1 rupee. The SQL database from M05 may show a row too, and the free offer keeps it at 0.00.
+
+</Step>
+
+<Troubleshoot>
+
+If the table shows only the resource group, click `{{RG}}` in the table to open the resources inside it.
+
+</Troubleshoot>
+
+The cost data is a day or so behind, so today's delete and restore will not show yet. That is normal.
+
+What is now in Azure and what it costs: nothing new was created. The storage account `{{STORAGE}}` still holds the four raw files (a few KB, far below 1 rupee a month), with SUP-B restored. You added no role, so nobody can read the files except you.
+
+## Stage 2 — Check yourself
+
+<QA q="You deleted the SUP-B price list at 10:00. What two things let you bring it back?">
+
+Soft delete was switched on before the delete (M06-L02), and the deletion ID of that one delete, found by listing the deleted paths. With both, `az storage fs undelete-path` restores the file.
+
+</QA>
+
+<QA q="Why does a normal file list not show the deleted file?">
+
+A soft-deleted file is hidden on purpose. You must ask for deleted paths specifically, with `az storage fs list-deleted-path`.
+
+</QA>
+
+<QA q="In M07, Fabric's sign-in only reads FreshMart's price lists. Which role does it get, and why not Contributor?">
+
+Storage Blob Data Reader. It reads and cannot change anything. Contributor can also delete, and a read-only job should never be able to damage the raw files.
+
+</QA>
+
+<QA q="Why does FreshMart's storage account have no firewall yet?">
+
+Fabric's trusted workspace access needs a paid capacity (an F SKU), and the trial cannot use it. A firewall would block M07's shortcut. Module M13 comes back to it.
+
+</QA>
+
+<QA q="Your monthly budget is set. Does it stop the spending when it is reached?">
+
+No. A budget only sends alerts. It never stops spending, so you have to read the alert and act.
+
+</QA>
+
+<QA q="You deleted a file and, before restoring it, landed a new file with the same name. What happens when you try to restore the old one?">
+
+The restore fails, because a file with that name already exists. Delete or rename the new file first, then restore.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes. This lesson has no `check.py` checks, only the self-check at the end.
+
+<Cleanup>
+
+Cleanup means making sure nothing left over points your commands at the wrong place. You delete nothing here. The risk is real: the variable `$id` from the FreshMart steps may still be set in an old terminal window. If you reuse it, a restore would name FreshMart's deleted file and fail, or worse, point at the wrong account.
+
+If you skip this, you could delete a file in the wrong account, which costs time but no money.
+
+1. Close every PowerShell window you used for the FreshMart steps. The variable disappears with it.
+
+   You should now see: no PowerShell windows open.
+2. Open a new **Windows PowerShell** window.
+
+   You should now see: a window with a prompt that starts with `PS`.
+3. Go to the SwiftShip repo folder `{{REPO}}`. Either open File Explorer, right-click the folder and choose **Open in Terminal** (use that window from now on), or type `cd` and the folder path you used in M02.
+
+   You should now see: a prompt whose path ends with the SwiftShip repo folder name.
+4. Run `az account show --query user.name -o tsv`.
+
+   You should now see: your work user's name, one line.
+5. Run `az storage fs file list --file-system landing --path rate_cards --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv`.
+
+   You should now see: three lines, one for each SwiftShip rate card. If you see fewer, finish M06-L03 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's three rate cards are landed in `{{STORAGE}}`, in the resource group `{{RG}}`. Prove they are protected, using Microsoft Entra sign-in only. Never use keys.
+
+Do these things:
+
+- Delete the rate card for carrier CAR-B on purpose. Its path is `rate_cards/2026/11/rate_card_CAR-B_2026-11.csv` in the file system `landing`.
+- Look at the list of deleted paths and find that file.
+- Restore it, and list the rate cards again to see all three.
+- Write down who should get Storage Blob Data Reader in M07 and why, and find the storage account's line in the cost analysis of `{{RG}}`.
+
+Done looks like: three rate cards in the normal list, the CAR-B file restored, and answers to the self-check below.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Deleting, listing deleted paths and restoring are three different `az storage fs` commands. You used all three in Stage 1.
+- The restore needs the exact file path and the deletion ID of that one delete.
+- If a list command shows nothing, check that the folder is `rate_cards` and not `supplier_price_lists`.
+- Do not run your landing script between the delete and the restore. A new file with the same name blocks the restore.
+- If you see AuthorizationPermissionMismatch, wait two minutes and retry.
+- In the portal, open the resource group, then **Cost analysis**, to find the storage line.
+
+</details>
+
+### How to submit
+
+There is nothing to run for this lesson. Its rubric has no `check.py` checks, so `python check.py M06-L04` has nothing to check and there is no `--online` line for it. This lesson has only the self-check. The self-check is your own tick-box; nothing is sent or graded.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The restore steps were read on [az storage fs](https://learn.microsoft.com/en-us/cli/azure/storage/fs) and [Manage and restore soft-deleted blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-manage), the soft delete behaviour on [Soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview), the firewall point on [Trusted workspace access in Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/security/security-trusted-workspace-access), and the cost steps on [Start using Cost analysis](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/quick-acm-cost-analysis) (all checked 2026-11-25). Screen labels can change, so match them by meaning.
+
+- **Steps 1 and 3, the two lists.** What: the files that are visible. Why: a before and an after make the delete visible. Alternative: the portal, in the file system's overview.
+- **Step 2, the delete.** What: one file moved to the soft-deleted state. Why: you see the undo work while nothing important is at risk. Alternative: the portal, selecting the file and choosing **Delete**.
+- **Step 4, deleted paths.** What: it showed the hidden file, with its deletion ID and days left. Why: a restore must name which delete to undo. Alternative: in the portal, switch on **Show deleted blobs** in the file system's overview.
+- **Step 5, the variable.** What: it saved the ID so you do not mistype it. Why: the ID is long, and a wrong one fails. Alternative: paste the ID by hand into step 6.
+- **Step 6, the restore.** What: `az storage fs undelete-path` with the path and the deletion ID. Why: it returns the file as it was, under its old path. Alternative: in the portal, select the deleted file and click **Undelete**.
+- **Step 7, the second list.** What: it proved the file is back. Why: never trust a restore you have not looked at.
+- **Steps 8 to 10, cost analysis.** What: the cost of `{{RG}}`, then of `{{STORAGE}}`. Why: a small number checked now makes a big number easy to spot later. Alternative: the budget alerts from M04-L03, which tell you when a limit is near.
+
+### Least privilege
+
+<Compare id="m06-l04-reader-vs-contributor" />
+
+[Least privilege](/glossary/#least-privilege) means each person or tool gets the smallest role that does its job, at the smallest scope. Storage Blob Data Reader is the smallest data role for files: it lists and reads. In M07, the sign-in Fabric uses for the shortcut only reads, so Reader at the storage account is enough. Learn lists Reader, Contributor and Owner as the roles a shortcut sign-in may hold.
+
+Why it matters for raw files: R7 says nobody edits them. A role that cannot write is a rule the system enforces, and not a promise.
+
+### Why no storage firewall yet
+
+A storage firewall limits which networks can reach the account. Fabric's way through a firewall is trusted workspace access, which uses a workspace identity and a resource instance rule. Learn says it works only on purchased Fabric capacities (F SKUs) and is not supported in trial capacities. M07 uses the trial, so a firewall would break the shortcut.
+
+What protects the account instead:
+
+- [Microsoft Entra authentication](/glossary/#microsoft-entra-authentication) only (key access is off).
+- No anonymous reading. The account can be reached over the internet, but only someone signed in with a role can read files.
+- Roles given one person at a time.
+- Soft delete for 7 days.
+
+[Capacity SKU](/glossary/#capacity-sku) decisions come later. Module M13 comes back to the firewall.
+
+### What a budget does and does not do
+
+A [budget](/glossary/#budget) in [Cost Management](/glossary/#cost-management) sends alerts (usually by email) when spending reaches a percentage of an amount. It never stops anything. A cost page lags by up to a day, so check it weekly while you build. If the storage line ever grows, look first for large files or a script that loops.
+
+### The same thing in the portal
+
+Open the storage account, then your file system, and switch on **Show deleted blobs** to see the soft-deleted files. Select one and click **Undelete**. For costs, open the resource group, then **Cost analysis**.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on data protection and access.
+
+<QA q="SwiftShip's engineer deleted the CAR-C rate card two days ago and soft delete is on for 7 days. What is the first command to run?">
+
+List the deleted paths in the file system, to find the file and its deletion ID. Then restore it with that ID.
+
+</QA>
+
+<QA q="A SwiftShip analyst only needs to read the fuel-surcharge file. Which role, at which scope, is the least privilege?">
+
+Storage Blob Data Reader, at the storage account scope (or a narrower scope if only one container is involved).
+
+</QA>
+
+<QA q="Why can FreshMart not put a firewall on the storage account while it uses the Fabric trial?">
+
+Trusted workspace access, which lets Fabric through a firewall, is not supported on trial capacities. It needs a paid F SKU.
+
+</QA>
+
+:::note[Why this matters for the exam]
+M06 itself is setup, and no exam asks about it directly. But in module M07, a Fabric shortcut will point at the storage you built in this module. Shortcuts are exam skills **DP-600 2.1.2** and **DP-700 2.2.3**.
+
+So keep this account. M07 uses it.
+:::
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview) and [Trusted workspace access](https://learn.microsoft.com/en-us/fabric/security/security-trusted-workspace-access) pages explain the choices in this lesson.
