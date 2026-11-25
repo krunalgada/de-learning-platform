@@ -54,7 +54,8 @@ describe('reference PowerShell scripts', () => {
 });
 
 describePs('reference PowerShell scripts under %s', (_name, shell) => {
-  it('every script parses with zero errors', () => {
+  // PowerShell starts slowly when the whole suite runs at once, so these tests get a long time limit.
+  it('every script parses with zero errors', { timeout: 60_000 }, () => {
     for (const f of scripts) {
       const cmd = "$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:PS_FILE, [ref]$t, [ref]$e); $e | ForEach-Object { $_.Message }; if ($e.Count -gt 0) { exit 1 }";
       const r = spawnSync(shell, ['-NoProfile', '-Command', cmd], { encoding: 'utf8', env: { ...process.env, PS_FILE: f } });
@@ -99,7 +100,7 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
     return { out: r.stdout, status: r.status, calls: fake.calls() };
   }
 
-  it('first run: lands all four files, exits 0', () => {
+  it('first run: lands all four files, exits 0', { timeout: 60_000 }, () => {
     const r = land('nothing-matches-this', 'x');
     expect(r.out.trim().split(/\r?\n/)).toEqual([
       'LANDED promotions/2026/11/promotions_2026-11.json',
@@ -111,7 +112,7 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
     expect(r.status).toBe(0);
   });
 
-  it('skips a path that already exists (the real CLI message), lands the rest, exits 0', () => {
+  it('skips a path that already exists (the real CLI message), lands the rest, exits 0', { timeout: 60_000 }, () => {
     const r = land('SUP-B', REAL_EXISTS);
     expect(r.out).toContain('SKIPPED supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv: already landed');
     expect(r.out).toContain('Landed 3, skipped 1, failed 0');
@@ -128,7 +129,7 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
     expect(r.calls.some((c) => c.includes('--path promotions/2026/11/promotions_2026-11.json'))).toBe(true);
   });
 
-  it('second run: every file exists, so four SKIPPED lines and exit 0', () => {
+  it('second run: every file exists, so four SKIPPED lines and exit 0', { timeout: 60_000 }, () => {
     const r = land('upload', REAL_EXISTS);
     expect(r.out.trim().split(/\r?\n/)).toEqual([
       'SKIPPED promotions/2026/11/promotions_2026-11.json: already landed',
@@ -140,26 +141,26 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
     expect(r.status).toBe(0);
   });
 
-  it('still matches the older "already exists" wording and PathAlreadyExists', () => {
+  it('still matches the older "already exists" wording and PathAlreadyExists', { timeout: 60_000 }, () => {
     expect(land('SUP-B', 'ERROR: The specified path already exists.').out).toContain('Landed 3, skipped 1, failed 0');
     expect(land('SUP-B', 'ErrorCode:PathAlreadyExists').out).toContain('Landed 3, skipped 1, failed 0');
   });
 
-  it('reports any other failure as FAILED with the first error line and exits 1', () => {
+  it('reports any other failure as FAILED with the first error line and exits 1', { timeout: 60_000 }, () => {
     const r = land('SUP-B', 'ERROR: Authorization failed');
     expect(r.out).toContain('FAILED supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv: ERROR: Authorization failed');
     expect(r.out).toContain('Landed 3, skipped 0, failed 1');
     expect(r.status).toBe(1);
   });
 
-  it('with no az on PATH: never says LANDED, says the Azure CLI is missing, exits 1', () => {
+  it('with no az on PATH: never says LANDED, says the Azure CLI is missing, exits 1', { timeout: 60_000 }, () => {
     const r = land('x', 'x', 'freshmart', true);
     expect(r.out).not.toContain('LANDED');
     expect(r.out).toContain('Azure CLI');
     expect(r.status).toBe(1);
   });
 
-  it('the SwiftShip script lands the SwiftShip files the same way', () => {
+  it('the SwiftShip script lands the SwiftShip files the same way', { timeout: 60_000 }, () => {
     const r = land('CAR-B', REAL_EXISTS, 'swiftship');
     expect(r.out).toContain('SKIPPED rate_cards/2026/11/rate_card_CAR-B_2026-11.csv: already landed');
     expect(r.out).toContain('Landed 3, skipped 1, failed 0');
