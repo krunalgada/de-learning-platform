@@ -114,7 +114,7 @@ window.PROGRESS = {
   todo: [
     { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Next week (your plan)", status: "planned" },
     { item: "Plan 6 Task 16, Part B: M05-L06–L18, ending with the M05-L18 orders rebuild (the riskiest untested step)", kind: "Owner task", gate: "After Part A", status: "planned" },
-    { item: "Plan 7: M06 ADLS Gen2 landing zone (0 exam skills by your choice; revisit)", kind: "Plan not written", gate: "After your usage reset", status: "next" },
+    { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Plan not written", gate: "After your usage reset", status: "next" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
@@ -137,7 +137,7 @@ window.PROGRESS = {
     { q: "Accept that the SwiftShip turn skips publishing in 11 M05 lessons (S20), or ask for full repeats → You: keep shortened; after go-live the learner picks shortened or full (to do, last stage)", why: "R3.3 says the learner repeats the same steps; full repeats mean longer or more lessons", status: "done" },
     { q: "Accept self-check only for Azure-side results (budget, free tier, Paused), or allow an optional online check → You: allow an optional check with Azure sign-in (to do)", why: "R3.6 says evaluate through the Git repo; an online check needs an Azure sign-in", status: "done" },
     { q: "Keep 19 short M05 lessons, or merge some back under your new time rule → You: keep; review later if needed", why: "Fewer, longer lessons versus smaller steps", status: "done" },
-    { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06? → You: wait for the usage reset; skill question explained, answer still open", why: "The next module; you chose 0 skills earlier", status: "open" },
+    { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06? → You: wait for the usage reset; M06 keeps 0 skills; shortcuts stay in M07; M06 gets a highlighted note on why its setup matters for the exam", why: "The next module; you chose 0 skills earlier", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -147,6 +147,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "M06 exam skills decided: 0 skills, shortcuts (DP-600 2.1.2, DP-700 2.2.3) stay in M07; M06 gets a highlighted exam note (coverage notes and exam map updated)" },
     { when: "2026-11-25", what: "Your 7 answers recorded: real run next week; sign-off in progress; SwiftShip shortened now (choice after go-live); optional Azure sign-in check; keep 19 M05 lessons; Plan 7 after reset; lesson-author now has a shell" },
     { when: "2026-11-25", what: "Docs PR #5 merged (f57224c): status audit on main; local branch docs/status-audit deleted" },
     { when: "2026-11-25", what: "Status audit: asks vs built (8 differences, section 3b); no lost work (every agent cut off by the usage limit was resumed and finished; only 3 verify runs failed, each fixed and rerun green); 7 owner inputs listed" },

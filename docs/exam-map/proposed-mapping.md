@@ -30,6 +30,7 @@ Placement:
   - M12: JSON, regular expressions and fuzzy matching, on FreshMart product reviews.
   - Graph MATCH goes to the M05 read-only walkthrough (above).
 - M06 (ADLS Gen2 landing zone) stays with 0 skills for now. The owner will revisit ADLS Gen2 later.
+  - Revisited 2026-11-25: M06 keeps 0 skills. Shortcuts (DP-600:2.1.2, DP-700:2.2.3) stay in M07. M06 must carry a highlighted note that its storage is what the M07 shortcut lessons (both exams) point at.
 - DP-600:4.2.1 (query a lakehouse with SQL): moved to M09 next to 4.2.2, with a remark that the same SQL skill applies to the lakehouse SQL endpoint and the warehouse.
 - DP-700:2.2.8 (group and aggregate): moved to M08 with DP-600:2.3.5. Teach once and point out both exams.
 - DP-600:2.4.3 (Delta file size problems): stays in M15. The Delta table lesson gets a remark that DP-600 also tests Delta file sizes.
