@@ -25,6 +25,22 @@ const copyDb = (dest, skip = []) =>
 const REFERENCE_LZ = join(HERE, '..', 'reference', 'swiftship', 'm06-landing-zone');
 const M06 = 'm06-landing-zone/';
 
+// ... and so are the M07 notes and pipeline definitions (Fabric workspace, lakehouse and pipelines).
+const REFERENCE_LH = join(HERE, '..', 'reference', 'swiftship', 'm07-lakehouse');
+const M07 = 'm07-lakehouse/';
+const M07_FILES = [
+  'workspace.md',
+  'workspace-settings.md',
+  'store-choice.md',
+  'copy-method-choice.md',
+  'pl_land_to_bronze.json',
+  'pl_sql_full_to_bronze.json',
+  'pl_shipments_incremental.json',
+  'orchestration-choice.md',
+];
+const m07Files = (skip = []) =>
+  Object.fromEntries(M07_FILES.filter((f) => !skip.includes(f)).map((f) => [M07 + f, readFileSync(join(REFERENCE_LH, f), 'utf8')]));
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -157,6 +173,8 @@ function buildGood(dir) {
     [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
     [M06 + 'land-files.ps1']: readFileSync(join(REFERENCE_LZ, 'land-files.ps1'), 'utf8'),
   });
+  // M07: the notes and the three pipeline definitions are copies of the reference answer.
+  commit(dir, 'M07: add the SwiftShip workspace notes and pipeline definitions', m07Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -187,10 +205,12 @@ function buildBroken(dir) {
   // These ride in the third commit so the repo still has only 3 commits (the min-commits mistake).
   copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
   // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
+  // M07: every note and pipeline file is there except pl_sql_full_to_bronze.json (so M07-L06 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
     [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
+    ...m07Files(['pl_sql_full_to_bronze.json']),
   });
   // No context-diagram.md, no branch, no merge.
 }
