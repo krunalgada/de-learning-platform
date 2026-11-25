@@ -44,6 +44,8 @@ Used a different name? Use yours here — the My Names page can fill it in for y
 
 Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
 
+If you mirrored SwiftShip in M07-L11, it is still running. Do this lesson's SwiftShip turn today, or stop that mirror now.
+
 <CostNote>
 
 **This lesson costs nothing if you finish it.** While the mirror runs, Fabric keeps reading the database, so it never sleeps and uses free vCore seconds (100,000 a month). At the limit, the database pauses until next month and nothing is billed. You press **Stop replication** at step 8. The Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
@@ -179,7 +181,7 @@ In VS Code, replace the query text with this block.
 
 ```sql
 DECLARE @id int = 2201; -- STOP: use the number from step 5, and never 2000 or lower
-DELETE FROM dbo.order_lines WHERE order_id = @id AND order_id > 2000;
+DELETE FROM dbo.order_lines WHERE order_id = @id AND order_id > 2000 AND order_id IN (SELECT order_id FROM dbo.orders WHERE order_id = @id AND order_ts >= CAST(SYSUTCDATETIME() AS date));
 DELETE FROM dbo.orders WHERE order_id = @id AND order_id > 2000 AND order_ts >= CAST(SYSUTCDATETIME() AS date);
 ```
 
@@ -201,7 +203,7 @@ You should now see: two messages: `(1 row affected)` for `order_lines`, then `(1
 
 - `(0 rows affected)`: your number is wrong. Check it against step 5.
 - Lines go first, then the order. An order line points at its order, and the database refuses to delete an order that still has lines.
-- The guards (`order_id > 2000`, and today's date on the order) mean the script cannot touch the seed data, even if you type the wrong number.
+- The guards (`order_id > 2000`, and today's date on the order) stop the delete unless the number is an order placed today.
 
 </Troubleshoot>
 
@@ -303,18 +305,18 @@ If you skip this, you could mirror-test in the wrong workspace, or delete the wr
    You should now see: the line in the editor.
 6. Click **Run**.
 
-   You should now see: three rows. The highest `shipment_id` should be 1500. If it is higher, a test shipment from an earlier try is left. If it is 1500, you are done with cleanup.
-7. Delete the parcel of the extra shipment first. Replace 1501 with the extra shipment's `shipment_id`, never 1500 or lower, then run it.
+   You should now see: three rows. The highest `shipment_id` should be 1650 (1500 if you skipped the November increment in M07-L08). If it is higher, a test shipment from an earlier try is left. If it is 1650, you are done with cleanup.
+7. Delete the parcels of the extra shipment first. Replace 1651 with the extra shipment's `shipment_id`, never 1650 or lower, then run it.
 
    ```sql
-   DELETE FROM dbo.parcels WHERE shipment_id = 1501 AND shipment_id > 1500;
+   DELETE FROM dbo.parcels WHERE shipment_id = 1651 AND shipment_id IN (SELECT shipment_id FROM dbo.shipments WHERE shipment_id > 1650 AND booked_ts >= CAST(SYSUTCDATETIME() AS date));
    ```
 
-   You should now see: `(1 row affected)`.
+   You should now see: one or more rows affected.
 8. Then delete the shipment itself, with the same number, and run it.
 
    ```sql
-   DELETE FROM dbo.shipments WHERE shipment_id = 1501 AND shipment_id > 1500;
+   DELETE FROM dbo.shipments WHERE shipment_id = 1651 AND shipment_id > 1650 AND booked_ts >= CAST(SYSUTCDATETIME() AS date);
    ```
 
    You should now see: `(1 row affected)`.
@@ -330,7 +332,7 @@ Do these things:
 - In VS Code, book one test shipment with `dbo.usp_book_shipment`, and note its shipment number.
 - In the SQL analytics endpoint, watch the new shipment arrive with a query on `dbo.shipments`.
 - Select **Stop replication** and check it reads **Stopped**.
-- Delete the test shipment from Azure SQL: its parcel first, then the shipment. Guard both deletes so they cannot touch the seed shipments (1 to 1500).
+- Delete the test shipment from Azure SQL: its parcel first, then the shipment. Guard both deletes so they cannot touch shipments 1 to 1650.
 - Disconnect VS Code, and after at least 20 minutes check the database reads **Paused**.
 
 Done looks like: your test shipment seen in Fabric, replication **Stopped**, the test shipment deleted from Azure SQL, and the database **Paused**.
@@ -345,6 +347,7 @@ Done looks like: your test shipment seen in Fabric, replication **Stopped**, the
 - A SwiftShip shipment has parcels that point at it. Delete the parcels before the shipment.
 - A guard is an extra condition in the `WHERE`, such as a number the seed data never reaches.
 - The mirror may take about a minute to show the new row.
+- Stop replication is in the mirror's toolbar, as in FreshMart's step 8.
 
 </details>
 
