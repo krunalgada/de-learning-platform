@@ -14,7 +14,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   `npm run verify` on every pull request (`.github/workflows/verify.yml`),
   and Plan 6 (PR #3): M04 Azure foundations ×4 and M05 Azure SQL source
   database ×19, each with a `lesson-reviewer` PASS; 21 exam skills covered.
-- **Plan 7 (branch `feat/m06-landing-zone`, PR pending):** M06 ADLS Gen2
+- **Plan 7 (merged, PR #7, `2c38055`):** M06 ADLS Gen2
   landing zone ×4 (0 exam skills; an exam aside in L01 and L04 points at the
   M07 shortcut skills) and the optional read-only `python check.py Mxx --online`.
 - **Owner-paced:** the real Azure run. Part A is M04-L01–L03 with the ₹10,000

@@ -3,12 +3,12 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-25 — Plan 7 (M06) built and reviewed; PR next",
-  phase: "v0 — Plans 1–6 merged (36 lessons); Plan 7 built (M06 ×4 = 40 lessons), PR pending; real Azure run and one lesson sign-off pending",
-  now: "Plan 7 done on its branch: verify green (409 unit, 75 browser tests); pull request for you to merge. Still waiting on you: lesson sign-off, real Azure run next week (Parts A, B, C)",
+  updated: "2026-11-25 — Plan 7 merged (PR #7)",
+  phase: "v0 — Plans 1–7 merged (40 lessons, M00–M06); real Azure run (Parts A–C) and one lesson sign-off pending; Plan 8 (M07) not written",
+  now: "Nothing running. Waiting on you: lesson sign-off, real Azure run next week (Parts A, B, C), go-ahead for Plan 8 (M07)",
 
   kpis: [
-    { label: "Plans merged", value: 6, of: 6 },
+    { label: "Plans merged", value: 7, of: 7 },
     { label: "Lessons written (M00–M06)", value: 40, of: 40 },
     { label: "Lessons run for real", value: 1, of: 40 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
@@ -75,7 +75,7 @@ window.PROGRESS = {
       ["T16 owner's real run on Azure (budget, free DB) — PENDING, owner-paced", "Owner + Opus 5.5"],
       ["T17 final review, PR", "Opus 5.5"],
     ]},
-    { id: "Plan 7", name: "M06 ADLS Gen2 landing zone (4 lessons) + optional online check", status: "done", merge: "PR pending", tasks: [
+    { id: "Plan 7", name: "M06 ADLS Gen2 landing zone (4 lessons) + optional online check", status: "done", merge: "2c38055 (PR #7)", tasks: [
       ["Write the plan (done)", "Opus 5.5"],
       ["T1 check.py --online (read-only az checks)", "Sonnet 5.5"],
       ["T2 tested PowerShell, reference land-files.ps1, storage name rule", "Sonnet 5.5"],
@@ -124,12 +124,12 @@ window.PROGRESS = {
     { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Next week (your plan)", status: "planned" },
     { item: "Plan 6 Task 16, Part B: M05-L06–L18, ending with the M05-L18 orders rebuild (the riskiest untested step)", kind: "Owner task", gate: "After Part A", status: "planned" },
     { item: "Real run Part C: M06-L01–L04 (storage account, role, landing script, restore) plus python check.py M06 --online; confirms the CLI outputs listed in the Plan 7 handoff", kind: "Owner task", gate: "After Part A", status: "planned" },
-    { item: "Plan 8: M07 Fabric workspace, lakehouse, ADLS shortcut to landing (DP-600 2.1.2, DP-700 2.2.3)", kind: "Plan not written", gate: "Your go", status: "planned" },
-    { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Built (PR pending)", gate: "Your merge", status: "next" },
+    { item: "Plan 8: M07 Fabric workspace, lakehouse, ADLS shortcut to landing (DP-600 2.1.2, DP-700 2.2.3)", kind: "Plan not written", gate: "Your go", status: "next" },
+    { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
-    { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Built (PR pending)", gate: "Your merge", status: "done" },
+    { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
     { item: "Last stage, after go-live: the learner chooses Shortened or Full SwiftShip turns, and the site shows the matching SwiftShip path in every lesson", kind: "Plan not written", gate: "After go-live", status: "planned" },
     { item: "Clean Windows 11 VM run of M01 (fix timings, Python PATH claim)", kind: "Owner task", gate: "Before v1", status: "planned" },
@@ -149,7 +149,8 @@ window.PROGRESS = {
     { q: "Accept self-check only for Azure-side results (budget, free tier, Paused), or allow an optional online check → You: allow an optional check with Azure sign-in (to do)", why: "R3.6 says evaluate through the Git repo; an online check needs an Azure sign-in", status: "done" },
     { q: "Keep 19 short M05 lessons, or merge some back under your new time rule → You: keep; review later if needed", why: "Fewer, longer lessons versus smaller steps", status: "done" },
     { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06? → You: go given; M06 keeps 0 skills; shortcuts stay in M07; M06 has a highlighted exam note (built)", why: "The next module; you chose 0 skills earlier", status: "done" },
-    { q: "Merge the Plan 7 pull request once verify is green", why: "M06 + check.py --online reach main", status: "open" },
+    { q: "Merge the Plan 7 pull request once verify is green", why: "M06 + check.py --online reach main", status: "done" },
+    { q: "Go-ahead for Plan 8 (M07 Fabric workspace, lakehouse, ADLS shortcut)", why: "The next module; it uses the M06 storage", status: "open" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -159,6 +160,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Plan 7 merged: PR #7 (2c38055); local branch deleted; GitHub branch deleted" },
     { when: "2026-11-25", what: "Plan 7 built: check.py --online (read-only, allow-listed az commands, SwiftShip names), tested PowerShell, M06 ×4 lessons with lesson-reviewer PASS; Opus review found 3 critical issues (SwiftShip names, real CLI message, Windows quoting), all fixed; verify green (409 unit, 75 browser)" },
     { when: "2026-11-25", what: "Plan 7 (M06 ADLS Gen2 landing zone) written: 4 lessons, 0 exam skills with an exam aside, optional check.py --online, tested PowerShell; branch feat/m06-landing-zone" },
     { when: "2026-11-25", what: "Docs PR #6 merged (9a36499): your answers, the M06 exam note rule, lesson-author shell. All merged branches deleted on GitHub" },

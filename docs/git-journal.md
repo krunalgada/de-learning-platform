@@ -148,3 +148,4 @@ later on GitHub as a *pull request*.
   A wrong commit can be undone alone.
 - **Line endings.** "CRLF will be replaced by LF" appeared again; it is harmless (see Plan 6).
 - **Pushing and merging.** The branch goes to GitHub with `git push -u origin feat/m06-landing-zone`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.
+- The owner merged pull request #7 (`2c38055`). Then `git switch main`, `git pull`, `git branch -d feat/m06-landing-zone`, and `git fetch --prune` (the GitHub branch was already deleted). These log lines wait uncommitted on `main` for the next branch.
