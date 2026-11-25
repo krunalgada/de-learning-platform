@@ -22,8 +22,8 @@ foreach ($folder in Get-ChildItem -Path $SourceFolder -Directory) {
         }
         $path = "$($folder.Name)/$($part.Groups[1].Value)/$($part.Groups[2].Value)/$($file.Name)"
 
-        # No --overwrite on purpose: a file that is already there stays untouched.
-        $lines = az storage fs file upload --file-system landing --path $path --source $file.FullName --account-name $StorageAccount --auth-mode login 2>&1 | ForEach-Object { "$_" }
+        # --overwrite false: never replace a file that already landed.
+        $lines = az storage fs file upload --file-system landing --path $path --source $file.FullName --overwrite false --account-name $StorageAccount --auth-mode login 2>&1 | ForEach-Object { "$_" }
         $text = $lines -join "`n"
 
         if ($LASTEXITCODE -eq 0) {

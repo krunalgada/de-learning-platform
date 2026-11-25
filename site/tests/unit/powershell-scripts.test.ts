@@ -47,8 +47,10 @@ describe('reference PowerShell scripts', () => {
     for (const f of scripts) {
       const code = readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
       expect(code).not.toMatch(/\?\?|&&|\|\||\s\?\s.+\s:\s/);
-      expect(code).not.toMatch(/--overwrite|--account-key|--sas-token|--connection-string/);
+      expect(code).not.toMatch(/--account-key|--sas-token|--connection-string/);
       expect(code).toContain('--auth-mode login');
+      expect(code).toContain('--overwrite false');
+      expect(code).not.toMatch(/--overwrite\s+true/i);
     }
   });
 });
@@ -93,7 +95,8 @@ describe('land-files.ps1 against a fake az', () => {
       expect(c).toContain('--file-system landing');
       expect(c).toContain('--account-name stexample');
       expect(c).toContain('--auth-mode login');
-      expect(c).not.toContain('--overwrite');
+      expect(c).toContain('--overwrite false');
+      expect(c).not.toMatch(/--overwrite\s+true/i);
     }
     expect(r.calls.some((c) => c.includes('--path promotions/2026/11/promotions_2026-11.json'))).toBe(true);
   });
