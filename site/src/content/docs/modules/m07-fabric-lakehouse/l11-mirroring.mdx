@@ -1,0 +1,419 @@
+---
+title: Mirroring the FreshMart database
+description: Turn on the Azure SQL server's managed identity, mirror FreshMart's five tables into Fabric, watch the first copy finish and query a mirrored table. The next lesson tests the mirror and stops it.
+sidebar:
+  order: 11
+lessonId: M07-L11
+module: M07
+useCase: both
+estMinutes: 20
+costNote: 'Fabric runs on the free trial capacity for 60 days, and the background work of mirroring is free in Fabric. But mirroring reads the database all the time, which keeps the free Azure SQL database awake and uses its 100,000 free vCore seconds a month. This lesson leaves the mirror running, so do M07-L12 next, today, to stop it. If the free seconds ever run out, the database pauses until next month and nothing is billed. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.2.4" }
+prerequisites: [M07-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will turn on the Azure SQL server's [managed identity](/glossary/#managed-identity), [mirror](/glossary/#mirroring) FreshMart's five tables into Fabric, watch the first copy finish, and query a mirrored table.
+- Time: about 20 minutes, including a few minutes of waiting. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing, but **this lesson leaves the mirror running**. A running mirror keeps the free database awake and uses free seconds. Do M07-L12 next, today: it tests the mirror and stops it.
+:::
+
+**Why this matters:** pipelines copy data when you tell them to, so bronze is only as fresh as the last run. **Mirroring** is Fabric keeping a copy of the database up to date by itself. FreshMart's analysts will ask when to use which, and you will have tried both.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}`. You need the free Azure SQL database `{{SQL_DB}}` on `{{SQL_SERVER}}`, with **Allow Azure services and resources to access this server** turned on and the connection `{{SQL_DB}}-entra` (both from M07-L06).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Five words first, one line each:
+
+- **[Mirroring](/glossary/#mirroring)** means Fabric keeps a read-only copy of chosen database tables inside [OneLake](/glossary/#onelake), and updates it by itself a few seconds after the source changes.
+- A **[managed identity](/glossary/#managed-identity)** is a sign-in that Azure creates for a resource, here your SQL server, so it can talk to other services without a password. Mirroring uses the server's identity to write into OneLake.
+- **Replication** is the copying process. **Stop replication** switches it off (M07-L12).
+- The **[SQL analytics endpoint](/glossary/#sql-analytics-endpoint)** is a read-only SQL window onto the mirrored tables, so you query them with ordinary `SELECT` statements.
+- A free **[vCore second](/glossary/#vcore-second)** is one second of database compute from the 100,000 your free database gets each month.
+
+<CostNote>
+
+**This lesson costs nothing if you do M07-L12 next.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. Learn says the background copying work of mirroring is free and does not use your capacity.
+
+The cost is on the Azure side. While mirroring runs, Fabric keeps reading the database for changes, so it never goes to sleep, and every second it is awake uses one of your 100,000 free vCore seconds a month. At the limit, the database pauses until next month and nothing is billed. **You leave the mirror running at the end of this lesson. Stop it in M07-L12.** This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+### Part 1: switch on the server's identity
+
+<Step id="open-identity" title="1. Open the server's Identity page">
+
+Open [portal.azure.com](https://portal.azure.com), search for `{{SQL_SERVER}}`, open the server (not the database), and select **Identity** under **Security** in the left menu.
+
+You should now see: a page headed **Identity**, with a section **System assigned managed identity** and a **Status** switch.
+
+</Step>
+
+<Troubleshoot>
+
+If you opened the database instead of the server, go up one level: the server is the one named `{{SQL_SERVER}}`. The Identity page belongs to the server.
+
+</Troubleshoot>
+
+<Step id="turn-on-identity" title="2. Turn the system assigned identity on">
+
+Under **System assigned managed identity**, set **Status** to **On**, then select **Save**.
+
+You should now see: a message that the identity was saved, and an **Object (principal) ID** filled in. Your screen may word this differently.
+
+</Step>
+
+<Troubleshoot>
+
+- Learn says this identity must be the server's **primary** identity. A server with only this one identity makes it the primary by default. If **Save** is greyed out, you may lack permission on the server: sign in as the work user from M04.
+- **Check this only if mirroring setup complains about the identity** (step 5 or 7). Connect VS Code as in M05-L03, then run this line. You should see one row of the system-assigned type, with `is_primary` equal to `1`. No row or `0` means step 2 was not saved.
+
+```sql
+SELECT * FROM sys.dm_server_managed_identities;
+```
+
+</Troubleshoot>
+
+### Part 2: create the mirror
+
+<Step id="new-item" title="3. Start a Mirrored Azure SQL Database item">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, select **New item**, type `mirrored` in the search box, and select **Mirrored Azure SQL Database**.
+
+You should now see: a box asking for a name.
+
+</Step>
+
+<Troubleshoot>
+
+- Learn reaches the same item through the **Create** pane, in the **Data Warehouse** section.
+- No such item in the list: a banner may say you need a capacity. Go back to M07-L01 and check the workspace is on the trial.
+- An item that exists but cannot be made: Learn requires two tenant settings to be on. A **tenant** is your organisation's whole Microsoft account. The settings are **Service principals can call Fabric public APIs** and **Users can access data stored in OneLake with apps external to Fabric**. If you are the admin of your own tenant, find them in the admin portal under **Tenant settings**. In a shared tenant, ask the admin.
+- You also need the **Admin** or **Member** role in the workspace. A **Contributor** cannot complete the setup.
+
+</Troubleshoot>
+
+<Step id="name-mirror" title="4. Name the mirror and create it">
+
+Type the name `{{SQL_DB}}-mirror` and select **Create**.
+
+You should now see: a screen that lets you pick a data source, with a section **New sources** and a choice **Azure SQL Database**.
+
+</Step>
+
+<Troubleshoot>
+
+- Name already taken: open the old mirror, press **Stop replication** if it is running, delete it, then continue.
+- Mirroring creates a SQL analytics endpoint with the same name, next to the mirror.
+
+</Troubleshoot>
+
+<Step id="pick-connection" title="5. Pick your saved connection">
+
+On the data source screen:
+
+- Under **New sources**, select **Azure SQL Database**.
+- In the list of connections, choose `{{SQL_DB}}-entra`.
+- Select **Connect**.
+
+You should now see: a **Configure mirroring** screen with a switch **Mirror all data**.
+
+</Step>
+
+<Troubleshoot>
+
+- If `{{SQL_DB}}-entra` is not in the list, finish M07-L06 first, or choose **New connection** with the server `{{SQL_SERVER}}.database.windows.net`, the database `{{SQL_DB}}`, and your **Organizational account** (the Entra sign-in).
+- A message that the identity or permission is missing: check step 2 and run the identity check in its Troubleshoot box. Your work user is the Entra admin of the server, so it already holds the strong database role Learn asks for (**db_owner**, or the **CONTROL** permission, which includes the right to create the mirror).
+
+</Troubleshoot>
+
+<Step id="pick-tables" title="6. Choose the five tables">
+
+On the **Configure mirroring** screen:
+
+- Turn **Mirror all data** off.
+- Tick `stores`, `products`, `customers`, `orders` and `order_lines`.
+- Leave `price_change_log` unticked.
+
+You should now see: five tables ticked, and a **Mirror database** button.
+
+</Step>
+
+<Troubleshoot>
+
+**Why not mirror all data?** That switch also copies every table you add later, without asking. You choose the tables on purpose, so the free database does less work. `price_change_log` is only a log that a trigger fills, and bronze does not need it.
+
+</Troubleshoot>
+
+<Step id="start-mirror" title="7. Start mirroring">
+
+Select **Mirror database**.
+
+You should now see: a status page for `{{SQL_DB}}-mirror` and a button **Monitor replication**.
+
+</Step>
+
+<Step id="wait-first-copy" title="8. Wait for the first copy">
+
+Wait 2 to 5 minutes. Do nothing on the page.
+
+You should now see: the same status page, with **Monitor replication** still there. The first copy of the five tables is running in the background.
+
+</Step>
+
+<Step id="monitor" title="9. Open Monitor replication">
+
+Select **Monitor replication**.
+
+You should now see: a database status **Running** and your five tables, each with a status and a number of rows replicated. When a table finishes its first copy, a date appears in its **Last completed** column. Expect about 40 rows for `stores`, 120 for `products`, 500 for `customers`, 2,200 for `orders` and 5,269 for `order_lines`.
+
+</Step>
+
+<Troubleshoot>
+
+- Row counts depend on M07-L08: `orders` is 2,000 if you skipped the November increment, and `order_lines` is 5,790 only if you also loaded the optional 521 lines.
+- Nothing after 10 minutes: select refresh on the panel. A status **Failed** on one table means that table cannot be mirrored. Open it and read its message, then carry on with the tables that run.
+- **Failed** on every table with a firewall message: go back to M07-L06 and check **Allow Azure services and resources to access this server**.
+- **Replicator - Tables Cannot Reach Replicating Status** (Learn's words): the tenant setting **Users can access data stored in OneLake with apps external to Fabric** is off. See step 3.
+
+</Troubleshoot>
+
+### Part 3: query a mirrored table
+
+<Step id="open-endpoint" title="10. Open the SQL analytics endpoint">
+
+Go back to the workspace list and open the item of type **SQL analytics endpoint** that has the same name as your mirror.
+
+You should now see: a query screen with the mirrored tables listed on the left, under `dbo`.
+
+</Step>
+
+<Troubleshoot>
+
+If the endpoint is not listed, open the mirror itself and look in the top corner for a switch between the mirrored database and its SQL analytics endpoint. Your screen may word the item type slightly differently.
+
+</Troubleshoot>
+
+<Step id="paste-newest" title="11. Paste the query for the newest orders">
+
+Select **New SQL query** and paste this line.
+
+```sql
+SELECT TOP 3 order_id, store_id, order_ts FROM dbo.orders ORDER BY order_id DESC;
+```
+
+You should now see: the line in the query editor.
+
+</Step>
+
+<Step id="run-newest" title="12. Run it">
+
+Select **Run**.
+
+You should now see: three rows, with the newest `order_id` at the top: 2200 if you loaded the November increment, or 2000 if you did not. Write that number down. Leave this query tab open.
+
+</Step>
+
+**The mirror keeps running.** M07-L12 tests it with a new order, then stops it. Do M07-L12 next, today: a running mirror keeps the database busy and uses free seconds.
+
+What is now in Azure and Fabric, and what it costs: the server has a system assigned identity (free). Your workspace holds a mirrored database and its SQL analytics endpoint. Replication is **Running**, and the free database is awake and using free seconds until you stop it.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does the SQL server need a managed identity before you can mirror it?">
+
+Mirroring has the server write the changes into OneLake, and it needs a sign-in of its own to do that. The managed identity is that sign-in, with no password to store. It must be the server's primary identity.
+
+</QA>
+
+<QA q="Why did you choose five tables instead of Mirror all data?">
+
+Mirror all data also copies every table you add later, and so does more work on the free database. Choosing tables keeps the copy to what bronze needs. `price_change_log` is only a trigger's log.
+
+</QA>
+
+<QA q="Mirroring compute is free in Fabric. So why must you not leave it running?">
+
+Free for Fabric is not free for Azure SQL. Mirroring keeps reading the source for changes, so the database stays awake and uses its 100,000 free vCore seconds a month. At the limit, the database pauses until next month and nothing is billed, but your pipelines would fail.
+
+</QA>
+
+<QA q="Name one thing a pipeline can do that mirroring cannot, and one thing mirroring does better.">
+
+A pipeline can filter or reshape rows on the way in, and run only when you choose. Mirroring does better at keeping a table fresh by itself with no schedule and no code.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. Everything here is a self-check: `check.py` does not look at Fabric yet. You leave the SwiftShip mirror running for M07-L12.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace and that no mirror from an earlier try is left. A running mirror keeps the free database awake and uses its free seconds. We look first and change second.
+
+If you skip this, an old mirror could keep running, or its name could block your new one.
+
+1. In Fabric, open the workspace list and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Look at the item list for an item named `{{SQL_DB}}-mirror`, of type mirrored database.
+
+   You should now see: either no such item, or one from an earlier try. If there is none, skip the rest of this cleanup.
+3. Open the item and select **Monitor replication**.
+
+   You should now see: the status of replication.
+4. If it reads **Running**, select **Stop replication** and confirm. Touch only this item.
+
+   You should now see: **Stopped**.
+5. Go back to the workspace list, hover over the item `{{SQL_DB}}-mirror`, select its three dots and choose **Delete**. Read the name in the confirm box, and confirm. This removes only the Fabric copy, never the Azure SQL source.
+
+   You should now see: the item gone from the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's five tables are in its free Azure SQL database. Mirror them into the SwiftShip workspace, and leave the mirror running for the next lesson.
+
+Do these things:
+
+- On the SwiftShip server `{{SQL_SERVER}}`, turn on the system assigned managed identity.
+- In `{{WORKSPACE}}`, create a mirrored Azure SQL database named `{{SQL_DB}}-mirror` using the connection `{{SQL_DB}}-entra`. Mirror five tables only: `depots`, `routes`, `customers`, `shipments` and `parcels`.
+- Wait until each table has a **Last completed** date, then read the number of rows replicated for `shipments` (1,500) and `parcels` (2,491).
+- In the SQL analytics endpoint, run a query that shows the three newest `shipment_id` values from `dbo.shipments`.
+- Leave replication **Running**, and do M07-L12 next.
+
+Done looks like: a mirrored database with five tables, **Running**, row counts that match, and the newest shipment seen in the endpoint.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Turn on the identity under the server's **Security**, then **Identity**. If setup complains, check it with the `sys.dm_server_managed_identities` view.
+- Learn reaches the item through **New item**, or through **Create** under **Data Warehouse**.
+- Switch off **Mirror all data** before you tick the five tables. `shipment_status_log` stays unticked.
+- The query is the same shape as FreshMart's, with the SwiftShip table and key.
+- `shipments` has a computed column. Think about what that means for the mirror.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. There is no `check.py` for this lesson, and the `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Tutorial: Configure mirrored databases from Azure SQL Database](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-tutorial), [Limitations](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-limitations), [Troubleshoot](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-troubleshoot), [Monitor replication](https://learn.microsoft.com/en-us/fabric/mirroring/monitor) and the [mirroring overview](https://learn.microsoft.com/en-us/fabric/mirroring/overview) (all checked 2026-11-25). Screen labels can change, so match them by meaning. These could not be confirmed from Learn: the exact words of the **Mirror all data** screen's table list, and how the SQL analytics endpoint is reached from the mirror.
+
+- **Steps 1 and 2, the identity.** What: you switched on the server's system assigned managed identity. Why: Learn says either the system assigned or a user assigned identity must be on, and must be the primary identity, so the server can publish data to OneLake. A user assigned identity (preview) is the alternative. The view `sys.dm_server_managed_identities` shows which one is primary.
+- **Steps 3 and 4, the new item.** What: you created a **Mirrored Azure SQL Database** item. Why: it holds the replication process and creates the SQL analytics endpoint next to it. You need the **Admin** or **Member** role, because Fabric gives the server's identity read and write rights on the item, and a Contributor cannot hand those out.
+- **Step 5, the connection.** What: you reused `{{SQL_DB}}-entra`. Why: Learn allows several sign-in kinds, and the one you saved uses your Organizational account. The principal must hold the **ALTER ANY EXTERNAL MIRROR** permission, which comes with **CONTROL** or the **db_owner** role. You are the Entra admin, so you already have it. A real team would make a smaller user with only the permissions Learn lists.
+- **Step 6, choosing tables.** What: five of six tables. Why: it keeps the work on the free database small and avoids tables you do not need.
+- **Steps 7 to 9, starting and watching.** What: the first copy (a **snapshot**), then the live changes. Why: Learn expects 2 to 5 minutes, and the **Last completed** date shows the first copy is done.
+- **Steps 10 to 12, the query.** What: a plain `SELECT` on the endpoint. Why: it proves the copy is queryable with no pipeline. The endpoint is read-only: you can read and build views, but you cannot change the data.
+
+### How mirroring works, in plain words
+
+<Flow id="m07-l11-mirror-path" />
+
+1. The database writes every change to its **transaction log**, the notebook it keeps of what changed.
+2. Mirroring reads that log and publishes each table's changes as files to a landing area in OneLake. Fabric merges them into Delta tables, as in a lakehouse. See [Delta table](/glossary/#delta-table).
+3. A replicator in Fabric looks for new files all the time. Learn says changes can arrive as fast as every 15 seconds.
+4. Backoff logic slows the reading down when little changes, so a quiet database is not hit as hard. It still reads.
+
+### Cost and the free tier
+
+- **In Fabric.** Learn says the background compute that copies the data is free and does not use capacity. Storage is free up to a size tied to the capacity. Queries you run on the endpoint use capacity as normal.
+- **In Azure SQL.** Learn says the first snapshot can use more CPU and IOPS (disk reads and writes) on the source. Updates and deletes make the log grow. Mirroring reads the log, so the database cannot sleep while it runs.
+- **At the free limit** the database pauses until next month, which would stop mirroring and your pipelines. Nothing is billed. This is why M07-L12 has a stop step and a Later check.
+
+### Limits worth knowing
+
+| Limit | What it means for FreshMart |
+|---|---|
+| Computed columns cannot be mirrored | `products` has a computed column `origin`. That column is left out, and the table's key is fine, so the table still mirrors |
+| `json` and `vector` types are not supported | `products.attributes` is plain text that holds JSON (`nvarchar`), so it is fine |
+| Clustered columnstore indexes are not supported | `order_lines` has a **nonclustered** one, so it is fine |
+| Switching a partition is not allowed on a mirrored table | `orders` is partitioned by month. You must not switch partitions while it is mirrored |
+| Up to 1,000 tables | Far more than FreshMart's six |
+| A change to a table's design, called **DDL** (data definition language: `ALTER TABLE` and similar), restarts that table's snapshot | The table is copied again from scratch |
+| Permissions, masking and sensitivity labels do not carry over | Set access again on the endpoint |
+| The server and the workspace must be in the same **tenant** (your organisation's Microsoft account) | True for you |
+| A database with **change data capture** (CDC, SQL Server's own way to record row changes) or delayed durability cannot be mirrored | Neither is on in FreshMart's database |
+
+Not confirmed on a real run: whether `orders`, which is partitioned, mirrors cleanly. Learn lists only switching partitions as blocked, not partitioning itself.
+
+### Networking and permissions
+
+- Learn says Fabric must be able to reach the database. Your server uses **Allow Azure services and resources to access this server** from M07-L06. A server that is not public and does not allow Azure services needs a virtual network or on-premises data gateway instead. In M13 you replace the setting with a private route.
+- A network security perimeter (preview) needs an inbound rule for Fabric and an outbound rule for OneLake.
+- Learn also asks for two tenant settings, and for a **Resource instance rule** if inbound access to OneLake is restricted for the workspace.
+
+### The same identity without the portal
+
+Learn lists the portal route used in this lesson. The command line can also turn the identity on, with the Azure CLI command `az sql server update`. Its documentation lists `--identity-type SystemAssigned`, and also an `-i` option to assign an identity (spelled `--assign_identity` on the update page). Prefer `--identity-type`, which names what you get. Read-only, do not run it now:
+
+```text
+az sql server update --resource-group {{RG}} --name {{SQL_SERVER}} --identity-type SystemAssigned
+```
+
+### Mirroring or a pipeline?
+
+<Compare id="m07-l11-mirror-or-copy" />
+
+- **Mirroring** when you want the newest rows with no code and no schedule and need no changes on the way in.
+- **Pipeline full load** for small reference tables. **Incremental load** for large tables where you control the query, the timing and the filter.
+- **Both** is normal. Bronze is often loaded by pipelines, so you can reshape rows and keep a clear history, while a mirror feeds reports that need to be fresh.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants a read-only copy of its Azure SQL orders in Fabric that updates by itself, with no code. What do you create?">
+
+A mirrored database (Mirrored Azure SQL Database). It keeps the copy in OneLake and adds a SQL analytics endpoint. [DP-700 2.2.4](/exam-map/).
+
+</QA>
+
+<QA q="Mirroring setup fails because the SwiftShip server has no identity that can write to OneLake. What do you fix?">
+
+Turn on the server's system assigned managed identity and make sure it is the primary identity. [DP-700 2.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.2.4 (keep a replica of an external database inside Fabric, by mirroring), together with M07-L12. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [mirroring tutorial for Azure SQL Database](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-tutorial) and [limitations page](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-limitations) explain the choices in this lesson.
