@@ -6,7 +6,7 @@ This is the starter folder for your course repos. You make two repos from it:
 - `ss-data-platform` - your SwiftShip work. **This is the one `check.py` checks.**
 
 `check.py` is a small program that tells you what is missing in your SwiftShip work.
-It works offline. It sends nothing anywhere (the Azure CLI may send its own usage data; turn it off with `az config set core.collect_telemetry=false`). The M01 checks run your tools' own version commands (like `git --version`) and only read the answer.
+It works offline by default. Some lessons also have optional online checks: sign in with `az login`, then add `--online` (for example `python check.py M06 --online`). Online checks only read from Azure (they never create, change or delete anything). Without `--online` they show as `[SKIPPED]`. check.py sends nothing anywhere (the Azure CLI may send its own usage data; turn it off with `az config set core.collect_telemetry=false`). The M01 checks run your tools' own version commands (like `git --version`) and only read the answer.
 
 ## What you need
 

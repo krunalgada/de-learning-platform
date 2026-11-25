@@ -125,6 +125,38 @@ describe('command_works schema', () => {
   });
 });
 
+describe('azure_cli schema', () => {
+  const withCheck = (c: Record<string, unknown>) => {
+    const d = parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+    d.checks = [{ id: 'sa-hns', label: 'Storage', hint: 'Fix it.', type: 'azure_cli', query: 'isHnsEnabled', expect: true, ...c }];
+    return rubricSchema.safeParse(d);
+  };
+  const show = ['storage', 'account', 'show', '--name', '{{STORAGE}}', '--resource-group', '{{RG}}'];
+  it('accepts a read-only show command with name tokens', () => {
+    expect(withCheck({ args: show }).success).toBe(true);
+    expect(withCheck({ args: ['group', 'exists', '--name', '{{RG}}'], expect: 'x', timeoutSeconds: 300 }).success).toBe(true);
+  });
+  it('rejects write verbs', () => {
+    expect(withCheck({ args: ['storage', 'account', 'delete', '--name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['storage', 'fs', 'file', 'upload', '--path', 'x'] }).success).toBe(false);
+  });
+  it('rejects key-based access flags', () => {
+    for (const bad of ['--account-key', '--sas-token', '--connection-string']) {
+      expect(withCheck({ args: [...show, bad, 'v'] }).success, bad).toBe(false);
+    }
+    expect(withCheck({ args: [...show, '--auth-mode', 'key'] }).success).toBe(false);
+    expect(withCheck({ args: [...show, '--auth-mode', 'login'] }).success).toBe(true);
+  });
+  it('rejects timeoutSeconds outside 5-300', () => {
+    expect(withCheck({ args: show, timeoutSeconds: 1000 }).success).toBe(false);
+    expect(withCheck({ args: show, timeoutSeconds: 4 }).success).toBe(false);
+  });
+  it('rejects empty args and a non-ASCII query', () => {
+    expect(withCheck({ args: [] }).success).toBe(false);
+    expect(withCheck({ args: show, query: 'gït' }).success).toBe(false);
+  });
+});
+
 describe('schema and check.py agree', () => {
   it('every check type in the schema has a check.py handler, and the other way round', () => {
     const schema = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'rubric-schema.ts'), 'utf8');

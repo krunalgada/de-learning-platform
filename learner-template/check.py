@@ -158,6 +158,66 @@ def check_command_works(check, repo, names):
     return True, ("version " + found.group(0)) if (found and wants_version) else "works"
 
 
+# Only read-only Azure CLI commands may ever run (owner decision 2026-11-25). Enforced again here because
+# checks/rubrics.json could be edited by hand; the rubric schema enforces the same rules.
+AZURE_READ_VERBS = {"show", "list", "exists", "get"}
+AZURE_FORBIDDEN_FLAGS = {"--account-key", "--sas-token", "--connection-string"}
+AZURE_ONLINE_SKIP = "online check: run python check.py %s --online after az login"
+
+
+def _azure_args_problem(args):
+    """Returns why these az arguments are not allowed, or None if they are read-only."""
+    flags = [a.split("=")[0] for a in args if a.startswith("--")]
+    if any(f in AZURE_FORBIDDEN_FLAGS for f in flags):
+        return "this check uses a key or token flag"
+    for i, a in enumerate(args):
+        if a == "--auth-mode" and i + 1 < len(args) and args[i + 1].lower() == "key":
+            return "this check uses key-based access"
+        if a.lower() == "--auth-mode=key":
+            return "this check uses key-based access"
+    words = []
+    for a in args:
+        if a.startswith("--"):
+            break
+        words.append(a)
+    if not words or words[-1] not in AZURE_READ_VERBS:
+        return "this check does not end in show, list, exists or get"
+    return None
+
+
+def check_azure_cli(check, repo, names):
+    """Run one read-only `az ... --query ... -o json` and compare the answer. Only reached with --online."""
+    args = [fill(a, names) for a in check["args"]]
+    problem = _azure_args_problem(args)
+    if problem:
+        return False, "not run: only read-only Azure checks are allowed (%s)" % problem
+    az = shutil.which("az")  # finds az.cmd on Windows
+    if not az:
+        return False, "Azure CLI not found (install it in M01)"
+    seconds = check.get("timeoutSeconds", 60)
+    cmd = [az] + args + ["--query", fill(check["query"], names), "-o", "json"]
+    try:
+        r = run_limited(cmd, repo, seconds)
+    except subprocess.TimeoutExpired:
+        return False, "az took longer than %d seconds" % seconds
+    except OSError:
+        return False, "Azure CLI not found (install it in M01)"
+    if r.returncode != 0:
+        err = (r.stderr or "").strip()
+        if "az login" in err:
+            return False, "not signed in: run az login"
+        first = next((ln.strip() for ln in err.splitlines() if ln.strip()), "")
+        return False, first or "az did not work (exit %d)" % r.returncode
+    try:
+        got = json.loads(r.stdout)
+    except ValueError:
+        return False, "could not read the answer from az"
+    want = check["expect"]
+    if got == want and isinstance(got, bool) == isinstance(want, bool):
+        return True, "matches"
+    return False, "expected %s, got %s" % (json.dumps(want), json.dumps(got))
+
+
 # ---------------------------------------------------------------- shared helpers for file checks
 def read_text(path):
     """Read a learner file as text. UTF-8, or UTF-16 with BOM; anything else is read leniently."""
@@ -627,6 +687,7 @@ CHECKS = {
     "git_min_merges": check_git_min_merges,
     "git_conflict_resolved": check_git_conflict_resolved,
     "command_works": check_command_works,
+    "azure_cli": check_azure_cli,
 }
 
 
@@ -683,6 +744,8 @@ def select(rubrics, wanted):
 def run(argv):
     ap = argparse.ArgumentParser(prog="check.py", description="Check your repo against a lesson checklist (works offline).")
     ap.add_argument("lesson", nargs="?", help="module or lesson id, e.g. M03 or M03-L01")
+    ap.add_argument("--online", action="store_true",
+                    help="also run read-only Azure CLI checks (sign in first with az login)")
     args = ap.parse_args(argv)
 
     repo = Path.cwd()
@@ -697,7 +760,7 @@ def run(argv):
     names = resolve_names(config, names_json)
     chosen = select(rubrics, args.lesson)
 
-    passed = failed = skipped = 0
+    passed = failed = skipped = online_skipped = 0
     missing_files = set()
     for rub in chosen:
         print("")
@@ -707,6 +770,10 @@ def run(argv):
             if rel and rel in missing_files:  # the file is already reported missing: say so once, no repeated hints
                 print(ascii_only("  [FAIL] %s - needs %s first" % (fill(check["label"], names), rel)))
                 failed += 1
+                continue
+            if check.get("type") == "azure_cli" and not args.online:
+                print(ascii_only("  [SKIPPED] %s - %s" % (fill(check["label"], names), AZURE_ONLINE_SKIP % args.lesson.upper())))
+                online_skipped += 1
                 continue
             status, reason = run_check(check, repo, names)
             if rel and status == "FAIL" and not (repo / rel).exists():
@@ -726,6 +793,8 @@ def run(argv):
     if skipped:
         line += ", %d skipped" % skipped
     print(line)
+    if online_skipped:
+        print("%d online checks skipped: run python check.py %s --online after az login." % (online_skipped, args.lesson.upper()))
     if skipped and not passed and not failed:
         print("Nothing was checked: get the latest check.py and checks/ folder from the course repo.")
         return 1

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -388,5 +388,140 @@ describe('sql_defines with a folder path', () => {
     }
     const r = runFolder({ 'Tables/depots.sql': 'CREATE TABLE dbo.depots (id int);' }, [{ kind: 'table', name: 'linked' }]);
     expect(r.out).toContain('no CREATE for table linked in db');
+  });
+});
+
+describe('azure_cli (--online)', () => {
+  const isWin = process.platform === 'win32';
+  const online = {
+    type: 'azure_cli',
+    id: 'hns',
+    label: 'Storage has hierarchical namespace',
+    hint: 'Turn it on.',
+    args: ['storage', 'account', 'show', '--name', '{{STORAGE}}'],
+    query: 'isHnsEnabled',
+    expect: true,
+  };
+
+  function setup(checks: Record<string, unknown>[]) {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({ 'M54-L01': { lessonId: 'M54-L01', title: 'Azure', checks, selfCheck: [] } }),
+    );
+  }
+
+  /** A fake az that records its arguments, prints stdout, prints stderr and exits with code. */
+  function fakeAz(opts: { stdout?: string; stderr?: string; code?: number }) {
+    const bin = join(work, 'fakebin');
+    mkdirSync(bin, { recursive: true });
+    const argvFile = join(work, 'argv.txt');
+    if (isWin) {
+      const lines = ['@echo off', `echo %* > "${argvFile}"`];
+      if (opts.stdout) lines.push(`echo ${opts.stdout}`);
+      if (opts.stderr) lines.push(`echo ${opts.stderr} 1>&2`);
+      lines.push(`exit /b ${opts.code ?? 0}`);
+      writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
+    } else {
+      const lines = ['#!/bin/sh', `echo "$@" > "${argvFile}"`];
+      if (opts.stdout) lines.push(`echo '${opts.stdout}'`);
+      if (opts.stderr) lines.push(`echo "${opts.stderr}" 1>&2`);
+      lines.push(`exit ${opts.code ?? 0}`);
+      const f = join(bin, 'az');
+      writeFileSync(f, lines.join('\n') + '\n');
+      chmodSync(f, 0o755);
+    }
+    return { bin, argv: () => readFileSync(argvFile, 'utf8').trim() };
+  }
+
+  function pythonExe() {
+    for (const exe of ['python', 'python3']) {
+      const r = spawnSync(exe, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' });
+      if (!r.error && r.status === 0) return r.stdout.trim();
+    }
+    throw new Error('python not found');
+  }
+
+  /** Runs check.py with PATH set to pathDir only, so a real az on this machine is never found. */
+  function run(args: string[], pathDir: string) {
+    const env: Record<string, string | undefined> = {};
+    for (const [k, v] of Object.entries(process.env)) if (k.toLowerCase() !== 'path') env[k] = v;
+    env.PATH = pathDir;
+    const r = spawnSync(pythonExe(), [join(work, 'check.py'), ...args], { cwd: work, encoding: 'utf8', env });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+
+  it('PASS when az prints true and expect is true; calls az with --query and -o json', () => {
+    setup([online]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toMatch(/\[PASS\] Storage has hierarchical namespace/);
+    expect(r.code).toBe(0);
+    expect(fake.argv()).toMatch(/^storage account show --name \S+ --query isHnsEnabled -o json$/);
+    expect(fake.argv()).not.toContain('{{');
+  });
+
+  it('FAIL "expected true, got false" when az prints false', () => {
+    setup([online]);
+    const r = run(['M54', '--online'], fakeAz({ stdout: 'false' }).bin);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('expected true, got false');
+    expect(r.out).toContain('Next step: Turn it on.');
+    expect(r.code).toBe(1);
+  });
+
+  it('without --online: SKIPPED, nothing runs, summary says online checks skipped', () => {
+    setup([online]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54'], fake.bin);
+    expect(r.out).toContain('[SKIPPED]');
+    expect(r.out).toContain('online check: run python check.py M54 --online after az login');
+    expect(r.out).toContain('online checks skipped');
+    expect(r.out).not.toContain('get the latest check.py');
+    expect(() => fake.argv()).toThrow();
+    expect(r.code).toBe(0);
+  });
+
+  it('az missing from PATH: FAIL "Azure CLI not found (install it in M01)"', () => {
+    setup([online]);
+    mkdirSync(join(work, 'emptybin'));
+    const r = run(['M54', '--online'], join(work, 'emptybin'));
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('Azure CLI not found (install it in M01)');
+    expect(r.code).toBe(1);
+  });
+
+  it('not signed in: FAIL "not signed in: run az login"', () => {
+    setup([online]);
+    const r = run(['M54', '--online'], fakeAz({ stderr: "Please run 'az login' to setup account.", code: 1 }).bin);
+    expect(r.out).toContain('not signed in: run az login');
+    expect(r.code).toBe(1);
+  });
+
+  it('any other non-zero exit: FAIL with the first line of stderr', () => {
+    setup([online]);
+    const r = run(['M54', '--online'], fakeAz({ stderr: 'ResourceNotFound: no such account', code: 3 }).bin);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('ResourceNotFound: no such account');
+    expect(r.code).toBe(1);
+  });
+
+  it('refuses a write verb even if rubrics.json was edited by hand', () => {
+    setup([{ ...online, args: ['storage', 'account', 'delete', '--name', 'x'] }]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('read-only');
+    expect(() => fake.argv()).toThrow();
+  });
+
+  it('refuses a key-based flag in a hand-edited rubrics.json', () => {
+    setup([{ ...online, args: ['storage', 'account', 'show', '--account-key', 'abc'] }]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('read-only');
+    expect(() => fake.argv()).toThrow();
   });
 });

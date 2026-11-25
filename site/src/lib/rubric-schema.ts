@@ -8,6 +8,9 @@ const ascii = z.string().min(1).regex(/^[\x00-\x7f]*$/, 'must be plain ASCII (no
 const noTokens = z.string().min(1).refine((s) => !s.includes('{{'), 'must not contain {{TOKENS}}: FreshMart examples keep FreshMart names');
 const base = { id: kebab, label: ascii, hint: ascii, section: ascii.optional() };
 const path = z.string().min(1);
+// Read-only Azure CLI rules for `azure_cli` checks. Keep in step with AZURE_READ_VERBS in learner-template/check.py.
+const AZURE_READ_VERBS = ['show', 'list', 'exists', 'get'];
+const AZURE_FORBIDDEN_FLAGS = ['--account-key', '--sas-token', '--connection-string'];
 
 export const checkSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('file_exists'), path }),
@@ -41,6 +44,29 @@ export const checkSchema = z.discriminatedUnion('type', [
     command: z.array(z.string().regex(/^[ -~]+$/, 'must be printable ASCII: check.py prints the tool name')).min(1),
     minVersion: z.string().regex(/^\d+(\.\d+)*$/).optional(),
     timeoutSeconds: z.number().int().min(5).max(600).optional(),
+  }),
+  // Optional `--online` check: one read-only Azure CLI call. check.py enforces the same rules again.
+  z.object({
+    ...base,
+    type: z.literal('azure_cli'),
+    args: z
+      .array(z.string().regex(/^[ -~]+$/, 'must be printable ASCII'))
+      .min(1)
+      .superRefine((args, ctx) => {
+        const flags = args.filter((a) => a.startsWith('--')).map((a) => a.split('=')[0]);
+        const bad = flags.find((f) => AZURE_FORBIDDEN_FLAGS.includes(f));
+        if (bad) ctx.addIssue({ code: 'custom', message: `${bad} is not allowed: online checks use the signed-in login, never keys or tokens` });
+        const keyMode = args.some((a, i) => (a === '--auth-mode' && args[i + 1]?.toLowerCase() === 'key') || a.toLowerCase() === '--auth-mode=key');
+        if (keyMode) ctx.addIssue({ code: 'custom', message: '--auth-mode key is not allowed: use the signed-in login' });
+        const firstFlag = args.findIndex((a) => a.startsWith('--'));
+        const verb = (firstFlag === -1 ? args : args.slice(0, firstFlag)).at(-1);
+        if (!verb || !AZURE_READ_VERBS.includes(verb)) {
+          ctx.addIssue({ code: 'custom', message: `the command must end in a read-only verb (${AZURE_READ_VERBS.join(', ')}) before its first --flag` });
+        }
+      }),
+    query: z.string().regex(/^[ -~]+$/, 'must be printable ASCII'),
+    expect: z.union([z.string(), z.number(), z.boolean()]),
+    timeoutSeconds: z.number().int().min(5).max(300).optional(),
   }),
 ]);
 
