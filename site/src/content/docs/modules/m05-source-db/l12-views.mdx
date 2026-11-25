@@ -1,0 +1,477 @@
+---
+title: Views
+description: Write FreshMart's first view, sales per store per day, publish it to the free Azure SQL database, read it like a table in VS Code, and disconnect.
+sidebar:
+  order: 12
+lessonId: M05-L12
+module: M05
+useCase: both
+estMinutes: 18
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.2.1" }
+prerequisites: [M05-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a [view](/glossary/#view) that shows FreshMart's orders and money per store per day, publish it, and read it like a table.
+- Time: about 18 minutes. Your SwiftShip turn: about 11 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you build SwiftShip's depot bookings view and run `python check.py M05-L12`. You do not publish SwiftShip in this lesson.
+:::
+
+**Why this matters:** FreshMart's reports all need "sales per store per day". If every report repeats the same three-table join, one of them will get it wrong. A view puts that join in one named place.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the function `fn_line_total` from lesson M05-L11 (published), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}` with the seed data loaded.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+A [view](/glossary/#view) is a saved `SELECT` that you read like a table. It keeps no rows of its own: it runs its query each time you read it. Stage 4 compares a view with a table.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+<Step id="open-explorer" title="1. Open the Explorer">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: the file list of `{{REPO}}` on the left, headed **EXPLORER**.
+
+</Step>
+
+<Step id="new-view-file" title="2. Create the view file">
+
+Right-click `m05-source-db`, click **New File...**, type `Views/v_daily_store_sales.sql` and press **Enter**. The slash makes VS Code create the `Views` folder as well.
+
+You should now see: a folder `Views` holding `v_daily_store_sales.sql`, and an empty editor tab with that name.
+
+</Step>
+
+<Troubleshoot>
+
+If no **New File...** shows, make sure you right-clicked the folder name `m05-source-db`, not an empty space.
+
+</Troubleshoot>
+
+<Step id="paste-view" title="3. Paste the view">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Views/v_daily_store_sales.sql"
+-- v_daily_store_sales: a saved query. One row per store per day: how many orders and how much money.
+-- The reporting layers later in the course read this instead of repeating the join.
+CREATE VIEW dbo.v_daily_store_sales
+AS
+SELECT
+    s.store_id,
+    s.store_name,
+    s.region,
+    CAST(o.order_ts AS date)                         AS sales_date,
+    COUNT(DISTINCT o.order_id)                       AS order_count,
+    SUM(dbo.fn_line_total(l.quantity, l.unit_price)) AS revenue
+FROM dbo.orders AS o
+JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+JOIN dbo.stores AS s ON s.store_id = o.store_id
+GROUP BY s.store_id, s.store_name, s.region, CAST(o.order_ts AS date);
+```
+
+You should now see: the view text in the tab, with a dot on the tab meaning it is not saved yet.
+
+</Step>
+
+<Step id="save-view" title="4. Save the view file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `v_daily_store_sales.sql` tab.
+
+</Step>
+
+What you just saved:
+
+- `CREATE VIEW ... AS` is followed by an ordinary `SELECT`. That `SELECT` is the whole view.
+- It is the three-table join and `GROUP BY` you already know.
+- `CAST(o.order_ts AS date)` cuts the time off, leaving the day. Without it, every order time would be its own group.
+- `dbo.fn_line_total(...)` is last lesson's function. It runs for every order line, and `SUM` adds the results up.
+- The view stores nothing. It is a **name for a query**, not a copy of the data.
+
+Now check it builds.
+
+<Step id="open-terminal" title="5. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="6. Build the project">
+
+Type this and press **Enter**. The build packs the project into one file, a [dacpac](/glossary/#dacpac).
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `dbo.fn_line_total` cannot be found, the function file from lesson M05-L11 is missing or has a different name. Finish that lesson first.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send the view to the database. A [publish](/glossary/#publish) compares your dacpac with the database and changes only what is different.
+
+<Step id="open-projects-view" title="7. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="8. Start the publish">
+
+Right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="9. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it. Your screen may word things slightly differently. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="10. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="11. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in-wait" title="12. Finish the sign-in and wait">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop and re-read your view file for a typo.
+
+</Troubleshoot>
+
+Now read it.
+
+<Step id="open-mssql" title="13. Open the MSSQL view">
+
+Click the **MSSQL** icon in the left bar.
+
+You should now see: the connection list, with `{{SQL_SERVER}}.database.windows.net` in it.
+
+</Step>
+
+<Troubleshoot>
+
+If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+
+</Troubleshoot>
+
+<Step id="connect" title="14. Connect to the database">
+
+Click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="new-query" title="15. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Step id="paste-query" title="16. Paste the query">
+
+Paste this into the editor.
+
+```sql
+SELECT TOP 5 * FROM dbo.v_daily_store_sales ORDER BY sales_date, store_id;
+```
+
+You should now see: the query text in the editor.
+
+</Step>
+
+<Step id="run-query" title="17. Run the query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: a result table with the headings `store_id`, `store_name`, `region`, `sales_date`, `order_count` and `revenue`, and up to five rows. Each row is one store on one day. Your dates and amounts depend on your generated data.
+
+</Step>
+
+<Troubleshoot>
+
+- If a red error says `Invalid object name 'dbo.v_daily_store_sales'`, the publish did not reach this database. Go back to step 8 and publish again.
+- If you get the headings but no rows, the seed data from lesson M05-L10 is missing.
+
+</Troubleshoot>
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="18. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second entry also has a green mark (the publish can leave its own), disconnect it the same way.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is a view, and where are its rows stored?">
+
+A view is a saved `SELECT` that you read like a table. Its rows are not stored anywhere: the query runs each time you read it, on the current data of the real tables.
+
+</QA>
+
+<QA q="In step 17, what does one row of `v_daily_store_sales` stand for?">
+
+One store on one day: its name, region, the day, how many orders it took and how much money.
+
+</QA>
+
+<QA q="Why does FreshMart put this query in a view instead of each report repeating the join?">
+
+The rule for "sales per store per day" lives in one place. If it changes, you fix one file, and every report gets the new answer.
+
+</QA>
+
+<QA q="What does `CAST(o.order_ts AS date)` do, and why is it in the `GROUP BY` too?">
+
+It cuts the time off, leaving the day. The `GROUP BY` must list it as well, so the rows are grouped by day and not by exact order time.
+
+</QA>
+
+<QA q="A report reads `v_daily_store_sales` and 100 new orders arrive. Do you refresh the view?">
+
+No. The view stores no rows, so the next read already includes the new orders.
+
+</QA>
+
+<QA q="Why does the build fail if `fn_line_total` is missing from the project?">
+
+The view calls it. The build checks that every object a file names exists, so a missing function shows up on your laptop, before Azure.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 11 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in.
+
+You should now see: the terminal panel gone.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatchers want a daily booking count for each depot. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` that you built before. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Write a view named `v_daily_depot_bookings`, in its own file in a `Views` folder inside `m05-source-db`.
+- It has one row per depot per booking day, with the depot id, the depot name, the day, and how many shipments were booked.
+- A shipment belongs to the depot its route starts from.
+- Build the project with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Be ready to say, in one sentence, what one row of your view stands for.
+
+You do not publish SwiftShip in this lesson. Its next publish brings everything you have built so far.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape of a view is `CREATE VIEW dbo.name AS SELECT ...;`.
+- To count shipments you need two joins: shipments to routes, then routes to depots. The depot is the one the route starts from.
+- The booking day is the date part of the booked time. `CAST(column AS date)` cuts the time off and leaves the day.
+- Group by every column you show that is not counted. The day expression goes in the `GROUP BY` too.
+- Counting each shipment once is safest with `COUNT(DISTINCT column)`.
+- Do not put `ORDER BY` inside a view. Sort in the query that reads it.
+- If the build names a file and line, open that file and look for a missing comma or a cut-off paste.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+
+</details>
+
+### How to submit
+
+In a terminal opened in the SwiftShip folder (**Terminal** > **New Terminal**), run:
+
+```powershell
+python check.py M05-L12
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L12` instead. The check reads your repo and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your reasons, so tick the boxes below only after you have looked at your file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on Microsoft's [Views](https://learn.microsoft.com/en-us/sql/relational-databases/views/views) page (checked 2026-11-24). The publish and connect steps follow lesson M05-L05. Microsoft's pages do not give the wording of every VS Code prompt, so match screens by meaning. The result in step 17 was not run, so your rows will differ.
+
+- **Step 1, the Explorer.** What: you opened the file list. Why: the project is files under source control. Alternative: the Database Projects view.
+- **Steps 2 to 4, the view file.** What: you made, filled and saved `v_daily_store_sales.sql`. Why: the project is declarative: you write what should exist, and publish works out how to get there. Alternative: create the view by hand in a query editor, which leaves nothing in Git.
+- **Steps 5 and 6, the build.** What: `dotnet build` checked the view together with `fn_line_total`. Why: a missing function shows on your laptop, before Azure. Alternative: **Build** in the Database Projects view.
+- **Steps 7 to 12, the publish.** What: the compare found one new object and created it. Why: sign-in with Microsoft Entra ID is the only way in, and the first connection wakes a paused database. Alternative: **Generate Script** shows the change without running it.
+- **Steps 13 to 17, connect and read.** What: you read the view like a table. Why: always look at a result, not only the success notice. Alternative: expand **Views** in Object Explorer to see the object exists.
+- **Step 18, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### View or table?
+
+Compare the two, then answer the question to see which one fits.
+
+<Compare id="m05-l12-view-or-table" />
+
+Microsoft describes a view as a virtual table defined by a query. Unless it is indexed, it does not store rows. It can also be a security tool: people get access to the view without access to the tables behind it.
+
+### Special kinds of view
+
+- An **indexed view** (a view with a stored, indexed copy of its result) stores its result, like a table, and suits queries that add up many rows over data that does not change constantly. Microsoft notes that a view using an inlined scalar function cannot be indexed unless inlining is switched off for that function.
+- A **partitioned view** joins several tables as one.
+- **System views** such as `sys.indexes` describe the database itself.
+
+### Do not put ORDER BY in a view
+
+A view is like a table, and a table has no order. Sort in the query that reads the view, as step 16 does.
+
+### How the exam asks about this
+
+These are original practice questions, one per idea.
+
+<QA q="FreshMart's analysts keep rewriting the join of orders, order lines and stores. What database object lets them read the result like a table, and does it store the rows?">
+
+A view. It stores no rows (unless it is an indexed view); the query runs each time it is read. [DP-800:1.2.1](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip wants the planners to see shipments and routes but not customer details. How can a view help?">
+
+Make a view over only the columns the planners may see, and give them access to the view without access to the tables. [DP-800:1.2.1](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart adds a view and later changes the `stores` table. When does the view show the new data?">
+
+Right away, because a normal view has no stored rows: it reads the tables on each use. [DP-800:1.2.1](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.2.1 (create saved query definitions that simplify data access). The Microsoft Learn module Implement programmability objects (`implement-programmability-objects`) covers the same ground. Scalar functions are in lesson M05-L11 and table-valued functions in lesson M05-L13. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Views](https://learn.microsoft.com/en-us/sql/relational-databases/views/views) page explains the ideas in this lesson.

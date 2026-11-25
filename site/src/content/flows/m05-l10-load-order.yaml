@@ -1,0 +1,29 @@
+title: Why FreshMart's insert scripts run in one order
+nodes:
+  - { id: publish, label: The publish, x: 80, y: 50 }
+  - { id: customers, label: customers.sql, x: 240, y: 50 }
+  - { id: orders, label: orders.sql, x: 400, y: 50 }
+  - { id: lines, label: order_lines.sql, x: 400, y: 150 }
+  - { id: counts, label: Row counts, x: 240, y: 150 }
+edges:
+  - { from: publish, to: customers }
+  - { from: customers, to: orders }
+  - { from: orders, to: lines }
+  - { from: lines, to: counts }
+steps:
+  - narration: "The publish already put the 40 stores and 120 products in place. They are the things the other tables point at."
+    highlight: [publish]
+  - narration: "customers.sql goes first. Every order may name a customer, and the database checks that the customer exists."
+    highlight: [publish, customers]
+    token: { from: publish, to: customers }
+  - narration: "orders.sql goes second. Each order points at a store (already there) and a customer (just loaded)."
+    highlight: [customers, orders]
+    token: { from: customers, to: orders }
+  - narration: "order_lines.sql goes last. Each line points at an order and a product, so both must exist first."
+    highlight: [orders, lines]
+    token: { from: orders, to: lines }
+  - narration: "Run orders.sql before customers.sql and the database refuses: an order cannot point at a customer that is not there yet."
+    highlight: [customers, orders]
+  - narration: "Last, count the rows in every table and compare with the data files: 40, 120, 500, 2000 and 5269."
+    highlight: [lines, counts]
+    token: { from: lines, to: counts }

@@ -1,0 +1,363 @@
+---
+title: Special tables (read-only walkthrough)
+description: Read, without building, how memory-optimized, temporal, ledger and graph tables would solve FreshMart problems, and why this course does not create them.
+sidebar:
+  order: 19
+lessonId: M05-L19
+module: M05
+useCase: both
+estMinutes: 14
+costNote: "Free. You create nothing in Azure and you do not connect to the database in this lesson. Memory-optimized tables would need a paid service tier, which is one reason they are only read about."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.2" }
+  - { exam: DP-800, skill: "1.3.6" }
+prerequisites: [M05-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will **read** four kinds of special table: [memory-optimized](/glossary/#memory-optimized-table), [temporal](/glossary/#temporal-table), [ledger](/glossary/#ledger-table) and [graph](/glossary/#graph-table). You build none of them.
+- Time: about 14 minutes. Your SwiftShip turn: about 8 more minutes. Cost: nothing, because you create nothing and never connect.
+- Then you write short answers about SwiftShip in a text file and run `python check.py M05-L19`.
+:::
+
+**Why this matters:** FreshMart's tables so far are ordinary ones. Some problems, such as "what did this cost last March?", are solved better by a special kind of table. The exam asks you to recognise them, so you meet each one here.
+
+## Stage 1 — Follow along (FreshMart)
+
+This is a **read-only walkthrough**. You do not type the code and you do not run it. You read each snippet and find the named parts.
+
+You only need this page open. No folder, no VS Code, no database.
+
+A [service tier](/glossary/#service-tier) is the plan an Azure SQL database runs on. It decides which features and how much memory you get. Tiers are named General Purpose, Business Critical and so on; the free database is General Purpose. Memory-optimized tables are also called In-Memory OLTP.
+
+<CostNote>
+
+**Nothing is created, so nothing can cost money.** You do not connect to `{{SQL_DB}}`, so there is nothing to disconnect.
+
+Why not build them? Memory-optimized tables are not offered on the free database's service tier. Microsoft's page says In-Memory OLTP is not supported in the General Purpose, Standard and Basic tiers, and the free offer is General Purpose. The other three have no natural place in FreshMart's tables yet. Stage 4 has the details.
+
+</CostNote>
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Each snippet below is a sketch set in FreshMart. It shows the shape of the code. It is not a file of your project.
+
+<Step id="read-memory" title="1. Watch and understand (needs paid capacity): read the memory-optimized table">
+
+Read this snippet. FreshMart's tills save a basket snapshot every few seconds, and on a busy Saturday that is thousands of tiny writes at once.
+
+```sql
+CREATE TABLE dbo.till_basket_snapshots
+(
+    snapshot_id int IDENTITY PRIMARY KEY NONCLUSTERED,
+    store_id    int NOT NULL,
+    basket_json nvarchar(max) NULL
+)
+WITH (MEMORY_OPTIMIZED = ON, DURABILITY = SCHEMA_ONLY);
+```
+
+You should now see: the last line `WITH (MEMORY_OPTIMIZED = ON, DURABILITY = SCHEMA_ONLY)`. That line is the only thing that makes it special.
+
+</Step>
+
+What the special line means:
+
+- `MEMORY_OPTIMIZED = ON` keeps the rows in the database's memory, built for many small writes at once.
+- `DURABILITY = SCHEMA_ONLY` means the rows vanish on a restart. The table itself stays. That is fine for snapshots that are only needed for a minute.
+- Leave it out and the rows are kept safely, as in any table.
+
+<Step id="read-temporal-create" title="2. Read the temporal table">
+
+Read this snippet. FreshMart's buyer asks what a product's shelf price was last March. An ordinary `products` table only knows today's price.
+
+```sql
+CREATE TABLE dbo.product_prices
+(
+    product_id int NOT NULL PRIMARY KEY CLUSTERED,
+    unit_price decimal(8,2) NOT NULL,
+    valid_from datetime2 GENERATED ALWAYS AS ROW START,
+    valid_to   datetime2 GENERATED ALWAYS AS ROW END,
+    PERIOD FOR SYSTEM_TIME (valid_from, valid_to)
+)
+WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dbo.product_prices_history));
+```
+
+You should now see: two columns the database fills in itself, `valid_from` and `valid_to`, and a last line that names a history table.
+
+</Step>
+
+Each time a price changes, the database moves the old row into `dbo.product_prices_history` and stamps when it was valid. You never write to the history table.
+
+`SYSTEM_VERSIONING = ON` is what makes it a system-versioned (temporal) table: the database keeps the old versions itself.
+
+<Step id="read-temporal-query" title="3. Read the question about the past">
+
+Read this query. It asks for product 12's price as it was on 1 March 2026.
+
+```sql
+SELECT product_id, unit_price
+FROM dbo.product_prices FOR SYSTEM_TIME AS OF '2026-03-01T00:00:00'
+WHERE product_id = 12;
+```
+
+You should now see: the words `FOR SYSTEM_TIME AS OF` and a date, placed straight after the table name.
+
+</Step>
+
+<Step id="read-ledger" title="4. Read the ledger table">
+
+Read this snippet. An auditor asks FreshMart to prove that no one edited the rows that record till refunds.
+
+```sql
+CREATE TABLE dbo.till_refunds
+(
+    refund_id    int NOT NULL,
+    order_id     int NOT NULL,
+    amount       decimal(8,2) NOT NULL,
+    refunded_ts  datetime2 NOT NULL
+)
+WITH (LEDGER = ON (APPEND_ONLY = ON));
+```
+
+You should now see: `LEDGER = ON (APPEND_ONLY = ON)` on the last line.
+
+</Step>
+
+What it means:
+
+- **Append-only** means the table accepts new rows and refuses `UPDATE` and `DELETE`.
+- The database hashes every change into a chain. A [hash](/glossary/#hash) is a short fingerprint of data. If anyone alters a row later, the fingerprints no longer match.
+- A system view named after the table, here `dbo.till_refunds_Ledger`, shows who inserted each row and when.
+- The fingerprints you check against are called **digests**. You save them outside the database.
+
+<Step id="read-graph-create" title="5. Read the graph tables">
+
+Read this snippet. FreshMart wants "customers who buy cheese often buy crackers" links between products.
+
+```sql
+CREATE TABLE dbo.product_node
+(
+    product_id   int PRIMARY KEY,
+    product_name nvarchar(100) NOT NULL
+) AS NODE;
+
+CREATE TABLE dbo.bought_with
+(
+    together_count int NOT NULL
+) AS EDGE;
+```
+
+You should now see: two tables that end in `AS NODE` and `AS EDGE`.
+
+</Step>
+
+A **node table** holds the things, here products. An **edge table** holds the links between two things, here "bought together". The database adds hidden columns that point each edge at its two nodes.
+
+<Step id="read-match" title="6. Read the MATCH query">
+
+Read this query. It finds the products linked to one chosen product.
+
+```sql
+SELECT p2.product_name
+FROM dbo.product_node AS p1, dbo.bought_with, dbo.product_node AS p2
+WHERE MATCH(p1-(bought_with)->p2)
+  AND p1.product_name = N'Brie';
+```
+
+You should now see: `MATCH(p1-(bought_with)->p2)`. Read it as "from `p1`, along a `bought_with` link, arrow to `p2`".
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="FreshMart wants to ask what product 12 cost last March. Which special table, and which clause asks the question?">
+
+A temporal (system-versioned) table. The query uses `FOR SYSTEM_TIME AS OF` with the date.
+
+</QA>
+
+<QA q="What does `DURABILITY = SCHEMA_ONLY` do to the rows of `till_basket_snapshots` after a restart?">
+
+The rows are gone and the table is empty. Only the table definition survives. That is acceptable for temporary snapshots.
+
+</QA>
+
+<QA q="A ledger table cannot stop a determined administrator from touching the files. So what does it give the auditor?">
+
+Proof of tampering. Any change makes the stored fingerprints no longer match the digests saved outside the database, so verification fails and shows the tampering.
+
+</QA>
+
+<QA q="In `MATCH(p1-(bought_with)->p2)`, which part is the edge table and which parts are node tables?">
+
+`bought_with` is the edge table. `p1` and `p2` are two uses of the node table `product_node`.
+
+</QA>
+
+<QA q="Why does this course not create a memory-optimized table on your free database?">
+
+The free database runs on the General Purpose tier, and Microsoft says In-Memory OLTP is not supported there. It needs a paid tier such as Business Critical.
+
+</QA>
+
+<QA q="Which of the four would you pick to prove FreshMart's refund rows were never changed, and which to answer a past-date price question?">
+
+Ledger for the proof. Temporal for the past-date price. They look alike because both keep history, but only a ledger lets you prove nobody changed that history.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 8 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. This lesson created nothing in Azure.
+
+1. In VS Code, click the **MSSQL** icon. If no server shows a green mark, skip this action. Otherwise right-click the server and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If no terminal panel is open at the bottom, skip this action. Otherwise click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. If no folder is open, skip this action; the left panel already shows "NO FOLDER OPENED". Otherwise click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip also has needs that special tables could meet. You do not build anything. You write down which kind fits, and why. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Create a text file `m05-source-db/special-tables.md`. Give it one short section for each need below. In each section, write the kind of special table you would pick (memory-optimized, temporal, ledger or graph), and one reason taken from the need itself.
+
+- **Need A.** At 17:00 every depot scans thousands of parcels at the same moment, and the scans only matter for a few minutes.
+- **Need B.** The pricing team asks what a carrier's rate for a weight band was on a particular day in September, to check an old invoice.
+- **Need C.** A customer says a delivery record was changed after the parcel was lost. SwiftShip must show that no one edited its delivery records.
+- **Need D.** Operations want to follow chains of routes that link depots, for example every depot reachable from one depot in three legs.
+
+Then add a last section, **Why not built**. In it, say in two or three sentences why these tables are only explained in this course and not created in your project. Your answer must mention your free database's service tier.
+
+- Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name.
+- Run `python check.py M05-L19`.
+
+You do not publish SwiftShip in this lesson. Its next publish brings everything you have built so far.
+
+Done looks like: the check ends with "1 passed, 0 failed", and each section has a type and a reason.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- In VS Code, right-click `m05-source-db` in the Explorer, click **New File...** and type `special-tables.md`.
+- Use a heading line starting with `##` for each section, so each answer is easy to find.
+- Ask of each need: is it many fast writes, a question about the past, proof nothing changed, or links between things?
+- A reason should come from the need itself, not from a definition. For FreshMart it would sound like "many tills save at once, so fast writes matter".
+- Two of the four are about history. Ask which of them has to prove the history was not edited.
+- If `python` opens the Microsoft Store, type `py` instead.
+
+</details>
+
+### How to submit
+
+In the terminal from the brief, run:
+
+```powershell
+python check.py M05-L19
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L19` instead. The check only reads your project files. It sends nothing anywhere.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script only checks that the file exists. It cannot judge your answers. Tick each box below that is true for you, only after you have re-read your file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Nothing here was run. The code shapes were read on Microsoft Learn: [In-Memory OLTP overview](https://learn.microsoft.com/en-us/sql/relational-databases/in-memory-oltp/overview-and-usage-scenarios), [In-memory technologies in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/in-memory-oltp-overview?view=azuresql-db), [Temporal tables](https://learn.microsoft.com/en-us/sql/relational-databases/tables/temporal/overview), [Query temporal data](https://learn.microsoft.com/en-us/sql/relational-databases/tables/temporal/query-data), [Ledger overview](https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-overview), [append-only ledger tables](https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-how-to-append-only-ledger-tables), [MATCH](https://learn.microsoft.com/en-us/sql/t-sql/queries/match-sql-graph) and the [free tier page](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier?view=azuresql) (checked 2026-11-24). Microsoft's pages say memory-optimized tables also need a memory-optimized filegroup and recommend some database settings, which this sketch leaves out. Microsoft's pages do not list free-tier limits for ledger or graph, so this lesson does not claim any. The snippets are original sketches in FreshMart's words.
+
+- **Step 1, memory-optimized.** What: rows held in memory for fast concurrent writes. Why FreshMart would want it: the Saturday rush at the tills. Why not built: Microsoft says In-Memory OLTP is available in Premium and Business Critical, not General Purpose, Standard or Basic. The free database is General Purpose. Alternative: an ordinary table with the right [index](/glossary/#index).
+- **Steps 2 and 3, temporal.** What: a current table plus a history table the database fills. Why: `products` today keeps only the current price, and FreshMart's seed data has no price history. Why not built: there is no price history to keep, and adding it would change the tables every later lesson uses. Alternative: your own `price_changed_on` rows, which you must write and protect yourself.
+- **Step 4, ledger.** What: changes hashed into a chain, checked against saved digests. Why: tamper evidence for audits. Why not built: FreshMart has no refunds or audit need in its tables yet, and trusting digests needs storage outside the database. Alternative: a plain log table, which proves nothing.
+- **Steps 5 and 6, graph.** What: node and edge tables searched with `MATCH`. Why: links several steps deep read more simply than repeated joins. Why not built: FreshMart's links, order to customer, are one step and plain foreign keys do them well. Alternative: joins.
+
+### Choosing between the four
+
+<Compare id="m05-l19-special-tables" />
+
+Rule of thumb: speed of writes points to memory-optimized, history questions to temporal, proof to ledger, links to graph.
+
+**External tables** (also named in skill 1.1.2): a table definition that points at data stored outside the database, for example files in a data lake, so you can query it with SQL without copying it in. FreshMart's data is all inside the database, so this course does not build one.
+
+### Temporal versus ledger
+
+| | Temporal table | Updatable ledger table |
+|---|---|---|
+| Keeps old row versions | yes, in a history table | yes, in a history table |
+| Answers "what was it on this date" | yes, `FOR SYSTEM_TIME` | through its ledger view |
+| Proves history was not altered | no | yes, with digests |
+
+Microsoft describes an updatable ledger table as a system-versioned table with extra tamper evidence. That is why they look alike.
+
+### A graph pattern, drawn
+
+```mermaid
+flowchart LR
+  A[Brie] -->|bought_with| B[Crackers]
+  B -->|bought_with| C[Grapes]
+```
+
+`MATCH(p1-(bought_with)->p2)` walks one arrow. Chaining two arrows walks two steps.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's pricing team must reconstruct a carrier's rate table as it stood on 2026-09-10 without writing their own history code. What do they use? [DP-800:1.1.2](/exam-map/)">
+
+A system-versioned temporal table, queried with `FOR SYSTEM_TIME AS OF '2026-09-10'`. The database keeps the old versions in the history table.
+
+</QA>
+
+<QA q="FreshMart's engineer says: add MEMORY_OPTIMIZED = ON to the table on the free database. What is wrong with this? [DP-800:1.1.2](/exam-map/)">
+
+In-Memory OLTP is not supported on the General Purpose tier that the free database uses. It needs a tier such as Business Critical or Premium. Check Microsoft's current service-tier page before relying on this.
+
+</QA>
+
+<QA q="Which query finds the products that follow `p1` along a `bought_with` edge, and what must be true of the two tables in the FROM clause? [DP-800:1.3.6](/exam-map/)">
+
+A query with `WHERE MATCH(p1-(bought_with)->p2)`. The `p1` and `p2` aliases must be node tables, and `bought_with` must be an edge table, because MATCH works only with node and edge tables.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.1.2 (memory-optimized, versioned, external and ledger table designs, read-only) and 1.3.6 (query graph relationships with `MATCH`, read-only). See the [Exam Map](/exam-map/). Microsoft's [Temporal tables](https://learn.microsoft.com/en-us/sql/relational-databases/tables/temporal/overview), [Ledger overview](https://learn.microsoft.com/en-us/sql/relational-databases/security/ledger/ledger-overview) and [MATCH](https://learn.microsoft.com/en-us/sql/t-sql/queries/match-sql-graph) pages explain more.

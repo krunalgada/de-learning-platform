@@ -1,0 +1,62 @@
+title: Which special table fits the problem?
+options:
+  - id: memory
+    name: Memory-optimized table (kept in memory)
+    summary: A table whose rows live in the database's memory so very many small writes can happen at once. It needs a paid tier with enough memory.
+    goodFor:
+      - FreshMart's tills all saving basket snapshots at the Saturday-morning rush
+      - Throw-away staging rows that may be lost on a restart (the non-durable kind)
+    watchOut:
+      - It is not on the free tier or any General Purpose tier, so it cannot be built in this course
+      - All of its data must fit in memory, and it does not help reports that add up many rows
+  - id: temporal
+    name: System-versioned temporal table (remembers old rows)
+    summary: A table that keeps every old version of a row in a hidden history table, so you can ask what the table looked like on a past date.
+    goodFor:
+      - FreshMart's "what was the shelf price of product 12 last March?"
+      - Undoing a bad bulk update by reading the old values back
+    watchOut:
+      - The history table grows with every update and delete, so it uses extra storage
+      - It records changes, but it does not stop a powerful user from altering history
+  - id: ledger
+    name: Ledger table (tamper-evident)
+    summary: A table whose changes are hashed into a chain, so any tampering can be detected later by checking against saved digests. An append-only ledger table accepts inserts only.
+    goodFor:
+      - An auditor asking FreshMart to prove that till refund rows were never edited
+      - Insert-only logs such as a record of price overrides
+    watchOut:
+      - It detects tampering, it does not prevent a determined administrator from attempting it
+      - The digests must be stored outside the database to be trusted
+  - id: graph
+    name: Graph tables (nodes and edges)
+    summary: One node table for the things and one edge table for the links between them, searched with MATCH. It suits "who is connected to whom" questions.
+    goodFor:
+      - FreshMart's "products often bought together" links between products
+      - Following a chain of links several steps deep
+    watchOut:
+      - Plain joins already answer simple one-step links, so graph tables are not always worth it
+      - Rows in a node or edge table get extra system columns, so they are not ordinary tables
+picker:
+  questions:
+    - id: problem
+      text: What is the problem to solve?
+      answers:
+        - text: Thousands of tiny writes at the same moment are too slow
+          points: { memory: 2 }
+        - text: We must ask what a value was on a date in the past
+          points: { temporal: 2 }
+        - text: An auditor needs proof that nobody edited the rows
+          points: { ledger: 2 }
+        - text: We must follow links between things, several steps deep
+          points: { graph: 2 }
+    - id: need
+      text: What does it need from the database?
+      answers:
+        - text: A paid tier with plenty of memory
+          points: { memory: 1 }
+        - text: A hidden history table that the database fills in for us
+          points: { temporal: 1 }
+        - text: Digests saved outside the database
+          points: { ledger: 1 }
+        - text: A node table, an edge table and the MATCH keyword
+          points: { graph: 1 }

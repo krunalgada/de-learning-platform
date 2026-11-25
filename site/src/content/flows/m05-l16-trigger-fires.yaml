@@ -1,0 +1,26 @@
+title: How one price UPDATE becomes a log row
+nodes:
+  - { id: update, label: UPDATE products, x: 80, y: 50 }
+  - { id: sets, label: inserted+deleted, x: 240, y: 50 }
+  - { id: join, label: JOIN on id, x: 400, y: 50 }
+  - { id: log, label: price_change_log, x: 400, y: 150 }
+edges:
+  - { from: update, to: sets }
+  - { from: sets, to: join }
+  - { from: join, to: log }
+steps:
+  - narration: "Someone runs one UPDATE that changes the price of Apples Small. The change is made on products first."
+    highlight: [update]
+  - narration: "Because the UPDATE has finished, the AFTER UPDATE trigger starts by itself. Nobody calls it."
+    highlight: [update, sets]
+    token: { from: update, to: sets }
+  - narration: "The database fills two temporary tables. deleted holds the rows as they were (2.60). inserted holds them as they are now (2.99)."
+    highlight: [sets]
+  - narration: "The trigger joins the two sets on product_id, so each new row meets its own old row. Many rows at once are fine."
+    highlight: [sets, join]
+    token: { from: sets, to: join }
+  - narration: "A WHERE keeps only rows whose price really changed. Rows with the same price are dropped."
+    highlight: [join]
+  - narration: "The surviving rows are inserted into price_change_log, one log row per changed product, with the old price, new price and time."
+    highlight: [join, log]
+    token: { from: join, to: log }

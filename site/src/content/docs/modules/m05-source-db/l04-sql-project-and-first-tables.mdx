@@ -1,0 +1,497 @@
+---
+title: SQL project, first tables and build
+description: Create an SDK-style SQL database project, write the first two tables with keys and rules, and build them into a dacpac file on your laptop.
+sidebar:
+  order: 4
+lessonId: M05-L04
+module: M05
+useCase: both
+estMinutes: 20
+costNote: "Free. Everything in this lesson happens on your laptop. Nothing in Azure is created, changed or connected to, so no free database seconds are used."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.3" }
+  - { exam: DP-800, skill: "1.1.4" }
+prerequisites: [M05-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write FreshMart's first two tables, `stores` and `products`, as files in a [SQL database project](/glossary/#sql-database-project), and build them into one [dacpac](/glossary/#dacpac) file.
+- Time: about 20 minutes, including a first build that downloads a little. Your SwiftShip turn: about 14 more minutes. Cost: nothing, because nothing here touches Azure.
+- Then you do the same for SwiftShip's `depots` and `routes`, and run `python check.py M05-L04`.
+:::
+
+**Why this matters:** FreshMart's database must be rebuilt the same way every time, by anyone. If the tables are files in your repo, they sit under source control like all your other work, and nobody has to remember what was clicked.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code and the two tools from lesson M05-L01. Your database `{{SQL_DB}}` is not needed yet: the next lesson sends these tables to it.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** You only create files and build them on your laptop. Nothing is connected to Azure, so no free vCore seconds are used.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+<Step id="open-explorer" title="1. Open the Explorer">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: the file list of `{{REPO}}` on the left, headed **EXPLORER**.
+
+</Step>
+
+<Step id="make-folder" title="2. Make the project folder">
+
+Click the **New Folder** icon at the top of the Explorer, type `m05-source-db` and press **Enter**.
+
+You should now see: a folder `m05-source-db` inside `{{REPO}}` in the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+If a folder called `m05-source-db` is already there, skip this step. If no **New Folder** icon shows, right-click an empty space in the Explorer and click **New Folder...**.
+
+</Troubleshoot>
+
+<Step id="new-project" title="3. Start a new SQL project">
+
+Press **Ctrl+Shift+P**, type `Database Projects: New` and press **Enter**.
+
+You should now see: a pick list at the top of VS Code asking you to choose a project type (your version may word it differently), with an Azure SQL Database choice among the entries.
+
+</Step>
+
+<Troubleshoot>
+
+- The SQL Database Projects part came with the SQL Server (mssql) extension you installed in lesson M05-L01. If the command is not in the list, close VS Code, open it again and try once more.
+- Your screen may word the prompts slightly differently, and the order can change between versions. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="pick-target" title="4. Choose Azure SQL Database as the target">
+
+Click the entry for **Azure SQL Database**. If a second list asks which SQL version, pick the newest one.
+
+You should now see: a text box asking you to enter a project name (your version may word it differently).
+
+</Step>
+
+<Step id="name-project" title="5. Name the project">
+
+Type `fm_source` and press **Enter**.
+
+You should now see: a **Select a Folder** window (your version may word the title differently).
+
+</Step>
+
+<Step id="open-repo-folder" title="6. Go to the project folder">
+
+In the window, open `{{REPO}}`, then click `m05-source-db`.
+
+You should now see: `m05-source-db` highlighted, and a **Select Folder** button (it may just say **Select**).
+
+</Step>
+
+<Step id="confirm-folder" title="7. Choose the folder">
+
+Click **Select Folder**.
+
+You should now see: a question asking whether to create an SDK-style project, with **Yes** and **No** (your version may word it differently).
+
+</Step>
+
+<Step id="sdk-style" title="8. Say yes to SDK-style">
+
+Click **Yes**. An [SDK-style project](/glossary/#sql-database-project) is the modern format: it counts every `.sql` file in its folder as part of the project, so you never register files by hand.
+
+You should now see: a project named `fm_source` in the **Database Projects** view, or a file `fm_source.sqlproj` in the Explorer.
+
+</Step>
+
+<Step id="open-sqlproj" title="9. Open the project file">
+
+In the Explorer, click `fm_source.sqlproj` inside `m05-source-db`. Its first lines should look like this (the version number after the slash may differ):
+
+```xml
+<Project Sdk="Microsoft.Build.Sql/...">
+  <PropertyGroup>
+    <Name>fm_source</Name>
+    <DSP>Microsoft.Data.Tools.Schema.Sql.SqlAzureV12DatabaseSchemaProvider</DSP>
+```
+
+You should now see: the text `Microsoft.Build.Sql` on the first line and `SqlAzureV12DatabaseSchemaProvider` on the `DSP` line. That line says "build for Azure SQL Database".
+
+</Step>
+
+<Troubleshoot>
+
+- If the `.sqlproj` sits one folder deeper, at `m05-source-db/fm_source/fm_source.sqlproj`, the extension made its own folder. In the Explorer, drag `fm_source.sqlproj` up onto `m05-source-db`, then delete the empty `fm_source` folder. If the Database Projects view still shows the old place, use its **Open Project** button and pick the moved file.
+- If the `DSP` line names something else, such as `Sql160`, you picked a SQL Server target. Replace the text between `<DSP>` and `</DSP>` with `Microsoft.Data.Tools.Schema.Sql.SqlAzureV12DatabaseSchemaProvider` and save.
+
+</Troubleshoot>
+
+<Step id="new-stores-file" title="10. Create the stores file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Tables/stores.sql` and press **Enter**. The slash makes VS Code create the `Tables` folder as well.
+
+You should now see: a folder `Tables` holding `stores.sql`, and an empty editor tab named `stores.sql`.
+
+</Step>
+
+<Step id="paste-stores" title="11. Paste the stores table">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Tables/stores.sql"
+-- stores: one row per FreshMart store (40 rows, loaded by Scripts/PostDeployment.sql).
+CREATE TABLE dbo.stores
+(
+    store_id   int           NOT NULL,
+    store_name nvarchar(100) NOT NULL,
+    city       nvarchar(50)  NOT NULL,
+    region     nvarchar(20)  NOT NULL,
+    opened_on  date          NOT NULL,
+    CONSTRAINT pk_stores PRIMARY KEY CLUSTERED (store_id),
+    CONSTRAINT ck_stores_region CHECK (region IN (N'North', N'South', N'London', N'Midlands', N'Scotland', N'Wales'))
+);
+```
+
+You should now see: the table text in the `stores.sql` tab, with a dot on the tab meaning it is not saved yet.
+
+</Step>
+
+<Step id="save-stores" title="12. Save the stores file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `stores.sql` tab.
+
+</Step>
+
+The comment mentions a file `Scripts/PostDeployment.sql`. A later lesson adds it; ignore it for now.
+
+What you just saved, one line each. The full story is in Stage 4.
+
+- `dbo.` is the default folder-like group (a [schema](/glossary/#schema)) the table lives in. Every table here starts with it.
+- A [data type](/glossary/#data-type) is the kind of value a column holds: `int` is a whole number, `nvarchar(100)` is text up to 100 characters, `date` is a day.
+- `NOT NULL` means the column can never be empty.
+- A [constraint](/glossary/#constraint) is a rule the database enforces. `PRIMARY KEY` makes `store_id` different on every row ([primary key](/glossary/#primary-key)).
+- `CLUSTERED` is a storage choice for the key. Stage 4 explains it. Copy it as written.
+- A [CHECK](/glossary/#check-constraint) rule allows only values that pass a test. Here `region` must be one of six names.
+- `N'...'` marks text as Unicode (so letters from any language are kept). Always use it with `nvarchar`.
+
+<Step id="new-products-file" title="13. Create the products file">
+
+Right-click `m05-source-db` again, click **New File...**, type `Tables/products.sql` and press **Enter**.
+
+You should now see: `products.sql` next to `stores.sql` inside `Tables`, and an empty editor tab.
+
+</Step>
+
+<Step id="paste-products" title="14. Paste the products table">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Tables/products.sql"
+-- products: one row per product on sale (120 rows, loaded by Scripts/PostDeployment.sql).
+-- This is the first version of the table: plain columns only. A later lesson adds more.
+-- is_active = 0 means retired, but retired products still appear in old order lines.
+CREATE TABLE dbo.products
+(
+    product_id   int            NOT NULL,
+    product_name nvarchar(100)  NOT NULL,
+    category     nvarchar(30)   NOT NULL,
+    unit_price   decimal(10, 2) NOT NULL,
+    is_active    bit            NOT NULL CONSTRAINT df_products_is_active DEFAULT (1),
+    CONSTRAINT pk_products PRIMARY KEY CLUSTERED (product_id),
+    CONSTRAINT ck_products_category CHECK (category IN (N'Fruit', N'Vegetables', N'Dairy', N'Bakery', N'Drinks', N'Household')),
+    CONSTRAINT ck_products_unit_price CHECK (unit_price >= 0)
+);
+```
+
+You should now see: the table text in the `products.sql` tab, with a dot on the tab.
+
+</Step>
+
+<Step id="save-products" title="15. Save the products file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `products.sql` tab, and no red squiggles in the file.
+
+</Step>
+
+Two new words in this file:
+
+- `decimal(10, 2)` is a number with up to 10 digits, 2 of them after the point, so a price like 2.60 is stored exactly.
+- A [DEFAULT](/glossary/#default-constraint) fills in a value when a new row leaves the column out. A new product is active (`1`) unless told otherwise.
+
+Now turn the files into one deployable file. This is the build.
+
+<Step id="open-terminal" title="16. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="17. Build the project">
+
+Type this and press **Enter**. The first build downloads the SQL project kit (a package) from the internet, so give it a minute.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`. Microsoft says the file lands in `bin/Debug` inside the project folder.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a typo or a missing comma in a pasted table. Save and run the command again.
+- If it says the `Microsoft.Build.Sql` package could not be found, your laptop could not download it. Check your internet connection or ask your IT team whether a work network blocks it, then run the command again.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal (lesson M05-L01).
+
+</Troubleshoot>
+
+<Step id="see-dacpac" title="18. Find the dacpac">
+
+In the Explorer, expand `m05-source-db`, then `bin`, then `Debug`.
+
+You should now see: a file `fm_source.dacpac`. It is a [dacpac](/glossary/#dacpac): one file that describes both tables. Git ignores the `bin` and `obj` folders, so it is not committed.
+
+</Step>
+
+Nothing is connected to Azure in this lesson, so there is nothing to disconnect. The next lesson sends this file to your database.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a dacpac, and what makes one?">
+
+A single file that holds the compiled description of your database: here both tables with their rules. `dotnet build` (or **Build** in the Database Projects view) makes it from your `.sql` files. It is not the database itself.
+
+</QA>
+
+<QA q="Which line in `stores.sql` stops two stores sharing a `store_id`?">
+
+`CONSTRAINT pk_stores PRIMARY KEY CLUSTERED (store_id)`. A primary key must be different on every row and can never be empty.
+
+</QA>
+
+<QA q="What kind of rule would stop two FreshMart stores sharing a `store_name` when `store_id` is already the key?">
+
+A UNIQUE rule on `store_name`. A primary key is already taken by `store_id`, and a table has only one. UNIQUE says no two rows may share a value in a column that is not the key.
+
+</QA>
+
+<QA q="What stops a product being saved with a price of -1?">
+
+The CHECK rule `ck_products_unit_price`, which says `unit_price >= 0`. The database refuses the row and says which rule it broke.
+
+</QA>
+
+<QA q="A new product is added without saying whether it is active. What value does `is_active` get, and why?">
+
+`1`. The DEFAULT rule `df_products_is_active` fills in `1` whenever the column is left out.
+
+</QA>
+
+<QA q="What does `NOT NULL` add to `product_name`?">
+
+The column can never be empty. Saving a product without a name fails.
+
+</QA>
+
+<QA q="What does the `DSP` line in the project file decide?">
+
+The target platform. The build checks every file against that version of SQL, so a feature Azure SQL does not have fails on your laptop.
+
+</QA>
+
+<QA q="Does the build need your Azure database or an internet sign-in to Azure?">
+
+No. The build only reads your files and writes a dacpac on your laptop. It needs internet once, to download the SQL project kit. Azure is only involved when you publish, in the next lesson.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 14 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart project files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If a FreshMart connection shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs the first two tables of its booking database, as a SQL project in its own repo. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Create a folder `m05-source-db` in the repo.
+- Use the **Database Projects** view to create an SDK-style project named `ss_source` in that folder, with Azure SQL Database as the target. The file must be `m05-source-db/ss_source.sqlproj`.
+- Write one table per file in a `Tables` folder: `depots` and `routes`, with the columns in the dictionary, in the `dbo` schema.
+- Every column must always have a value.
+- Each table needs a primary key: its `_id` column.
+- A route's distance must always be more than zero. Write that as a CHECK rule.
+- Do not add foreign keys yet. Linking tables comes in a later lesson.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L04`.
+
+You do not publish to Azure in this lesson. That is the next one.
+
+Done looks like: the build succeeds and the check ends with "3 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Press **Ctrl+Shift+P**, type `Database Projects: New`, choose Azure SQL Database, name it `ss_source`, pick the `m05-source-db` folder and answer **Yes** to SDK-style.
+- Open `ss_source.sqlproj`: the `DSP` line should end in `SqlAzureV12DatabaseSchemaProvider`.
+- In the Explorer, right-click `m05-source-db`, click **New File...** and type `Tables/depots.sql`. The slash creates the folder too.
+- Types by meaning: a whole number is `int`, text is `nvarchar(n)` with room for the longest value, a date is `date`.
+- The shape of a primary key rule is `CONSTRAINT pk_name PRIMARY KEY CLUSTERED (id_column)`. A CHECK rule has the shape `CONSTRAINT ck_name CHECK (...)`. Look at how the rule `unit_price >= 0` is written in FreshMart's `products.sql` in this lesson's first stage. Put each rule as a line after the columns, separated by commas.
+- If the build names a file and line, open that file and look for a missing comma or bracket.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+
+</details>
+
+### How to submit
+
+In a terminal opened in the SwiftShip folder (**Terminal** > **New Terminal**), run:
+
+```powershell
+python check.py M05-L04
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L04` instead. The check reads your repo and runs the build on your laptop. It sends nothing anywhere, so the build can take a minute the first time.
+
+You should now see: three lines starting "[PASS]" and a last line "3 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your rules, so tick all four boxes below only after you have looked at your project file and your two table files.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The project steps were read on [Get started with SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/get-started) and [Getting started with the SQL Database Projects extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/sql-database-projects/getting-started-sql-database-projects-extension), and the overview on [What are SQL database projects?](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects) (checked 2026-11-24).
+
+**Not confirmed on a real screen:** the prompt texts quoted in steps 3 to 7, the exact lines the wizard writes in the project file (step 9) and the build output lines (step 17). Those pages do not list the exact words of every prompt. Treat them as unverified; a real run will confirm them. Match screens by meaning.
+
+- **Steps 1 and 2, the folder.** What: one folder for everything database-related. Why: module folders sit at the root of the repo, and the SwiftShip check looks for `m05-source-db`. Alternative: let the **Select a Folder** window create it.
+- **Steps 3 to 8, the new project.** What: the extension asked for a template, a name, a place and an SDK-style choice. Why: the template decides the target platform, which later decides which T-SQL the build accepts. Alternative: `dotnet new sqlproj` from a terminal, after installing Microsoft's templates package.
+- **Step 9, the project file.** What: you read it. Why: the `DSP` line is the target platform. The build checks every file against that version of SQL, so a feature Azure SQL lacks fails on your laptop, not at publish time. Alternative: none; read it once per project.
+- **Steps 10 to 15, the table files.** What: one file per table, each holding one `CREATE TABLE`, then a save. Why: a SQL project is declarative. You write what the table should look like, once. To add a column later you edit the file; you never write `ALTER TABLE` yourself. Alternative: **Add Table** in the Database Projects view makes the file from a template.
+- **Steps 16 to 18, the build.** What: `dotnet build` compiled the files, checked them and wrote `bin/Debug/fm_source.dacpac`. Why: you find mistakes before any database is involved, and the same command runs in a [pipeline](/glossary/#pipeline) later (M14). Alternative: right-click the project in the Database Projects view and click **Build**.
+
+### From files to dacpac
+
+Press **Next** to step through how the two table files become one dacpac.
+
+<Flow id="m05-l04-files-to-dacpac" />
+
+Build runs on your laptop and only checks. The one step that changes Azure is publish, and it waits for the next lesson.
+
+### Data types used here
+
+| Type | Holds | FreshMart column |
+|---|---|---|
+| `int` | whole number | `store_id`, `product_id` |
+| `nvarchar(n)` | text, up to n characters, any language | `store_name`, `category` |
+| `decimal(10, 2)` | exact number, 10 digits, 2 after the point | `unit_price` |
+| `date` | a day, no time | `opened_on` |
+| `bit` | 1 or 0 | `is_active` |
+
+Pick the smallest type that fits. A price in `float` can store 2.6 as 2.5999999, which is why money uses `decimal`. In `N'Fruit'` the `N` marks text as Unicode, matching `nvarchar`.
+
+### The five rules
+
+| Rule | What it does | In FreshMart |
+|---|---|---|
+| `NOT NULL` | The column can never be empty. | Every column of `stores` and `products` |
+| `PRIMARY KEY` | Different on every row and never empty. One per table. | `pk_stores`, `pk_products` |
+| `CHECK` | Allows only values that pass a test. | `ck_stores_region`, `ck_products_category`, `ck_products_unit_price` |
+| `DEFAULT` | Fills in a value when the column is left out. | `df_products_is_active` |
+| `UNIQUE` | No two rows share a value in a column that is not the key. | Not used yet |
+
+A [UNIQUE](/glossary/#unique-constraint) rule is for a column that must not repeat but is not the key. For example, if two FreshMart stores must never share the same `store_name`, you would add a UNIQUE rule on that column. Unlike a primary key it allows one empty value, because one NULL is allowed per column. The database builds an index (a lookup list the database keeps so it can find rows fast) behind it to check quickly.
+
+`CHECK` has one trap: a test that meets an empty value is neither true nor false, so the row is accepted. That is why `NOT NULL` and `CHECK` are used together. Microsoft explains this on [Unique constraints and check constraints](https://learn.microsoft.com/en-us/sql/relational-databases/tables/unique-constraints-and-check-constraints).
+
+### Why every rule has a name
+
+`CONSTRAINT pk_stores` gives the rule a name you chose. Without one, the database invents a name, and that name differs on every server. Microsoft recommends named constraints in database projects for this reason ([Specify default values for columns](https://learn.microsoft.com/en-us/sql/relational-databases/tables/specify-default-values-for-columns)). The course pattern is a short prefix, then the table: `pk_`, `ck_`, `df_`.
+
+### Why `CLUSTERED`
+
+A clustered index stores the table's rows in the order of the key. An index is a lookup list the database keeps so it can find rows fast. A table can have only one clustered index, and the primary key takes it by default. Writing it out makes the choice visible. Primary key rules are on [Primary and foreign key constraints](https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints).
+
+### How the exam asks about this
+
+These are original practice questions, one per tagged skill (the third covers 1.1.4 again from the other side).
+
+<QA q="FreshMart's database team wants a pipeline to check their table files for mistakes on a machine with no database. Which artifact and command do they use?">
+
+Build the SDK-style SQL project with `dotnet build`. It validates the files against the target platform and produces a dacpac, with no database needed. [DP-800:2.3.3](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's `routes` table must reject a route with a distance of zero or less, and `depots` must reject two depots with the same name. Which rule types do they use?">
+
+A CHECK rule on the distance column, and a UNIQUE rule on the depot name column (the name is not the primary key, so UNIQUE fits, not a second primary key). [DP-800:1.1.4](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart insert leaves out `is_active`. The column is NOT NULL. Why does the insert still succeed?">
+
+The column has a DEFAULT of 1, so the database supplies the value. Without a DEFAULT the insert would fail, because the column cannot be empty. [DP-800:1.1.4](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skills 2.3.3 (build and check database models, including SDK-style projects) and 1.1.4 (enforce data rules with keys, uniqueness, checks and defaults). See the full list on the [Exam Map](/exam-map/). Microsoft's [Get started with SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/get-started) and [Unique constraints and check constraints](https://learn.microsoft.com/en-us/sql/relational-databases/tables/unique-constraints-and-check-constraints) pages explain the ideas in this lesson.

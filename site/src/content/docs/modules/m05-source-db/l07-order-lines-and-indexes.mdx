@@ -1,0 +1,481 @@
+---
+title: Order lines and indexes
+description: Create FreshMart's order_lines table with a two-column key, add lookup and columnstore indexes, build, publish, and list the indexes with a query.
+sidebar:
+  order: 7
+lessonId: M05-L07
+module: M05
+useCase: both
+estMinutes: 17
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.1" }
+  - { exam: DP-800, skill: "1.1.4" }
+prerequisites: [M05-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will create FreshMart's `order_lines` table, add two [indexes](/glossary/#index) to it and two to `orders`, then build, publish and list them with a query.
+- Time: about 17 minutes. Your SwiftShip turn: about 13 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you do the same kind of work on SwiftShip's `parcels` and `shipments`, and run `python check.py M05-L07`.
+:::
+
+**Why this matters:** FreshMart's reports ask the same questions all day: orders for one store, sales of one product, totals over every order line. An index is how the database answers without reading every row.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the tables from lessons M05-L04 to M05-L06 (the build must have worked), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+An [index](/glossary/#index) is a separate, sorted lookup list that the database keeps next to a table, like the index at the back of a book. Without one, "all orders for store 7" makes the database read every row. With one, it jumps to the right place.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused. The publish **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+First, the new table.
+
+<Step id="new-order-lines-file" title="1. Create the order_lines file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Tables/order_lines.sql` and press **Enter**.
+
+You should now see: `order_lines.sql` inside `Tables`, and an empty editor tab named `order_lines.sql`.
+
+</Step>
+
+<Step id="paste-order-lines" title="2. Paste the order_lines table">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Tables/order_lines.sql"
+-- order_lines: one row per product in an order (5269 rows).
+-- The primary key is the PAIR (order_id, line_no): neither column is unique alone.
+CREATE TABLE dbo.order_lines
+(
+    order_id   int            NOT NULL,
+    line_no    int            NOT NULL,
+    product_id int            NOT NULL,
+    quantity   int            NOT NULL,
+    unit_price decimal(10, 2) NOT NULL,
+    CONSTRAINT pk_order_lines PRIMARY KEY CLUSTERED (order_id, line_no),
+    CONSTRAINT fk_order_lines_orders FOREIGN KEY (order_id) REFERENCES dbo.orders (order_id),
+    CONSTRAINT fk_order_lines_products FOREIGN KEY (product_id) REFERENCES dbo.products (product_id),
+    CONSTRAINT ck_order_lines_quantity CHECK (quantity > 0),
+    CONSTRAINT ck_order_lines_unit_price CHECK (unit_price >= 0)
+);
+GO
+
+-- A columnstore index stores each column separately and compressed. It makes
+-- "add up everything" queries (sales totals, reports) much faster.
+CREATE NONCLUSTERED COLUMNSTORE INDEX ncci_order_lines
+ON dbo.order_lines (order_id, product_id, quantity, unit_price);
+GO
+
+CREATE NONCLUSTERED INDEX ix_order_lines_product_id ON dbo.order_lines (product_id);
+```
+
+You should now see: the pasted text in the tab, with `CREATE TABLE dbo.order_lines` at the top.
+
+</Step>
+
+<Step id="save-order-lines" title="3. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `order_lines.sql` with no dot on it, which means it is saved.
+
+</Step>
+
+What you just saved, piece by piece.
+
+- A basket holds many lines, so neither `order_id` nor `line_no` is unique alone. The pair is. A key made of two columns is a [composite key](/glossary/#composite-key): `(order_id, line_no)`.
+- A [foreign key](/glossary/#foreign-key) says "this value must exist in another table". Each line must point at a real order and a real product.
+- A **clustered** index is the table itself kept sorted by its key, so each table has only one. A primary key creates it.
+- `ix_order_lines_product_id` is a **nonclustered** index: a separate sorted list of `product_id` values, each pointing back to its row. It speeds up `SELECT SUM(quantity) FROM dbo.order_lines WHERE product_id = 12;` ("how many of product 12 did we sell?"). The database does not index a foreign key for you, so you do it yourself.
+- `ncci_order_lines` is a [columnstore index](/glossary/#columnstore-index): a compressed copy of those columns stored column by column. It speeds up questions that add up many rows, such as `SELECT product_id, SUM(quantity * unit_price) FROM dbo.order_lines GROUP BY product_id;`. The `ncci_` prefix is the course's name for a nonclustered columnstore index.
+
+Now two lookup indexes on `orders`.
+
+<Step id="open-orders" title="4. Open the orders file">
+
+In the Explorer, in the `Tables` folder, click `orders.sql`.
+
+You should now see: a tab named `orders.sql` holding a `CREATE TABLE dbo.orders` statement.
+
+</Step>
+
+<Step id="replace-orders" title="5. Replace the orders table">
+
+Press **Ctrl+A** in the tab, then paste this over the old text.
+
+```sql title="m05-source-db/Tables/orders.sql"
+-- orders: one row per shopping basket paid at a till (2000 rows).
+--
+-- This version adds two indexes (the lookup lists at the bottom of the file),
+-- so that "all orders for one store" and "all orders for one customer"
+-- do not have to read every row. A later lesson slices this table by month,
+-- which changes the primary key, so that comes last.
+CREATE TABLE dbo.orders
+(
+    order_id       int          NOT NULL,
+    -- order_no: friendly number from the sequence; the generated inserts leave it out.
+    order_no       int          NOT NULL CONSTRAINT df_orders_order_no DEFAULT (NEXT VALUE FOR dbo.seq_order_no),
+    store_id       int          NOT NULL,
+    -- NULL customer_id = a walk-in shopper with no loyalty card.
+    customer_id    int          NULL,
+    order_ts       datetime2(0) NOT NULL,
+    payment_method nvarchar(10) NOT NULL,
+    CONSTRAINT pk_orders PRIMARY KEY CLUSTERED (order_id),
+    CONSTRAINT fk_orders_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id),
+    CONSTRAINT fk_orders_customers FOREIGN KEY (customer_id) REFERENCES dbo.customers (customer_id),
+    CONSTRAINT ck_orders_payment_method CHECK (payment_method IN (N'card', N'cash', N'mobile'))
+);
+GO
+
+CREATE NONCLUSTERED INDEX ix_orders_store_id ON dbo.orders (store_id);
+GO
+
+CREATE NONCLUSTERED INDEX ix_orders_customer_id ON dbo.orders (customer_id);
+```
+
+You should now see: the new text in the tab, with two `CREATE NONCLUSTERED INDEX` lines at the bottom.
+
+</Step>
+
+<Step id="save-orders" title="6. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `orders.sql` with no dot on it.
+
+</Step>
+
+The comment mentions slicing the table by month. A later lesson teaches it; ignore it for now.
+
+What changed: the table is the same, plus two lookup lists.
+
+- `ix_orders_store_id` speeds up `SELECT * FROM dbo.orders WHERE store_id = 7;` ("all orders from store 7").
+- `ix_orders_customer_id` speeds up `SELECT * FROM dbo.orders WHERE customer_id = 25;` ("all orders from one loyal customer").
+
+Now check it builds.
+
+<Step id="open-terminal" title="7. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="8. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says an object such as `dbo.seq_order_no`, `dbo.customers` or `dbo.products` cannot be found, a table from an earlier lesson is missing. Finish that lesson first.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send the changes to the database. A publish sends only the difference: here the new table, plus two indexes on `orders`.
+
+<Step id="start-publish" title="9. Start the publish">
+
+In the **Database Projects** view (the icon in the left bar), right-click `fm_source` and click **Publish**, then **Publish to an existing SQL server**. If asked about a publish profile, click **Don't use profile**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Step id="publish-connection" title="10. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the Microsoft Entra ID option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="publish" title="11. Publish">
+
+Choose the option that publishes now (not **Generate Script**). A browser window may open for your work user's sign-in and MFA code. Finish it, then wait: a paused database needs up to a minute to wake.
+
+You should now see: a notice that the publish or deployment succeeded. The exact words vary by version.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal, the page you used in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop. These tables are still empty, so it should not.
+
+</Troubleshoot>
+
+Now look at what arrived.
+
+<Step id="connect" title="12. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Step id="new-query" title="13. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Step id="paste-indexes-query" title="14. Paste the index query">
+
+Paste this into the editor.
+
+```sql
+SELECT name, type_desc FROM sys.indexes WHERE object_id IN (OBJECT_ID(N'dbo.orders'), OBJECT_ID(N'dbo.order_lines'));
+```
+
+`sys.indexes` is a built-in list of every index in the database.
+
+You should now see: the query text in the editor tab.
+
+</Step>
+
+<Step id="run-indexes-query" title="15. Run the query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: six rows. `pk_orders` and `pk_order_lines` are `CLUSTERED`. `ix_orders_store_id`, `ix_orders_customer_id` and `ix_order_lines_product_id` are `NONCLUSTERED`. `ncci_order_lines` is `NONCLUSTERED COLUMNSTORE`. The order of the rows may differ.
+
+</Step>
+
+<Step id="disconnect" title="16. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="In plain words, what does an index do, and what does it cost?">
+
+It is a separate sorted lookup list that lets the database jump to matching rows instead of reading every row. It costs extra storage, and every insert, update and delete must also update the list, so writes get a little slower.
+
+</QA>
+
+<QA q="Why is the primary key of `order_lines` the pair `(order_id, line_no)` and not one column?">
+
+One basket has many lines, so `order_id` repeats. Line numbers 1, 2, 3 repeat across baskets. Only the pair is different on every row.
+
+</QA>
+
+<QA q="What does a clustered index mean, and how many can a table have?">
+
+It is the table itself kept sorted by its key. A table has only one, and the primary key creates it.
+
+</QA>
+
+<QA q="Which index speeds up `SELECT * FROM dbo.orders WHERE store_id = 7;`?">
+
+`ix_orders_store_id`, the nonclustered index on `store_id`.
+
+</QA>
+
+<QA q="Why does `order_lines` have both `ix_order_lines_product_id` and `ncci_order_lines`?">
+
+They answer different questions. The plain index finds the few lines for one product. The columnstore index adds up many rows quickly, for sales totals and reports.
+
+</QA>
+
+<QA q="What would the database do if you tried to save an order line for an order that does not exist?">
+
+Refuse it. The foreign key `fk_order_lines_orders` requires every `order_id` to exist in `orders`.
+
+</QA>
+
+<QA q="What stops an order line with a quantity of 0?">
+
+The CHECK rule `ck_order_lines_quantity`, which says `quantity > 0`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 13 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its parcels table, and fast lookups for its reports. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the table `shipments`. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Create the file `Tables/parcels.sql` in `m05-source-db`.
+- In it, create the table `parcels` in the `dbo` schema with the columns from the dictionary. Weight is a decimal with up to 6 digits, 1 of them after the point.
+- Make every column required.
+- Make `parcel_id` the primary key.
+- Make `shipment_id` a foreign key to `shipments`.
+- Make the weight more than zero, with a CHECK rule.
+- Make length, width and height each more than zero, with a CHECK rule.
+- Add a nonclustered columnstore index named `ncci_parcels` that covers every column except the key.
+- Add a nonclustered index on `shipment_id` of `parcels`, named `ix_<table>_<column>`.
+- Add a nonclustered index on each foreign key column of `shipments`, named the same way.
+- Be ready to say, for each index, which query it should speed up.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L07`.
+
+You do not publish SwiftShip in this lesson. Lesson M05-L09 publishes everything you have built since M05-L05 in one go.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To create the file, right-click `m05-source-db` in the Explorer, click **New File...**, type `Tables/parcels.sql` and press **Enter**.
+- Edit the existing `CREATE TABLE` in `shipments.sql`. Never write `ALTER TABLE` yourself; the project works out the change at publish time.
+- The shape of a columnstore index is `CREATE NONCLUSTERED COLUMNSTORE INDEX name ON dbo.table (column1, column2)`. Put it after the table's closing `);` and a `GO` line.
+- A plain index is `CREATE NONCLUSTERED INDEX name ON dbo.table (column)`.
+- A foreign key column is the one a `FOREIGN KEY (...)` rule in the table lists.
+- Types by meaning: a whole number is `int`, a decimal is `decimal(precision, scale)`.
+- If the build names a file and line, open that file and look for a missing comma or a missing `GO`.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name. Run:
+
+```powershell
+python check.py M05-L07
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L07` instead. The check reads your repo and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your reasons, so tick the boxes below only after you have looked at your files.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The index ideas were read on [Columnstore indexes: overview](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/columnstore-indexes-overview) and the [Index architecture and design guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-index-design-guide) (checked 2026-11-24). The publish steps follow lesson M05-L05. Those pages do not give the exact wording of every VS Code prompt or of the success notice, so match screens by meaning. The row order in step 15 was not run.
+
+- **Steps 1 to 3, the `order_lines` file.** What: one file, one table, with its indexes underneath. Why: a project is declarative: you write what the table should look like, and publish works out the change. Alternative: put each index in its own file in the project.
+- **The composite key.** What: `(order_id, line_no)` together identify a row. Why: neither column is unique alone, and a surrogate `line_id` would add a column nobody needs. Alternative: a single `line_id` key, which is fine when other tables must point at one line.
+- **The foreign keys.** What: `fk_order_lines_orders` and `fk_order_lines_products`. Why: the database refuses lines for orders or products that do not exist. They also need the parent tables to exist first, which is why the earlier lessons came first.
+- **`ix_order_lines_product_id`.** What: a plain nonclustered index. Why: queries filter and join on `product_id` constantly, and a foreign key does not get an index on its own. Alternative: none for a lookup; a columnstore index is no good for finding a few rows.
+- **`ncci_order_lines`.** What: a nonclustered columnstore index. Why: Microsoft says nonclustered columnstore on a normal table lets analytics run alongside everyday writes. Alternative: a clustered columnstore index makes the whole table columnar, which suits a warehouse fact table, not a table that till software writes to all day.
+- **Steps 4 to 6, `orders`.** What: you replaced the file with the same table plus two `CREATE INDEX` statements. Why: the reports that filter orders by store or customer are the most common. Alternative: leave `orders` alone and add the indexes later, but you would then edit the file again.
+- **Steps 7 and 8, the build.** What: `dotnet build` checked every file and wrote the dacpac. Why: a mistake such as a missing `GO` shows up on your laptop, before Azure is involved. Alternative: **Build** in the Database Projects view.
+- **Steps 9 to 11, the publish.** What: the extension compared the dacpac with the database and applied only the difference. Why: the difference was one new table and two indexes. Alternative: **Generate Script** shows that change first.
+- **Steps 12 to 15, connect and query.** What: a second connection, an editor on the right database, and a look at `sys.indexes`. Why: `type_desc` names the kind of each index, so you can tell a plain one from a columnstore. Alternative: expand **Indexes** under the table in Object Explorer.
+- **Step 16, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### Which kind of index for which question
+
+<Compare id="m05-l07-index-types" />
+
+### The costs of indexing
+
+| Gain | Cost |
+|---|---|
+| Lookups and joins on that column get much faster. | Every insert, update and delete also updates the index. |
+| Columnstore totals read compressed columns only. | The index is a second copy of the columns, using storage. |
+
+Do not index every column. Add an index when you can name the query it speeds up. At a few thousand rows you will not notice any difference; the point is the habit, because the same tables hold thousands of rows in production.
+
+### How the exam asks about this
+
+These are original practice questions, one per skill.
+
+<QA q="FreshMart's nightly report adds up quantity and price across every order line and groups by product. Which kind of index suits it, and why?">
+
+A nonclustered columnstore index on `order_lines`. It stores columns compressed, so a scan that adds up many rows reads far less data. A plain nonclustered index suits finding a few rows, not totals. [DP-800:1.1.1](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's `parcels` table must refuse a parcel whose shipment does not exist, and a weight of zero or less. FreshMart's `order_lines` identifies a row by two columns together. Which rules do they use for each?">
+
+A FOREIGN KEY on `shipment_id` pointing at `shipments`, and a CHECK rule `weight_kg > 0`. For `order_lines`, a composite PRIMARY KEY over `(order_id, line_no)`. [DP-800:1.1.4](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skills 1.1.1 (choose and create indexes, including columnstore) and 1.1.4 (enforce data rules with keys, composite keys, foreign keys and checks). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Columnstore indexes: overview](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/columnstore-indexes-overview) page explains the main idea in this lesson.

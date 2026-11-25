@@ -1,0 +1,694 @@
+---
+title: Reference data in source control
+description: Keep FreshMart's stores and products as a post-deployment MERGE script in the SQL project, so publishing loads them and a count proves it.
+sidebar:
+  order: 9
+lessonId: M05-L09
+module: M05
+useCase: both
+estMinutes: 22
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.2" }
+prerequisites: [M05-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will put FreshMart's 40 stores and 120 products into a script inside the SQL project, so they load **when you publish**. Then you count the rows. Stage 4 shows why publishing again changes nothing.
+- Time: about 22 minutes, including a short wait while a paused database wakes up. Your SwiftShip turn: about 20 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you do the same for SwiftShip's depots and routes, and run `python check.py M05-L09`.
+:::
+
+**Why this matters:** FreshMart's stores and products are not orders. They are the fixed lists that every order points at. If they live only in someone's database, a new copy of the database comes up empty. Kept as a file in the project, they arrive with every publish.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the tables from the earlier lessons (the build must have worked), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+[Reference data](/glossary/#reference-data) means short lists that rarely change and that other tables point at. A [post-deployment script](/glossary/#post-deployment-script) is a SQL file that runs by itself after every publish. Put one inside the other and the lists arrive with the tables.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). The publish **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+First, tell the project about the script.
+
+<Step id="open-sqlproj" title="1. Open the project file">
+
+In the Explorer, click `fm_source.sqlproj` inside `m05-source-db`.
+
+You should now see: a tab named `fm_source.sqlproj` that starts with `<Project Sdk="Microsoft.Build.Sql/` (the version number after the slash may differ).
+
+</Step>
+
+<Step id="add-postdeploy-item" title="2. Add the post-deployment line">
+
+Paste these three lines on a new line just above the last line, `</Project>`.
+
+```xml
+  <ItemGroup>
+    <PostDeploy Include="Scripts\PostDeployment.sql" />
+  </ItemGroup>
+```
+
+You should now see: the three lines inside the file, with `<PostDeploy Include="Scripts\PostDeployment.sql" />` in the middle.
+
+</Step>
+
+<Step id="save-sqlproj" title="3. Save the project file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab `fm_source.sqlproj` without an unsaved-changes dot (your version may show this differently).
+
+</Step>
+
+<Troubleshoot>
+
+- If the file already has an `<ItemGroup>` block, do not add a second one. Add only the middle line, `<PostDeploy Include="Scripts\PostDeployment.sql" />`, inside the one that is there.
+- A project can name only **one** post-deployment script. If you see a second `<PostDeploy` line, delete it.
+
+</Troubleshoot>
+
+Now the script itself.
+
+<Step id="create-script-file" title="4. Create the script file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Scripts/PostDeployment.sql` and press **Enter**. The slash makes VS Code create the `Scripts` folder as well.
+
+You should now see: a folder `Scripts` holding `PostDeployment.sql`, and an empty editor tab named `PostDeployment.sql`.
+
+</Step>
+
+<Step id="copy-script" title="5. Copy the script">
+
+Click the **Copy** button on the block below. It copies the whole block, which is long on purpose.
+
+```sql title="m05-source-db/Scripts/PostDeployment.sql"
+-- Runs after every publish. It resets this reference data to the course values every time,
+-- so if you change a value on purpose (for example a price, to try the trigger), do it AFTER publishing.
+-- MERGE means: update rows that exist, insert rows that do not,
+-- so publishing twice never creates duplicates.
+-- Loads the FreshMart reference tables (stores, products). The big tables come from the generated insert scripts.
+
+-- stores: 40 rows, identical to stores.csv
+MERGE dbo.stores AS t
+USING (VALUES
+    (1, N'FreshMart Leeds Central', N'Leeds', N'North', N'2016-09-19'),
+    (2, N'FreshMart Leeds Market', N'Leeds', N'North', N'2016-10-18'),
+    (3, N'FreshMart Manchester Central', N'Manchester', N'North', N'2021-01-26'),
+    (4, N'FreshMart Manchester Market', N'Manchester', N'North', N'2019-07-26'),
+    (5, N'FreshMart Newcastle Central', N'Newcastle', N'North', N'2023-04-23'),
+    (6, N'FreshMart Newcastle Market', N'Newcastle', N'North', N'2019-03-20'),
+    (7, N'FreshMart Sheffield Central', N'Sheffield', N'North', N'2024-11-20'),
+    (8, N'FreshMart Sheffield Market', N'Sheffield', N'North', N'2012-04-17'),
+    (9, N'FreshMart Birmingham Central', N'Birmingham', N'Midlands', N'2023-05-07'),
+    (10, N'FreshMart Birmingham Market', N'Birmingham', N'Midlands', N'2016-03-26'),
+    (11, N'FreshMart Nottingham Central', N'Nottingham', N'Midlands', N'2012-02-23'),
+    (12, N'FreshMart Nottingham Market', N'Nottingham', N'Midlands', N'2023-09-11'),
+    (13, N'FreshMart Leicester Central', N'Leicester', N'Midlands', N'2023-04-05'),
+    (14, N'FreshMart Leicester Market', N'Leicester', N'Midlands', N'2024-11-18'),
+    (15, N'FreshMart Bristol Central', N'Bristol', N'South', N'2020-03-01'),
+    (16, N'FreshMart Bristol Market', N'Bristol', N'South', N'2023-04-07'),
+    (17, N'FreshMart Southampton Central', N'Southampton', N'South', N'2017-06-29'),
+    (18, N'FreshMart Southampton Market', N'Southampton', N'South', N'2024-08-21'),
+    (19, N'FreshMart Brighton Central', N'Brighton', N'South', N'2023-09-08'),
+    (20, N'FreshMart Brighton Market', N'Brighton', N'South', N'2021-10-20'),
+    (21, N'FreshMart Exeter Central', N'Exeter', N'South', N'2024-08-03'),
+    (22, N'FreshMart Exeter Market', N'Exeter', N'South', N'2020-01-02'),
+    (23, N'FreshMart London Central', N'London', N'London', N'2024-07-04'),
+    (24, N'FreshMart London Market', N'London', N'London', N'2017-10-08'),
+    (25, N'FreshMart Croydon Central', N'Croydon', N'London', N'2012-10-26'),
+    (26, N'FreshMart Croydon Market', N'Croydon', N'London', N'2017-01-10'),
+    (27, N'FreshMart Ealing Central', N'Ealing', N'London', N'2024-11-05'),
+    (28, N'FreshMart Ealing Market', N'Ealing', N'London', N'2021-10-01'),
+    (29, N'FreshMart Edinburgh Central', N'Edinburgh', N'Scotland', N'2021-01-15'),
+    (30, N'FreshMart Edinburgh Market', N'Edinburgh', N'Scotland', N'2022-04-05'),
+    (31, N'FreshMart Glasgow Central', N'Glasgow', N'Scotland', N'2014-10-01'),
+    (32, N'FreshMart Glasgow Market', N'Glasgow', N'Scotland', N'2022-06-15'),
+    (33, N'FreshMart Aberdeen Central', N'Aberdeen', N'Scotland', N'2016-08-05'),
+    (34, N'FreshMart Aberdeen Market', N'Aberdeen', N'Scotland', N'2016-02-16'),
+    (35, N'FreshMart Cardiff Central', N'Cardiff', N'Wales', N'2017-02-09'),
+    (36, N'FreshMart Cardiff Market', N'Cardiff', N'Wales', N'2024-12-28'),
+    (37, N'FreshMart Swansea Central', N'Swansea', N'Wales', N'2012-02-17'),
+    (38, N'FreshMart Swansea Market', N'Swansea', N'Wales', N'2012-02-24'),
+    (39, N'FreshMart Newport Central', N'Newport', N'Wales', N'2016-10-11'),
+    (40, N'FreshMart Newport Market', N'Newport', N'Wales', N'2020-11-14')
+) AS s (store_id, store_name, city, region, opened_on)
+    ON t.store_id = s.store_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.store_name, s.city, s.region, s.opened_on EXCEPT SELECT t.store_name, t.city, t.region, t.opened_on) THEN
+    UPDATE SET
+        t.store_name = s.store_name,
+        t.city = s.city,
+        t.region = s.region,
+        t.opened_on = s.opened_on
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (store_id, store_name, city, region, opened_on)
+    VALUES (s.store_id, s.store_name, s.city, s.region, s.opened_on);
+GO
+
+-- products: 120 rows, identical to products.csv
+MERGE dbo.products AS t
+USING (VALUES
+    (1, N'Apples Small', N'Fruit', 2.60, 1),
+    (2, N'Apples Large', N'Fruit', 5.57, 1),
+    (3, N'Bananas Small', N'Fruit', 2.77, 1),
+    (4, N'Bananas Large', N'Fruit', 3.61, 1),
+    (5, N'Grapes Small', N'Fruit', 1.10, 1),
+    (6, N'Grapes Large', N'Fruit', 4.22, 0),
+    (7, N'Oranges Small', N'Fruit', 3.82, 1),
+    (8, N'Oranges Large', N'Fruit', 5.00, 1),
+    (9, N'Pears Small', N'Fruit', 3.12, 1),
+    (10, N'Pears Large', N'Fruit', 3.58, 1),
+    (11, N'Strawberries Small', N'Fruit', 2.52, 1),
+    (12, N'Strawberries Large', N'Fruit', 1.96, 1),
+    (13, N'Blueberries Small', N'Fruit', 3.52, 1),
+    (14, N'Blueberries Large', N'Fruit', 2.65, 1),
+    (15, N'Mango Small', N'Fruit', 4.49, 0),
+    (16, N'Mango Large', N'Fruit', 1.69, 1),
+    (17, N'Pineapple Small', N'Fruit', 0.91, 0),
+    (18, N'Pineapple Large', N'Fruit', 7.03, 1),
+    (19, N'Plums Small', N'Fruit', 3.39, 1),
+    (20, N'Plums Large', N'Fruit', 3.44, 1),
+    (21, N'Carrots Small', N'Vegetables', 0.75, 1),
+    (22, N'Carrots Large', N'Vegetables', 2.22, 1),
+    (23, N'Potatoes Small', N'Vegetables', 2.44, 1),
+    (24, N'Potatoes Large', N'Vegetables', 1.00, 1),
+    (25, N'Onions Small', N'Vegetables', 0.62, 1),
+    (26, N'Onions Large', N'Vegetables', 5.02, 1),
+    (27, N'Broccoli Small', N'Vegetables', 1.95, 1),
+    (28, N'Broccoli Large', N'Vegetables', 3.05, 1),
+    (29, N'Spinach Small', N'Vegetables', 2.12, 1),
+    (30, N'Spinach Large', N'Vegetables', 1.40, 1),
+    (31, N'Peppers Small', N'Vegetables', 2.30, 1),
+    (32, N'Peppers Large', N'Vegetables', 2.92, 1),
+    (33, N'Tomatoes Small', N'Vegetables', 2.41, 1),
+    (34, N'Tomatoes Large', N'Vegetables', 3.71, 1),
+    (35, N'Cucumber Small', N'Vegetables', 0.72, 1),
+    (36, N'Cucumber Large', N'Vegetables', 2.07, 0),
+    (37, N'Leeks Small', N'Vegetables', 3.12, 1),
+    (38, N'Leeks Large', N'Vegetables', 3.85, 1),
+    (39, N'Mushrooms Small', N'Vegetables', 2.34, 1),
+    (40, N'Mushrooms Large', N'Vegetables', 1.15, 1),
+    (41, N'Milk Small', N'Dairy', 3.16, 1),
+    (42, N'Milk Large', N'Dairy', 6.73, 1),
+    (43, N'Butter Small', N'Dairy', 4.08, 1),
+    (44, N'Butter Large', N'Dairy', 8.05, 1),
+    (45, N'Cheddar Small', N'Dairy', 2.97, 1),
+    (46, N'Cheddar Large', N'Dairy', 5.07, 1),
+    (47, N'Yoghurt Small', N'Dairy', 2.43, 1),
+    (48, N'Yoghurt Large', N'Dairy', 1.49, 1),
+    (49, N'Cream Small', N'Dairy', 4.86, 1),
+    (50, N'Cream Large', N'Dairy', 3.64, 0),
+    (51, N'Eggs Small', N'Dairy', 1.60, 1),
+    (52, N'Eggs Large', N'Dairy', 4.72, 1),
+    (53, N'Mozzarella Small', N'Dairy', 1.38, 1),
+    (54, N'Mozzarella Large', N'Dairy', 6.60, 1),
+    (55, N'Feta Small', N'Dairy', 4.22, 1),
+    (56, N'Feta Large', N'Dairy', 4.47, 1),
+    (57, N'Cottage Cheese Small', N'Dairy', 1.68, 1),
+    (58, N'Cottage Cheese Large', N'Dairy', 7.20, 1),
+    (59, N'Kefir Small', N'Dairy', 2.71, 1),
+    (60, N'Kefir Large', N'Dairy', 6.23, 1),
+    (61, N'White Loaf Small', N'Bakery', 1.75, 1),
+    (62, N'White Loaf Large', N'Bakery', 3.45, 1),
+    (63, N'Brown Loaf Small', N'Bakery', 1.64, 1),
+    (64, N'Brown Loaf Large', N'Bakery', 3.05, 1),
+    (65, N'Bagels Small', N'Bakery', 2.92, 0),
+    (66, N'Bagels Large', N'Bakery', 5.35, 1),
+    (67, N'Croissants Small', N'Bakery', 1.23, 1),
+    (68, N'Croissants Large', N'Bakery', 1.25, 1),
+    (69, N'Baguette Small', N'Bakery', 2.08, 1),
+    (70, N'Baguette Large', N'Bakery', 3.90, 1),
+    (71, N'Muffins Small', N'Bakery', 3.90, 1),
+    (72, N'Muffins Large', N'Bakery', 2.65, 1),
+    (73, N'Rolls Small', N'Bakery', 1.45, 1),
+    (74, N'Rolls Large', N'Bakery', 3.57, 1),
+    (75, N'Sourdough Small', N'Bakery', 2.88, 1),
+    (76, N'Sourdough Large', N'Bakery', 2.50, 1),
+    (77, N'Flatbread Small', N'Bakery', 0.82, 1),
+    (78, N'Flatbread Large', N'Bakery', 3.38, 1),
+    (79, N'Scones Small', N'Bakery', 1.72, 1),
+    (80, N'Scones Large', N'Bakery', 5.07, 1),
+    (81, N'Orange Juice Small', N'Drinks', 1.07, 1),
+    (82, N'Orange Juice Large', N'Drinks', 7.98, 1),
+    (83, N'Sparkling Water Small', N'Drinks', 0.72, 1),
+    (84, N'Sparkling Water Large', N'Drinks', 4.90, 1),
+    (85, N'Cola Small', N'Drinks', 0.77, 1),
+    (86, N'Cola Large', N'Drinks', 6.63, 1),
+    (87, N'Green Tea Small', N'Drinks', 1.79, 1),
+    (88, N'Green Tea Large', N'Drinks', 4.10, 1),
+    (89, N'Coffee Beans Small', N'Drinks', 2.23, 1),
+    (90, N'Coffee Beans Large', N'Drinks', 7.55, 1),
+    (91, N'Apple Juice Small', N'Drinks', 2.85, 1),
+    (92, N'Apple Juice Large', N'Drinks', 1.98, 1),
+    (93, N'Lemonade Small', N'Drinks', 4.65, 1),
+    (94, N'Lemonade Large', N'Drinks', 2.77, 1),
+    (95, N'Oat Drink Small', N'Drinks', 2.60, 1),
+    (96, N'Oat Drink Large', N'Drinks', 4.40, 1),
+    (97, N'Ginger Beer Small', N'Drinks', 5.41, 1),
+    (98, N'Ginger Beer Large', N'Drinks', 8.07, 0),
+    (99, N'Cold Brew Small', N'Drinks', 1.54, 1),
+    (100, N'Cold Brew Large', N'Drinks', 3.60, 1),
+    (101, N'Dish Soap Small', N'Household', 3.84, 1),
+    (102, N'Dish Soap Large', N'Household', 6.58, 1),
+    (103, N'Bin Bags Small', N'Household', 2.57, 1),
+    (104, N'Bin Bags Large', N'Household', 10.58, 1),
+    (105, N'Kitchen Roll Small', N'Household', 2.51, 1),
+    (106, N'Kitchen Roll Large', N'Household', 7.44, 1),
+    (107, N'Laundry Liquid Small', N'Household', 5.90, 1),
+    (108, N'Laundry Liquid Large', N'Household', 9.94, 0),
+    (109, N'Sponges Small', N'Household', 3.22, 1),
+    (110, N'Sponges Large', N'Household', 1.93, 1),
+    (111, N'Foil Small', N'Household', 3.07, 1),
+    (112, N'Foil Large', N'Household', 6.01, 1),
+    (113, N'Bleach Small', N'Household', 8.06, 0),
+    (114, N'Bleach Large', N'Household', 5.24, 1),
+    (115, N'Light Bulbs Small', N'Household', 6.55, 1),
+    (116, N'Light Bulbs Large', N'Household', 9.81, 1),
+    (117, N'Batteries Small', N'Household', 1.49, 0),
+    (118, N'Batteries Large', N'Household', 2.25, 1),
+    (119, N'Floor Cleaner Small', N'Household', 4.24, 1),
+    (120, N'Floor Cleaner Large', N'Household', 11.36, 1)
+) AS s (product_id, product_name, category, unit_price, is_active)
+    ON t.product_id = s.product_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.product_name, s.category, s.unit_price, s.is_active EXCEPT SELECT t.product_name, t.category, t.unit_price, t.is_active) THEN
+    UPDATE SET
+        t.product_name = s.product_name,
+        t.category = s.category,
+        t.unit_price = s.unit_price,
+        t.is_active = s.is_active
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (product_id, product_name, category, unit_price, is_active)
+    VALUES (s.product_id, s.product_name, s.category, s.unit_price, s.is_active);
+GO
+```
+
+You should now see: the same block as before, and perhaps a short "Copied" notice on the button (your version may show it differently). Its first line is `-- Runs after every publish.`
+
+</Step>
+
+<Troubleshoot>
+
+The **Copy** button appears in the top right corner of the block when you point at it. If you cannot see it, select the whole block with the mouse and press **Ctrl+C**.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="6. Paste the script">
+
+In the empty `PostDeployment.sql` tab, press **Ctrl+V**.
+
+You should now see: the script, starting with the line `-- Runs after every publish.` and ending with the line `GO`.
+
+</Step>
+
+<Step id="save-script" title="7. Save the script">
+
+Press **Ctrl+S**.
+
+You should now see: the tab `PostDeployment.sql` without an unsaved-changes dot (your version may show this differently).
+
+</Step>
+
+What you just saved, in two lines. The full story is in Stage 4.
+
+- A [MERGE statement](/glossary/#merge-statement) updates rows that exist and inserts rows that do not, so a second publish adds nothing. It adds 40 stores and 120 products, and never touches `attributes`.
+- `GO` marks the end of a group of statements. The script runs after **every** publish, so change a price on purpose only after publishing.
+
+Now check that the project is happy.
+
+<Step id="build" title="8. Build the project">
+
+In a terminal opened in `{{REPO}}`, type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)". A new `bin` and `obj` folder appears: the template's `.gitignore` already keeps them out of Git.
+
+</Step>
+
+<Troubleshoot>
+
+- No terminal at the bottom? Click **Terminal** in the menu, then **New Terminal**. Its path should end with your FreshMart folder name.
+- A successful build does **not** prove the script is right. Microsoft says post-deployment scripts are not compiled or checked with the table files, so a typo in it only shows up at publish.
+
+</Troubleshoot>
+
+Now send it to the database.
+
+<Step id="start-publish" title="9. Start the publish">
+
+Click the **Database Projects** icon in the left bar, right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="10. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Step id="publish-connection" title="11. Enter the connection details">
+
+Give it these four values:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- Your screen may show prompts one after the other or one form. Fill the same four values and match labels by meaning.
+
+</Troubleshoot>
+
+<Step id="choose-publish" title="12. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in" title="13. Finish the sign-in">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked.
+
+You should now see: a progress message while the publish runs.
+
+</Step>
+
+<Step id="wait-publish" title="14. Wait for the publish to finish">
+
+Wait. A paused database can take up to a minute to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal (you made the rule in lesson M05-L03).
+- If the publish fails with a message that points at a line in `PostDeployment.sql`, open the file and compare that line with the block above. The first error is the one that matters.
+
+</Troubleshoot>
+
+Now look at what arrived. Nobody typed an `INSERT`.
+
+<Step id="new-query" title="15. Open a query editor on the database">
+
+Click the **MSSQL** icon in the left bar, then in **Object Explorer** right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Troubleshoot>
+
+- If `{{SQL_DB}}` is not in the list, the publish did not leave a connection. Click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database. Then expand the server.
+- A connected server shows a green mark in **Object Explorer**.
+
+</Troubleshoot>
+
+<Step id="paste-count" title="16. Paste the count query">
+
+Paste this into the editor.
+
+```sql
+SELECT (SELECT COUNT(*) FROM dbo.stores) AS stores,
+       (SELECT COUNT(*) FROM dbo.products) AS products;
+```
+
+`COUNT(*)` counts the rows of a table.
+
+You should now see: those two lines in the editor tab.
+
+</Step>
+
+<Step id="run-count" title="17. Run the count query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: one row, with `stores` = 40 and `products` = 120.
+
+</Step>
+
+<Troubleshoot>
+
+If both counts are 0, the script did not run. Check that the line `<PostDeploy Include="Scripts\PostDeployment.sql" />` is in `fm_source.sqlproj` and saved, then build and publish again.
+
+</Troubleshoot>
+
+Publishing again is the safety test. Stage 4 shows it and explains why the counts stay the same. Now the step that keeps this free.
+
+<Step id="disconnect" title="18. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second server entry also shows a green mark (the publish can leave its own), disconnect it the same way.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Why do FreshMart's stores and products live in a file in the project, not only in the database?">
+
+Anyone can then rebuild the database from the repo and get the same lists, and every change is visible in Git. A database that holds the only copy is a copy nobody can review or recreate.
+
+</QA>
+
+<QA q="When does `Scripts/PostDeployment.sql` run?">
+
+After the publish has applied the table changes, and every time you publish. Not at build time.
+
+</QA>
+
+<QA q="Why is `MERGE` used and not plain `INSERT` statements?">
+
+An `INSERT` run twice adds every row twice, or fails on the key. `MERGE` updates rows that exist and inserts rows that do not, so publishing again changes nothing.
+
+</QA>
+
+<QA q="A colleague changes a product price by hand in the database. What happens at the next publish?">
+
+The script puts the course price back, because the row differs from the script. Reference data in a project is owned by the project. Make a deliberate change after publishing, or change the script.
+
+</QA>
+
+<QA q="Your build says 'Build succeeded.' but the publish fails inside `PostDeployment.sql`. Why did the build not warn you?">
+
+The build does not compile or check post-deployment scripts with the table files. Its mistakes show up only when the script runs at publish.
+
+</QA>
+
+<QA q="How many post-deployment scripts can one project name, and how do you run several files?">
+
+One. Make that one script call the others in order, for example with a line such as `:r .\scripts\script1.sql` (`:r` means "run this other file here").
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart database and files stay as they are.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in.
+
+You should now see: the terminal panel gone.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's `depots` and `routes` tables exist in its database, but they are empty. Make them load when you publish. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj`.
+
+This publish also creates everything you built since lesson M05-L05: customers, shipments, parcels, the sequence, the indexes and the JSON column. That is expected.
+
+The first publish can take a minute while the database wakes. It uses a few free vCore seconds, so **Disconnect** at the end.
+
+The rows are in the site's data files [depots.csv](/datasets/swiftship/depots.csv) (12 rows) and [routes.csv](/datasets/swiftship/routes.csv) (30 rows). You may read the ready-made [depots.sql](/datasets/swiftship/sql/depots.sql) and [routes.sql](/datasets/swiftship/sql/routes.sql) to copy the row lists, but **never run them**. They would clash with the rows your publish loads.
+
+Do these things:
+
+- Create the file `m05-source-db/Scripts/PostDeployment.sql`.
+- In it, write one `MERGE` for `depots`, then one for `routes`, in that order, each ending with `GO`. Update rows that differ, insert rows that are missing.
+- Name the file in `ss_source.sqlproj` as the project's post-deployment script.
+- Build with `dotnet build m05-source-db/ss_source.sqlproj` in a terminal (**Terminal** > **New Terminal**) until it says "Build succeeded.".
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
+- Connect and count the rows: 12 depots and 30 routes.
+- **Disconnect** every server entry that shows a green mark.
+- Run `python check.py M05-L09`.
+
+Done looks like: both tables hold the rows from the data files after a publish alone, and no server shows a green mark.
+
+<Troubleshoot>
+
+If the publish fails on one of those earlier objects, read the first error line, fix that file, build and publish again.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Work from FreshMart's `stores` script: a `MERGE` on the table, a `USING (VALUES ...)` list with an alias that names the columns, an `ON` line that matches the key, and a `WHEN MATCHED` and a `WHEN NOT MATCHED BY TARGET` part.
+- To see whether your script is safe to repeat, publish once more and count again. The numbers must not change.
+- A route points at two depots, so the depots `MERGE` must come first.
+- Column names and order are in the `INSERT INTO` line at the top of each ready-made file. Copy the rows from under it.
+- The script file is added to the project with a `PostDeploy` line inside an `ItemGroup` in the `.sqlproj`.
+- The first publish after a pause can fail once. Wait a minute and run it again.
+- To count rows: `SELECT COUNT(*) FROM` followed by the table name, in a New Query on the database.
+- A publish error that names a line in the script means a typo there. The build cannot catch it.
+
+</details>
+
+### How to submit
+
+In a terminal opened in the SwiftShip folder (**Terminal** > **New Terminal**), run:
+
+```powershell
+python check.py M05-L09
+```
+
+It checks that your script file exists. It cannot see Azure, so tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The post-deployment facts were read on [Pre-Deployment and Post-Deployment Scripts](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/concepts/pre-post-deployment-scripts) (checked 2026-11-24). It says a project can name one pre-deployment and one post-deployment script, shows the `PostDeploy` item in the project file, and says the script runs after the deployment plan completes. The publish steps repeat those of lesson M05-L05.
+
+**Not confirmed on a real screen:** the wording of the publish prompts and notices in steps 9 to 14, the **Copy** button notice in step 5, the unsaved-changes dot in steps 3 and 7, and the sign-in labels. Match screens by meaning. The right-click **Add Post-Deployment Script** entry in the Database Projects view is described by Microsoft; this lesson edits the file by hand instead, so you see exactly what it does.
+
+- **Steps 1 to 3, the project file.** What: you named the script as the project's post-deployment script. Why: the project does not guess; a file in `Scripts` is only an ordinary file until the `PostDeploy` line points at it. Alternative: right-click the project in the Database Projects view and click **Add Post-Deployment Script**.
+- **Steps 4 to 7, the script.** What: one file with a `MERGE` per table. Why: the rows are now reviewed, versioned and rebuilt like every table file. This is what DP-800 skill 2.3.2 calls keeping reference data in source control. Alternative: a script per table, called from one script with `:r`.
+- **Step 8, the build.** What: `dotnet build` made the dacpac again. Why: Microsoft says the script goes into the dacpac but is not checked with the tables, so the build proves only the tables. Alternative: none for the script itself; its test is the publish to a dev database.
+- **Steps 9 to 14, the publish.** What: the same publish as lesson M05-L05. Why: the post-deployment script is part of the dacpac, so it travels with the tables. Alternative: SqlPackage from a pipeline (M14).
+- **Steps 15 to 17, the counts.** What: you counted rows. Why: never trust that a script did what you meant. Alternative: look at the rows with `SELECT * FROM dbo.stores`.
+- **Step 18, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
+
+### What happens when you publish
+
+Press **Next** to step through it.
+
+<Flow id="m05-l09-post-deployment" />
+
+### Reading the MERGE
+
+A `MERGE` has four parts. Read them in this order for the stores one.
+
+| Part | In the script | Meaning |
+|---|---|---|
+| Target | `MERGE dbo.stores AS t` | the table that changes, called `t` |
+| Source | `USING (VALUES ...) AS s (...)` | the list the script carries, called `s`, with column names |
+| Match | `ON t.store_id = s.store_id` | when a source row and a table row are the same row |
+| Actions | `WHEN MATCHED ...` and `WHEN NOT MATCHED BY TARGET ...` | update a match that differs, insert a missing row |
+
+`GO` is not SQL. It is a word the editor tools understand, and it marks the end of a group of statements, so the second `MERGE` starts clean.
+
+`EXCEPT` returns what is in the first list and not the second. Wrapped in `EXISTS`, it asks "is any value different?". It treats `NULL` as equal to `NULL`, which a plain `<>` does not, so a row is never rewritten for nothing.
+
+The script has no `WHEN NOT MATCHED BY SOURCE` part, so a store removed from the script is **not** deleted from the database. That is a deliberate, safe choice here. Your own columns that the script never names, such as `attributes`, are never touched either.
+
+### Alternatives for reference data
+
+<Compare id="m05-l09-reference-data-options" />
+
+### Publishing again (reading)
+
+Try this after the lesson if you like. Right-click `fm_source`, click **Publish**, choose the same connection and publish now, then run the count query again. You get `stores` = 40 and `products` = 120, not 80 and 240. The table changes are empty the second time, and the `MERGE` finds every row already there. A post-deployment script that is not safe to repeat is a bug, because it runs on every publish in every environment. The word for "safe to repeat" is **idempotent**.
+
+### Why the script resets values
+
+The script runs after **every** publish and puts the course values back where a row differs. A price you change on purpose to try something must be changed after a publish.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart wants its 40 stores to exist in every new copy of the database without anyone running a manual step. Where do they put the rows, and how do they make a re-run safe?">
+
+In a post-deployment script that the project names with a `PostDeploy` item, written with `MERGE` so a re-run updates or inserts and never duplicates. [DP-800:2.3.2](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's post-deployment script uses plain INSERT statements for its depots. The pipeline publishes twice. What goes wrong, and what is the fix?">
+
+The second publish tries to insert depots that exist and fails on the primary key (or duplicates them without one). Rewrite the script with `MERGE` so it is safe to repeat. [DP-800:2.3.2](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's build succeeds but the publish fails with an error in the post-deployment script. Why did the build pass?">
+
+Post-deployment scripts are included in the dacpac but not compiled or validated with the database object model, so the build cannot catch their mistakes. [DP-800:2.3.2](/exam-map/)
+
+</QA>
+
+## Exam links
+
+- DP-800 2.3.2, keep reference data in source control alongside the schema: [Exam Map](/exam-map/). Microsoft's [Pre-Deployment and Post-Deployment Scripts](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/concepts/pre-post-deployment-scripts) page explains the `PostDeploy` item. The next lesson loads the big tables with insert scripts.

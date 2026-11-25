@@ -1,0 +1,537 @@
+---
+title: A trigger that logs price changes
+description: Add a FreshMart trigger that writes one log row whenever a product's price changes, publish it to the free Azure SQL database, watch it fire, and disconnect. Then build the same idea for SwiftShip shipment statuses.
+sidebar:
+  order: 16
+lessonId: M05-L16
+module: M05
+useCase: both
+estMinutes: 25
+costNote: "Free, but each publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end of both stages. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.2.5" }
+prerequisites: [M05-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a [trigger](/glossary/#trigger) to FreshMart's `products` table. Every time a price changes, it writes one row to a new table, `price_change_log`, by itself.
+- Time: about 25 minutes, with one publish for FreshMart. Your SwiftShip turn: about 20 more minutes, with one publish. Cost: nothing, if you disconnect at the end of each.
+- Then you build SwiftShip's `shipment_status_log` and `tr_shipments_status_change`, run `python check.py M05-L16`, publish, and test it.
+:::
+
+**Why this matters:** FreshMart's buyers keep asking "when did Apples Small change price, and from what?". A trigger answers that forever, without anyone remembering to write the note.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` from the earlier lessons (it must build), and the database `{{SQL_DB}}` on `{{SQL_SERVER}}` with the seed data loaded (lesson M05-L10).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Three ideas, one line each. Stage 4 has the full story.
+
+- A [trigger](/glossary/#trigger) is code that runs by itself when a table changes. Yours runs `AFTER UPDATE`: after an `UPDATE` on `products` has finished.
+- Inside it, two temporary tables appear: `inserted` (the rows as they are now) and `deleted` (the same rows as they were). See [inserted and deleted tables](/glossary/#inserted-and-deleted-tables).
+- One `UPDATE` can change many rows at once, so the trigger joins `inserted` to `deleted` and logs all of them in one go.
+
+**A trap to know first:** every publish runs `Scripts/PostDeployment.sql`, which puts the course prices back. So you change a price only after publishing.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+<Step id="new-log-table-file" title="1. Create the log table file">
+
+In the Explorer, right-click the folder `Tables` (it holds `products.sql`), click **New File...**, type `price_change_log.sql` and press **Enter**.
+
+You should now see: `price_change_log.sql` next to `products.sql`, and an empty editor tab with that name.
+
+</Step>
+
+<Troubleshoot>
+
+If there is no `Tables` folder, the earlier M05 lessons are not finished. Do them first, because the log table points at `products`.
+
+</Troubleshoot>
+
+<Step id="paste-log-table" title="2. Paste the log table">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Tables/price_change_log.sql"
+-- price_change_log: one row each time a product's price changes.
+-- Filled automatically by the trigger tr_products_price_change; nobody inserts here by hand.
+CREATE TABLE dbo.price_change_log
+(
+    change_id  int IDENTITY(1, 1) NOT NULL,
+    product_id int                NOT NULL,
+    old_price  decimal(10, 2)     NOT NULL,
+    new_price  decimal(10, 2)     NOT NULL,
+    changed_at datetime2(0)       NOT NULL CONSTRAINT df_price_change_log_changed_at DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT pk_price_change_log PRIMARY KEY CLUSTERED (change_id),
+    CONSTRAINT fk_price_change_log_products FOREIGN KEY (product_id) REFERENCES dbo.products (product_id)
+);
+```
+
+You should now see: the table text in the tab, with a dot on the tab meaning it is not saved yet.
+
+</Step>
+
+<Step id="save-log-table" title="3. Save the log table file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `price_change_log.sql` tab.
+
+</Step>
+
+The log keeps the product, the old price, the new price and the time. `change_id` numbers the rows by itself, and the foreign key means a log row can only point at a real product.
+
+<Step id="new-trigger-file" title="4. Create the trigger file">
+
+Right-click the folder `m05-source-db`, click **New File...**, type `Triggers/tr_products_price_change.sql` and press **Enter**. The slash makes VS Code create the `Triggers` folder for you.
+
+You should now see: a new folder `Triggers` holding `tr_products_price_change.sql`, and an empty editor tab with that name.
+
+</Step>
+
+<Step id="paste-trigger" title="5. Paste the trigger">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Triggers/tr_products_price_change.sql"
+-- tr_products_price_change: a trigger runs by itself after a table changes.
+-- After any UPDATE on products it copies old and new price into price_change_log,
+-- but only for rows whose unit_price really changed.
+-- "inserted" holds the rows as they are now; "deleted" holds them as they were.
+-- An UPDATE can touch many rows at once, so we join the two sets instead of reading one row.
+CREATE TRIGGER dbo.tr_products_price_change
+ON dbo.products
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- If this UPDATE did not touch the unit_price column at all, there is nothing to log: stop here.
+    IF NOT UPDATE(unit_price) RETURN;
+
+    INSERT INTO dbo.price_change_log (product_id, old_price, new_price, changed_at)
+    SELECT i.product_id, d.unit_price, i.unit_price, SYSUTCDATETIME()
+    FROM inserted AS i
+    JOIN deleted AS d ON d.product_id = i.product_id
+    WHERE i.unit_price <> d.unit_price;
+END;
+```
+
+You should now see: the trigger text in the tab, with a dot on the tab.
+
+</Step>
+
+<Step id="save-trigger" title="6. Save the trigger file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `tr_products_price_change.sql` tab.
+
+</Step>
+
+What you just saved:
+
+- `ON dbo.products AFTER UPDATE` says which table and which moment.
+- The `JOIN` pairs each new row (`i`) with its old row (`d`) by `product_id`. That is why ten changed prices give ten log rows from one run.
+- `WHERE i.unit_price <> d.unit_price` skips rows where the price stayed the same.
+- `SET NOCOUNT ON` stops the trigger's own insert from printing "(N rows affected)".
+- `RETURN` ends the trigger early.
+- `UPDATE(unit_price)` is true only when the `UPDATE` statement touched the price column. So `IF NOT UPDATE(unit_price) RETURN;` skips updates that changed something else.
+
+Now check it builds.
+
+<Step id="open-terminal" title="7. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="8. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `dbo.products` cannot be found, the `products.sql` file from lesson M05-L04 is missing or has a different name.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send the table and the trigger to the database.
+
+<Step id="start-publish" title="9. Start the publish">
+
+In the **Database Projects** view (the icon in the left bar), right-click `fm_source` and click **Publish**, then **Publish to an existing SQL server**. If asked about a publish profile, click **Don't use profile**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Step id="publish-connection" title="10. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="11. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in" title="12. Finish the sign-in">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked.
+
+You should now see: the sign-in window close and a progress message such as "Publishing" (your version may word it differently).
+
+</Step>
+
+<Step id="wait-publish" title="13. Wait for the publish">
+
+Wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal, the page you used in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop and re-read your two files for a typo.
+
+</Troubleshoot>
+
+The trigger is live. Now make a price change on purpose.
+
+<Step id="connect" title="14. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+- If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="new-query" title="15. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+Product 1 is Apples Small. You will change its price.
+
+<Step id="paste-update" title="16. Paste the price change">
+
+Paste this into the editor.
+
+```sql
+UPDATE dbo.products SET unit_price = 2.99 WHERE product_id = 1;
+```
+
+You should now see: the one line in the editor.
+
+</Step>
+
+<Step id="run-update" title="17. Run the price change">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: "(1 row affected)" in the messages, once. The trigger's own insert stays silent because of `SET NOCOUNT ON`.
+
+</Step>
+
+<Troubleshoot>
+
+- If a red error says `Invalid object name 'dbo.products'`, the editor is on the wrong database. Close it and repeat step 15 from `{{SQL_DB}}`.
+- If you see "(0 rows affected)", the publish did not load the products. Publish again (step 9).
+
+</Troubleshoot>
+
+<Step id="paste-log-query" title="18. Paste the log query">
+
+Select all the text in the editor (**Ctrl+A**), then paste this over it.
+
+```sql
+SELECT change_id, product_id, old_price, new_price, changed_at FROM dbo.price_change_log;
+```
+
+You should now see: only the `SELECT` line in the editor.
+
+</Step>
+
+<Step id="run-log-query" title="19. Read the log">
+
+Click **Run**.
+
+You should now see: exactly one row with `product_id` 1, `old_price` 2.60 and `new_price` 2.99, and a `changed_at` time in UTC. Nobody wrote that row. The trigger did.
+
+</Step>
+
+<Troubleshoot>
+
+- If the table is empty, the trigger is not in the database. Check that step 13 said it succeeded, then run the price change again with a different price such as 3.10.
+- If `old_price` is not 2.60, you changed the price before, or the course value differs in your copy. The log is still right: it shows what the price was.
+
+</Troubleshoot>
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="20. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again. If VS Code asks about the open query tab, click **Don't Save**.
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="In one sentence, what is a trigger?">
+
+Code attached to a table that the database runs by itself when a chosen change (`INSERT`, `UPDATE` or `DELETE`) happens, so nobody has to remember to call it.
+
+</QA>
+
+<QA q="What do `inserted` and `deleted` hold during an `AFTER UPDATE` trigger?">
+
+`inserted` holds the changed rows as they are now (the new values). `deleted` holds the same rows as they were before the update (the old values).
+
+</QA>
+
+<QA q="One statement raises the price of 30 products. How many times does the trigger run, and how many log rows does it write?">
+
+It runs once for the statement, not once per row. `inserted` and `deleted` hold all 30 rows, and the `JOIN` writes 30 log rows in one go.
+
+</QA>
+
+<QA q="What is wrong with a trigger that reads one price from `inserted` into a variable and logs just that?">
+
+It only handles one row. When an `UPDATE` changes many rows, the others are silently never logged. Always treat `inserted` and `deleted` as sets.
+
+</QA>
+
+<QA q="You run an `UPDATE` that changes only a product's name. What does `IF NOT UPDATE(unit_price) RETURN;` do?">
+
+It stops the trigger straight away, because the price column was not in the statement. No log row is written, and no time is wasted comparing rows.
+
+</QA>
+
+<QA q="Why did the lesson tell you to change the price after publishing, not before?">
+
+Every publish runs the post-deployment script, which puts the reference prices back to the course values for rows that differ. A price you changed earlier would be reset, and that reset is itself an `UPDATE` the trigger would log.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart objects stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's support team wants to know when a parcel's shipment changed status, for example from booked to in transit. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the tables and seed data from lessons M05-L04 to M05-L10 already in the database. The functions, view and procedures since then are not in the database yet. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Write a table named `shipment_status_log` in its own file in the `Tables` folder. Each row records one status change: which shipment, the old status, the new status and when. A number that counts the rows by itself is the key, and the shipment must be a real shipment. You choose the column names.
+- Write a trigger named `tr_shipments_status_change` in its own file in a `Triggers` folder. It runs after an update of `shipments` and logs a row only for shipments whose status really changed. It must work when one `UPDATE` changes many shipments.
+- Open a terminal (**Terminal** > **New Terminal**) and check that its path ends with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L16`.
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login. This publish also brings every SwiftShip object you built since lesson M05-L10: the functions, the view and the procedures. The first publish can take a minute while the database wakes.
+- Connect with the MSSQL icon and open a query on `{{SQL_DB}}`. Look at one shipment's current status, then update that shipment to a different one of the four statuses (`booked`, `in_transit`, `delivered`, `failed`).
+- Read your log table and check that it has a new row for the shipment you changed.
+- **Disconnect** every server entry that shows a green mark.
+
+Done looks like: the build succeeds, the check ends with "1 passed, 0 failed", the publish succeeded, your log has a row for the shipment you changed, and no server shows a green mark.
+
+<Troubleshoot>
+
+If the publish fails on an object from an earlier lesson (a function, the view or a procedure), the message names it. Open that file, fix the line it names, build again, and publish again. The trigger is fine; the earlier object was never published before.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Use FreshMart's pair as the shape: a log table with a key that numbers itself and a foreign key, then a trigger that joins `inserted` to `deleted`.
+- The old status comes from `deleted`, the new one from `inserted`. Join them on the shipment id.
+- Add a `WHERE` that keeps only rows where the two statuses differ. A status can be empty in some designs, so think about what happens if it is.
+- The trigger is `CREATE TRIGGER dbo.name ON dbo.table AFTER UPDATE AS BEGIN ... END;`.
+- `SET NOCOUNT ON;` at the start keeps the trigger quiet.
+- Any of the four statuses works. For `delivered`, `delivered_ts` stays empty, and that is fine here.
+- Pick a new status that differs from the current one. Setting a status to the value it already has changes nothing, so it logs nothing.
+- If the check cannot find the table or trigger, make sure each is in a `.sql` file inside `m05-source-db` and the names match the brief exactly.
+- If the build names a file and line, open that file and look for a missing bracket or a cut-off paste.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+- If the log table is empty after your update, check that the publish succeeded and that the new status really differed from the old one.
+- If there are extra rows, they come from earlier changes.
+
+</details>
+
+### How to submit
+
+In a terminal opened in the SwiftShip folder (**Terminal** > **New Terminal**), run:
+
+```powershell
+python check.py M05-L16
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L16` instead. The check reads your repo and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot see Azure or your log rows, so tick the box below only after you have looked at the query result on screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The trigger behaviour was read on Microsoft's [CREATE TRIGGER](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-trigger-transact-sql) page and the [Use the inserted and deleted tables](https://learn.microsoft.com/en-us/sql/relational-databases/triggers/use-the-inserted-and-deleted-tables) page (checked 2026-11-24). The publish and connect steps follow lesson M05-L05. Microsoft's pages do not give the wording of every VS Code prompt, so match screens by meaning. The log row's time and the "(1 row affected)" line were not run, so yours may differ in wording.
+
+- **Steps 1 to 3, the log table.** What: you made, filled and saved `price_change_log.sql`. Why: the history needs a home, and as a project file it travels with Git like every other table. Alternative: store the old price on `products` itself, but then only one old price survives.
+- **Steps 4 to 6, the trigger file.** What: you made `Triggers/tr_products_price_change.sql`. Why: one object per file keeps changes small, and a `Triggers` folder keeps them findable. Alternative: put the trigger in the same file as its table.
+- **Step 7 and 8, the build.** What: `dotnet build` checked both files together. Why: the trigger refers to the log table, so a missing or misspelled name fails here, on your laptop. Alternative: **Build** in the Database Projects view.
+- **Steps 9 to 13, the publish.** What: the compare found one new table and one new trigger and created them. Why: Microsoft Entra ID is the only way in, and the first connection wakes a paused database. The post-deployment script runs at the end of this publish. Alternative: **Generate Script** to read the change first.
+- **Steps 14 and 15, connect and a query editor.** What: a connection and an editor on the right database. Why: you check results, not just notices.
+- **Steps 16 and 17, the update.** What: one `UPDATE` fired the trigger. Why: you never call a trigger. It runs because the table changed. Alternative: change several prices in one statement and count the log rows, as the next section shows.
+- **Steps 18 and 19, the log.** What: one row with old and new price. Why: proof the trigger saw the change and the `<>` test passed. Alternative: set the price to the same value and see no row.
+- **Step 20, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### How one UPDATE becomes a log row
+
+Press **Next** to step through it.
+
+<Flow id="m05-l16-trigger-fires" />
+
+### inserted and deleted, side by side
+
+Suppose one statement sets the price of products 1 and 2. During the trigger, the two temporary tables hold:
+
+| `deleted` (before) | | `inserted` (after) | |
+|---|---|---|---|
+| product_id 1 | 2.60 | product_id 1 | 2.99 |
+| product_id 2 | 5.57 | product_id 2 | 5.99 |
+
+The `JOIN` on `product_id` lines up row 1 with row 1 and row 2 with row 2, and the `WHERE` keeps both because both prices differ. Two log rows, one trigger run.
+
+For an `INSERT`, only `inserted` has rows. For a `DELETE`, only `deleted` has rows. For an `UPDATE`, both do.
+
+### The publish trap
+
+Do not change a price you want to keep before a publish. The post-deployment script sets reference rows back to the course values, but only rows that differ. Each reset is an `UPDATE` too, so the trigger logs it. A publish after step 17 would put Apples Small back to 2.60 and add a log row from 2.99 to 2.60. This is why the demo comes after publishing, and why real source databases rarely mix a MERGE with a logging trigger without thinking about it.
+
+### Trigger or something else?
+
+<Compare id="m05-l16-trigger-vs-others" />
+
+Triggers run inside the same transaction as the change. A slow trigger slows every `UPDATE` on the table, and a failure in the trigger rolls the update back. Keep them short.
+
+### How the exam asks about this
+
+These are original practice questions, one per idea.
+
+<QA q="SwiftShip's engineer writes a trigger that reads one status from `inserted` into a variable. A batch update changes 200 shipments. What goes wrong, and what is the fix?">
+
+Only one of the 200 changes is logged (or the statement fails). The fix is to treat `inserted` and `deleted` as sets and write one `INSERT ... SELECT` that joins them on the shipment id. [DP-800:1.2.5](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants a log row only when the price really changed. Which part of the trigger does that, and which part skips the work when the price column was not in the `UPDATE`?">
+
+The `WHERE i.unit_price <> d.unit_price` condition on the joined rows keeps only real changes. `IF NOT UPDATE(unit_price) RETURN;` stops early when the price column was not part of the statement. [DP-800:1.2.5](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart developer needs a trigger that fires when rows are removed from `products`, and wants the removed values. Which pseudo-table holds them, and does `inserted` have any rows?">
+
+`deleted` holds the removed rows. For a `DELETE`, `inserted` is empty. [DP-800:1.2.5](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.2.5 (write triggers that react to table changes). The Microsoft Learn module Implement programmability objects (`implement-programmability-objects`) covers the same ground. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [CREATE TRIGGER](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-trigger-transact-sql) and [DML triggers](https://learn.microsoft.com/en-us/sql/relational-databases/triggers/dml-triggers) pages explain triggers in full.

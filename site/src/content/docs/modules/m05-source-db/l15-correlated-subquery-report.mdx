@@ -1,0 +1,509 @@
+---
+title: A correlated-subquery report
+description: Publish FreshMart's top-customers-by-region report, which uses a correlated subquery, run it for one region in VS Code, and disconnect; then write SwiftShip's late-shipments report.
+sidebar:
+  order: 15
+lessonId: M05-L15
+module: M05
+useCase: both
+estMinutes: 22
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.7" }
+prerequisites: [M05-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will meet the [correlated subquery](/glossary/#correlated-subquery), a query inside a query that runs once for every row of the outer query. Then you publish FreshMart's report of top-spending customers in one region, run it, and **disconnect**.
+- Time: about 22 minutes, including a short wait while a paused database wakes up. Your SwiftShip turn: about 12 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you write SwiftShip's late-shipments report the same way, and run `python check.py M05-L15`.
+:::
+
+**Why this matters:** FreshMart's regional managers ask "who are our best customers in the North?". Each customer's spend must be added up on its own, in that region only. A correlated subquery does exactly that, one customer at a time.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the function `fn_line_total` (lesson M05-L11) and the procedure from lesson M05-L14 (it must build), and the database `{{SQL_DB}}` on `{{SQL_SERVER}}` with the seed data loaded (lesson M05-L10).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+Two ideas first. The full story is in Stage 4.
+
+- A [subquery](/glossary/#subquery) is a `SELECT` written inside another query, in brackets. The inner one is the **inner query**; the one around it is the **outer query**.
+- A [correlated subquery](/glossary/#correlated-subquery) is a subquery that uses a column of the outer query's current row. It cannot run on its own, so the database runs it **once for every outer row**.
+
+A small FreshMart example. For every customer, find the time of their latest order:
+
+```sql
+SELECT c.customer_id,
+       (SELECT MAX(o.order_ts)
+        FROM dbo.orders AS o
+        WHERE o.customer_id = c.customer_id) AS last_order_ts
+FROM dbo.customers AS c;
+```
+
+Read the inner `WHERE`. `c.customer_id` belongs to the outer query's `customers` row. For customer 1 the inner query looks at the orders of customer 1. For customer 2 it looks at the orders of customer 2. That link is what makes it correlated. A customer with no orders gets an empty (NULL) value.
+
+You will not run this one. A join or a window function can often give the same answer. Window functions come in a later module, and there is no new syntax for them in this lesson.
+
+Now the real report. It adds up each customer's spend in one region, then keeps the biggest.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals. A [pipeline](/glossary/#pipeline) is a set of automatic steps, and M14 teaches it.
+
+</CostNote>
+
+<Step id="new-report-file" title="1. Create the report file">
+
+In the Explorer, right-click the folder `Procedures` (it holds your procedure from lesson M05-L14), click **New File...**, type `usp_top_customers_by_region.sql` and press **Enter**.
+
+You should now see: `usp_top_customers_by_region.sql` inside `Procedures`, and an empty editor tab with that name.
+
+</Step>
+
+<Troubleshoot>
+
+If there is no `Procedures` folder, lesson M05-L14 is not finished. Do it first. Or right-click `m05-source-db`, click **New File...** and type `Procedures/usp_top_customers_by_region.sql`.
+
+</Troubleshoot>
+
+<Step id="paste-report" title="2. Paste the report procedure">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Procedures/usp_top_customers_by_region.sql"
+-- usp_top_customers_by_region: the biggest-spending loyalty customers in one region.
+-- Example:  EXEC dbo.usp_top_customers_by_region @region = N'North', @top_n = 5;
+-- The inner SELECT in brackets is a correlated subquery: it runs once per customer,
+-- using that customer's customer_id from the outer query.
+CREATE PROCEDURE dbo.usp_top_customers_by_region
+    @region nvarchar(20),
+    @top_n  int = 5
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT TOP (@top_n) spend.customer_id, spend.first_name, spend.total_spent
+    FROM
+    (
+        SELECT
+            c.customer_id,
+            c.first_name,
+            (
+                SELECT SUM(dbo.fn_line_total(l.quantity, l.unit_price))
+                FROM dbo.orders AS o
+                JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+                JOIN dbo.stores AS s ON s.store_id = o.store_id
+                WHERE o.customer_id = c.customer_id
+                  AND s.region = @region
+            ) AS total_spent
+        FROM dbo.customers AS c
+    ) AS spend
+    WHERE spend.total_spent IS NOT NULL
+    ORDER BY spend.total_spent DESC, spend.customer_id;
+END;
+```
+
+You should now see: the procedure text in the tab, with a dot on the tab meaning it is not saved yet.
+
+</Step>
+
+<Step id="save-report" title="3. Save the report file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `usp_top_customers_by_region.sql` tab.
+
+</Step>
+
+What you just saved, one line each:
+
+- `@region` and `@top_n` are the inputs. `@top_n` has a default of 5, so a caller may leave it out.
+- `SET NOCOUNT ON` stops the "(N rows affected)" chatter.
+- The brackets in the middle hold the correlated subquery. It adds up `fn_line_total` for one customer's order lines, only in stores of the chosen region. `c.customer_id` comes from the outer row.
+- Its result is called `total_spent`. A customer with no purchases in that region gets an empty (NULL) value.
+- The outer part, called `spend`, is a query used like a table. It drops the empty rows (`IS NOT NULL`), puts the biggest spender first, and `TOP (@top_n)` keeps only the first few.
+
+Now check it builds.
+
+<Step id="open-terminal" title="4. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="5. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `dbo.fn_line_total`, `dbo.order_lines` or `dbo.stores` cannot be found, the file for it from an earlier lesson is missing or has a different name.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal (lesson M05-L01).
+
+</Troubleshoot>
+
+Now send the new procedure to the database.
+
+<Step id="open-projects-view" title="6. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="7. Start the publish">
+
+Right-click `fm_source`, click **Publish**, then click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name (your version may word them differently).
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="8. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user, or **Add an account** and sign in as it
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="9. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in" title="10. Finish the sign-in">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked.
+
+You should now see: the sign-in window close and a progress message such as "Publishing" (your version may word it differently).
+
+</Step>
+
+<Step id="publish-wait" title="11. Wait for the publish">
+
+Wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop and re-read your report file for a typo.
+
+</Troubleshoot>
+
+The publish found one new object, the report procedure, and created only that. Now run it.
+
+<Step id="connect" title="12. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+- If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="new-query" title="13. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+`EXEC` runs a stored procedure and hands it its inputs.
+
+<Step id="paste-call" title="14. Paste the call for one region">
+
+Paste this into the editor. It asks for the top five customers in the North region.
+
+```sql
+EXEC dbo.usp_top_customers_by_region @region = N'North', @top_n = 5;
+```
+
+You should now see: the line in the editor tab.
+
+</Step>
+
+<Step id="run-call" title="15. Run the report">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: a result table with the column headings `customer_id`, `first_name` and `total_spent`, and up to five rows. The biggest `total_spent` is on the first row and the amounts go down. Which customers and amounts appear depends on your generated data.
+
+</Step>
+
+<Troubleshoot>
+
+- If a red error says `Could not find stored procedure 'dbo.usp_top_customers_by_region'`, the publish did not reach this database. Go back to step 7 and publish again.
+- If you get the headings but no rows, the seed data is missing. Check the row counts as in lesson M05-L10.
+- To try another region, change `North` to `South`, `London`, `Midlands`, `Scotland` or `Wales`, then click **Run** again.
+
+</Troubleshoot>
+
+Look at the result once more. Each row is one customer whose spend in the North was added up on its own. That is the subquery running once per customer.
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="16. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again. If VS Code asks about the open query tab, click **Don't Save**.
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="What is a subquery?">
+
+A `SELECT` written inside another query, in brackets. The outer query uses its result, for example as one value in the select list.
+
+</QA>
+
+<QA q="What makes a subquery correlated?">
+
+It uses a column from the outer query's current row. In FreshMart's report that is `c.customer_id` in the inner `WHERE`. Because of it, the inner query cannot run alone.
+
+</QA>
+
+<QA q="How many times does the inner query in `usp_top_customers_by_region` run, in the way you picture it?">
+
+Once for every row of `customers`: each time with that customer's id, adding up only that customer's spend in the chosen region.
+
+</QA>
+
+<QA q="Why does the outer query say `WHERE spend.total_spent IS NOT NULL`?">
+
+A customer with no purchases in the region makes the inner query find nothing, and a sum of nothing is NULL. The filter removes those customers, so only people who spent something appear.
+
+</QA>
+
+<QA q="You run the report for `South` instead of `North`. What changes?">
+
+Only the value that reaches `@region`. The inner query now counts only orders from stores in the South, so different customers and amounts come back.
+
+</QA>
+
+<QA q="Did the build change Azure? Did the publish? Did running the report?">
+
+The build did not: it only writes a dacpac on your laptop. The publish did: it created the procedure. Running the report only read data; it changed nothing.
+
+</QA>
+
+<QA q="Why do you disconnect at the end?">
+
+An open connection keeps the free database awake and spends free vCore seconds. The publish can leave a connection of its own, so check the whole list.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart objects stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers want to know which routes out of their depot deliver late. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the tables and the procedure `usp_book_shipment` from lesson M05-L14. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+What "late" means here:
+
+- A shipment is **late** when its status is `delivered` and it arrived on a later day than its `promised_date`. Compare the date part of `delivered_ts` with `promised_date`.
+- A shipment that is not delivered has an empty `delivered_ts`. It is never counted as late here.
+- A shipment belongs to a depot through its route: the depot is the one the route starts from, `from_depot_id`.
+
+Do these things:
+
+- Write a procedure named `usp_late_shipments_by_depot` in its own file in the `Procedures` folder, in the `dbo` schema.
+- It takes one input, `@depot_id`, a whole number.
+- It returns one row for each route that starts at that depot and has at least one late shipment. The columns are `route_id`, `to_depot_id` and `late_shipments`, the number of late shipments on that route.
+- Work out `late_shipments` with a correlated subquery in the select list, one that uses the outer row's `route_id`.
+- Sort the rows with the most late shipments first, then by `route_id`.
+- Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L15`.
+
+You do not publish SwiftShip in this lesson. Its next publish brings everything you have built so far.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Use FreshMart's report as the shape: `CREATE PROCEDURE`, one input, `AS`, `BEGIN ... END`, and one `SELECT`.
+- The outer query reads `routes` and keeps only the routes where `from_depot_id` equals the input.
+- The inner query reads `shipments`. Its `WHERE` ties it to the outer route and says what late means.
+- A count of rows is `COUNT(*)`. A date part of a date-and-time column is `CAST(column AS date)`.
+- A route with no late shipments counts zero. Keep only routes where the count is more than zero, by wrapping the query as FreshMart's report does or by repeating the test.
+- In the select list, give the subquery a name with `AS`, so the result column is called `late_shipments`.
+- If the build says it cannot resolve a name, check you spelled the table and column exactly as the dictionary does, and saved the file.
+- If `dotnet` or `python` is not found, close VS Code, open it again and open a new terminal. If `python` opens the Microsoft Store, type `py` instead.
+
+</details>
+
+### How to submit
+
+In the terminal from the brief, run:
+
+```powershell
+python check.py M05-L15
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L15` instead. The check only reads your project files. It sends nothing anywhere.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your logic. Tick each box below that is true for you, only after you have read your own file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The subquery ideas were read on Microsoft's [Subqueries](https://learn.microsoft.com/en-us/sql/relational-databases/performance/subqueries) page (checked 2026-11-24). The build, publish and connect steps follow lessons M05-L05 and M05-L12. The pages do not give the wording of every VS Code prompt, so match screens by meaning. The report's rows and amounts were not run, so yours will differ.
+
+- **Steps 1 to 3, the report file.** What: you made, filled and saved one file for one object. Why: one object per file keeps Git changes small. Alternative: several procedures in one file.
+- **Steps 4 and 5, the build.** What: `dotnet build` checked the new procedure against the tables and `fn_line_total`. Why: a wrong name is caught on your laptop, before any database. Alternative: **Build** in the Database Projects view.
+- **Steps 6 to 11, the publish.** What: the compare found one new object and created it. Why: Microsoft Entra ID is the only way in, and the first connection wakes a paused database. Alternative: **Generate Script** to read the change first.
+- **Steps 12 and 13, connect and a query editor.** What: a connection and an editor on the right database. Why: you check the result, not only a notice. Alternative: expand **Programmability** in Object Explorer to see the procedure exists.
+- **Steps 14 and 15, the call.** What: `EXEC` ran the procedure with a region and a limit. Why: testing with a value you can change shows the input works. Alternative: leave out `@top_n` to get the default of 5.
+- **Step 16, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### How a correlated subquery runs
+
+Picture the report for the North region. Microsoft says a correlated subquery is executed repeatedly, once for each row the outer query might select. The database may plan it differently, but the answer is the same as this walk. Press **Next** to step through it.
+
+<Flow id="m05-l15-correlated-walk" />
+
+An ordinary subquery has no link to the outer row. It runs once and its result is used for the whole outer query. A correlated one cannot, because its answer changes with each row.
+
+### Rules to remember
+
+- **One value only.** A subquery in the select list must return a single value, as the report's `SUM` does. Microsoft says a subquery introduced with a plain comparison must return one value, and more than one gives an error.
+- **A sum of nothing is NULL.** That is why the report filters. A `COUNT` of nothing is 0, which is different. Remember it when you write the SwiftShip count.
+- **An unqualified column can link by accident.** Microsoft warns that if a column named in a subquery is not in the subquery's own tables but exists in the outer query's, the query runs without error and uses the outer one. Always write the table alias, as `o.customer_id` and `c.customer_id`.
+- **Shape of the link.** The link is one line, `o.customer_id = c.customer_id`. Remove it and the inner query adds up every customer's spend together.
+
+### Alternatives to the correlated subquery
+
+<Compare id="m05-l15-subquery-alternatives" />
+
+Microsoft says that in Transact-SQL there is usually no performance difference between a statement with a subquery and an equivalent one without. Choose the one a teammate can read. A correlated subquery reads like the question: "for this customer, add up their spend".
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants each product listed with the date of its most recent order line, using a subquery in the select list. What makes the subquery correlated? [DP-800:1.3.7](/exam-map/)">
+
+The inner query's `WHERE` compares a column of the inner table with a column of the outer `products` row, such as `l.product_id = p.product_id`. That outer reference means the inner query depends on each outer row and runs once for each one.
+
+</QA>
+
+<QA q="SwiftShip's report lists each depot with a subquery that counts its late shipments. A depot with none shows 0 in one version and NULL in another. What probably differs? [DP-800:1.3.7](/exam-map/)">
+
+The first uses `COUNT(*)`, which returns 0 when it finds no rows. The second uses an aggregate such as `SUM`, which returns NULL when it finds nothing to add up.
+
+</QA>
+
+<QA q="A subquery in the select list of FreshMart's report returns two values for one customer. What happens, and what is the fix? [DP-800:1.3.7](/exam-map/)">
+
+The query fails with an error, because a subquery used as one value must return a single value. The fix is to make the inner query return one value, for example by using an aggregate such as `SUM` or `MAX`, or `TOP (1)` with a clear `ORDER BY`.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.3.7 (compare each row against related rows with correlated subqueries). Procedures are tagged in lesson M05-L14. See the whole list on the [Exam Map](/exam-map/). Microsoft's [Subqueries](https://learn.microsoft.com/en-us/sql/relational-databases/performance/subqueries) page explains correlated subqueries.

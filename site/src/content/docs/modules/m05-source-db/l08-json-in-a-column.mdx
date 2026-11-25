@@ -1,0 +1,445 @@
+---
+title: JSON in a column
+description: Add a JSON column to FreshMart's products table with a rule that rejects bad text, a computed column that reads one value, and an index on it.
+sidebar:
+  order: 8
+lessonId: M05-L08
+module: M05
+useCase: both
+estMinutes: 16
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.3" }
+prerequisites: [M05-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will add a [JSON](/glossary/#json) column to FreshMart's `products`, with a rule that rejects broken text and an indexed value read out of it. Then you build, publish and test it.
+- Time: about 16 minutes. Your SwiftShip turn: about 9 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you do the same for SwiftShip's `shipments`, and run `python check.py M05-L08`.
+:::
+
+**Why this matters:** FreshMart's products have extra facts that not every product has, such as the country of origin or whether it is organic. A column for each would be mostly empty. One JSON column holds whatever a product has, and the database can still search it fast.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the tables from lesson M05-L07 (the build must have worked), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused. The publish **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-products" title="1. Open the products file">
+
+In the Explorer, expand `m05-source-db`, then `Tables`, and click `products.sql`.
+
+You should now see: a tab named `products.sql` holding a `CREATE TABLE dbo.products` statement without an `attributes` column.
+
+</Step>
+
+<Step id="replace-products" title="2. Replace the products table">
+
+Press **Ctrl+A** in the tab, then paste this over the old text.
+
+```sql title="m05-source-db/Tables/products.sql"
+-- products: one row per product on sale (120 rows, loaded by Scripts/PostDeployment.sql).
+-- is_active = 0 means retired, but retired products still appear in old order lines.
+CREATE TABLE dbo.products
+(
+    product_id   int            NOT NULL,
+    product_name nvarchar(100)  NOT NULL,
+    category     nvarchar(30)   NOT NULL,
+    unit_price   decimal(10, 2) NOT NULL,
+    is_active    bit            NOT NULL CONSTRAINT df_products_is_active DEFAULT (1),
+    -- attributes: optional extra facts as JSON text, for example {"origin":"Spain","organic":true}
+    attributes   nvarchar(max)  NULL,
+    -- origin: a computed column that reads one value out of the JSON, so we can index it.
+    -- CAST keeps it short enough for an index key (JSON_VALUE alone can be 4000 characters).
+    origin       AS CAST(JSON_VALUE(attributes, '$.origin') AS nvarchar(100)),
+    CONSTRAINT pk_products PRIMARY KEY CLUSTERED (product_id),
+    CONSTRAINT ck_products_category CHECK (category IN (N'Fruit', N'Vegetables', N'Dairy', N'Bakery', N'Drinks', N'Household')),
+    CONSTRAINT ck_products_unit_price CHECK (unit_price >= 0),
+    -- Reject text that is not valid JSON (a NULL attributes value is allowed).
+    CONSTRAINT ck_products_attributes_json CHECK (ISJSON(attributes) = 1)
+);
+GO
+
+-- Fast lookups such as: WHERE origin = N'Spain'
+CREATE NONCLUSTERED INDEX ix_products_origin ON dbo.products (origin);
+```
+
+You should now see: the new text in the tab, with the columns `attributes` and `origin` in it.
+
+</Step>
+
+<Step id="save-products" title="3. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `products.sql` with no dot on it, which means it is saved.
+
+</Step>
+
+What you just saved, in four pieces.
+
+- `attributes` holds JSON as ordinary text. `nvarchar(max)` means text of any length. One product might hold `{"origin":"Spain","organic":true}` and another hold nothing (`NULL`).
+- `ck_products_attributes_json` is a [CHECK](/glossary/#check-constraint) rule. `ISJSON` answers 1 when text is valid JSON, so broken text is refused. An empty value passes.
+- `origin` is a [computed column](/glossary/#computed-column): the database works it out from other columns, and you never type it. `JSON_VALUE(attributes, '$.origin')` reads the value of the key `origin`. The `$.` means "start at the top of the JSON text". `CAST(... AS nvarchar(100))` makes the result short.
+- `ix_products_origin` is an [index](/glossary/#index) on that computed column. This is the course's "JSON index pattern": a computed column that reads one JSON value, plus an ordinary index on it.
+
+Now check it builds.
+
+<Step id="open-terminal" title="4. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="5. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says an object such as `dbo.orders` cannot be found, a table from an earlier lesson is missing. Finish that lesson first.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send the changes to the database. A publish sends only the difference: here two new columns and one index on a table that already exists.
+
+<Step id="start-publish" title="6. Start the publish">
+
+In the **Database Projects** view (the icon in the left bar), right-click `fm_source` and click **Publish**, then **Publish to an existing SQL server**. If asked about a publish profile, click **Don't use profile**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Step id="publish-connection" title="7. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the Microsoft Entra ID option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="publish" title="8. Publish">
+
+Choose the option that publishes now (not **Generate Script**). A browser window may open for your work user's sign-in and MFA code. Finish it, then wait: a paused database needs up to a minute to wake.
+
+You should now see: a notice that the publish or deployment succeeded. The exact words vary by version.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal, the page you used in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop. The table is still empty, so it should not.
+
+</Troubleshoot>
+
+Now test it.
+
+<Step id="connect" title="9. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Step id="new-query" title="10. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Step id="paste-spain" title="11. Paste the Spain query">
+
+Paste this into the editor.
+
+```sql
+SELECT product_name, origin FROM dbo.products WHERE origin = N'Spain';
+```
+
+You should now see: the query text in the editor tab.
+
+</Step>
+
+<Step id="run-spain" title="12. Run the query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: an empty result table with the column headings `product_name` and `origin`, and no data rows. That is correct: the products arrive in lesson M05-L09, and the end of lesson M05-L10 shows how to give a few of them JSON so this query finds them.
+
+</Step>
+
+<Step id="paste-bad-json" title="13. Paste a product with broken JSON">
+
+Press **Ctrl+A** in the editor, then paste this over the old query. It is meant to fail, so nothing is saved.
+
+```sql
+INSERT INTO dbo.products (product_id, product_name, category, unit_price, attributes)
+VALUES (9999, N'Test Oranges', N'Fruit', 1.50, N'not json');
+```
+
+You should now see: the insert text in the editor tab.
+
+</Step>
+
+<Step id="run-bad-json" title="14. Run the insert">
+
+Click **Run**.
+
+You should now see: a red error that mentions the CHECK constraint `ck_products_attributes_json`. It says the statement "conflicted" with it. Your version may add more words.
+
+</Step>
+
+<Troubleshoot>
+
+- If the error says **Invalid column name 'attributes'**, the publish did not finish. Go back and publish again. Nothing was saved.
+- If you see "1 row(s) affected" instead, the rule is missing in the database. Publish again, then remove the test row with `DELETE FROM dbo.products WHERE product_id = 9999;`.
+
+</Troubleshoot>
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="15. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What does `ISJSON(attributes) = 1` do inside a CHECK rule?">
+
+It makes the database refuse any `attributes` text that is not valid JSON. The refusal names the rule it broke.
+
+</QA>
+
+<QA q="A product has no `attributes` value at all (NULL). Is it accepted, and why?">
+
+Yes. `ISJSON` of an empty value gives empty, not 0, and a CHECK rule only refuses a row when its test is false. A product with no extra facts is allowed.
+
+</QA>
+
+<QA q="What is `origin`, and who fills it in?">
+
+A computed column. The database works it out from `attributes` with `JSON_VALUE` whenever it is needed. Nobody types it.
+
+</QA>
+
+<QA q="What does `$.origin` mean in `JSON_VALUE(attributes, '$.origin')`?">
+
+`$.` means "start at the top of the JSON text", and `origin` is the key to read. For `{"origin":"Spain","organic":true}` it gives `Spain`.
+
+</QA>
+
+<QA q="Why does the `origin` column use `CAST(... AS nvarchar(100))`?">
+
+`JSON_VALUE` can return up to 4000 characters, which is too long for an index key. The cast makes it short enough.
+
+</QA>
+
+<QA q="Your `WHERE origin = N'Spain'` query returned no rows. Is something broken?">
+
+No. The products table is still empty. The products arrive in lesson M05-L09. The end of lesson M05-L10 shows how to give a few of them JSON, and then the same query finds the Spanish ones.
+
+</QA>
+
+<QA q="Why was the bad-JSON insert safe to run?">
+
+The database refused it, so no row was saved. A refused statement changes nothing.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 9 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's shipments carry handling instructions that not every shipment has. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the table `shipments`.
+
+Do these things, in `shipments.sql`:
+
+- Add a column `handling` that holds JSON text of any length and may be empty. An example value is `{"type":"fragile","signature":true}`.
+- Make the database refuse `handling` text that is not valid JSON, with a CHECK rule.
+- Add a computed column `handling_type` that reads the `type` value out of `handling` as text of at most 50 characters.
+- Add a nonclustered index named `ix_shipments_handling_type` on `handling_type`.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L08`.
+
+You do not publish SwiftShip in this lesson. Lesson M05-L09 publishes everything you have built since M05-L05 in one go.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Edit the existing `CREATE TABLE`. Never write `ALTER TABLE` yourself; the project works out the change at publish time.
+- The shape of a computed column is `new_column AS CAST(JSON_VALUE(json_column, '$.key') AS nvarchar(n))`. It goes in the column list and has no data type of its own.
+- The shape of the JSON rule is `CONSTRAINT ck_name CHECK (ISJSON(json_column) = 1)`.
+- A plain index is `CREATE NONCLUSTERED INDEX name ON dbo.table (column)`. Put it after the table's closing `);` and a `GO` line.
+- If the build names a file and line, open that file and look for a missing comma or a missing `GO`.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name. Run:
+
+```powershell
+python check.py M05-L08
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L08` instead. The check reads your repo and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your rules, so tick the boxes below only after you have looked at your file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The JSON steps were read on [Index JSON data](https://learn.microsoft.com/en-us/sql/relational-databases/json/index-json-data) (checked 2026-11-24). The publish steps follow lesson M05-L05. Those pages do not give the exact wording of every VS Code prompt or of the success notice, so match screens by meaning. The exact error text in step 14 was not run.
+
+- **Steps 1 to 3, the table file.** What: a text column, a rule, a computed column and an index, all in the table's file. Why: a project is declarative. You edit the file, and publish works out the change. Alternative: put the index in its own file.
+- **`attributes` as text.** What: `nvarchar(max)` holding JSON. Why: it works on every version and is easy to read. Alternative: the native `json` type, below.
+- **The CHECK rule.** What: `ISJSON(attributes) = 1`. Why: the database guards the data, not every program that writes to it. Alternative: also test for a required key with `JSON_PATH_EXISTS`, but start with `ISJSON`.
+- **The computed column and its index.** What: `origin` reads one value, and `ix_products_origin` sorts those values. Why: Microsoft's page says you cannot index a JSON property directly, so you make a column that returns it and index that. Alternative: the native JSON index, below.
+- **Steps 4 and 5, the build.** What: `dotnet build` checked every file and wrote the dacpac. Why: mistakes show up on your laptop, before Azure is involved. Alternative: **Build** in the Database Projects view.
+- **Steps 6 to 8, the publish.** What: the extension compared the dacpac with the database and applied only the difference. Why: here the difference was two columns and an index. Alternative: **Generate Script** shows that change first.
+- **Steps 9 and 10, connect and a query editor.** What: a second connection and an editor on the right database. Why: you check results, not just notices. Alternative: Object Explorer shows the columns under the table.
+- **Steps 11 and 12, the Spain query.** What: it filtered on the computed column. Why: with data, it would use `ix_products_origin`. With no rows yet, it only shows the column exists. Alternative: `WHERE JSON_VALUE(attributes, '$.origin') = N'Spain'`. Microsoft says SQL Server notices the matching computed column and uses the index when your expression is the same.
+- **Steps 13 and 14, the failing insert.** What: bad text was refused. Why: it proves the rule is live in the database, and nothing was saved.
+- **Step 15, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### How the JSON index finds Spain
+
+<Flow id="m05-l08-json-index" />
+
+Microsoft notes that this kind of computed column is not stored in the table. It is worked out when the index needs it. The index itself is built from those values and is stored.
+
+### Key size, the trap in JSON indexes
+
+Microsoft's page warns that a nonclustered index key can be at most 1700 bytes. `JSON_VALUE` can return up to 4000 characters, and a longer value makes the insert fail. Casting to `nvarchar(100)` caps the key at 200 bytes. Pick the smallest type that fits, such as `int` for a number.
+
+### The native `json` type
+
+Microsoft's page says the native `json` data type and `CREATE JSON INDEX` are generally available in Azure SQL Database (page dated October 2026). Instead of text, a column is declared as `json`, and one JSON index serves many `JSON_VALUE` searches without a computed column for each. **Read-only. Do not run this now.**
+
+```sql
+CREATE TABLE dbo.products_demo (product_id int PRIMARY KEY, attributes json NULL);
+CREATE JSON INDEX ix_products_demo_attributes ON dbo.products_demo (attributes);
+```
+
+This course keeps the text pattern because it works on every version and on older databases you will meet at work, and because the exam can ask about it.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip filters shipments with `WHERE JSON_VALUE(handling, '$.type') = N'fragile'` and it is slow. How do they speed it up without changing the query, and what should they watch about size?">
+
+Add a computed column with the same `JSON_VALUE` expression, cast to a small type such as `nvarchar(50)`, and create an ordinary index on it. The database matches the expression to the computed column. The cast keeps the index key under the size limit. [DP-800:1.1.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants the database itself to refuse `attributes` text that is not valid JSON, but still allow products with no attributes. What do they add?">
+
+A CHECK rule `ISJSON(attributes) = 1`. A NULL value does not make the test false, so those products are accepted. [DP-800:1.1.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's team stores `attributes` in a column of the native `json` type instead of text. What kind of index can they use, and does it still need a computed column per property?">
+
+A JSON index (`CREATE JSON INDEX`) on the column. One such index can serve many searches, so no computed column per property is needed. [DP-800:1.1.3](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.1.3 (store JSON in a table, check it and index it). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Index JSON data](https://learn.microsoft.com/en-us/sql/relational-databases/json/index-json-data) page explains the ideas in this lesson.

@@ -1,0 +1,39 @@
+title: Which way to compare each row with related rows?
+options:
+  - id: correlated
+    name: Correlated subquery (ask once per row)
+    summary: A query in brackets that uses a column of the outer row. It reads like the question being asked.
+    goodFor:
+      - 'FreshMart''s "for this customer, add up their spend in one region"'
+      - A one-value answer per row, such as a latest order time
+    watchOut:
+      - The inner query must return one value in the select list
+      - A SUM of nothing is NULL, so empty rows may need filtering
+  - id: join
+    name: JOIN with GROUP BY (combine, then add up)
+    summary: Join customers to their orders and lines, then group by customer. It is often the simplest way to get totals.
+    goodFor:
+      - FreshMart's total spend per customer across all orders
+      - Columns from several tables in one result
+    watchOut:
+      - A customer with no matching rows disappears from an inner join
+      - Joining several tables can repeat rows if you group wrongly
+  - id: window
+    name: Window function (calculate without collapsing rows)
+    summary: Calculates across a set of rows while keeping each row. It suits ranking and running totals and comes in a later module.
+    goodFor:
+      - FreshMart's rank of each customer by spend
+      - Running totals
+    watchOut:
+      - It is new syntax, taught later in the course
+picker:
+  questions:
+    - id: shape
+      text: What is the question?
+      answers:
+        - text: For each customer, one value that needs their own rows looked up
+          points: { correlated: 2 }
+        - text: Total per customer, with columns from several tables
+          points: { join: 2 }
+        - text: Rank each customer against the others
+          points: { window: 2 }

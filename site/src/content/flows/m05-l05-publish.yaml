@@ -1,0 +1,33 @@
+title: What happens when FreshMart's dacpac is published
+nodes:
+  - { id: dacpac, label: fm_source.dacpac, x: 80, y: 50 }
+  - { id: extension, label: MSSQL extension, x: 240, y: 50 }
+  - { id: entra, label: Entra sign-in, x: 400, y: 50 }
+  - { id: database, label: Free database, x: 400, y: 150 }
+  - { id: compare, label: Compare, x: 240, y: 150 }
+edges:
+  - { from: dacpac, to: extension }
+  - { from: extension, to: entra }
+  - { from: entra, to: database }
+  - { from: database, to: compare }
+  - { from: compare, to: extension }
+steps:
+  - narration: "You right-click the project and choose Publish. The extension takes the dacpac, which says what the database should look like."
+    highlight: [dacpac, extension]
+    token: { from: dacpac, to: extension }
+  - narration: "The extension signs in to the server with Microsoft Entra, as your work user, with your MFA code. There is no password."
+    highlight: [extension, entra]
+    token: { from: extension, to: entra }
+  - narration: "If the free database was paused, this first connection wakes it up. That can take up to a minute."
+    highlight: [entra, database]
+    token: { from: entra, to: database }
+  - narration: "The extension reads what the database holds now. On the first publish that is nothing."
+    highlight: [database, compare]
+    token: { from: database, to: compare }
+  - narration: "It compares what should exist with what does exist, and works out only the difference: create stores and create products."
+    highlight: [compare, extension]
+    token: { from: compare, to: extension }
+  - narration: "It applies that difference to the database, and the two tables appear."
+    highlight: [extension, database]
+  - narration: "Publish again and the difference is empty, so nothing changes. Then you disconnect so the database can pause."
+    highlight: [compare, database]
