@@ -5,11 +5,11 @@
 window.PROGRESS = {
   updated: "2026-11-25 — M05 written: 19 lessons, all lesson-reviewer PASS; verify green; committed",
   phase: "v0 — Plan 6 (M04 + M05) running; owner reviewing the site",
-  now: "Whole-branch review next, then Task 16 (your real Azure run: Rs 10,000 budget + free database), then the pull request",
+  now: "Whole-branch review fixed and committed. Next: Task 16, your real Azure run (budget in M04-L03, free database in M05-L02), then push and the pull request",
 
   kpis: [
     { label: "v0 plans merged", value: 5, of: 5 },
-    { label: "Plan 6 tasks done", value: 8, of: 19 },
+    { label: "Plan 6 lessons passed review", value: 23, of: 23 },
     { label: "v0 'done' criteria met", value: 3, of: 5 },
     { label: "Lessons written (M00–M05)", value: 36, of: 36 },
     { label: "Exam skills taught so far", value: 21, of: 179 },
@@ -99,7 +99,7 @@ window.PROGRESS = {
   // 4. Yet to plan / build
   todo: [
     { item: "Plan 5 — GitHub: private repo, push, PR, GitHub Actions", kind: "Running", gate: "Owner sign-ins", status: "active" },
-    { item: "Plan 6 — M04 + M05 (free Azure SQL tier; budget ₹10,000/month PAYG, alerts only)", kind: "Plan written", gate: "Starts in its own worktree", status: "next" },
+    { item: "Plan 6 — M04 + M05 (free Azure SQL tier; budget ₹10,000/month PAYG, alerts only)", kind: "Plan written", gate: "Running in worktree learning_module-plan6", status: "active" },
     { item: "v1: branch ruleset (PR + verify required) once the repo is public", kind: "Settings", gate: "v1", status: "planned" },
     { item: "Fabric Apps (Rayfin SDK): still Preview on Learn; not a host. Maybe an optional lesson later", kind: "Finding", gate: "—", status: "planned" },
     { item: "M06 ADLS Gen2 landing zone (0 exam skills by your choice — revisit)", kind: "Plan not written", gate: "—", status: "planned" },
@@ -115,15 +115,16 @@ window.PROGRESS = {
   // 5. Next step and input needed from the owner
   inputs: [
     { q: "Review the site (running at http://localhost:4321) and sign off one lesson", why: "Last open v0 'done' criterion", status: "open" },
-    { q: "Merge PR #2 (Plan 5 docs) when its verify is green", why: "Finishes Plan 5", status: "open" },
-    { q: "Two learner repos (fm = FreshMart, ss = SwiftShip) or one?", why: "Changes the template and M02 checks", status: "open" },
-    { q: "Install .NET SDK 10 on this laptop for Plan 6 tests? (else CI only)", why: "Lets SQL projects build locally", status: "open" },
+    { q: "Merge PR #2 (Plan 5 docs) when its verify is green", why: "Finishes Plan 5", status: "done" },
+    { q: "Two learner repos (fm = FreshMart, ss = SwiftShip) or one?", why: "Changes the template and M02 checks", status: "done" },
+    { q: "Install .NET SDK 10 on this laptop for Plan 6 tests? (else CI only)", why: "Lets SQL projects build locally", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
   ],
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Whole-branch review (Opus): no critical findings; fix wave aligned 4 SwiftShip answer files with the briefs, added the routes keys to M05-L06, coverage and doc fixes; verify exit 0" },
     { when: "2026-11-25", what: "Owner ruled: 25-minute limit counts Stage 1+2; SwiftShip turn shown separately (S24). All 19 M05 lessons PASS; verify exit 0 (333 unit, 75 browser); committed 93dbd2f, 1e0ef85, 0b162b6" },
     { when: "2026-11-24", what: "M05-L04 to L08 PASS. Reviews kept failing on honest time, so M05 grew to 19 lessons (rulings S14–S23); SwiftShip Stage 3 now publishes only where live data is the point (S20). L09–L19 written; usage limit hit once, work resumed" },
     { when: "2026-11-24", what: "M05-L01 Tools, M05-L02 Create free DB, M05-L03 Connect and pause: lesson-reviewer PASS. Splits S10, S11, S13 make M05 twelve lessons; rubrics renumbered, tests pass" },
