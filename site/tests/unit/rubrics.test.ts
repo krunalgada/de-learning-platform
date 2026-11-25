@@ -147,6 +147,22 @@ describe('azure_cli schema', () => {
     expect(withCheck({ args: [...show, '--auth-mode', 'key'] }).success).toBe(false);
     expect(withCheck({ args: [...show, '--auth-mode', 'login'] }).success).toBe(true);
   });
+  it('a single-dash flag cannot hide a write verb', () => {
+    expect(withCheck({ args: ['group', 'delete', '-n', 'show'] }).success).toBe(false);
+    expect(withCheck({ args: ['group', 'show', '-n', 'x'] }).success).toBe(true);
+  });
+  it('rejects secret-returning reads', () => {
+    expect(withCheck({ args: ['storage', 'account', 'keys', 'list', '--account-name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['account', 'get-access-token'] }).success).toBe(false);
+    expect(withCheck({ args: ['keyvault', 'secret', 'show', '--name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['storage', 'account', 'show', '--name', 'KEYS'] }).success).toBe(false);
+  });
+  it('rejects --account-key=abc and --query, --output, -o, --debug, --verbose inside args', () => {
+    expect(withCheck({ args: [...show, '--account-key=abc'] }).success).toBe(false);
+    for (const f of ['--query', '--output', '-o', '--debug', '--verbose']) {
+      expect(withCheck({ args: [...show, f, 'x'] }).success, f).toBe(false);
+    }
+  });
   it('rejects timeoutSeconds outside 5-300', () => {
     expect(withCheck({ args: show, timeoutSeconds: 1000 }).success).toBe(false);
     expect(withCheck({ args: show, timeoutSeconds: 4 }).success).toBe(false);

@@ -10,7 +10,9 @@ const base = { id: kebab, label: ascii, hint: ascii, section: ascii.optional() }
 const path = z.string().min(1);
 // Read-only Azure CLI rules for `azure_cli` checks. Keep in step with AZURE_READ_VERBS in learner-template/check.py.
 const AZURE_READ_VERBS = ['show', 'list', 'exists', 'get'];
-const AZURE_FORBIDDEN_FLAGS = ['--account-key', '--sas-token', '--connection-string'];
+const AZURE_FORBIDDEN_FLAGS = ['--account-key', '--sas-token', '--connection-string', '--query', '--output', '-o', '--debug', '--verbose'];
+// Words that mean the command hands back a secret (whole arguments, case-insensitive).
+const AZURE_SECRET_WORDS = ['keys', 'secret', 'secrets', 'credential', 'credentials', 'connection-string', 'show-connection-string', 'token', 'get-access-token', 'generate-sas', 'sas'];
 
 export const checkSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('file_exists'), path }),
@@ -53,15 +55,17 @@ export const checkSchema = z.discriminatedUnion('type', [
       .array(z.string().regex(/^[ -~]+$/, 'must be printable ASCII'))
       .min(1)
       .superRefine((args, ctx) => {
-        const flags = args.filter((a) => a.startsWith('--')).map((a) => a.split('=')[0]);
-        const bad = flags.find((f) => AZURE_FORBIDDEN_FLAGS.includes(f));
-        if (bad) ctx.addIssue({ code: 'custom', message: `${bad} is not allowed: online checks use the signed-in login, never keys or tokens` });
-        const keyMode = args.some((a, i) => (a === '--auth-mode' && args[i + 1]?.toLowerCase() === 'key') || a.toLowerCase() === '--auth-mode=key');
+        const base = (a: string) => (a.startsWith('-') ? a.split('=')[0] : a).toLowerCase();
+        const bad = args.map(base).find((b) => AZURE_FORBIDDEN_FLAGS.includes(b));
+        if (bad) ctx.addIssue({ code: 'custom', message: `${bad} is not allowed in an online check` });
+        const secret = args.map(base).find((b) => AZURE_SECRET_WORDS.includes(b.replace(/^-+/, '')));
+        if (secret) ctx.addIssue({ code: 'custom', message: `"${secret}" could read a secret: online checks never do that` });
+        const keyMode = args.some((a, i) => (a.toLowerCase() === '--auth-mode' && args[i + 1]?.toLowerCase() === 'key') || a.toLowerCase() === '--auth-mode=key');
         if (keyMode) ctx.addIssue({ code: 'custom', message: '--auth-mode key is not allowed: use the signed-in login' });
-        const firstFlag = args.findIndex((a) => a.startsWith('--'));
+        const firstFlag = args.findIndex((a) => a.startsWith('-'));
         const verb = (firstFlag === -1 ? args : args.slice(0, firstFlag)).at(-1);
         if (!verb || !AZURE_READ_VERBS.includes(verb)) {
-          ctx.addIssue({ code: 'custom', message: `the command must end in a read-only verb (${AZURE_READ_VERBS.join(', ')}) before its first --flag` });
+          ctx.addIssue({ code: 'custom', message: `the command must end in a read-only verb (${AZURE_READ_VERBS.join(', ')}) before its first flag` });
         }
       }),
     query: z.string().regex(/^[ -~]+$/, 'must be printable ASCII'),

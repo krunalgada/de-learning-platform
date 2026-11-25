@@ -20,7 +20,7 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), 'check-py-'));
   cpSync(FIXTURE, work, { recursive: true });
 });
-afterEach(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
 
 describe('check.py core', () => {
   it('no argument: exit 2 with usage', () => {
@@ -414,20 +414,22 @@ describe('azure_cli (--online)', () => {
   }
 
   /** A fake az that records its arguments, prints stdout, prints stderr and exits with code. */
-  function fakeAz(opts: { stdout?: string; stderr?: string; code?: number }) {
+  function fakeAz(opts: { stdout?: string; stderr?: string; code?: number; sleep?: boolean }) {
     const bin = join(work, 'fakebin');
     mkdirSync(bin, { recursive: true });
     const argvFile = join(work, 'argv.txt');
     if (isWin) {
       const lines = ['@echo off', `echo %* > "${argvFile}"`];
+      if (opts.sleep) lines.push('%SystemRoot%\\System32\\ping.exe -n 12 127.0.0.1 >nul');
       if (opts.stdout) lines.push(`echo ${opts.stdout}`);
-      if (opts.stderr) lines.push(`echo ${opts.stderr} 1>&2`);
+      for (const e of (opts.stderr ?? '').split('|').filter(Boolean)) lines.push(`echo ${e} 1>&2`);
       lines.push(`exit /b ${opts.code ?? 0}`);
       writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
     } else {
       const lines = ['#!/bin/sh', `echo "$@" > "${argvFile}"`];
+      if (opts.sleep) lines.push('sleep 30');
       if (opts.stdout) lines.push(`echo '${opts.stdout}'`);
-      if (opts.stderr) lines.push(`echo "${opts.stderr}" 1>&2`);
+      for (const e of (opts.stderr ?? '').split('|').filter(Boolean)) lines.push(`echo "${e}" 1>&2`);
       lines.push(`exit ${opts.code ?? 0}`);
       const f = join(bin, 'az');
       writeFileSync(f, lines.join('\n') + '\n');
@@ -523,5 +525,80 @@ describe('azure_cli (--online)', () => {
     const r = run(['M54', '--online'], fake.bin);
     expect(r.out).toContain('read-only');
     expect(() => fake.argv()).toThrow();
+  });
+  it('single-dash flag cannot hide a write verb (hand-edited rubrics.json)', () => {
+    setup([{ ...online, args: ['group', 'delete', '-n', 'show'] }]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('read-only');
+    expect(() => fake.argv()).toThrow();
+  });
+
+  it('refuses secret-returning reads such as storage account keys list', () => {
+    setup([{ ...online, args: ['storage', 'account', 'keys', 'list', '--account-name', 'x'] }]);
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('read-only');
+    expect(() => fake.argv()).toThrow();
+  });
+
+  it('refuses --account-key=abc, --auth-mode key and --query/-o inside args', { timeout: 60000 }, () => {
+    for (const extra of [['--account-key=abc'], ['--auth-mode', 'key'], ['--query', 'x'], ['-o', 'tsv'], ['--debug']]) {
+      setup([{ ...online, args: ['storage', 'account', 'show', ...extra] }]);
+      const fake = fakeAz({ stdout: 'true' });
+      const r = run(['M54', '--online'], fake.bin);
+      expect(r.out, extra.join(' ')).toContain('read-only');
+      expect(() => fake.argv()).toThrow();
+    }
+  });
+
+  it('a name token that fills to a forbidden flag is refused without running az', () => {
+    setup([online]);
+    writeFileSync(join(work, 'learner.config.yml'), 'LEARNER: ab\nPROJECT: fm\nSTORAGE: --account-key\n');
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('read-only');
+    expect(() => fake.argv()).toThrow();
+  });
+
+  it('a name with a cmd.exe special character is refused without running az', () => {
+    setup([online]);
+    writeFileSync(join(work, 'learner.config.yml'), 'LEARNER: ab\nPROJECT: fm\nSTORAGE: "a&b"\n');
+    const fake = fakeAz({ stdout: 'true' });
+    const r = run(['M54', '--online'], fake.bin);
+    expect(r.out).toContain('a name in learner.config.yml contains a character check.py cannot pass to az safely');
+    expect(() => fake.argv()).toThrow();
+  });
+
+  it('FAIL when az is slower than timeoutSeconds', () => {
+    setup([{ ...online, timeoutSeconds: 5 }]);
+    const r = run(['M54', '--online'], fakeAz({ stdout: 'true', sleep: true }).bin);
+    expect(r.out).toContain('az took longer than 5 seconds');
+    expect(r.code).toBe(1);
+  }, 40000);
+
+  it('FAIL when az prints something that is not JSON', () => {
+    setup([online]);
+    const r = run(['M54', '--online'], fakeAz({ stdout: 'not json at all' }).bin);
+    expect(r.out).toContain('could not read the answer from az');
+    expect(r.code).toBe(1);
+  });
+
+  it('az missing: the online check fails, an offline check in the same rubric still passes', () => {
+    setup([{ type: 'file_exists', id: 'cfg', label: 'config is here', hint: 'Make it.', path: 'learner.config.yml' }, online]);
+    mkdirSync(join(work, 'emptybin'));
+    const r = run(['M54', '--online'], join(work, 'emptybin'));
+    expect(r.out).toMatch(/\[PASS\] config is here/);
+    expect(r.out).toMatch(/\[FAIL\] Storage has hierarchical namespace - Azure CLI not found/);
+    expect(r.out).toContain('1 passed, 1 failed');
+    expect(r.code).toBe(1);
+  });
+
+  it('reports the ERROR line, not an earlier WARNING line', () => {
+    setup([online]);
+    const r = run(['M54', '--online'], fakeAz({ stderr: 'WARNING: something minor|ERROR: the real problem', code: 1 }).bin);
+    expect(r.out).toContain('the real problem');
+    expect(r.out).not.toContain('something minor');
   });
 });

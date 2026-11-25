@@ -161,23 +161,31 @@ def check_command_works(check, repo, names):
 # Only read-only Azure CLI commands may ever run (owner decision 2026-11-25). Enforced again here because
 # checks/rubrics.json could be edited by hand; the rubric schema enforces the same rules.
 AZURE_READ_VERBS = {"show", "list", "exists", "get"}
-AZURE_FORBIDDEN_FLAGS = {"--account-key", "--sas-token", "--connection-string"}
+AZURE_FORBIDDEN_FLAGS = {"--account-key", "--sas-token", "--connection-string",
+                         "--query", "--output", "-o", "--debug", "--verbose"}
+# Words that mean the command hands back a secret. Matched against whole arguments, case-insensitively.
+AZURE_SECRET_WORDS = {"keys", "secret", "secrets", "credential", "credentials", "connection-string",
+                      "show-connection-string", "token", "get-access-token", "generate-sas", "sas"}
+AZURE_UNSAFE_CHARS = set("&|^%<>")  # cmd.exe would act on these
 AZURE_ONLINE_SKIP = "online check: run python check.py %s --online after az login"
 
 
 def _azure_args_problem(args):
     """Returns why these az arguments are not allowed, or None if they are read-only."""
-    flags = [a.split("=")[0] for a in args if a.startswith("--")]
-    if any(f in AZURE_FORBIDDEN_FLAGS for f in flags):
-        return "this check uses a key or token flag"
+    for a in args:
+        base = a.split("=")[0].lower() if a.startswith("-") else a.lower()
+        if base in AZURE_FORBIDDEN_FLAGS:
+            return "this check uses a flag that is not allowed"
+        if base.lstrip("-") in AZURE_SECRET_WORDS:
+            return "this check could read a secret"
     for i, a in enumerate(args):
-        if a == "--auth-mode" and i + 1 < len(args) and args[i + 1].lower() == "key":
+        if a.lower() == "--auth-mode" and i + 1 < len(args) and args[i + 1].lower() == "key":
             return "this check uses key-based access"
         if a.lower() == "--auth-mode=key":
             return "this check uses key-based access"
     words = []
     for a in args:
-        if a.startswith("--"):
+        if a.startswith("-"):
             break
         words.append(a)
     if not words or words[-1] not in AZURE_READ_VERBS:
@@ -191,11 +199,14 @@ def check_azure_cli(check, repo, names):
     problem = _azure_args_problem(args)
     if problem:
         return False, "not run: only read-only Azure checks are allowed (%s)" % problem
+    query = fill(check["query"], names)
+    if any(c in AZURE_UNSAFE_CHARS for c in "".join(args) + query):
+        return False, "a name in learner.config.yml contains a character check.py cannot pass to az safely"
     az = shutil.which("az")  # finds az.cmd on Windows
     if not az:
         return False, "Azure CLI not found (install it in M01)"
     seconds = check.get("timeoutSeconds", 60)
-    cmd = [az] + args + ["--query", fill(check["query"], names), "-o", "json"]
+    cmd = [az] + args + ["--query", query, "-o", "json"]
     try:
         r = run_limited(cmd, repo, seconds)
     except subprocess.TimeoutExpired:
@@ -206,7 +217,8 @@ def check_azure_cli(check, repo, names):
         err = (r.stderr or "").strip()
         if "az login" in err:
             return False, "not signed in: run az login"
-        first = next((ln.strip() for ln in err.splitlines() if ln.strip()), "")
+        lines = [ln.strip() for ln in err.splitlines() if ln.strip()]
+        first = next((ln for ln in lines if ln.startswith("ERROR")), lines[0] if lines else "")
         return False, first or "az did not work (exit %d)" % r.returncode
     try:
         got = json.loads(r.stdout)
