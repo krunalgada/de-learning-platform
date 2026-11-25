@@ -1,0 +1,64 @@
+title: How should FreshMart's files get into Fabric?
+options:
+  - id: shortcut
+    name: Shortcut (a pointer, no copy)
+    summary: A folder in the lakehouse that points at files that stay where they are. Nothing is copied.
+    goodFor:
+      - Looking at the raw price lists the moment they land
+      - Files that other tools also read, so there is one copy
+    watchOut:
+      - It makes no table you own, so what you see changes when the source changes
+      - Deleting a file inside it deletes the real file
+  - id: pipeline
+    name: Pipeline Copy activity
+    summary: One step in a pipeline that reads from a source and writes to a destination. You set every option and can chain it with other steps.
+    goodFor:
+      - Loading FreshMart's price lists and promotions into bronze tables on a plan
+      - Loads that must run in order, on a schedule or after another step
+      - A run history with rows read and rows written
+    watchOut:
+      - More settings to learn than a Copy job
+      - It copies only. To change the data on the way, add another step
+  - id: copyjob
+    name: Copy job
+    summary: A simpler item for moving data, with built-in modes such as full copy and changes-only copy. No pipeline to build.
+    goodFor:
+      - Plain copies with no other steps around them
+      - Changes-only loads when you do not want to manage a watermark yourself
+    watchOut:
+      - It does not sit inside a pipeline's step order
+      - Fewer settings to tune than the Copy activity
+  - id: reshape
+    name: Dataflow Gen2 or a notebook (reshape the data)
+    summary: A visual editor (Dataflow Gen2) or code (a notebook) that reshapes data and then loads it.
+    goodFor:
+      - Cleaning columns and dates, which belongs in silver
+      - Odd file shapes, big data or custom logic
+    watchOut:
+      - More work than a plain copy when the data needs no change
+      - Bronze should keep the raw data, so reshaping comes after it
+picker:
+  questions:
+    - id: keep
+      text: Do you need your own table that stays put if the source changes?
+      answers:
+        - text: Yes, a stable bronze table
+          points: { pipeline: 2, copyjob: 2, reshape: 1 }
+        - text: No, I only want to look at the files
+          points: { shortcut: 3 }
+    - id: shape
+      text: Does the data need reshaping on the way in?
+      answers:
+        - text: No, copy it as it is
+          points: { pipeline: 2, copyjob: 2 }
+        - text: Yes, clean it with a visual editor
+          points: { reshape: 3 }
+        - text: Yes, with code
+          points: { reshape: 3 }
+    - id: order
+      text: Must the copy run after another step, or inside a larger flow?
+      answers:
+        - text: Yes
+          points: { pipeline: 3 }
+        - text: No, it stands alone
+          points: { copyjob: 1 }
