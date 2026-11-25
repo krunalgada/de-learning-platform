@@ -1,0 +1,71 @@
+title: Which Fabric store holds which FreshMart data?
+options:
+  - id: lakehouse
+    name: Lakehouse (files and tables, Spark and SQL)
+    summary: One item that holds files and tables together. Data engineers fill it with notebooks and pipelines. Analysts can read the tables with read-only T-SQL.
+    goodFor:
+      - The raw and cleaned layers, such as supplier price lists that arrive as files with changing columns
+      - "Mixed data: CSV and JSON files next to Delta tables"
+      - The bronze, silver and gold layers of FreshMart's medallion design
+    watchOut:
+      - "The T-SQL side is read-only: you cannot INSERT or UPDATE through it"
+      - No multi-table transactions
+  - id: warehouse
+    name: Warehouse (T-SQL tables you can change)
+    summary: A relational store you work with almost only in T-SQL. It supports full inserts, updates, deletes and transactions across tables.
+    goodFor:
+      - FreshMart's finished sales tables that analysts query with T-SQL
+      - Loads that must change several tables together or not at all
+      - Finished tables whose columns are fixed and tidy
+    watchOut:
+      - It holds structured tables only, not raw files
+      - It is not where you land messy supplier files first
+  - id: eventhouse
+    name: Eventhouse (streams and time series, KQL)
+    summary: A store built for a constant flow of events with timestamps, queried with the language KQL. You meet it in M11.
+    goodFor:
+      - A live feed of till scans from every FreshMart store, as they happen
+      - "Questions like 'how many scans in the last 5 minutes?'"
+    watchOut:
+      - It is for events arriving all day, not for the daily files FreshMart lands now
+      - It needs KQL, not SQL
+  - id: sqldb
+    name: SQL database in Fabric (live app data)
+    summary: A transactional database, like Azure SQL, that lives inside Fabric. Built for an app that saves single rows quickly all day.
+    goodFor:
+      - An app that records each till sale the moment it happens
+      - Data that is read and changed one row at a time
+    watchOut:
+      - It is for running an application, not for analysing months of history
+      - FreshMart already has this role in Azure SQL, which is the source you copy from
+picker:
+  questions:
+    - id: shape
+      text: What does the data look like when it arrives?
+      answers:
+        - text: Files whose columns change, such as supplier price lists
+          points: { lakehouse: 2 }
+        - text: Finished, tidy tables that are ready to report
+          points: { warehouse: 2 }
+        - text: A constant stream of timestamped events, such as till scans
+          points: { eventhouse: 2 }
+        - text: Single orders saved one at a time by an app
+          points: { sqldb: 2 }
+    - id: skill
+      text: Who works with it, and how?
+      answers:
+        - text: Data engineers using notebooks, pipelines and some SQL
+          points: { lakehouse: 2 }
+        - text: SQL developers who need to insert and update with T-SQL
+          points: { warehouse: 2 }
+        - text: People who write KQL over live data
+          points: { eventhouse: 2 }
+        - text: An application that reads and writes rows
+          points: { sqldb: 2 }
+    - id: change
+      text: Do you need to change rows with transactions across several tables?
+      answers:
+        - text: Yes, several tables must change together or not at all
+          points: { warehouse: 2, sqldb: 1 }
+        - text: No, I append new data and read it
+          points: { lakehouse: 2, eventhouse: 1 }
