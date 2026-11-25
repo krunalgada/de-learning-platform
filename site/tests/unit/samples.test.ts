@@ -166,15 +166,14 @@ describe('good sample', () => {
     const r = py(['M07'], good);
     expect(r.out).not.toContain('[FAIL]');
     expect(r.out).not.toContain('[SKIP]');
-    expect(r.out).toContain('[PASS] ' + label('M07-L06', 'sql-pipeline-json-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M07-L06', 'sql-pipeline-note-exists'));
     expect(r.code).toBe(0);
   }, 60_000);
-  it('good sample M07 files are the reference notes and pipeline definitions', () => {
+  it('good sample M07 files are the reference notes', () => {
     const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm07-lakehouse');
     const names = readdirSync(dir);
     expect(names.length).toBe(8);
     for (const f of names) expect(readFileSync(join(good, 'm07-lakehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
-    for (const f of names.filter((n) => n.endsWith('.json'))) expect(() => JSON.parse(readFileSync(join(dir, f), 'utf8')), f).not.toThrow();
   });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
@@ -249,8 +248,8 @@ describe('broken sample M07', () => {
     const r = py(['M07'], broken);
     expect(r.code).toBe(1);
     expect(r.out).toContain('[PASS] ' + label('M07-L01', 'workspace-note-exists'));
-    expect(r.out).toContain('[PASS] ' + label('M07-L05', 'pipeline-json-exists'));
-    expect(failLine(r.out, 'M07-L06', 'sql-pipeline-json-exists'), r.out).toBe(true);
+    expect(r.out).toContain('[PASS] ' + label('M07-L05', 'pipeline-note-exists'));
+    expect(failLine(r.out, 'M07-L06', 'sql-pipeline-note-exists'), r.out).toBe(true);
   }, 60_000);
 });
 
