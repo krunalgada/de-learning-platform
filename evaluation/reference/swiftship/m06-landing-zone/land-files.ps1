@@ -6,6 +6,12 @@ param(
     [Parameter(Mandatory = $true)][string]$SourceFolder
 )
 
+# Stop at once if the Azure CLI is missing, so no file is ever reported as landed by mistake.
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
 $landed = 0
 $skipped = 0
 $failed = 0
@@ -30,7 +36,7 @@ foreach ($folder in Get-ChildItem -Path $SourceFolder -Directory) {
             Write-Host "LANDED $path"
             $landed++
         }
-        elseif ($text -match '(?i)already exists|PathAlreadyExists') {
+        elseif ($text -match '(?i)existing non-empty file|already exists|PathAlreadyExists') {
             Write-Host "SKIPPED ${path}: already landed"
             $skipped++
         }
