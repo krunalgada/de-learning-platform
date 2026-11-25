@@ -72,15 +72,17 @@ describe('repo layout (one template, two repos)', () => {
     expect(types('M06-L03')).toEqual(['file_exists', 'azure_cli', 'azure_cli']);
     expect(rubrics['M06-L04'].checks).toEqual([]);
   });
-  it('all nine M07 lessons have a rubric; L04 and L09 have no checks and the rest check one or two files', () => {
-    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L04', 'M07-L05', 'M07-L06', 'M07-L07', 'M07-L08', 'M07-L09']) {
+  it('all eleven M07 lessons have a rubric; L04, L06, L10 and L11 have no checks and the rest check one or two files', () => {
+    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L04', 'M07-L05', 'M07-L06', 'M07-L07', 'M07-L08', 'M07-L09', 'M07-L10', 'M07-L11']) {
       expect(rubrics[l], l).toBeDefined();
     }
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
-    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L06', 'M07-L07', 'M07-L08']) expect(types(l), l).toEqual(['file_exists']);
+    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L07', 'M07-L08', 'M07-L09']) expect(types(l), l).toEqual(['file_exists']);
     expect(types('M07-L05')).toEqual(['file_exists', 'file_exists']);
     expect(rubrics['M07-L04'].checks).toEqual([]);
-    expect(rubrics['M07-L09'].checks).toEqual([]);
+    expect(rubrics['M07-L06'].checks).toEqual([]);
+    expect(rubrics['M07-L10'].checks).toEqual([]);
+    expect(rubrics['M07-L11'].checks).toEqual([]);
   });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
@@ -166,7 +168,7 @@ describe('good sample', () => {
     const r = py(['M07'], good);
     expect(r.out).not.toContain('[FAIL]');
     expect(r.out).not.toContain('[SKIP]');
-    expect(r.out).toContain('[PASS] ' + label('M07-L06', 'sql-pipeline-note-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M07-L07', 'sql-pipeline-note-exists'));
     expect(r.code).toBe(0);
   }, 60_000);
   it('good sample M07 files are the reference notes', () => {
@@ -249,7 +251,8 @@ describe('broken sample M07', () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain('[PASS] ' + label('M07-L01', 'workspace-note-exists'));
     expect(r.out).toContain('[PASS] ' + label('M07-L05', 'pipeline-note-exists'));
-    expect(failLine(r.out, 'M07-L06', 'sql-pipeline-note-exists'), r.out).toBe(true);
+    expect(failLine(r.out, 'M07-L07', 'sql-pipeline-note-exists'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L07 is the only M07 failure
   }, 60_000);
 });
 
