@@ -1,0 +1,28 @@
+title: How the watermark picks only FreshMart's new orders
+nodes:
+  - { id: bronze, label: bronze.orders, x: 80, y: 100 }
+  - { id: lookup, label: Lookup, x: 240, y: 20 }
+  - { id: copy, label: Copy activity, x: 240, y: 100 }
+  - { id: sql, label: Azure SQL, x: 420, y: 100 }
+edges:
+  - { from: bronze, to: lookup }
+  - { from: lookup, to: copy }
+  - { from: copy, to: sql }
+  - { from: copy, to: bronze }
+steps:
+  - narration: "Bronze already holds FreshMart's first 2,000 orders. Azure SQL now also holds 200 newer ones from the first week of November."
+    highlight: [bronze, sql]
+  - narration: "First, the Lookup activity asks bronze for the newest order_ts it holds. That one value is the watermark: 2026-10-31T21:53:37."
+    highlight: [lookup, bronze]
+    token: { from: bronze, to: lookup }
+  - narration: "The Lookup hands the value to the Copy activity as its output. Dynamic content reads it when the pipeline runs."
+    highlight: [lookup, copy]
+    token: { from: lookup, to: copy }
+  - narration: "Second, the Copy sends Azure SQL a query: only orders where order_ts is greater than the watermark. Older orders are not even asked for."
+    highlight: [copy, sql]
+    token: { from: copy, to: sql }
+  - narration: "Azure SQL returns the 200 new orders. The Copy appends them to bronze.orders, which now holds 2,200. Nothing is replaced."
+    highlight: [copy, bronze]
+    token: { from: copy, to: bronze }
+  - narration: "The watermark moved by itself, because it is read from bronze: now 2026-11-07T21:37:08. A rerun finds no newer orders and copies 0."
+    highlight: [bronze, lookup]

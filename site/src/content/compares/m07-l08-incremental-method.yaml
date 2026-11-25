@@ -1,0 +1,54 @@
+title: How should FreshMart load only the new orders?
+options:
+  - id: fullload
+    name: Full load with Overwrite
+    summary: Copy every row again on every run and replace the bronze table, as in M07-L07.
+    goodFor:
+      - Small tables such as stores and products
+      - The simplest thing that is always correct
+    watchOut:
+      - Gets slower and uses more of the free database seconds as the table grows
+  - id: pipelinewatermark
+    name: Pipeline with a Lookup and a watermark query
+    summary: You build the watermark yourself. A Lookup reads the newest order_ts in bronze, and a Copy asks the source only for newer rows.
+    goodFor:
+      - Seeing exactly how the watermark works
+      - Loads that sit in a pipeline with other steps, schedules and triggers
+      - Any source that can run your own query
+    watchOut:
+      - More steps to build and to get right, such as the date format
+      - Rows that share the newest time need care
+      - The watermark is only as good as the column you pick
+  - id: copyjob
+    name: Copy job in incremental mode
+    summary: A Copy job item that remembers where its last run stopped. You pick the watermark column, and it keeps the value for you.
+    goodFor:
+      - Changes-only loads with no Lookup and no dynamic content to write
+      - Resuming from the last successful run after a failure
+    watchOut:
+      - It is a separate item, not a step inside your pipeline's order
+      - The first run copies everything
+      - Fewer places to add your own logic
+picker:
+  questions:
+    - id: size
+      text: Is the table small enough to copy whole every time?
+      answers:
+        - text: Yes, a few hundred rows
+          points: { fullload: 3 }
+        - text: No, it keeps growing
+          points: { pipelinewatermark: 1, copyjob: 1 }
+    - id: control
+      text: Do you want to build and see the watermark logic yourself?
+      answers:
+        - text: Yes, and run it inside a pipeline
+          points: { pipelinewatermark: 3 }
+        - text: No, let Fabric keep track
+          points: { copyjob: 3 }
+    - id: plain
+      text: Is it a plain copy with no other steps around it?
+      answers:
+        - text: Yes
+          points: { copyjob: 2, fullload: 1 }
+        - text: No, it must run in order with other steps
+          points: { pipelinewatermark: 2 }
