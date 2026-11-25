@@ -518,6 +518,22 @@
         "section": "M04-L03 Stage 3, brief",
         "type": "file_exists",
         "path": "m04-azure-foundations/cleanup-log.md"
+      },
+      {
+        "id": "budget-exists-online",
+        "label": "online - your resource group has a budget",
+        "hint": "In the portal, open your resource group, then Budgets, and make sure one budget is saved there. Budgets can take a while to appear after you save one.",
+        "section": "M04-L03 Stage 3, optional online check",
+        "type": "azure_cli",
+        "args": [
+          "consumption",
+          "budget",
+          "list",
+          "--resource-group",
+          "{{RG}}"
+        ],
+        "query": "length(@) != `0`",
+        "expect": true
       }
     ],
     "selfCheck": [
@@ -592,7 +608,67 @@
   "M05-L02": {
     "lessonId": "M05-L02",
     "title": "SwiftShip free Azure SQL database",
-    "checks": [],
+    "checks": [
+      {
+        "id": "free-offer-online",
+        "label": "online - the database uses the free offer",
+        "hint": "In the portal, open your database and look at its Compute + storage page for the free offer. If it is not applied, you may need to create the database again with the free offer.",
+        "section": "M05-L02 Stage 3, optional online check",
+        "type": "azure_cli",
+        "args": [
+          "sql",
+          "db",
+          "show",
+          "--name",
+          "{{SQL_DB}}",
+          "--server",
+          "{{SQL_SERVER}}",
+          "--resource-group",
+          "{{RG}}"
+        ],
+        "query": "useFreeLimit",
+        "expect": true
+      },
+      {
+        "id": "free-limit-behavior-online",
+        "label": "online - the database pauses when the free limit runs out",
+        "hint": "In the portal, open your database, then Compute + storage, and look at what happens when the free monthly limit is used up.",
+        "section": "M05-L02 Stage 3, optional online check",
+        "type": "azure_cli",
+        "args": [
+          "sql",
+          "db",
+          "show",
+          "--name",
+          "{{SQL_DB}}",
+          "--server",
+          "{{SQL_SERVER}}",
+          "--resource-group",
+          "{{RG}}"
+        ],
+        "query": "freeLimitExhaustionBehavior",
+        "expect": "AutoPause"
+      },
+      {
+        "id": "entra-only-online",
+        "label": "online - the server accepts only Microsoft Entra sign-in",
+        "hint": "In the portal, open your server, then the Microsoft Entra ID page, and look at the Microsoft Entra-only authentication setting.",
+        "section": "M05-L02 Stage 3, optional online check",
+        "type": "azure_cli",
+        "args": [
+          "sql",
+          "server",
+          "ad-only-auth",
+          "get",
+          "--name",
+          "{{SQL_SERVER}}",
+          "--resource-group",
+          "{{RG}}"
+        ],
+        "query": "azureAdOnlyAuthentication",
+        "expect": true
+      }
+    ],
     "selfCheck": [
       {
         "id": "free-offer-applied",
@@ -609,7 +685,27 @@
   "M05-L03": {
     "lessonId": "M05-L03",
     "title": "SwiftShip connection and auto-pause",
-    "checks": [],
+    "checks": [
+      {
+        "id": "no-wide-open-firewall-online",
+        "label": "online - no firewall rule is wide open",
+        "hint": "In the portal, open your server, then Networking, and look at the end address of each firewall rule. Only your own address should be allowed.",
+        "section": "M05-L03 Stage 3, optional online check",
+        "type": "azure_cli",
+        "args": [
+          "sql",
+          "server",
+          "firewall-rule",
+          "list",
+          "--server",
+          "{{SQL_SERVER}}",
+          "--resource-group",
+          "{{RG}}"
+        ],
+        "query": "length([?endIpAddress=='255.255.255.255'])",
+        "expect": 0
+      }
+    ],
     "selfCheck": [
       {
         "id": "firewall-own-ip-only",

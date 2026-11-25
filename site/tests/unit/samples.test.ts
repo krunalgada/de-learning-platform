@@ -55,11 +55,11 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L03')).toEqual(['conflict-resolved']);
     expect(ids('M02-L04')).toEqual(['github-remote']);
   });
-  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has no checks', () => {
+  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has only online checks', () => {
     for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08', 'M05-L09', 'M05-L10', 'M05-L11', 'M05-L12', 'M05-L13', 'M05-L14', 'M05-L15', 'M05-L16', 'M05-L17', 'M05-L18', 'M05-L19']) {
       expect(rubrics[l], l).toBeDefined();
     }
-    expect(rubrics['M05-L02'].checks).toEqual([]);
+    expect(rubrics['M05-L02'].checks.map((c: { type: string }) => c.type)).toEqual(['azure_cli', 'azure_cli', 'azure_cli']);
     const build = rubrics['M05-L04'].checks.find((c: { id: string }) => c.id === 'project-builds');
     expect(build.command).toEqual(['dotnet', 'build', 'm05-source-db/ss_source.sqlproj']);
     expect(build.timeoutSeconds).toBe(180);
