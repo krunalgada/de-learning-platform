@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-25 — status audit after Plan 6 (asks vs built, lost work, your inputs)",
+  updated: "2026-11-25 — your 7 answers recorded; lesson-author has a shell",
   phase: "v0 — Plans 1–6 merged (36 lessons, M00–M05); real Azure run and one lesson sign-off pending; Plan 7 (M06) not written",
-  now: "Waiting for your decisions in section 5; nothing is running. The audit found no lost work: every agent cut off by the usage limit was resumed and finished",
+  now: "Waiting: your lesson sign-off (you are reviewing), the real Azure run (next week), and your usage reset before Plan 7 (M06)",
 
   kpis: [
     { label: "Plans merged", value: 6, of: 6 },
@@ -100,28 +100,31 @@ window.PROGRESS = {
 
   // 3b. Where the build differs from the ask (audit 2026-11-25)
   gaps: [
-    { ask: "R2.2 / R3.3 / CLAUDE.md rule 4: on SwiftShip the learner repeats the same steps", built: "In 11 of 19 M05 lessons the SwiftShip turn stops at build + check.py; it publishes only in L05, L09, L16 and L18 (ruling S20)", why: "Repeating every publish made lessons run 30–40 minutes; the next publish brings all objects over in one go", status: "open" },
-    { ask: "R3.6: the learner's work is evaluated through their Git repo", built: "check.py checks files and builds. Azure state (budget, free-tier option, Paused, firewall, published rows) is self-check only, and 8 M04/M05 lessons have no check.py check at all", why: "Ruling S8: check.py stays offline and needs no Azure sign-in (spec §5.6)", status: "open" },
+    { ask: "R2.2 / R3.3 / CLAUDE.md rule 4: on SwiftShip the learner repeats the same steps", built: "In 11 of 19 M05 lessons the SwiftShip turn stops at build + check.py; it publishes only in L05, L09, L16 and L18 (ruling S20)", why: "Repeating every publish made lessons run 30–40 minutes; the next publish brings all objects over in one go. Your decision: keep shortened now; after go-live the learner chooses shortened or full", status: "planned" },
+    { ask: "R3.6: the learner's work is evaluated through their Git repo", built: "check.py checks files and builds. Azure state (budget, free-tier option, Paused, firewall, published rows) is self-check only, and 8 M04/M05 lessons have no check.py check at all", why: "Ruling S8: check.py stays offline and needs no Azure sign-in (spec §5.6). Your decision: add an optional online check with an Azure sign-in", status: "planned" },
     { ask: "Plan 6: 11 lessons", built: "23 lessons (M04 ×4, M05 ×19)", why: "Reviews failed lessons on honest time, so they were split rather than stretched. Your ruling S24 stopped further splits", status: "done" },
     { ask: "Lesson time limit of 25 minutes (authoring guide)", built: "Now Stage 1 + Stage 2 ≤ 25, with the SwiftShip turn shown on its own (your ruling S24); M00–M03 still use the old whole-lesson numbers", why: "Your decision on 2026-11-25; M00–M03 not re-timed yet", status: "planned" },
     { ask: "Spec §7: lessons verified on a real machine", built: "Only M02-L04 has been run for real. M01, M04 and M05 (34 pages) say 'Checked against docs only', and Microsoft portal and VS Code wording is hedged", why: "Your real runs (Plan 6 Task 16; a clean Windows VM for M01) are not done yet", status: "open" },
     { ask: "R6.3: exam topics not in the use cases get extra in-context lessons", built: "DP-800 1.1.2 special tables is read-only (M05-L19); external tables get one line; memory-optimized tables cannot be built on the free tier", why: "The owner-approved coverage note, and free-tier limits", status: "planned" },
     { ask: "check.py checks every SQL object kind a lesson builds", built: "check.py does not recognise CREATE PARTITION FUNCTION, so M05-L17 and L18 are self-check only", why: "Deferred minor fix (ruling S22)", status: "planned" },
-    { ask: "R8.4 / model routing: a Haiku site-tester runs builds and tests", built: "The main session (Opus) ran most checks and builds, because lesson-author agents have no shell", why: "Faster turnaround but more Opus tokens. Fix: give lesson-author a shell, or route checks to site-tester", status: "open" },
+    { ask: "R8.4 / model routing: a Haiku site-tester runs builds and tests", built: "The main session (Opus) ran most checks and builds, because lesson-author agents have no shell", why: "Faster turnaround but more Opus tokens. Fixed 2026-11-25 (your yes): lesson-author has a shell for the fast checks; site builds stay with site-tester or the main session", status: "done" },
   ],
 
   // 4. Yet to plan / build
   todo: [
-    { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Your sign-ins", status: "next" },
+    { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Next week (your plan)", status: "planned" },
     { item: "Plan 6 Task 16, Part B: M05-L06–L18, ending with the M05-L18 orders rebuild (the riskiest untested step)", kind: "Owner task", gate: "After Part A", status: "planned" },
-    { item: "Plan 7: M06 ADLS Gen2 landing zone (0 exam skills by your choice; revisit)", kind: "Plan not written", gate: "Your go-ahead", status: "next" },
+    { item: "Plan 7: M06 ADLS Gen2 landing zone (0 exam skills by your choice; revisit)", kind: "Plan not written", gate: "After your usage reset", status: "next" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
+    { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default", kind: "Plan not written", gate: "Design with Plan 7", status: "planned" },
+    { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
+    { item: "Last stage, after go-live: the learner chooses Shortened or Full SwiftShip turns, and the site shows the matching SwiftShip path in every lesson", kind: "Plan not written", gate: "After go-live", status: "planned" },
     { item: "Clean Windows 11 VM run of M01 (fix timings, Python PATH claim)", kind: "Owner task", gate: "Before v1", status: "planned" },
     { item: "Re-time M00–M03 to the Stage 1+2 rule and add the 'Your SwiftShip turn' line", kind: "Small fixes", gate: "Any time", status: "planned" },
-    { item: "Deferred minor fixes: Plans 2–4 (about 25 items) + Plan 6 (check.py partition functions, external tables line, optional merge-back of short M05 lessons)", kind: "Small fixes", gate: "Any time", status: "planned" },
-    { item: "Delete the merged branches feat/m04-m05 and docs/after-plan-6 on GitHub (the Delete branch button on PR #3 and PR #4)", kind: "Tidy-up", gate: "Your click", status: "open" },
+    { item: "Deferred minor fixes: Plans 2–4 (about 25 items) + Plan 6 (check.py partition functions, external tables line)", kind: "Small fixes", gate: "Any time", status: "planned" },
+    { item: "Delete the merged branches feat/m04-m05, docs/after-plan-6 and docs/status-audit on GitHub (the Delete branch button on PR #3, PR #4 and PR #5)", kind: "Tidy-up", gate: "Your click", status: "open" },
     { item: "v1: free public host (Azure Static Web Apps Free), licences, and a branch ruleset (PR + verify required) once the repo is public", kind: "Decision", gate: "Before v1", status: "planned" },
     { item: "Fabric Apps (Rayfin SDK): still Preview on Learn; not a host. Maybe an optional lesson later", kind: "Finding", gate: "—", status: "planned" },
     { item: "v2: logins, database, hosted AI evaluation", kind: "Design later", gate: "After v1", status: "planned" },
@@ -129,13 +132,13 @@ window.PROGRESS = {
 
   // 5. Next step and input needed from the owner
   inputs: [
-    { q: "Do the real Azure run Part A (M04-L01–L03 budget, M05-L01–L05 free database): say when", why: "Removes 'Checked against docs only' from 8 lessons and fixes any wrong screen wording", status: "open" },
-    { q: "Sign off one lesson in the browser (cd site && npm run dev)", why: "The last open v0 'done' criterion (spec §7)", status: "open" },
-    { q: "Accept that the SwiftShip turn skips publishing in 11 M05 lessons (S20), or ask for full repeats", why: "R3.3 says the learner repeats the same steps; full repeats mean longer or more lessons", status: "open" },
-    { q: "Accept self-check only for Azure-side results (budget, free tier, Paused), or allow an optional online check", why: "R3.6 says evaluate through the Git repo; an online check needs an Azure sign-in", status: "open" },
-    { q: "Keep 19 short M05 lessons, or merge some back under your new time rule", why: "Fewer, longer lessons versus smaller steps", status: "open" },
-    { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06?", why: "The next module; you chose 0 skills earlier", status: "open" },
-    { q: "Give lesson-author agents a shell, so they can run checks themselves", why: "Cheaper: fewer Opus turns spent running builds", status: "open" },
+    { q: "Do the real Azure run Part A (M04-L01–L03 budget, M05-L01–L05 free database): say when → You: plan it next week", why: "Removes 'Checked against docs only' from 8 lessons and fixes any wrong screen wording", status: "waiting" },
+    { q: "Sign off one lesson in the browser (cd site && npm run dev) → You: reviewing, need more time", why: "The last open v0 'done' criterion (spec §7)", status: "waiting" },
+    { q: "Accept that the SwiftShip turn skips publishing in 11 M05 lessons (S20), or ask for full repeats → You: keep shortened; after go-live the learner picks shortened or full (to do, last stage)", why: "R3.3 says the learner repeats the same steps; full repeats mean longer or more lessons", status: "done" },
+    { q: "Accept self-check only for Azure-side results (budget, free tier, Paused), or allow an optional online check → You: allow an optional check with Azure sign-in (to do)", why: "R3.6 says evaluate through the Git repo; an online check needs an Azure sign-in", status: "done" },
+    { q: "Keep 19 short M05 lessons, or merge some back under your new time rule → You: keep; review later if needed", why: "Fewer, longer lessons versus smaller steps", status: "done" },
+    { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06? → You: wait for the usage reset; skill question explained, answer still open", why: "The next module; you chose 0 skills earlier", status: "open" },
+    { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
     { q: "Install .NET SDK 10 for the Plan 6 tests", why: "Lets SQL projects build locally", status: "done" },
@@ -144,6 +147,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Your 7 answers recorded: real run next week; sign-off in progress; SwiftShip shortened now (choice after go-live); optional Azure sign-in check; keep 19 M05 lessons; Plan 7 after reset; lesson-author now has a shell" },
+    { when: "2026-11-25", what: "Docs PR #5 merged (f57224c): status audit on main; local branch docs/status-audit deleted" },
     { when: "2026-11-25", what: "Status audit: asks vs built (8 differences, section 3b); no lost work (every agent cut off by the usage limit was resumed and finished; only 3 verify runs failed, each fixed and rerun green); 7 owner inputs listed" },
     { when: "2026-11-25", what: "Docs PR #4 merged (dd0ed76): CLAUDE.md status, Plan 6 handoff note, execution record" },
     { when: "2026-11-25", what: "Plan 6 DONE: PR #3 merged (831adb8); worktree removed; after-merge docs on branch docs/after-plan-6" },

@@ -25,7 +25,7 @@ than a bill, but the ratios still apply.)
 | 4 | Fetch Microsoft Learn exam pages, modules, labs → YAML | `exam-researcher` | Haiku 5.5 | Bulk reading and extraction, many pages |
 | 5 | Map lessons ↔ exam skills, find gaps | `exam-mapper` | Sonnet 5.5 | Needs understanding of both sides |
 | 6 | Write requirement packs and diagrams for FreshMart/SwiftShip | `lesson-author` | Sonnet 5.5 | Good writing at volume |
-| 7 | Write lessons (4 stages) | `lesson-author` | Sonnet 5.5 | Good writing at volume |
+| 7 | Write lessons (4 stages), then run the fast checks (content, unit tests, rubrics) itself; no site builds | `lesson-author` (has a shell since 2026-11-25) | Sonnet 5.5 | Good writing at volume; fixing its own check failures saves Opus turns |
 | 8 | Check lessons against the authoring rules | `lesson-reviewer` | Sonnet 5.5 | Has to judge "is this ADHD-friendly / project-only" |
 | 9 | Mechanical lint (frontmatter, tokens, step format) | `site-tester` via build | Haiku 5.5 | Rules are checkable by script |
 | 10 | Scaffold site, build components, write tests | Implementer subagents (subagent-driven-development) | Sonnet 5.5 | Well-specified coding tasks from the plan |
