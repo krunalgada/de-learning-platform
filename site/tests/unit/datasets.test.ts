@@ -57,7 +57,7 @@ describe('seed datasets', () => {
     const committed = listFiles(DATASETS).map((p) => relative(DATASETS, p));
     const generated = listFiles(out).map((p) => relative(out, p));
     expect(generated).toEqual(committed);
-    expect(generated.length).toBe(28);
+    expect(generated.length).toBe(33); // 28 seed files + 4 increment scripts + increments.json
     for (const rel of committed) {
       expect(readFileSync(join(out, rel)).equals(readFileSync(join(DATASETS, rel))), rel).toBe(true);
     }
@@ -196,7 +196,7 @@ describe('seed datasets', () => {
   it('SQL insert scripts match the CSV tables', () => {
     for (const [company, tables] of Object.entries(SQL_TABLES)) {
       const root = join(DATASETS, company);
-      expect(readdirSync(join(root, 'sql')).sort()).toEqual(tables.map((t) => `${t}.sql`).sort());
+      expect(readdirSync(join(root, 'sql')).filter((n) => n.endsWith('.sql')).sort()).toEqual(tables.map((t) => `${t}.sql`).sort());
       for (const table of tables) {
         const rows = csv(root, `${table}.csv`);
         const header = Object.keys(rows[0]);
@@ -234,6 +234,76 @@ describe('seed datasets', () => {
     expect(delivered).toMatch(/, NULL, N'(booked|in_transit|failed)'/);
     const products = readFileSync(join(DATASETS, 'freshmart', 'sql', 'products.sql'), 'utf8');
     expect(products).toMatch(/^\(1, N'[^']+', N'Fruit', \d+\.\d\d, [01]\),$/m);
+  });
+
+  it('November week-1 increment: files, counts, ids, timestamps and keys', () => {
+    const parse = (company: string, table: string) => {
+      const text = readFileSync(join(DATASETS, company, 'sql', 'increments', `${table}_2026-11-w1.sql`), 'utf8');
+      const lines = text.split('\n');
+      expect(lines[1]).toBe('SET NOCOUNT ON;');
+      const insert = lines.find((l) => l.startsWith('INSERT'))!;
+      const cols = /\(([^)]*)\)/.exec(insert)![1].split(', ');
+      expect(lines.filter((l) => l.startsWith('INSERT')).length).toBe(Math.ceil(lines.filter((l) => l.startsWith('(')).length / 1000));
+      return lines.filter((l) => l.startsWith('(')).map((l) => {
+        const cells = l.slice(1, -2).split(', ').map((c) => (c === 'NULL' ? '' : c.replace(/^N'|'$/g, '')));
+        expect(cells.length).toBe(cols.length);
+        return Object.fromEntries(cols.map((c, i) => [c, cells[i]]));
+      });
+    };
+    const inc = JSON.parse(readFileSync(join(DATASETS, 'increments.json'), 'utf8'));
+    const orders = parse('freshmart', 'orders');
+    const lines = parse('freshmart', 'order_lines');
+    const shipments = parse('swiftship', 'shipments');
+    const parcels = parse('swiftship', 'parcels');
+    expect(inc).toEqual({
+      freshmart: { orders: orders.length, order_lines: lines.length },
+      swiftship: { shipments: shipments.length, parcels: parcels.length },
+    });
+    expect(Object.keys(orders[0])).toEqual(['order_id', 'store_id', 'customer_id', 'order_ts', 'payment_method']);
+    expect(Object.keys(lines[0])).toEqual(['order_id', 'line_no', 'product_id', 'quantity', 'unit_price']);
+    expect(Object.keys(shipments[0])).toEqual(['shipment_id', 'customer_id', 'route_id', 'booked_ts', 'promised_date', 'delivered_ts', 'status']);
+    expect(Object.keys(parcels[0])).toEqual(['parcel_id', 'shipment_id', 'weight_kg', 'length_cm', 'width_cm', 'height_cm']);
+    expect(orders.length).toBeGreaterThanOrEqual(150);
+    expect(shipments.length).toBeGreaterThanOrEqual(100);
+    // contiguous ids
+    expect(orders.map((o) => Number(o.order_id))).toEqual(orders.map((_, i) => 2001 + i));
+    expect(shipments.map((s) => Number(s.shipment_id))).toEqual(shipments.map((_, i) => 1501 + i));
+    expect(parcels.map((p) => Number(p.parcel_id))).toEqual(parcels.map((_, i) => parseInt(parcels[0].parcel_id) + i));
+    // timestamps in week 1 and after every existing row
+    const lastExisting = (rows: Record<string, string>[], k: string) => rows.map((r) => r[k]).sort().pop()!;
+    const lastOrder = lastExisting(csv(join(DATASETS, 'freshmart'), 'orders.csv'), 'order_ts');
+    const lastBooked = lastExisting(csv(join(DATASETS, 'swiftship'), 'shipments.csv'), 'booked_ts');
+    const inWeek = (t: string) => t >= '2026-11-01T00:00:00' && t <= '2026-11-07T23:59:59';
+    for (const o of orders) {
+      expect(inWeek(o.order_ts), o.order_ts).toBe(true);
+      expect(o.order_ts > lastOrder).toBe(true);
+    }
+    for (const s of shipments) {
+      expect(inWeek(s.booked_ts), s.booked_ts).toBe(true);
+      expect(s.booked_ts > lastBooked).toBe(true);
+      expect((s.status === 'delivered') === (s.delivered_ts !== '')).toBe(true);
+      if (s.delivered_ts) expect(inWeek(s.delivered_ts) && s.delivered_ts > s.booked_ts).toBe(true);
+    }
+    // keys
+    const fm = join(DATASETS, 'freshmart');
+    const ss = join(DATASETS, 'swiftship');
+    const ids = (rows: Record<string, string>[], k: string) => new Set(rows.map((r) => r[k]));
+    const storeIds = ids(csv(fm, 'stores.csv'), 'store_id');
+    const prodIds = ids(csv(fm, 'products.csv'), 'product_id');
+    const fmCust = ids(csv(fm, 'customers.csv'), 'customer_id');
+    const ssCust = ids(csv(ss, 'customers.csv'), 'customer_id');
+    const routeIds = ids(csv(ss, 'routes.csv'), 'route_id');
+    expect(orders.every((o) => storeIds.has(o.store_id) && (o.customer_id === '' || fmCust.has(o.customer_id)))).toBe(true);
+    const walkIn = orders.filter((o) => o.customer_id === '').length / orders.length;
+    expect(walkIn).toBeGreaterThan(0.2);
+    expect(walkIn).toBeLessThan(0.4);
+    expect(shipments.every((s) => ssCust.has(s.customer_id) && routeIds.has(s.route_id))).toBe(true);
+    const orderIds = ids(orders, 'order_id');
+    expect(lines.every((l) => orderIds.has(l.order_id) && prodIds.has(l.product_id))).toBe(true);
+    expect(orderIds.size).toBe([...ids(lines, 'order_id')].length);
+    const shipIds = ids(shipments, 'shipment_id');
+    expect(parcels.every((p) => shipIds.has(p.shipment_id))).toBe(true);
+    expect(shipIds.size).toBe(ids(parcels, 'shipment_id').size);
   });
 
   it('SQL scripts are not made from landing files', () => {
