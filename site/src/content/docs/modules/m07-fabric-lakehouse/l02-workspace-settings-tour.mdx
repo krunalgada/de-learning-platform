@@ -1,0 +1,441 @@
+---
+title: Workspace settings tour
+description: Walk through the Spark, OneLake, domain and data workflow settings of your Fabric workspace, change the one that is safe, and write down what each setting does.
+sidebar:
+  order: 2
+lessonId: M07-L02
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days, so nothing here is billed. Looking at settings is free. The one change, a shorter Spark session timeout, makes forgotten sessions stop using capacity sooner. A domain is only a label and is free. When the trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "1.1.1" }
+  - { exam: DP-700, skill: "1.1.2" }
+  - { exam: DP-700, skill: "1.1.3" }
+  - { exam: DP-700, skill: "1.1.4" }
+prerequisites: [M07-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will tour the four groups of workspace settings a data engineer is asked about (Spark, OneLake, domains and data workflows), change one safe setting, give the workspace a domain, and write down what each setting does.
+- Time: about 25 minutes. Your SwiftShip turn: about 12 more minutes.
+- Cost: nothing. The trial capacity is free for 60 days. The one change you make saves capacity. Two settings are look-only on purpose, and the lesson says why.
+- Sign-in is your Microsoft Entra work account, the one you used in M07-L01.
+:::
+
+**Why this matters:** FreshMart's workspace `{{WORKSPACE}}` comes with settings that decide how fast Spark starts, how long a forgotten session keeps burning capacity, and who can find the data. A data engineer who has never looked at them cannot say what is switched on, or why.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the [workspace](/glossary/#workspace) `{{WORKSPACE}}` from M07-L01, on the Fabric trial capacity. You are its Admin, because you created it. That role is needed to change workspace settings.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Ten words first, one line each:
+
+- [Spark](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-compute) is the engine that processes big data on several machines at once. You use it from M08, so here you only look at its settings.
+- A [Spark pool](/glossary/#spark-pool) is the group of machines Spark runs on. A session is one running use of that pool, for example while a notebook is open.
+- A runtime is the bundle of Spark and library versions a session uses.
+- A core is one slice of computing power that Spark uses to do work.
+- A Fabric environment is a saved set of Spark choices, such as runtime and libraries, that a notebook can use. It is not the dev, test and prod meaning of environment.
+- High concurrency means several notebooks share one running Spark session instead of each starting its own.
+- A [domain](/glossary/#domain) is a label that groups workspaces by business area, such as FreshMart. It only helps people find and govern data. Domain admins are the people who manage one domain.
+- A Fabric admin is a person with the Fabric Administrator role, who can change Fabric's tenant-wide settings. A [capacity admin](/glossary/#capacity-admin) manages one capacity.
+- A data workflow is Fabric's name for an [Apache Airflow job](/glossary/#apache-airflow-job): a Python-written schedule of tasks. You only look at it.
+- [OneLake](/glossary/#onelake) is the one storage layer under every Fabric [item](/glossary/#item), such as a lakehouse or a pipeline.
+
+<CostNote>
+
+**Nothing here is billed.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+Looking at settings is free. The one change shortens the Spark session timeout, which can only save capacity. Creating a domain is free: it adds a label and nothing else.
+
+This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-workspace" title="1. Open your workspace">
+
+Go to `https://app.fabric.microsoft.com`, sign in with your work user, and open `{{WORKSPACE}}` from the left menu.
+
+You should now see: the workspace page, with the workspace name in the header.
+
+</Step>
+
+<Troubleshoot>
+
+If you see an upgrade banner or cannot find the workspace, go back to M07-L01 and check the license mode.
+
+</Troubleshoot>
+
+<Step id="open-settings" title="2. Open Workspace settings">
+
+Next to the workspace name, select **More options** (the three dots), then **Workspace settings**.
+
+You should now see: a Workspace settings pane with a menu on the left, including **General**, **License info** and **OneLake**.
+
+</Step>
+
+<Troubleshoot>
+
+If you do not see **Workspace settings**, you are not an Admin of this workspace. Ask whoever created it to give you the Admin role.
+
+</Troubleshoot>
+
+<Step id="open-spark" title="3. Look at the Spark pool">
+
+In the left menu, expand **Data Engineering/Science**, then select **Spark settings**. Some screens call this item **Spark Compute**.
+
+You should now see: a **Pool** section with a default pool choice that should read **StarterPool** (the exact wording varies by screen). Do not change it.
+
+</Step>
+
+The starter pool is a ready-made pool that keeps machines warm, so a session starts in about 5 to 10 seconds. For FreshMart's small data, it is the right value.
+
+<Step id="look-runtime" title="4. Look at the Spark runtime">
+
+Select the **Environment** tab in the same Spark settings.
+
+You should now see: the **Environment** tab with a Spark runtime version shown (the exact wording varies by screen). Do not change it.
+
+</Step>
+
+Keep the default runtime. It is the version Microsoft recommends, and notebooks in M08 are written against it.
+
+<Step id="look-jobs" title="5. Look at the Jobs settings">
+
+Select the **Jobs** tab.
+
+You should now see: the **Spark session timeout** setting, with a default of 20 minutes. Next to it you may see **Reserve maximum cores for active Spark jobs** and **Set maximum job lifetime**.
+
+</Step>
+
+The session timeout decides how long a session lives before Fabric ends it. A session you forget about keeps using the trial capacity until then. That is why this is the one setting you change.
+
+<Step id="change-timeout" title="6. Set the Spark session timeout to 10 minutes">
+
+Set **Spark session timeout** to **10** minutes, then select **Save**.
+
+You should now see: a saved message, and **10** in the setting when you look again. The other two Jobs settings stay as they were.
+
+</Step>
+
+<Troubleshoot>
+
+If the setting is a switch with no number, turn it on first, then type 10 and choose minutes. If **Save** is greyed out, you have not changed the value yet.
+
+</Troubleshoot>
+
+<Step id="look-concurrency" title="7. Look at high concurrency">
+
+Select the **High concurrency** tab.
+
+You should now see: switches that let several notebooks share one Spark session (the exact wording varies by screen). Do not change them.
+
+</Step>
+
+Sharing makes later work start faster, and the shared session is billed once, to the notebook that started it (see the High concurrency mode page in Stage 4). It matters once you run several notebooks, so leave the default for now.
+
+<Step id="look-onelake" title="8. Look at the OneLake settings">
+
+In the left menu, select **OneLake**.
+
+You should now see: the switch **Add diagnostic events to a lakehouse**, set to **Off**. Leave it off.
+
+</Step>
+
+This switch writes a log of who read which files into a lakehouse you pick. It needs a lakehouse, which you build in M07-L03. It also takes up to an hour to start, and it uses a little capacity. It stays off.
+
+<Step id="open-domains" title="9. Open the Domains page">
+
+Close Workspace settings. In the left menu of Fabric, open **OneLake catalog**, then **Govern**, then **Domains**.
+
+You should now see: the **Domains** tab with a **Create new domain** button, and no domain called FreshMart yet.
+
+</Step>
+
+<Troubleshoot>
+
+Creating a domain needs the **Fabric admin** role. If you do not see **Govern**, or **Create new domain** is missing or greyed out, you are not a Fabric admin. Then this part is look-only: skip steps 10 to 12, and write "none yet, read only" for the domain in step 15. Your work user should have Fabric Administrator from M04, and a new role can take a while to appear. Sign out and in again before you give up.
+
+</Troubleshoot>
+
+<Step id="create-domain" title="10. Create the FreshMart domain">
+
+Select **Create new domain**. In the **New domain** dialog, type the name **FreshMart**, leave the optional domain admins box empty (it is for people who run the domain, and you can add them later), then select **Create**.
+
+You should now see: the new domain **FreshMart** open on its own page.
+
+</Step>
+
+<Step id="open-assign" title="11. Open the assign pane">
+
+On the FreshMart domain page, select **Assign workspaces**.
+
+You should now see: a side pane titled **Assign workspaces to this domain**, with the ways to choose workspaces.
+
+</Step>
+
+<Step id="assign-workspace" title="12. Assign your workspace to the domain">
+
+In the side pane:
+
+- choose **Assign by workspace name**
+- tick `{{WORKSPACE}}`
+- select the button at the bottom (its label varies by screen)
+
+You should now see: `{{WORKSPACE}}` listed under the FreshMart domain.
+
+</Step>
+
+A domain does not change who can open the data. It only adds a domain label to every item in the workspace, so people can filter the OneLake catalog by it. Access still comes from workspace roles.
+
+<Step id="look-workflows" title="13. Look at the data workflow settings">
+
+Back in `{{WORKSPACE}}`, open **Workspace settings** again. In the **Data Factory** section, select **Apache Airflow Runtime Settings**.
+
+You should now see: **Default Data Workflow Setting**, set to **Starter Pool**. Do not change it, and do not create a workflow.
+
+</Step>
+
+This one is look-only. A data workflow is a niche tool for teams that already write Airflow code, and the custom pool you would create stays on until someone pauses it. That would use the trial capacity all the time. FreshMart uses pipelines instead, from M07-L05.
+
+<Step id="create-notes-file" title="14. Create the notes file">
+
+In VS Code, open the FreshMart repo folder `{{REPO}}`. Use **New File** and type the path `m07-lakehouse/workspace-settings.md`. VS Code makes the folder too.
+
+You should now see: `workspace-settings.md` inside the folder `m07-lakehouse` in the Explorer, open and empty.
+
+</Step>
+
+<Step id="paste-notes" title="15. Paste what you saw">
+
+Paste this table into the file.
+
+```markdown
+# FreshMart workspace settings
+
+| Setting | What it does | My value |
+|---|---|---|
+| Spark starter pool | Gives notebooks a ready Spark pool that starts in seconds | Kept the default |
+| Spark runtime version | Chooses the Spark and library versions every notebook uses | Kept the default |
+| Spark session timeout | Ends a forgotten Spark session so it stops using capacity | Shortened from 20 to 10 minutes |
+| High concurrency | Lets notebooks share one Spark session | Left as it was |
+| OneLake diagnostics | Logs who read which files into a lakehouse | Left off, needs a lakehouse |
+| Domain | Groups workspaces by business area | FreshMart |
+| Data workflows | Runs Apache Airflow jobs inside Fabric | Looked only, did not create one |
+
+I changed only the session timeout, because a session I forget about costs capacity for nothing.
+```
+
+You should now see: the table in the file.
+
+</Step>
+
+<Step id="save-notes" title="16. Save the notes">
+
+Press **Ctrl+S**.
+
+You should now see: the tab name `workspace-settings.md` with no white dot beside it (the dot means unsaved).
+
+</Step>
+
+What is now in Fabric: a 10-minute Spark session timeout, and `{{WORKSPACE}}` under the FreshMart domain. Nothing else changed, and nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="Which setting did you change, and why is it safe?">
+
+The Spark session timeout, from 20 to 10 minutes. A shorter timeout can only make a forgotten session end sooner, so it saves trial capacity and breaks nothing.
+
+</QA>
+
+<QA q="Why does a notebook in a shared (high concurrency) session start faster?">
+
+The shared session is already running, so the next notebook joins it instead of waiting for a new session to start. The session is billed once, to the notebook that started it.
+
+</QA>
+
+<QA q="Why is the starter pool the right default pool for FreshMart?">
+
+It keeps machines ready, so a session starts in seconds, and FreshMart's data is small. A custom pool starts more slowly and needs a capacity admin to allow it.
+
+</QA>
+
+<QA q="What does turning on the OneLake diagnostics switch need, and what does it do?">
+
+It needs a lakehouse to write into, and an Admin role on the workspace. It then logs who read which files into that lakehouse. It takes up to an hour to start and uses a little capacity.
+
+</QA>
+
+<QA q="Does putting `{{WORKSPACE}}` in the FreshMart domain change who can open its data?">
+
+No. A domain is a label for finding and governing data. Access still comes from workspace roles and item permissions.
+
+</QA>
+
+<QA q="Why is the data workflow setting look-only in this course?">
+
+It is a niche tool for teams that write Airflow code, and a custom pool stays on until someone pauses it, which would use the trial capacity all the time. FreshMart uses pipelines.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you are looking at the right workspace and the right notes folder. You delete nothing. The settings pages look the same for every workspace, so it is easy to change FreshMart's by mistake and think you did SwiftShip's.
+
+If you skip this, you could change the wrong workspace, which costs time but no money.
+
+1. In Fabric, open the workspace list in the left menu.
+
+   You should now see: both workspaces, FreshMart's and SwiftShip's.
+2. Open `{{WORKSPACE}}`, the SwiftShip workspace you made in M07-L01.
+
+   You should now see: the SwiftShip workspace name in the header.
+3. In **OneLake catalog**, **Govern**, **Domains**, look at the list before you create anything.
+
+   You should now see: the list of domains. If a SwiftShip domain is already there, open it instead of creating a second one.
+4. In VS Code, open the SwiftShip repo folder `{{REPO}}`.
+
+   You should now see: the SwiftShip repo name at the top of the Explorer, not the FreshMart one.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's workspace `{{WORKSPACE}}` needs the same settings tour as FreshMart. Do these things:
+
+- Open the Spark settings and check the pool and the runtime. Leave both as they are.
+- Shorten the Spark session timeout to 10 minutes.
+- Look at the High concurrency tab and leave it as it is.
+- Look at the OneLake settings and leave diagnostics off.
+- Create a domain called SwiftShip and assign `{{WORKSPACE}}` to it. If you are not a Fabric admin, leave this out and say so in your notes.
+- Look at the data workflow settings, and create nothing.
+- Create `m07-lakehouse/workspace-settings.md` in `{{REPO}}`. It names each setting you looked at, says what it does, and gives the value you used.
+
+Done looks like: `workspace-settings.md` in the SwiftShip repo, with one row for every setting above and a value for each, and the SwiftShip session timeout at 10 minutes.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The Spark settings sit in **Workspace settings**, under **Data Engineering/Science**. The timeout is on the **Jobs** tab.
+- The OneLake switch is on the **OneLake** tab of Workspace settings.
+- Domains are not in Workspace settings. They are under **OneLake catalog**, **Govern**, **Domains**.
+- The data workflow setting is under **Data Factory** in Workspace settings.
+- Copy the shape of the FreshMart table, but write your own sentences and your own values.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them.
+
+Open a terminal in `{{REPO}}` and run `python check.py M07-L02`. If you have not made the file yet, you should see:
+
+```text
+M07-L02 - SwiftShip workspace settings
+  [FAIL] workspace-settings.md exists - cannot find m07-lakehouse/workspace-settings.md
+         Next step: Write your SwiftShip settings note in m07-lakehouse/workspace-settings.md, following the brief.
+         Re-read: M07-L02 Stage 3, brief
+
+0 passed, 1 failed
+```
+
+Once the file is saved, you should see:
+
+```text
+M07-L02 - SwiftShip workspace settings
+  [PASS] workspace-settings.md exists - found m07-lakehouse/workspace-settings.md
+
+1 passed, 0 failed
+```
+
+The check only sees that the file exists. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The Spark steps were read on [Workspace administration settings](https://learn.microsoft.com/en-us/fabric/data-engineering/workspace-admin-settings) and [Configure and manage starter pools](https://learn.microsoft.com/en-us/fabric/data-engineering/configure-starter-pools), high concurrency on [High concurrency mode](https://learn.microsoft.com/en-us/fabric/data-engineering/high-concurrency-overview), the OneLake switch on [OneLake diagnostics](https://learn.microsoft.com/en-us/fabric/onelake/onelake-diagnostics-overview), domains on [Domains](https://learn.microsoft.com/en-us/fabric/governance/domains), and data workflows on [Apache Airflow Job workspace settings](https://learn.microsoft.com/en-us/fabric/data-factory/apache-airflow-jobs-workspace-settings) (all checked 2026-11-25). Screen labels can change, so match them by meaning. One thing could not be confirmed: where a workspace admin sees the domain from inside Workspace settings. The lesson uses the Domains page instead.
+
+- **Steps 1 and 2, open the settings.** What: you opened the workspace and its settings pane. Why: only a workspace Admin can change these settings. Alternative: open Workspace settings from the workspace page itself.
+- **Steps 3 and 4, pool and runtime.** What: you looked at the default pool and the runtime. Why: they decide how fast sessions start and which Spark version runs your code. The trial capacity allows a starter pool of up to 10 nodes by default. Alternative: a custom pool for fixed sizes. Learn warns it starts in about 3 minutes.
+- **Steps 5 to 7, the session timeout and high concurrency.** What: you cut 20 minutes to 10, and saw the session sharing tab. Why: the timeout is the cheapest guardrail on capacity. Alternatives: **Set maximum job lifetime**, which stops jobs that run too long, and **Reserve maximum cores for active Spark jobs**, which changes how jobs are admitted. For sharing, you can raise the limit in an environment's Spark properties.
+- **Step 8, OneLake.** What: you saw the diagnostics switch. Why: audit trails come from here. Alternative: leave it off until a governance need appears.
+- **Steps 9 to 12, the domain.** What: you opened the Domains page, made a domain and assigned the workspace. Why: domains organise data by business area and let some tenant settings be delegated. Who: a Fabric admin creates domains; a domain admin can assign workspaces to the domains they run; a domain contributor can assign too, but only a workspace where they are Admin. Alternative: a domain contributor assigns their own workspace from its settings.
+- **Step 13, data workflows.** What: you saw the starter and custom pools. Why: exam questions ask which pool suits dev and which suits production. Alternative: pipelines, which is what the course uses.
+- **Steps 14 to 16, the notes.** What: you made the file (and its folder), pasted the table and saved it. Why: a setting you cannot explain is a setting you cannot defend. Alternative: none needed.
+
+### Starter pool or custom pool
+
+The comparison below shows the choice for Spark. The trial capacity allows a starter pool of up to 10 nodes by default.
+
+<Compare id="m07-l02-starter-vs-custom-pool" />
+
+For data workflows the same names mean something different. There the starter pool is Large, starts instantly and shuts down after 20 minutes without use. A custom pool can be Small or Large, can autoscale, and stays on until you pause it.
+
+### What the settings do not do
+
+A domain does not grant access. The OneLake switch does not move your data. The session timeout does not stop scheduled jobs. If a question asks who can see an item, the answer is workspace roles and item permissions.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's engineers keep leaving notebooks open and the trial capacity runs hot. Which workspace setting do you change first?">
+
+Shorten the Spark session timeout in the workspace Spark settings, on the Jobs tab. [DP-700 1.1.1](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's governance lead wants every item in its workspace tagged with a business area so people can filter the OneLake catalog. What do you set up, and who needs which role?">
+
+Create a domain (a Fabric admin does this) and assign the workspace to it (a Fabric admin or domain admin, or a domain contributor who is Admin in that workspace). Domain assignment does not change access. [DP-700 1.1.2](/exam-map/).
+
+</QA>
+
+<QA q="You must record who read SwiftShip's files in OneLake. Where do you turn this on, and what must exist first?">
+
+In the workspace settings, on the OneLake tab, turn on **Add diagnostic events to a lakehouse**. A lakehouse in the same capacity must exist to receive the logs. [DP-700 1.1.3](/exam-map/).
+
+</QA>
+
+<QA q="A team writes Python Airflow code to orchestrate SwiftShip's nightly jobs. Which Fabric item runs it, and which pool suits production?">
+
+An Apache Airflow job (data workflows). A custom pool suits production because it stays on, while the starter pool shuts down after 20 minutes of inactivity. [DP-700 1.1.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 1.1.1 (Spark workspace settings), 1.1.2 (domain workspace settings), 1.1.3 (OneLake workspace settings) and 1.1.4 (data workflows workspace settings, read-only). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Workspace administration settings](https://learn.microsoft.com/en-us/fabric/data-engineering/workspace-admin-settings) and [Domains](https://learn.microsoft.com/en-us/fabric/governance/domains) pages explain the choices in this lesson.
