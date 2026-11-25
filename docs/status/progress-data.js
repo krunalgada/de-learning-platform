@@ -3,12 +3,12 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-25 — M05 written: 19 lessons, all lesson-reviewer PASS; verify green; committed",
-  phase: "v0 — Plan 6 (M04 + M05) running; owner reviewing the site",
-  now: "Whole-branch review fixed and committed. Next: Task 16, your real Azure run (budget in M04-L03, free database in M05-L02), then push and the pull request",
+  updated: "2026-11-25 — Plan 6 merged (PR #3, 831adb8)",
+  phase: "v0 — Plans 1–6 merged; owner real Azure run (Task 16) pending; Plan 7 (M06) next",
+  now: "Plan 6 done. Waiting for: your real Azure run (Task 16) when you choose; then Plan 7 (M06 landing zone)",
 
   kpis: [
-    { label: "v0 plans merged", value: 5, of: 5 },
+    { label: "Plans merged", value: 6, of: 6 },
     { label: "Plan 6 lessons passed review", value: 23, of: 23 },
     { label: "v0 'done' criteria met", value: 3, of: 5 },
     { label: "Lessons written (M00–M05)", value: 36, of: 36 },
@@ -68,11 +68,11 @@ window.PROGRESS = {
       ["T3 first PR with Actions (done: green first time, merged cb589b1)", "Opus 5.5 + owner"],
       ["T4 lesson truth-check (M02-L04), docs, PR-only way of working (done, PR #2)", "Opus 5.5 + lesson-author/reviewer (Sonnet)"],
     ]},
-    { id: "Plan 6", name: "M04 Azure foundations + M05 Azure SQL (23 lessons)", status: "active", merge: "—", tasks: [
+    { id: "Plan 6", name: "M04 Azure foundations + M05 Azure SQL (23 lessons)", status: "done", merge: "831adb8 (PR #3)", tasks: [
       ["Write the plan (done)", "Opus 5.5"],
       ["T1–T4 check.py SQL kinds, SQL seed scripts, reference SQL projects + build/sync tests, rubrics", "Sonnet 5.5"],
       ["T5–T15 twenty-three lessons (M04 four done; M05 nineteen)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
-      ["T16 owner's real run on Azure (budget, free DB)", "Owner + Opus 5.5"],
+      ["T16 owner's real run on Azure (budget, free DB) — PENDING, owner-paced", "Owner + Opus 5.5"],
       ["T17 final review, PR", "Opus 5.5"],
     ]},
   ],
@@ -99,7 +99,7 @@ window.PROGRESS = {
   // 4. Yet to plan / build
   todo: [
     { item: "Plan 5 — GitHub: private repo, push, PR, GitHub Actions", kind: "Running", gate: "Owner sign-ins", status: "active" },
-    { item: "Plan 6 — M04 + M05 (free Azure SQL tier; budget ₹10,000/month PAYG, alerts only)", kind: "Plan written", gate: "Running in worktree learning_module-plan6", status: "active" },
+    { item: "Plan 6 — M04 + M05 (free Azure SQL tier; budget ₹10,000/month PAYG, alerts only)", kind: "Plan written", gate: "Merged (PR #3); real Azure run pending", status: "done" },
     { item: "v1: branch ruleset (PR + verify required) once the repo is public", kind: "Settings", gate: "v1", status: "planned" },
     { item: "Fabric Apps (Rayfin SDK): still Preview on Learn; not a host. Maybe an optional lesson later", kind: "Finding", gate: "—", status: "planned" },
     { item: "M06 ADLS Gen2 landing zone (0 exam skills by your choice — revisit)", kind: "Plan not written", gate: "—", status: "planned" },
@@ -124,6 +124,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Plan 6 DONE: PR #3 merged (831adb8); worktree removed; after-merge docs on branch docs/after-plan-6" },
     { when: "2026-11-25", what: "Whole-branch review (Opus): no critical findings; fix wave aligned 4 SwiftShip answer files with the briefs, added the routes keys to M05-L06, coverage and doc fixes; verify exit 0" },
     { when: "2026-11-25", what: "Owner ruled: 25-minute limit counts Stage 1+2; SwiftShip turn shown separately (S24). All 19 M05 lessons PASS; verify exit 0 (333 unit, 75 browser); committed 93dbd2f, 1e0ef85, 0b162b6" },
     { when: "2026-11-24", what: "M05-L04 to L08 PASS. Reviews kept failing on honest time, so M05 grew to 19 lessons (rulings S14–S23); SwiftShip Stage 3 now publishes only where live data is the point (S20). L09–L19 written; usage limit hit once, work resumed" },
