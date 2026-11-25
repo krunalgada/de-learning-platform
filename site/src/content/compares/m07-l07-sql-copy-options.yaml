@@ -1,0 +1,45 @@
+title: Three ways to copy FreshMart's five tables from Azure SQL into the lakehouse
+options:
+  - id: assistant
+    name: The copy assistant (a guided wizard)
+    summary: A step-by-step screen that asks for the source, the destination and the mapping, then creates a Copy data activity for you.
+    goodFor:
+      - Copying one table the first time, with the screen guiding every choice
+      - Learning where each setting lives before you edit it by hand
+    watchOut:
+      - For five tables you may end up with five separate Copy activities, each with its own settings
+      - A change later, such as a new table action, has to be made in each one
+  - id: foreach
+    name: A pipeline with ForEach
+    summary: One loop over a list of table names, with one Copy data activity inside that uses the current name.
+    goodFor:
+      - Many tables that share the same settings, such as FreshMart's five
+      - Pipelines that later gain a schedule, a trigger or other steps around the copy
+    watchOut:
+      - You must write the list and the dynamic content yourself
+      - Every table gets the same settings, so a table that needs different ones needs its own activity
+  - id: copyjob
+    name: A Copy job
+    summary: A simpler Fabric item built only for moving data, with less set-up and a built-in changes-only mode.
+    goodFor:
+      - Moving data with no steps around it
+      - Changes-only copying with less set-up than a watermark in a pipeline
+    watchOut:
+      - It is not a pipeline, so it cannot hold other steps around the copy
+      - It gives you less control than a pipeline
+picker:
+  questions:
+    - id: tables
+      text: How many tables do you copy with the same settings?
+      answers:
+        - text: One, to learn how it works
+          points: { assistant: 2 }
+        - text: Several, all the same way
+          points: { foreach: 2, copyjob: 1 }
+    - id: around
+      text: Will other steps, such as a schedule or a clean-up, run around the copy?
+      answers:
+        - text: Yes, it will be part of a bigger flow
+          points: { foreach: 2 }
+        - text: No, I only need to move the data
+          points: { copyjob: 2, assistant: 1 }

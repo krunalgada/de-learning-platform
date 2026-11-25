@@ -1,0 +1,436 @@
+---
+title: "Azure SQL to bronze: full load"
+description: Build a pipeline that copies all five FreshMart tables from your free Azure SQL database into bronze tables, replacing them on every run, and check that the database goes back to sleep.
+sidebar:
+  order: 7
+lessonId: M07-L07
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days. The pipeline run wakes the free Azure SQL database and uses a few of its 100,000 free vCore seconds each month. About 7,900 rows is tiny, so a run uses very little. If the free seconds ever run out, the database pauses until next month and nothing is billed. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.1.1" }
+prerequisites: [M07-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the pipeline `pl_sql_full_to_bronze`. It copies FreshMart's five tables from `{{SQL_DB}}` into bronze tables, replacing them on every run. You then check the database went back to sleep.
+- Time: about 25 minutes, plus a 15-minute wait for the Paused check. Your SwiftShip turn: about 20 more minutes, plus the same 15-minute wait.
+- Cost: a few free vCore seconds each run. Nothing is billed. Fabric work is on the free trial capacity (60 days).
+- Sign-in is your Microsoft Entra work account, through the connection from M07-L06.
+:::
+
+**Why this matters:** nobody should run reports on the system that takes FreshMart's orders. A full load makes a first copy of every table in the lakehouse, where later lessons clean it. It is also the simplest load to understand, so you learn it before the clever one in M07-L08.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with its `bronze` schema from M07-L03, the pipeline `pl_land_to_bronze` from M07-L05 (it shows you where the pipeline screens are), the connection `{{SQL_DB}}-entra` and the firewall setting from M07-L06, and the five tables in `{{SQL_DB}}` from M05-L10.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Six words first, one line each:
+
+- A [full load](/glossary/#full-load) copies every row of a table, every time, and replaces what was there before.
+- An [activity](/glossary/#activity) is one job inside a [pipeline](/glossary/#pipeline). A **Copy data** activity copies from a source to a destination.
+- A [ForEach activity](/glossary/#foreach-activity) runs the same jobs once for every name in a list. One loop instead of five copies of the same job.
+- [Dynamic content](/glossary/#dynamic-content) is a small formula Fabric works out when the pipeline runs. `@item()` means "the name the loop is on now".
+- Table action **Overwrite** replaces the destination table's data (and its columns) with what the source sent. **Append** would add on top.
+- **Sequential** means the loop does one table, then the next. The other choice runs several at once, and **Batch count** is how many at once. One at a time keeps the small free database calm.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause). Your pipeline run wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month. Copying about 7,900 rows is small. The last steps check that it sleeps again.
+
+If the free seconds ever run out, the database pauses until next month. Nothing is billed.
+
+Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+<Step id="new-pipeline" title="1. Create the pipeline">
+
+Go to `https://app.fabric.microsoft.com` and open `{{WORKSPACE}}`. Select **New item**, choose **Pipeline** (also called Data pipeline), type the name `pl_sql_full_to_bronze` and select **Create**.
+
+You should now see: an empty pipeline canvas with the name `pl_sql_full_to_bronze` at the top and a row of **Activities**.
+
+</Step>
+
+<Step id="add-foreach" title="2. Add a ForEach activity">
+
+In the **Activities** row, search for **ForEach**, and select it.
+
+You should now see: a ForEach box on the canvas.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot see **ForEach** in the row, scroll the row to the right with the arrow at its end.
+
+</Troubleshoot>
+
+<Step id="open-settings" title="3. Open the settings and tick Sequential">
+
+Select the ForEach box. Under the canvas, open the **Settings** tab, and tick **Sequential**.
+
+You should now see: the boxes **Sequential**, **Batch count** and **Items**, with **Sequential** ticked. The loop will do one table at a time.
+
+</Step>
+
+<Step id="items-list" title="4. Give the loop its list of tables">
+
+Click in the **Items** box, and choose **Add dynamic content**. In the box that opens, paste this, then select **OK**.
+
+```text
+@createArray('stores','products','customers','orders','order_lines')
+```
+
+You should now see: the formula in the **Items** box. It builds a list of the five FreshMart table names.
+
+</Step>
+
+<Troubleshoot>
+
+If the box only accepts plain text, type the five names separated by commas instead, and use `@item()` the same way below. Learn says Items may be a comma-separated list or dynamic content.
+
+</Troubleshoot>
+
+<Step id="add-copy" title="5. Go inside the loop and add Copy data">
+
+On the ForEach box, select the pencil icon (or the **Activities** pane), select **+**, then choose **Copy data**.
+
+You should now see: the inside of the loop, with one **Copy data** box.
+
+</Step>
+
+<Step id="source-connection" title="6. Choose the database connection">
+
+Select the Copy box, open the **Source** tab, and in **Connection** choose `{{SQL_DB}}-entra` from the list.
+
+You should now see: the connection name in the box, with **Azure SQL Database** as the connection type.
+
+</Step>
+
+<Troubleshoot>
+
+If `{{SQL_DB}}-entra` is not in the list, select **Refresh**. If it is still missing, finish M07-L06 first.
+
+</Troubleshoot>
+
+<Step id="source-table" title="7. Point the source at the current table">
+
+Still on the **Source** tab, under **Table**, set these three things:
+
+- Tick **Edit**.
+- In the schema box, type `dbo`. That is the schema your FreshMart tables sit in, as in M05.
+- In the table-name box, choose **Add dynamic content**, paste `@item()` and select **OK**.
+
+You should now see: schema `dbo` and table `@item()`. In each loop turn, the source is `dbo.` plus the name the loop is on.
+
+</Step>
+
+<Step id="dest-connection" title="8. Choose the lakehouse as the destination">
+
+Open the **Destination** tab. In **Connection**, choose `{{LAKEHOUSE}}` from the list, and set **Root folder** to **Tables**.
+
+You should now see: the lakehouse name in **Connection**, and **Tables** chosen. Tables are managed data; **Files** is for raw files.
+
+</Step>
+
+<Step id="dest-table" title="9. Name the destination table">
+
+Still on the **Destination** tab, under **Table**, set these three things:
+
+- Tick **Edit**.
+- In the schema box, type `bronze`. If you leave it empty, Learn says the table goes into `dbo`.
+- In the table-name box, choose **Add dynamic content**, paste `@item()` and select **OK**.
+
+You should now see: schema `bronze` and table `@item()`. Each table lands in bronze under its source name.
+
+</Step>
+
+<Step id="dest-overwrite" title="10. Set the table action to Overwrite">
+
+Set **Table action** to **Overwrite**.
+
+You should now see: **Overwrite** chosen. A later run would replace the tables instead of doubling them.
+
+</Step>
+
+<Step id="save" title="11. Save the pipeline">
+
+Select **Save** in the **Home** tab.
+
+You should now see: no unsaved-changes marker, and the pipeline name unchanged.
+
+</Step>
+
+<Step id="run" title="12. Run the pipeline">
+
+Select **Run**. If asked, confirm.
+
+You should now see: a status list under the canvas that reads **In progress**.
+
+</Step>
+
+<Step id="watch-run" title="13. Wait for it to finish">
+
+Watch the status list. Select the refresh icon if it does not move. The run can take a few minutes, because the first request wakes the database.
+
+You should now see: the status **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- If Fabric says it is blocked when you run the pipeline, wait a few minutes and run again, and check M07-L06 steps 3 and 4. If you see a message that the database is not available, it was asleep: run again.
+- **Failed**: select the speech-bubble next to the failed row and read the message.
+- A message about a table not existing in the source: check the name list in step 4 matches M05-L10 exactly, in lower case.
+- A message about permissions in the lakehouse: check you are Admin or Contributor in `{{WORKSPACE}}` (M07-L01), and that the workspace is on the trial capacity.
+
+</Troubleshoot>
+
+<Step id="read-counts" title="14. Read the rows copied for stores">
+
+Open the run's details, then select the glasses icon next to the `stores` row. Read the number.
+
+You should now see: **Rows copied** (or rows written) of 40 for `stores`, the same as the count you checked in M05-L10.
+
+</Step>
+
+<Troubleshoot>
+
+Repeat for the other four rows to compare them with the counts in M05-L10: `products` 120, `customers` 500, `orders` 2000 and `order_lines` 5269. If a number is lower, the loop stopped early or the source table has fewer rows. Run the count query from M05-L10 on the database to compare, and run the pipeline again.
+
+</Troubleshoot>
+
+<Step id="check-paused" title="15. Disconnect, wait 15 minutes, and check it is Paused">
+
+Close any Fabric page that previews source data, and disconnect VS Code from the server if it is connected (M05-L03, step 10). Wait at least 15 minutes. Open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page. A pipeline stuck **In progress** also keeps it awake: cancel it from the run list.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one pipeline `pl_sql_full_to_bronze` and five bronze tables in `{{LAKEHOUSE}}`. All free. The database is paused again.
+
+## Stage 2 — Check yourself
+
+<QA q="Which sign-in did the pipeline use, and what did the server need so it could get in?">
+
+Your Organizational account, through the connection from M07-L06. The server needed **Allow Azure services and resources to access this server**, because the copy runs inside Azure.
+
+</QA>
+
+<QA q="What does @item() mean inside the loop?">
+
+The name the ForEach is on right now: `stores` in the first turn, then `products`, and so on. It is used for both the source table and the bronze table name, so each table lands under its own name.
+
+</QA>
+
+<QA q="You run the pipeline a second time. What happens to bronze.orders, and why?">
+
+It is still 2000 rows, not 4000. The table action is **Overwrite**, so each run replaces the table with a fresh copy. **Append** would have added 2000 more.
+
+</QA>
+
+<QA q="Open the lakehouse, then Schemas, bronze, Tables. What should you see?">
+
+Five tables, `customers`, `order_lines`, `orders`, `products` and `stores`, next to the tables from M07-L05. If you see none, select the refresh icon.
+
+</QA>
+
+<QA q="Why is Sequential ticked?">
+
+The loop copies one table at a time. That is gentler on a small free database. Without it, several tables copy at once, up to the Batch count.
+
+</QA>
+
+<QA q="FreshMart grows to 20 million orders. Is this pipeline still a good idea?">
+
+No. It would copy all 20 million rows every run, which is slow and uses many of the free database seconds. That is why M07-L08 loads only the new rows.
+
+</QA>
+
+<QA q="Why do you check that the database is Paused?">
+
+The free tier gives 100,000 vCore seconds a month. A database that stays awake uses them all. Paused means it uses none.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus the same 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace and database, and that no half-made pipeline from an earlier try is left behind. Deleting the wrong thing here could remove FreshMart's work, so we look before we delete.
+
+If you skip this, you might build SwiftShip's pipeline in FreshMart's workspace, which costs time but no money.
+
+1. In Fabric, open the workspace list in the left menu, and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Look at the item list for a pipeline named `pl_sql_full_to_bronze`.
+
+   You should now see: either no such pipeline, or one from an earlier try.
+3. If one is there, hover over it, select its three dots, and choose **Delete**. Read the name in the confirm box. It must say `pl_sql_full_to_bronze`, and you must be in the SwiftShip workspace. Confirm.
+
+   You should now see: the pipeline gone from the list. If there was none, skip this step.
+4. Open the lakehouse `{{LAKEHOUSE}}`, and in the Explorer expand **Schemas**, then `bronze`, then **Tables**. Look at the list.
+
+   You should now see: the tables from M07-L05, and maybe five tables from an earlier try (`depots`, `routes`, `customers`, `shipments`, `parcels`). Leave the M07-L05 ones alone.
+5. If those five tables are there, leave them. **Overwrite** replaces them on the next run. Never delete tables you did not create in this lesson.
+
+   You should now see: nothing to do.
+6. Select the **Settings** gear, then **Manage connections and gateways**, and check that the connection `{{SQL_DB}}-entra` from M07-L06 is in the list.
+
+   You should now see: the connection. If it is missing, finish M07-L06 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's five tables are in its free Azure SQL database. Build a pipeline that copies all five into bronze tables in the SwiftShip lakehouse, and prove the numbers match. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create the pipeline `pl_sql_full_to_bronze` with one ForEach over the five tables `depots`, `routes`, `customers`, `shipments` and `parcels`.
+- Inside it, one Copy from `dbo.<table>` in the database to `bronze.<table>` in `{{LAKEHOUSE}}`, with table action Overwrite. Use the connection `{{SQL_DB}}-entra`.
+- Run it. Read the rows copied for each table. They must match the counts from M05-L10: depots 12, routes 30, customers 400, shipments 1500 and parcels 2491.
+- After at least 15 minutes, check the database reads **Paused**.
+- Write a short note in `m07-lakehouse/pl_sql_full_to_bronze.md` in the SwiftShip repo `{{REPO}}`. Give it a heading, the activities in order, the key settings (source, destination, table action), and the row count you saw for each table.
+
+Done looks like: five bronze tables in the SwiftShip lakehouse, row counts that match, the database **Paused**, and the note file in your repo.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The loop's list is a formula that builds a list of names. The names are the table names exactly as they are in the database.
+- Use the same `@item()` formula for the source table and the destination table name. The source schema is `dbo`. The destination schema is `bronze`.
+- If Fabric says it is blocked, wait a few minutes and try again, and check the server setting from M07-L06.
+- Row counts are in the run details of each copy, behind the glasses icon.
+- The note is plain Markdown. Two or three lines per section is enough.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists.
+
+In the SwiftShip repo `{{REPO}}`, open a terminal in the repo folder and run this.
+
+```text
+python check.py M07-L07
+```
+
+If `python` opens the Microsoft Store, type `py check.py M07-L07` instead. Before you write the note, you should see this:
+
+```text
+M07-L07 - SwiftShip Azure SQL to bronze, full load
+  [FAIL] pl_sql_full_to_bronze.md exists - cannot find m07-lakehouse/pl_sql_full_to_bronze.md
+         Next step: Write a short note in m07-lakehouse/pl_sql_full_to_bronze.md with the activities, their key settings, and the row counts from the run.
+         Re-read: M07-L07 Stage 3, brief
+
+0 passed, 1 failed
+```
+
+When the note is there, you should see this:
+
+```text
+M07-L07 - SwiftShip Azure SQL to bronze, full load
+  [PASS] pl_sql_full_to_bronze.md exists - found m07-lakehouse/pl_sql_full_to_bronze.md
+
+1 passed, 0 failed
+```
+
+If a line says FAIL, read the **Next step** line under it. Then tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Configure Azure SQL Database in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database-copy-activity), [Configure lakehouse in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-lakehouse-copy-activity) and [ForEach activity](https://learn.microsoft.com/en-us/fabric/data-factory/foreach-activity) (all checked 2026-11-25). Screen labels can change, so match them by meaning.
+
+Not confirmed on a real screen: whether **Items** accepts `@createArray(...)` (Learn describes a comma-delimited list that can include dynamic content), the bronze schema and table boxes and the **Edit** toggle on the destination (Learn says a lakehouse with schemas lets you give a table with a schema, defaulting to `dbo`), the same **Edit** toggle on the source, the "glasses" icon and the **Rows copied** label in run details, and "New item, Pipeline" naming.
+
+- **Steps 1 to 5, the loop.** What: a ForEach with one Copy inside. Why: five tables, one set of settings, and a later table is one more name in a list.
+- **Steps 6 and 7, the source.** What: the saved connection and a table taken from `@item()`. Why: no secret is stored. Alternative: a query, for part of a table (M07-L08).
+- **Steps 8 to 10, the destination.** What: Tables, schema `bronze`, the same name as the source, table action Overwrite. Why: bronze keeps a raw copy that matches the source. Learn says Overwrite replaces the data and schema, and keeps earlier versions of the Delta table. **Time travel** means reading one of those earlier versions, by version number or timestamp.
+- **Steps 11 to 14, save, run and read.** What: you compared rows copied with the source counts. Why: a copy that finished without an error can still have lost rows. Learn also describes a **Data consistency verification** option on the **Settings** tab, which makes the copy check its own counts.
+- **Step 15, the Paused check.** What: you disconnected, then looked at the portal's status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### Which way to copy five tables
+
+<Flow id="m07-l07-sql-to-bronze" />
+
+<Compare id="m07-l07-sql-copy-options" />
+
+A pipeline is the right choice here because later lessons add a schedule and other steps around it. Learn's decision table compares the three choices.
+
+### Overwrite, and when it hurts
+
+Overwrite is simple and safe: the result always equals the source at the moment of the run. It is also wasteful as tables grow, and it uses more of the free database seconds. The usual next step is to copy only what changed, which is M07-L08. FreshMart's reference tables, `stores` and `products`, are small, so a full load stays fine for them.
+
+### Who signs in
+
+The Copy uses the connection from M07-L06, so it runs with your Organizational account. A **service principal** is a login that belongs to an app, not a person. A **workspace identity** is a login that belongs to the Fabric workspace itself, and is the production choice (M13). Both are explained in M07-L06.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart needs a pipeline to copy 5 Azure SQL tables to lakehouse tables with the same logic for each. Which activity avoids five copies of the same settings?">
+
+A ForEach activity with a list of table names, and one Copy data activity inside it that uses `@item()` for the table. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip pipeline must replace bronze.shipments with the full current table on every run. Which table action do you choose?">
+
+Overwrite. Append would add the rows again each run. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip pipeline in Fabric gets a message that a client IP address is not allowed to reach its Azure SQL server. What is the least change that lets the pipeline in, and what is the weakness?">
+
+Turn on Allow Azure services and resources to access this server. The weakness: it lets in any Azure service, including services in other customers' accounts. Sign-in is still required. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.1.1 (the full-load part: choosing and setting up a full data load; M07-L08 covers the changes-only part). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity) and [ForEach activity](https://learn.microsoft.com/en-us/fabric/data-factory/foreach-activity) pages explain the choices in this lesson.
