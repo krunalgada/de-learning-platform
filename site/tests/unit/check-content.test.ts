@@ -118,4 +118,13 @@ describe('checkContent', () => {
   it('leaves M00-M03 lessons alone', () => {
     expect(run('hardcoded-name-m00.mdx')).toEqual([]);
   });
+  it('flags a literal storage account name (stfm... or stss...) in an M06 lesson', () => {
+    const p = run('hardcoded-storage-m06.mdx');
+    expect(p.some((x) => x.problem.includes('stfmkrunal1') && x.problem.includes('{{STORAGE}}'))).toBe(true);
+    expect(p.some((x) => x.problem.includes('stssabc9') && x.problem.includes('{{STORAGE}}'))).toBe(true);
+    expect(p.length).toBe(2);
+  });
+  it('accepts the {{STORAGE}} token and the bare prefix in an M06 lesson', () => {
+    expect(run('valid-m06.mdx')).toEqual([]);
+  });
 });

@@ -19,6 +19,27 @@ function walk(dir: string): string[] {
 
 const TEXT = /\.(mdx?|astro|tsx?|jsx?|mjs|cjs|json|ya?ml|css|html|txt|svg)$/i;
 
+/** Code lines (30+ characters, not a # comment) of the SwiftShip scripts that are not also in a FreshMart script. */
+function secretScriptLines(swiftship: string[], freshmart: string[]): string[] {
+  const code = (text: string) =>
+    text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length >= 30 && !l.startsWith('#'));
+  const public_ = new Set(freshmart.flatMap(code));
+  return [...new Set(swiftship.flatMap(code))].filter((l) => !public_.has(l));
+}
+
+describe('secretScriptLines (fixture)', () => {
+  it('keeps SwiftShip-only code lines, drops comments and lines FreshMart also has', () => {
+    const shared = '$same = Get-ChildItem -Path $SourceFolder -Directory';
+    const only = '$only = Get-Item -Path D:/swiftship/answer-only.txt';
+    const fm = ['# FreshMart copy of the script', shared, ''].join('\n');
+    const ss = ['# SwiftShip copy of the script', shared, only, '{', ''].join('\n');
+    expect(secretScriptLines([ss], [fm])).toEqual([only]);
+  });
+});
+
 describe('the SwiftShip reference answer never reaches the site', () => {
   it('no file under site/src, site/public or astro.config.mjs mentions reference/swiftship', () => {
     const files = [...walk(join(SITE, 'src')), ...walk(join(SITE, 'public')), join(SITE, 'astro.config.mjs')].filter((f) => existsSync(f) && TEXT.test(f));
@@ -63,6 +84,20 @@ describe('the SwiftShip reference answer never reaches the site', () => {
     const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(sql|csv)$/i.test(f))
       // the published seed insert scripts share data rows and INSERT headers with the reference on purpose
       .filter((f) => !/datasets[/\\][^/\\]+[/\\]sql[/\\]/.test(f));
+    const hits: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(f, 'utf8');
+      for (const l of lines) if (text.includes(l)) hits.push(`${relative(ROOT, f)}: ${l}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('no code line of the SwiftShip reference scripts (.ps1) appears in site/src/content or site/public', () => {
+    const read = (dir: string) => walk(dir).filter((f) => f.endsWith('.ps1') && !/[\\/](bin|obj)[\\/]/.test(f)).map((f) => readFileSync(f, 'utf8'));
+    const ssScripts = read(join(ROOT, 'evaluation', 'reference', 'swiftship'));
+    expect(ssScripts.length).toBeGreaterThanOrEqual(1); // the guarded material must exist
+    const lines = secretScriptLines(ssScripts, read(join(ROOT, 'evaluation', 'reference', 'freshmart')));
+    const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(ps1|csv)$/i.test(f));
     const hits: string[] = [];
     for (const f of files) {
       const text = readFileSync(f, 'utf8');
