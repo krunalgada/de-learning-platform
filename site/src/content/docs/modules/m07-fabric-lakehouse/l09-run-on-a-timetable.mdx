@@ -1,0 +1,371 @@
+---
+title: Run on a timetable
+description: Choose a tool for running FreshMart's loads in order, then put a short-lived schedule on the pipeline pl_orders_incremental, watch it run on its own, turn it off, and check the free Azure SQL database goes back to sleep.
+sidebar:
+  order: 9
+lessonId: M07-L09
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days. The schedule runs the pipeline two or three times, and each run wakes the free Azure SQL database for a short time, using a few of its 100,000 free vCore seconds a month. If the free seconds ever run out, the database pauses until next month and nothing is billed. The schedule ends today and is then turned off, so nothing keeps running. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "1.4.1" }
+  - { exam: DP-700, skill: "1.4.2" }
+  - { exam: DP-600, skill: "2.2.4" }
+prerequisites: [M07-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will pick a tool for running FreshMart's loads in order, then put a [schedule](/glossary/#schedule) on `pl_orders_incremental`. The schedule starts a few minutes from now and ends today. You watch it run on its own, turn it off, and check the free Azure SQL database sleeps again.
+- Time: about 25 minutes of work. Steps 4 and 8 wait about 10 minutes in total. The last step needs 15 more idle minutes, so do Stage 2 while you wait. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The trial capacity is free, and the schedule runs only two or three times.
+- A schedule you forget keeps running and keeps waking the database. That is why this lesson ends by turning it off.
+:::
+
+**Why this matters:** until now you pressed **Run** yourself. A real data platform loads data while you sleep. A schedule is how a pipeline starts by itself at set times.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}`, the lakehouse `{{LAKEHOUSE}}` and the pipeline `pl_orders_incremental` from M07-L08. The free Azure SQL database `{{SQL_DB}}` on `{{SQL_SERVER}}` must allow Fabric in (M07-L06).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- **Orchestration** means deciding what runs, in which order, and when. A [pipeline](/glossary/#pipeline) is Fabric's main orchestration tool.
+- A [schedule](/glossary/#schedule) is a timetable saved on a pipeline: "start at this time, repeat this often, stop on this date".
+- A [trigger](/glossary/#event-trigger) is anything that starts a pipeline by itself. A schedule is one kind. A file arriving is another (M07-L10).
+- A **time zone** is the clock the schedule's times use. Pick the one you are in, or the times will look wrong.
+
+### Which tool runs the loads?
+
+Fabric offers three ways to run a series of steps. Look before you build.
+
+<Compare id="m07-l09-orchestration-tools" />
+
+FreshMart needs copies in order, with no code. You use a **pipeline**. A pipeline can also call a notebook as one of its steps (M08), so you do not have to choose just one.
+
+<CostNote>
+
+**This lesson costs nothing.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+The free Azure SQL tier gives 100,000 vCore seconds a month. Each scheduled run wakes the database for a short time and uses a few of them. At the limit, the database pauses until next month and nothing is billed. The schedule you make ends today, and you turn it off. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+Why is `pl_orders_incremental` safe to run again and again? It loads only orders newer than the newest one already in bronze. If no new orders exist, it copies 0 rows. A schedule can run it as often as you like without making duplicates.
+
+<Step id="open-pipeline" title="1. Open the pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. In the item list, select `pl_orders_incremental`.
+
+You should now see: the pipeline canvas with your Lookup and Copy activities, and a **Home** tab at the top.
+
+</Step>
+
+<Troubleshoot>
+
+If the pipeline is missing, finish M07-L08 first. If a banner says to upgrade, go back to M07-L01.
+
+</Troubleshoot>
+
+<Step id="open-schedule" title="2. Open the schedule pane">
+
+On the **Home** tab, select **Schedule**, then **Add Schedule**.
+
+You should now see: a schedule pane. By default a pipeline has no schedule, so it holds only the settings to fill in.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Schedule**, check that you are on the **Home** tab and that the pipeline is saved. The button can sit under a **...** menu on a narrow window.
+
+</Troubleshoot>
+
+A real nightly load would repeat **daily** at a quiet hour, such as 02:00. You use 5 minutes only so you can watch it work. Fabric needs both a start and an end: there is no open-ended schedule. A real schedule often ends in a far-off year. Yours ends today on purpose.
+
+<Step id="fill-schedule" title="3. Fill in the schedule and save it">
+
+Look at the clock on your laptop, then set these on the schedule pane. If your screen words a setting differently, pick the one with the same meaning.
+
+- **Schedule type:** a fixed schedule (not the interval-based one, which is in preview and cannot be switched off with a toggle).
+- **Repeat:** every 5 minutes.
+- **Start:** today, about 3 minutes from now.
+- **End:** today, about 15 minutes from now.
+- **Time zone:** the zone you are in.
+
+Select **Save**.
+
+You should now see: the schedule listed in the pane, with its switch **On**, and times that match your clock.
+
+</Step>
+
+<Troubleshoot>
+
+- If the end is before the start, or already past, Fabric refuses it or it never runs. Move both times later.
+- If **Save** is greyed out, a required setting is empty.
+
+</Troubleshoot>
+
+<Step id="wait-first" title="4. Wait for the first run">
+
+Do nothing for about 5 minutes: the start time passes, plus a minute or two. You press no **Run**.
+
+You should now see: nothing to do yet. The clock is past your start time.
+
+</Step>
+
+<Step id="run-history" title="5. Open the run history">
+
+Select **Monitor** in the left menu (or the pipeline's **View run history**, if you see it).
+
+You should now see: a run of `pl_orders_incremental` that you did not start. Your screen may show a column saying what started it, such as a schedule. If it words this differently, look for a run whose start time matches the schedule and that you did not press.
+
+</Step>
+
+<Troubleshoot>
+
+- Nothing after 10 minutes: open the schedule pane again and check the switch is **On**, the time zone is yours, and the start was in the future when you saved.
+- A run shows **Failed** with a firewall message: go back to M07-L06 and check **Allow Azure services and resources to access this server**.
+
+</Troubleshoot>
+
+<Step id="read-rows" title="6. Read how many rows it copied">
+
+Go to the run, then its Copy activity, and look at the rows read and written.
+
+You should now see: 0 rows, if you loaded the November increment in M07-L08 and no new orders exist since. The watermark made the pipeline copy only what is new. More than 0 is fine too: it means a new order was found.
+
+</Step>
+
+<Step id="switch-off" title="7. Turn the schedule off">
+
+Open the schedule pane again (**Schedule** on the **Home** tab). Switch the schedule **Off** with its toggle.
+
+You should now see: the schedule still listed, with its switch **Off**.
+
+</Step>
+
+<Troubleshoot>
+
+You can also remove a schedule: select the pencil icon (**Edit**), then **Delete schedule** at the bottom. Off is enough here.
+
+</Troubleshoot>
+
+<Step id="no-new-runs" title="8. Check no more runs start">
+
+Wait 6 minutes, then look at the run history again.
+
+You should now see: no new scheduled run after the ones you saw before. A switched-off schedule starts nothing.
+
+</Step>
+
+Last check. Do Stage 2 first, then come back. Wait at least 15 minutes after the last run.
+
+<Step id="check-paused" title="9. Check the database is Paused">
+
+Open the Azure portal, open `{{SQL_DB}}`, and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that the schedule is off (step 7), that nothing else is connected (VS Code, Fabric previews), and that no run is stuck **In progress**. Wait another 15 minutes and refresh.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `pl_orders_incremental` has a saved schedule that is switched off and has ended. It ran two or three times and used a few free vCore seconds. Nothing runs on its own any more.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does the schedule need an end date, and why did you set it to today?">
+
+Fabric needs both a start and an end, with no open-ended option. Today's end date means that even if you forgot to switch it off, it stops by itself.
+
+</QA>
+
+<QA q="Why is it safe to run pl_orders_incremental every 5 minutes, but not a pipeline that appends every file it finds?">
+
+The watermark means only orders newer than the newest one in bronze are copied, so a rerun with nothing new copies 0 rows. A pipeline that appends everything would add the same rows again each time.
+
+</QA>
+
+<QA q="What is the difference between a schedule and a trigger?">
+
+A trigger is anything that starts a pipeline by itself. A schedule is one kind of trigger, based on the clock. A file arriving is another kind (M07-L10).
+
+</QA>
+
+<QA q="When would you pick a notebook or an Apache Airflow job over a pipeline?">
+
+A notebook when the work is code that reshapes data, an Airflow job when a team already writes Python workflows. For a no-code ordered list of copies, a pipeline.
+
+</QA>
+
+<QA q="You switched the schedule off, but the database stays Online. What do you check?">
+
+That no run is stuck, that nothing else is connected, and then wait 15 minutes. The database pauses only after a quiet spell.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check. The `check.py` check only looks for one note you write. The Fabric work is a self-check.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace and that no schedule from an earlier try is still on. A forgotten schedule keeps waking the free database. We look first and change second.
+
+If you skip this, an old schedule could run while you work and use free seconds, and you could add a schedule in FreshMart's workspace by mistake.
+
+1. In Fabric, open the workspace list and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Open the pipeline `pl_shipments_incremental`. Select **Schedule** on the **Home** tab.
+
+   You should now see: either an empty schedule pane, or a schedule from an earlier try.
+3. If a schedule is listed, switch it **Off**. Touch only this pipeline's schedule.
+
+   You should now see: no schedule, or one with its switch **Off**. If there was none, skip this step.
+4. In the Azure portal, open the SwiftShip database `{{SQL_DB}}` and look at the **Overview** page.
+
+   You should now see: **Paused**, or **Online** if you used it a moment ago. Either is fine.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's pipeline `pl_shipments_incremental` loads new shipments. Put a short-lived schedule on it, then write down which way each of your pipelines should start.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, add a fixed schedule to `pl_shipments_incremental`: every 5 minutes, start a few minutes from now, end today, your own time zone.
+- Watch at least one run start by itself, then switch the schedule **Off**.
+- Check the SwiftShip database reads **Paused** after at least 15 idle minutes.
+- Write a short note, `m07-lakehouse/orchestration-choice.md`, in your SwiftShip repo `{{REPO}}`. For each of your three pipelines (`pl_land_to_bronze`, `pl_sql_full_to_bronze` and `pl_shipments_incremental`), say whether it should start on a timetable or when something happens, and why. Also say why a pipeline suits this project better than a notebook or an Apache Airflow job.
+
+Done looks like: a schedule that ran at least once and is now **Off**, the database **Paused**, and the note in `m07-lakehouse/`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start the same way as FreshMart: open the pipeline, then **Schedule** on the **Home** tab.
+- The end date must be after the start.
+- The run history is in the **Monitor** page, or the pipeline's run history.
+- For each pipeline, think about how its data arrives: at a regular time, or at unpredictable times.
+- Think about what a forgotten schedule would cost you.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists.
+
+In the SwiftShip repo `{{REPO}}`, open a terminal in the repo folder and run this.
+
+```text
+python check.py M07-L09
+```
+
+If `python` opens the Microsoft Store, type `py check.py M07-L09` instead. Before you write the note, you should see this.
+
+```text
+M07-L09 - SwiftShip: run on a timetable
+  [FAIL] orchestration-choice.md exists - cannot find m07-lakehouse/orchestration-choice.md
+         Next step: Write your SwiftShip orchestration choice in m07-lakehouse/orchestration-choice.md, following the brief.
+         Re-read: M07-L09 Stage 3, brief
+
+0 passed, 1 failed
+```
+
+After you save the note, the first line becomes `[PASS]` and the totals become `1 passed, 0 failed`. Then tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs), [Activity overview](https://learn.microsoft.com/en-us/fabric/data-factory/activity-overview) and [What is an Apache Airflow job?](https://learn.microsoft.com/en-us/fabric/data-factory/apache-airflow-jobs-concepts) (all checked 2026-11-25). Screen labels can change, so match them by meaning. These could not be confirmed from Learn: the exact words of the repeat control (Learn gives screenshots only), the exact on/off label, and whether the run history shows a column for what started a run.
+
+- **Steps 1 and 2, opening the pane.** What: **Schedule**, then **Add Schedule**. Why: a schedule belongs to one pipeline. You can add up to 20 to the same pipeline, each with its own times.
+- **Step 3, the form.** What: a fixed schedule with a repeat, a start, an end and a time zone. Why: the interval-based type (preview) runs fixed, non-overlapping windows and cannot be switched on and off, only deleted and rebuilt. Learn says both a start and an end are required, so a "forever" schedule means a far-off end date, such as the year 2099. The time zone decides what 02:00 means.
+- **Steps 4 to 6, watching it.** What: you waited, read the run history and the row count. Why: a schedule can be saved and still never run. You prove it by seeing a run you did not press. Zero rows is the watermark doing its job.
+- **Steps 7 and 8, turning it off.** What: the toggle, then a wait. Why: a switch you did not test is a hope. Waiting shows no new run.
+- **Step 9, the Paused check.** What: a status look after 15 quiet minutes. Why: it proves the database sleeps and uses no free seconds.
+
+### Orchestration tools in more detail
+
+- A **pipeline** is the default. Its activity list includes Copy, Dataflow, notebook, stored procedure and control steps such as ForEach and If condition. It handles order, retries and branching.
+- A **notebook** is code. Use one for reshaping data, and call it from a pipeline when it must run in a set order.
+- An **Apache Airflow job** is a managed Airflow service for Python workflows. Learn points to it for people who already like Airflow or prefer code, and to pipelines as the no-code choice. It appears in the workspace settings tour (M07-L02).
+
+### Other things you can set on a schedule
+
+- **Parameters:** a schedule can pass values into the pipeline at each run. The names must match the pipeline's parameters exactly, or they are ignored.
+- **Failure notifications:** a schedule can email chosen people when a scheduled run fails. They are not sent for runs you start by hand.
+- **Run conditions (preview):** let a pipeline wait for upstream runs or data before it starts. They add to schedules and triggers and do not replace them.
+- **Retries:** each activity can retry on failure, 1 retry and 30 seconds apart by default.
+
+### Why the end date matters on the free tier
+
+Each run wakes the free database. A forgotten five-minute schedule would run 288 times a day. Each wake uses free seconds, and a database that never sleeps uses the whole 100,000 a month. Nothing is billed, but the database would pause until next month and your pipelines would fail. Budgets only send alerts, so a short end date and the toggle are your real protection.
+
+### Limits worth knowing
+
+- A scheduled run needs a capacity. When the trial ends, scheduled runs fail until you have one.
+- Times follow the time zone you chose, so a daylight-saving change can move a run by an hour in a zone that uses it.
+- Dev only: schedules on test and prod come later, with deployment pipelines (M14).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants its order load to run every night at 02:00. What do you configure on the pipeline?">
+
+A fixed schedule with a daily repeat at 02:00, the right time zone, and a start and an end date. [DP-700 1.4.2](/exam-map/) and [DP-600 2.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A team writes all its workflows as Python DAGs and wants a managed service. Which Fabric item fits?">
+
+An Apache Airflow job. Pipelines are the no-code choice. [DP-700 1.4.1](/exam-map/).
+
+</QA>
+
+<QA q="A schedule is saved but you want it to stop running without losing its settings. What do you do?">
+
+Switch it off with the toggle. Deleting removes the settings. [DP-600 2.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 1.4.1 (choose an orchestration tool), DP-700 1.4.2 (design and implement schedules and event-based triggers, the schedule part) and DP-600 2.2.4 (schedule data ingestion, the schedule part). The event part comes in M07-L10. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs) page explains the choices in this lesson.
