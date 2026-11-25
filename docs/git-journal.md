@@ -149,3 +149,9 @@ later on GitHub as a *pull request*.
 - **Line endings.** "CRLF will be replaced by LF" appeared again; it is harmless (see Plan 6).
 - **Pushing and merging.** The branch goes to GitHub with `git push -u origin feat/m06-landing-zone`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.
 - The owner merged pull request #7 (`2c38055`). Then `git switch main`, `git pull`, `git branch -d feat/m06-landing-zone`, and `git fetch --prune` (the GitHub branch was already deleted). These log lines wait uncommitted on `main` for the next branch.
+
+## 2026-11-25 — Plan 8 (M07 Fabric)
+
+- **Branch:** `git switch -c feat/m07-fabric-lakehouse` in the main folder. The uncommitted Plan 7 log lines went into the first commit.
+- **One commit per lesson,** plus separate commits for the data, the rubrics, the glossary, coverage and navigation. When the lesson numbers changed twice (time splits), `git mv` renamed the rubric files, so Git keeps their history.
+- **Pushing and merging:** the branch goes to GitHub with `git push -u origin feat/m07-fabric-lakehouse`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.

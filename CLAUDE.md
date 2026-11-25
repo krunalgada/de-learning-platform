@@ -17,11 +17,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
 - **Plan 7 (merged, PR #7, `2c38055`):** M06 ADLS Gen2
   landing zone ×4 (0 exam skills; an exam aside in L01 and L04 points at the
   M07 shortcut skills) and the optional read-only `python check.py Mxx --online`.
+- **Plan 8 (branch `feat/m07-fabric-lakehouse`, PR pending):** M07 Fabric
+  workspace, lakehouse and pipelines ×12. That covers the shortcut to the M06
+  landing zone, the full and watermark loads from Azure SQL, a schedule, an
+  event trigger, and mirroring. 39 exam skills are covered in total.
 - **Owner-paced:** the real Azure run. Part A is M04-L01–L03 with the ₹10,000
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
-  Lessons say "Checked against docs only" until it is done. See
-  `docs/handoff/2026-11-25-after-plan-7.md`.
-- **Next:** Plan 8 — M07 Fabric workspace, lakehouse, shortcuts (plan not written yet).
+  Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
+  only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
+- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2 (plan not written yet).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -130,6 +134,12 @@ content that breaks any of them.
   `azure_cli` checks accept only the 8 allow-listed read commands. Their names
   resolve with SwiftShip scope (`SS_<TOKEN>` overrides in `learner.config.yml`).
   Queries must not contain `& | ^ % < > "`.
+- **Fabric lessons (Plan 8):**
+  - Every lesson that wakes the free Azure SQL database ends with a Paused check.
+  - Anything that keeps running (a schedule, an event trigger, mirroring) is turned off in the same lesson, or the lesson says how to stop it.
+  - Fabric UI labels are verified on Learn and listed as unconfirmed in Stage 4.
+  - Pipeline evidence is a Markdown note until M14's Git integration.
+  - Writers fit 25 minutes with guide 9a's form-screen and navigation-sentence rules; otherwise the lesson is split.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

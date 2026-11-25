@@ -199,3 +199,45 @@ The shared writer brief is `.superpowers/sdd/2026-11-25-plan-8-m07-fabric-lakeho
 - [ ] Opus whole-branch review, one fix wave, then `E2E_PORT=4329 npm run verify` → exit 0.
 - [ ] Execution record, then update CLAUDE.md status, a new handoff note `docs/handoff/<date>-after-plan-8.md`, the Git journal and memory.
 - [ ] Push the branch and open the PR (owner's go). After the owner merges: `git switch main && git pull`, `git branch -d feat/m07-fabric-lakehouse`.
+
+## Rulings made during execution (owner can override)
+
+- **T13 M07 has 12 lessons, not 9** (S24: split, don't stretch). There were three time splits, and the final map is:
+
+  | Lesson | Topic | Exam skills |
+  |---|---|---|
+  | L01 | Workspace | DP-600 1.2.4 |
+  | L02 | Settings tour | DP-700 1.1.1–1.1.4 |
+  | L03 | Lakehouse | DP-700 2.2.1 |
+  | L04 | Shortcut | DP-600 2.1.2, DP-700 2.2.3 |
+  | L05 | First pipeline | DP-600 2.2.1, 2.1.1, 2.2.2; DP-700 2.2.5 |
+  | L06 | Let Fabric reach Azure SQL | none |
+  | L07 | Full load | DP-700 2.1.1 |
+  | L08 | Incremental load | DP-700 2.1.1, 1.4.3 |
+  | L09 | Run on a timetable | DP-700 1.4.1, 1.4.2; DP-600 2.2.4 |
+  | L10 | Run when a file lands | DP-700 1.4.2; DP-600 2.2.4 |
+  | L11 | Mirroring setup | DP-700 2.2.4 |
+  | L12 | Test and stop the mirror | DP-700 2.2.4 |
+
+- **T14 Pipelines read the landing files through an ADLS Gen2 connection**, not the container-root shortcut. Learn says Copy doesn't work on a shortcut that points straight at a container. The shortcut stays as the exam skill.
+- **T15 Pipeline evidence is a Markdown note** (activities, settings, row counts), because Learn documents no UI way to export a pipeline's JSON. The real JSON comes with Git integration in M14.
+- **T16 The increment uses `random.Random(SEED + 2)`.** SEED + 1 is already SwiftShip's stream.
+- **T17 L08 loads only orders in Stage 1.** The order lines are an optional Stage 4 path, and M08 starts by checking `bronze.order_lines` = 5790.
+- **T18 Mirroring is split into L11 (set up) and L12 (test and stop).** L11 ends with "do L12 today, or Stop replication now".
+- **T19 The L12 later check** happens 20 minutes after Stop replication, outside `estMinutes`. If the database stays Online, the fallback is to delete the mirror, then run `sp_change_feed_disable_db`.
+- **T20 Self-check examples stay FreshMart** (S12), even in SwiftShip-titled rubrics.
+
+## Execution record (2026-11-25)
+- **Built:**
+  - 12 M07 lessons, each with a lesson-reviewer PASS after 1–3 fix rounds
+  - the November increment data
+  - 12 rubrics with samples
+  - the Fabric name content rule
+  - about 40 glossary terms
+  - Flow and Compare data
+  - navigation
+- **Coverage:** 18 skills and 6 Learn modules, 39/179 in total. DP-600 2.2.3 moved to M08.
+- **Reviews:** the Opus whole-branch review found 1 Critical issue (the L12 SwiftShip cleanup would have deleted a real November shipment) and 6 Important ones. All were fixed in one wave and re-reviewed. One residual is parked: the SwiftShip guard assumes the increment was loaded.
+- **Interruptions:** two usage-limit stops and one network outage. Every agent was resumed, and nothing was lost.
+- **Not done:** the owner's real run, Part D.
+- **Deferred minor fixes:** see the handoff note.
