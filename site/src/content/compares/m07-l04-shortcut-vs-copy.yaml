@@ -1,0 +1,39 @@
+title: Read the landing files through a shortcut, or copy them into the lakehouse?
+options:
+  - id: shortcut
+    name: A shortcut (a pointer, no copy)
+    summary: A folder in the lakehouse that points at the files in the storage account. Fabric reads them where they sit and stores nothing extra.
+    goodFor:
+      - Looking at FreshMart's raw price lists the moment they land, with no waiting
+      - Raw files that other tools also read, so there is one copy and one truth
+      - Checking what really arrived before you decide how to load it
+    watchOut:
+      - If the files in storage change, move or are deleted, what you see through the shortcut changes with them
+      - It reads with the sign-in you chose when you made it, so if that access ends, the shortcut stops working
+      - Deleting a file inside the shortcut deletes it in storage too, if your role allows it
+  - id: copy
+    name: A copy (a pipeline writes your own table)
+    summary: A pipeline reads the files and writes the rows into a lakehouse table that Fabric owns.
+    goodFor:
+      - The bronze tables you build in M07-L05, which must not change when the source changes
+      - Fast table queries, because the data is already in the lakehouse
+      - Keeping a stable history even if a source file is later replaced
+    watchOut:
+      - It stores the data twice, and costs a little more storage
+      - It is only as fresh as the last time the pipeline ran
+picker:
+  questions:
+    - id: change
+      text: Should the data stay exactly as it was when you took it, even if the source changes later?
+      answers:
+        - text: Yes, I want my own stable copy
+          points: { copy: 2 }
+        - text: No, I want to see whatever is in storage right now
+          points: { shortcut: 2 }
+    - id: purpose
+      text: What are you doing with the files right now?
+      answers:
+        - text: Looking at the raw files to see what arrived
+          points: { shortcut: 2 }
+        - text: Loading them into a bronze table to query and clean
+          points: { copy: 2 }

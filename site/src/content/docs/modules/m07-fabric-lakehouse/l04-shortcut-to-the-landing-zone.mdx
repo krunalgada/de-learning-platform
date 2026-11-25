@@ -1,0 +1,479 @@
+---
+title: A shortcut to your landing zone
+description: Make a Fabric shortcut from your lakehouse to the ADLS Gen2 landing zone from M06, read the raw files through it without copying them, then delete and recreate the shortcut to prove the files stay.
+sidebar:
+  order: 4
+lessonId: M07-L04
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days, so the shortcut itself costs nothing and stores no data. Reading a file through it makes a few tiny read operations on the storage account, far below 1 rupee. Nothing is copied, so storage does not grow. When the trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: adls
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.1.2" }
+  - { exam: DP-700, skill: "2.2.3" }
+prerequisites: [M07-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make a shortcut named `landing` in your lakehouse that points at the landing zone you built in M06. You will read FreshMart's price lists through it without copying anything, then delete the shortcut and make it again to prove the files never moved.
+- Time: about 25 minutes. Your SwiftShip turn: about 12 more minutes. This lesson has no `check.py` checks, only a self-check.
+- Cost: nothing for the shortcut. The trial capacity is free for 60 days, and a shortcut stores no data.
+- Sign-in is your Microsoft Entra work account, the same one you used in M06.
+:::
+
+**Why this matters:** FreshMart's supplier price lists are already safe in storage, and rule R7 says they stay exactly as received. You do not want a second copy to drift away from them. A shortcut lets Fabric look at the real files, where they sit.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the lakehouse `{{LAKEHOUSE}}` in the workspace `{{WORKSPACE}}` from M07-L03, and the storage account `{{STORAGE}}` from M06 with the landed files. Your role there (Storage Blob Data Contributor, from M06-L02) must still work.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+This is the lesson M06 promised. M06 ended by saying a Fabric shortcut would point at the storage you built there. Here it does.
+
+Six words first, one line each:
+
+- A [shortcut](/glossary/#shortcut) is a folder in the lakehouse that points at files stored somewhere else. It holds an address, not the files.
+- The [target path](/glossary/#target-path) is the place the shortcut points at: here, the `landing` file system in `{{STORAGE}}`.
+- The [DFS endpoint](/glossary/#dfs-endpoint) is the data lake address of a storage account, ending in `dfs.core.windows.net`. A shortcut to ADLS Gen2 must use it, and not the blob address.
+- A [connection](/glossary/#connection) is a saved set of "where" and "how to sign in", so Fabric can reach a place outside itself. Make it once, reuse it.
+- [Delegated access](/glossary/#delegated-access) means the shortcut reads files using the sign-in of the person who made it, whoever later opens the shortcut.
+- The **Files** area of a lakehouse is where raw files live. The **Tables** area holds tables. A shortcut to raw files goes under **Files**.
+
+<CostNote>
+
+**The shortcut costs nothing and stores nothing.** It is only an address. Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+Opening a file through the shortcut makes a few tiny read operations on `{{STORAGE}}`. For a few KB that is far below 1 rupee. Nothing is copied, so storage does not grow.
+
+A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Flow id="m07-l04-shortcut-pointer" />
+
+<Step id="open-lakehouse" title="1. Open your lakehouse">
+
+Go to `https://app.fabric.microsoft.com`, sign in with your work user, and open `{{WORKSPACE}}`. In the item list, select `{{LAKEHOUSE}}`.
+
+You should now see: the lakehouse page, with an **Explorer** pane on the left showing **Tables** and **Files**.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find the lakehouse, finish M07-L03 first. If you see a different workspace, switch to `{{WORKSPACE}}` in the left menu.
+
+</Troubleshoot>
+
+<Step id="open-new-shortcut" title="2. Start a new shortcut under Files">
+
+In the Explorer, hover over **Files** and select the three dots (**...**) next to it. Select **New shortcut**.
+
+You should now see: a **New shortcut** window with a list of sources. Under **External sources** is **Azure Data Lake Storage Gen2**.
+
+</Step>
+
+<Troubleshoot>
+
+If there is no **New shortcut** under the three dots, right-click **Files** instead. Some screens also have it in the toolbar. Pick the option with the same meaning.
+
+</Troubleshoot>
+
+<Step id="pick-adls" title="3. Choose Azure Data Lake Storage Gen2">
+
+Under **External sources**, select **Azure Data Lake Storage Gen2**.
+
+You should now see: a form with a **URL** box, a **Connection** box and an **Authentication kind** box.
+
+</Step>
+
+<Step id="type-url" title="4. Type the data lake address">
+
+In the **URL** box, type this. It is the DFS address of `{{STORAGE}}`.
+
+```text
+https://{{STORAGE}}.dfs.core.windows.net
+```
+
+You should now see: the address in the box, with no spaces and no folder name after it.
+
+</Step>
+
+<Troubleshoot>
+
+- Use `dfs`, not `blob`. A shortcut to ADLS Gen2 must use the DFS address. You printed this address in M06-L01 if you want to check it.
+- If you added `/landing` at the end, that is allowed, but then you only see that container. Keep the plain address, so you can browse.
+
+</Troubleshoot>
+
+<Step id="new-connection" title="5. Create the connection with your work account">
+
+The form under **URL** has more boxes. Fill them like this:
+
+- **Connection**: leave it on **Create new connection**.
+- **Connection name**: type `{{STORAGE}}-landing`.
+- **Authentication kind**: choose **Organizational account**.
+
+You should now see: the connection name filled in, and **Organizational account** chosen.
+
+</Step>
+
+<Troubleshoot>
+
+- If **Connection** already shows a connection to `{{STORAGE}}`, from an earlier try, keep it and carry on. Then you may not see the name and kind boxes.
+- If you see a **Sign in** button, select it, and choose your work user in the window that opens. Your screen may not show one until you press **Next**.
+- Do not choose **Account key** or **Shared Access Signature (SAS)**. This course uses Microsoft Entra sign-in only, and M06 turned key access off.
+
+</Troubleshoot>
+
+<Step id="next-to-browse" title="6. Select Next">
+
+Select **Next**.
+
+You should now see: a browse window with the file systems of `{{STORAGE}}` listed in the left pane, including **landing**.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see an error about access or authorization, your role has not started working, or it is missing. Check M06-L02, wait two minutes, and select **Next** again.
+- Learn says a sign-in used for a shortcut needs a Storage Blob Data role (Reader, Contributor or Owner) on the account. Yours is Contributor.
+
+</Troubleshoot>
+
+<Step id="tick-landing" title="7. Tick the landing file system">
+
+In the left pane, tick the box next to **landing**. Do not open it, and do not tick anything inside it.
+
+You should now see: a tick in the box beside **landing**, and no other box ticked.
+
+</Step>
+
+<Step id="next-to-review" title="8. Select Next">
+
+Select **Next**.
+
+You should now see: a review page with one shortcut to be created. Its name is `landing`.
+
+</Step>
+
+<Step id="create-shortcut" title="9. Create the shortcut">
+
+Check that the name on the review page is `landing`. If it is not, select the pencil icon and change it. Select **Create**.
+
+You should now see: a folder `landing` under **Files** in the Explorer, with a small shortcut symbol on it.
+
+</Step>
+
+<Troubleshoot>
+
+If the Explorer does not show it, select the refresh icon at the top of the Explorer. It can take a moment to appear.
+
+</Troubleshoot>
+
+<Step id="browse-files" title="10. Open the folders through the shortcut">
+
+In the Explorer, expand `landing`, then `supplier_price_lists`, then `2026`, then `11`.
+
+You should now see: three files, `price_list_SUP-A_2026-11.csv`, `price_list_SUP-B_2026-11.csv` and `price_list_SUP-C_2026-11.csv`. These are the files from M06, shown where they sit.
+
+</Step>
+
+<Troubleshoot>
+
+If you see no folders, the files are not landed. Finish M06-L03 first. If your files are under a different year or month, use your own folders.
+
+</Troubleshoot>
+
+<Step id="preview-file" title="11. Look inside one price list">
+
+Select `price_list_SUP-A_2026-11.csv`.
+
+You should now see: a preview of the file as a table, with the supplier's columns and rows, mistakes included. If a preview does not open, select the three dots next to the file and choose **Preview** or **Open**, whichever your screen offers.
+
+</Step>
+
+<Troubleshoot>
+
+If the preview shows an error, wait a minute and select the file again. A new shortcut can take up to a minute before every part of Fabric knows about it.
+
+</Troubleshoot>
+
+You just read a file that Fabric never copied. Fabric followed the address in the shortcut and read it from `{{STORAGE}}`. Nothing new is stored in [OneLake](/glossary/#onelake), Fabric's one storage layer, for these files.
+
+Now prove it. You will delete the shortcut, check the files are still safe, and make the shortcut again.
+
+<Step id="delete-shortcut" title="12. Delete the shortcut itself">
+
+Read this first. You delete only the shortcut folder called `landing`, and not any folder or file inside it. A delete inside the shortcut would also delete the real file in storage, because your role is allowed to delete.
+
+In the Explorer, hover over the folder `landing` directly under **Files**, select its three dots, and choose **Delete**. Before you confirm, read the name in the delete box. It must say `landing`. If it names any other folder or file, select **Cancel** and go back up to `landing` directly under **Files**. If it says `landing`, confirm.
+
+You should now see: `landing` gone from **Files**.
+
+</Step>
+
+<Troubleshoot>
+
+- If the delete box names anything other than `landing`, select **Cancel**. You are inside the shortcut. Go back up one level, to `landing` directly under **Files**.
+- If you deleted something inside the shortcut by mistake, the soft delete from M06-L02 still holds it for 7 days. Restore it with the steps of M06-L04.
+
+</Troubleshoot>
+
+<Step id="check-storage" title="13. Check the files are still in storage">
+
+Open **Windows PowerShell** and run this. It lists the price lists in `landing` straight from the storage account, with no Fabric involved.
+
+```powershell
+az storage fs file list --file-system landing --path supplier_price_lists --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv
+```
+
+You should now see: three lines, each starting with `supplier_price_lists/2026/11/`, for the SUP-A, SUP-B and SUP-C files. Deleting the shortcut removed only the pointer.
+
+</Step>
+
+<Troubleshoot>
+
+If you see AuthorizationPermissionMismatch, wait two minutes and run it again. If you see nothing, check that you did not delete a file inside the shortcut in step 12.
+
+</Troubleshoot>
+
+<Step id="again-new-shortcut" title="14. Start a new shortcut again">
+
+Go back to Fabric. In the Explorer, hover over **Files**, select the three dots, select **New shortcut**, then under **External sources** select **Azure Data Lake Storage Gen2**.
+
+You should now see: the form with the **URL** box.
+
+</Step>
+
+<Step id="again-form" title="15. Fill the form with the saved connection">
+
+Fill the form like this, then select **Next**:
+
+- **URL**: `https://{{STORAGE}}.dfs.core.windows.net`
+- **Connection**: choose `{{STORAGE}}-landing` from the drop-down.
+
+You should now see: the browse window with **landing** in the left pane. You did not have to sign in again, because the connection was saved.
+
+</Step>
+
+<Step id="again-tick" title="16. Tick landing and select Next">
+
+Tick the box next to **landing**, then select **Next**.
+
+You should now see: the review page with one shortcut, named `landing`.
+
+</Step>
+
+<Step id="again-create" title="17. Create the shortcut again">
+
+Check the name is `landing`, then select **Create**.
+
+You should now see: the folder `landing` under **Files** again, with the shortcut symbol.
+
+</Step>
+
+<Step id="browse-again" title="18. Open the folders again">
+
+Expand `landing`, `supplier_price_lists`, `2026`, then `11`.
+
+You should now see: the same three price lists as in step 10. The files never left storage, so the shortcut found them at once.
+
+</Step>
+
+What is now in Azure and Fabric, and what it costs: one shortcut `landing` in `{{LAKEHOUSE}}`, and one saved connection `{{STORAGE}}-landing`. Both are free. The storage account `{{STORAGE}}` is unchanged. The database from M05 was not touched.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the shortcut `landing` store?">
+
+Only an address (the target path) and which connection to use. It stores none of the file contents. Fabric reads the files from `{{STORAGE}}` each time you open them.
+
+</QA>
+
+<QA q="You deleted the shortcut folder. What happened to FreshMart's three price lists?">
+
+Nothing. They were still in storage, as step 12 showed. Deleting a shortcut removes only the pointer.
+
+</QA>
+
+<QA q="You open the shortcut, and then delete one file inside it. What happens to the real file?">
+
+It is deleted in the storage account too, if your role allows deletes. Yours does, as Contributor. The soft delete from M06 is your safety net for 7 days.
+
+</QA>
+
+<QA q="Whose sign-in does the shortcut use when a colleague opens it, and what must that sign-in have?">
+
+The one chosen when the shortcut was made, which was yours (an Organizational account). It must hold a Storage Blob Data role on the storage account: Reader, Contributor or Owner.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes. This lesson has no `check.py` checks, only the self-check at the end.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace and nowhere else, and that no half-made shortcut is left over. Deleting a shortcut removes only the pointer, but deleting something inside one can delete real files, so we check carefully first.
+
+If you skip this, you could make SwiftShip's shortcut in FreshMart's lakehouse, which costs time but no money.
+
+1. In Fabric, open the workspace list in the left menu.
+
+   You should now see: both workspaces, FreshMart's and SwiftShip's.
+2. Open `{{WORKSPACE}}`, the SwiftShip workspace, then open the lakehouse `{{LAKEHOUSE}}`.
+
+   You should now see: the SwiftShip lakehouse page, and its name in the header.
+3. In the Explorer, expand **Files**. Look only at the folders directly under it.
+
+   You should now see: either an empty **Files** area, or a folder called `landing` from an earlier try.
+4. If a folder named `landing` is there, hover over it, select its three dots, and choose **Delete**. This deletes only the shortcut, not the files it points at. Do not open it and delete anything inside it.
+
+   You should now see: **Files** empty. If there was no `landing`, skip this step.
+5. Open a new **Windows PowerShell** window and run `az storage fs file list --file-system landing --path rate_cards --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv`.
+
+   You should now see: three lines, one for each SwiftShip rate card, each starting with `rate_cards/2026/11/`. If you see fewer, finish M06-L03 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's three rate cards are landed in `{{STORAGE}}`. Give the SwiftShip lakehouse a shortcut to them, and prove it works without copying anything. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- In `{{LAKEHOUSE}}`, create an Azure Data Lake Storage Gen2 shortcut named `landing` under **Files**. It points at the `landing` file system of `{{STORAGE}}`.
+- Sign in with your Organizational account. Do not use keys or SAS.
+- Open the `rate_cards` folder through the shortcut and preview the CAR-A rate card.
+- Delete the shortcut, check with `az` that the three rate cards are still in storage, and create the shortcut again.
+- Write two or three sentences for yourself on what a shortcut stores, and when you would copy instead.
+
+Done looks like: the shortcut `landing` under **Files** showing `rate_cards/2026/11/` with three rate cards, and the three rate cards still listed by `az` after you deleted the shortcut once.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- **New shortcut** is under the three dots next to **Files**. The source is under **External sources**.
+- The address is `https://` then your storage account name, then `.dfs.core.windows.net`. Your account name is the token `{{STORAGE}}`.
+- If the list of file systems does not show `landing`, your role has not started working, or you are in the wrong account.
+- When you recreate the shortcut, pick your saved connection in the **Connection** box, so you do not sign in twice.
+- Delete the folder `landing` that sits directly under **Files**, and nothing inside it.
+- The rate cards are three CSV files, one for each carrier, CAR-A, CAR-B and CAR-C.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. This lesson also has no file for `check.py` to look for, so `python check.py M07-L04` has nothing to check.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Create an Azure Data Lake Storage Gen2 shortcut](https://learn.microsoft.com/en-us/fabric/onelake/create-adls-shortcut) and [OneLake shortcuts](https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts) (both checked 2026-11-25). Screen labels can change, so match them by meaning. Two things could not be confirmed from Learn: the exact label of the three dots next to **Files** (Learn says to right-click a folder in the Lake view and choose **New shortcut**), and whether a separate **Sign in** button shows before **Next**.
+
+- **Steps 1 to 3, the new shortcut.** What: you started an external shortcut under **Files**. Why: raw files go under **Files**, and shortcuts there have no placement limits. Alternative: **Tables**, only for data that is already a [Delta table](/glossary/#delta-table).
+- **Step 4, the address.** What: the DFS endpoint. Why: Learn says ADLS shortcuts must point at it. Alternative: none for ADLS Gen2. The blob address is for an Azure Blob Storage shortcut, a different kind.
+- **Step 5, the connection.** What: a saved connection using Organizational account. Why: it signs in as you, with no key to leak. Alternatives: a service principal, a workspace identity (M13) and, with more risk, a key or SAS. Each is explained under "Who is signed in" below.
+- **Steps 6 to 9, browse and create.** What: you picked the container and named the shortcut `landing`. Why: one pointer to the whole landing zone is enough, and the course name stays the same for later lessons.
+- **Steps 10 and 11, browse and preview.** What: you read real files through the pointer. Why: seeing the data proves the address, the sign-in and the role all work.
+- **Steps 12 to 18, delete and recreate.** What: you removed the pointer, looked at storage, and rebuilt it. Why: the shortcut is a separate object from its target, and you should see that, and not take it on trust.
+
+### Shortcut or copy
+
+<Compare id="m07-l04-shortcut-vs-copy" />
+
+A shortcut gives you a live view of storage. A copy gives you your own stable table. Most real projects use both: a shortcut to see raw files, a pipeline to load the ones you want to keep. M07-L05 does the second.
+
+### Who is signed in
+
+ADLS shortcuts use [delegated access](/glossary/#delegated-access). The person who creates the shortcut chooses a credential, and every read through that shortcut is authorized with that one credential. The people who open the shortcut do not need a role on the storage account. Learn lists the credential types. Plain meanings first:
+
+- **Organizational account:** your own Microsoft Entra work sign-in.
+- **Service principal:** an app identity with no person behind it.
+- **Workspace identity:** an identity that belongs to the Fabric workspace itself. M13 uses it.
+- **SAS (shared access signature):** a signed link that gives temporary access.
+- **Account key:** a master password for the whole storage account. Avoid it.
+
+For the first three, the identity needs one of the Storage Blob Data Reader, Contributor or Owner roles on the account. These roles include the permission to get a **user delegation key**, a short-lived key Azure hands out so a signed-in identity can read files without the account key. Entra-based shortcuts need it. Learn also offers the **Delegator** role, which holds only that permission, so you can give someone access to chosen folders only. You then set an **ACL** (access control list: a permission list set on one folder or file) on those folders.
+
+In M06-L04 you read that Fabric's sign-in "only reads" and so deserves the smaller Reader role. Here is the honest result. This shortcut uses your own Organizational account, and you hold Contributor, which Learn allows. So you did not need to assign Reader to anyone in this lesson, and it was left unassigned. Reader still matters for least privilege. A separate identity that only reads, such as a workspace identity (M13), should get Reader. Until then, remember that anyone who can reach this shortcut reads with your power, and a delete inside it can delete the real file.
+
+### What deleting does
+
+Learn says shortcuts do not support cascading deletes. Deleting the shortcut deletes only the shortcut object. Deleting a file or folder inside the shortcut deletes it in the target too, if the credential has write permission there. Moving, renaming or deleting the target path can break the shortcut. That is why step 12 asked you to delete at the `landing` folder itself.
+
+### Limits worth knowing
+
+- You can create ADLS shortcuts only to a storage account with a [hierarchical namespace](/glossary/#hierarchical-namespace) (real folders), which M06 turned on.
+- You cannot create more shortcuts inside an ADLS shortcut.
+- Learn says the Copy function does not work on a shortcut that points straight at a container, and recommends pointing at a directory at least one level below. This lesson points at the container to keep the course simple. If a copy from the shortcut fails in M07-L05, this is the first thing to suspect.
+- Shortcut names and paths cannot contain `%` or `+`.
+- Shortcuts to a storage account in a different [tenant](/glossary/#tenant) (your organisation's Entra directory) need a service principal or SAS, not an Organizational account.
+- A storage firewall needs **trusted workspace access** (Fabric's way past a firewall, using the workspace identity), which Learn says does not work on trial capacities. That is why M06 left the firewall off. M13 comes back to it.
+- A new shortcut can take up to a minute before the **Table API** (the part of Fabric that lists a lakehouse's tables) recognises it.
+
+### The same thing without the screen
+
+Shortcuts can also be made with the OneLake shortcuts REST API, which you meet when you automate deployments (M14).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants its lakehouse to show the raw supplier files that sit in an ADLS Gen2 account, with no copying. What do you create, and where in the lakehouse?">
+
+An ADLS Gen2 shortcut, under **Files**. It points at the account's DFS endpoint and a container or folder. [DP-600 2.1.2](/exam-map/) and [DP-700 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip engineer deletes the shortcut to the landing zone. What happens to the rate cards in storage?">
+
+Nothing. Deleting a shortcut removes only the shortcut object. The data in the target stays unchanged. [DP-700 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst opens a shortcut that points at ADLS Gen2, and the analyst has no role on the storage account. Why can they still read the files?">
+
+ADLS shortcuts use delegated authorization. Access goes through the credential chosen when the shortcut was made, so that credential needs the role, not the analyst. [DP-600 2.1.2](/exam-map/).
+
+</QA>
+
+:::note[Closing the loop from M06]
+M06-L01 and M06-L04 ended with a promise: a Fabric shortcut would point at the landing zone you built. This lesson kept it. You made the shortcut `landing`, read the files without a copy, and saw the data stay when you deleted the pointer. The exam skills it covers are **DP-600 2.1.2** and **DP-700 2.2.3**.
+:::
+
+## Exam links
+
+This lesson covers DP-600 2.1.2 (create and manage shortcuts) and DP-700 2.2.3 (create and manage shortcuts). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Create an Azure Data Lake Storage Gen2 shortcut](https://learn.microsoft.com/en-us/fabric/onelake/create-adls-shortcut) and [OneLake shortcuts](https://learn.microsoft.com/en-us/fabric/onelake/onelake-shortcuts) pages explain the choices in this lesson.
