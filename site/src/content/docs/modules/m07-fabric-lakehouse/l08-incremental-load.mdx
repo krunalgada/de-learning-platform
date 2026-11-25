@@ -1,0 +1,644 @@
+---
+title: "Only the new orders: incremental load"
+description: Build a pipeline that asks bronze for its newest order time, copies only the newer FreshMart orders from Azure SQL, and appends them. Rerun it to prove it copies nothing twice.
+sidebar:
+  order: 8
+lessonId: M07-L08
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days. Each run wakes the free Azure SQL database and uses a few of its 100,000 free vCore seconds each month. Copying 200 new orders is tiny. If the free seconds ever run out, the database pauses until next month and nothing is billed. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.1.1" }
+  - { exam: DP-700, skill: "1.4.3" }
+prerequisites: [M07-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a week of new orders to FreshMart's database, then build the pipeline `pl_orders_incremental`. It asks bronze for its newest order time and copies only the 200 newer orders. You run it twice: the second run must copy 0.
+- Time: about 25 minutes, plus a 15-minute wait at the end. Your SwiftShip turn: about 30 more minutes, plus a 15-minute wait.
+- Cost: a few free vCore seconds each run. Nothing is billed. Fabric work is on the free trial capacity (60 days).
+- Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** in M07-L07 every run copied all 2,000 orders again. FreshMart gets new orders every day, and the free database has a small monthly allowance of compute seconds. Copying only what arrived since the last run keeps loads fast and cheap.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `bronze.orders` (2,000 rows) from M07-L07, the saved connection `{{SQL_DB}}-entra` from M07-L06, where you also turned on the firewall setting, and the free database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`. The setting **Allow Azure services and resources to access this server** from M07-L06 must still be on.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Six words first, one line each:
+
+- An [incremental load](/glossary/#incremental-load) copies only what is new since the last run, and adds it to what is already there.
+- A [watermark](/glossary/#watermark) is the "how far did I get" value. Here it is the newest `order_ts` already in bronze.
+- A [Lookup activity](/glossary/#lookup-activity) reads a small answer, such as one value, and hands it to the next activity.
+- [Dynamic content](/glossary/#dynamic-content) is a small formula Fabric works out when the pipeline runs. Here it pastes the watermark into a query.
+- A **parameter** is a named value you can change without editing the formulas. You meet one in Stage 4.
+- Table action **Append** adds rows to the destination table. **Overwrite** (M07-L07) replaced it.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Each pipeline run wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month. Two runs that copy 200 rows are tiny. The last step checks that it sleeps again.
+
+If the free seconds ever run out, the database pauses until next month. Nothing is billed.
+
+Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+<Flow id="m07-l08-watermark" />
+
+### Part 1: a week of new orders arrives
+
+FreshMart's till system has sent 200 new orders, dated 1 to 7 November 2026. A ready-made script adds them to the source database, as you loaded the seed data in M05-L10.
+
+<Step id="connect-query" title="1. Connect and open a query editor">
+
+In VS Code, with your FreshMart folder `{{REPO}}` open, click the **MSSQL** icon, click `{{SQL_SERVER}}.database.windows.net`, then right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab, and a green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+
+</Troubleshoot>
+
+<Step id="copy-increment" title="2. Copy the new-orders script">
+
+Open [orders_2026-11-w1.sql](/datasets/freshmart/sql/increments/orders_2026-11-w1.sql) in your browser, then press **Ctrl+A** and **Ctrl+C**.
+
+You should now see: the script's text highlighted.
+
+</Step>
+
+<Step id="paste-increment" title="3. Paste it into the editor">
+
+Go back to VS Code, click in the empty query editor and press **Ctrl+V**.
+
+You should now see: the first lines with `INSERT INTO dbo.orders` and order number `2001`.
+
+</Step>
+
+<Step id="run-increment" title="4. Run the script">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: no red error. A message such as "Commands completed successfully." may appear.
+
+</Step>
+
+<Troubleshoot>
+
+A red error that says "Violation of PRIMARY KEY constraint" means these orders are already there. You ran the script twice. The failed statement saved nothing, so carry on to step 5. Do not run it again.
+
+</Troubleshoot>
+
+<Step id="count-orders" title="5. Count the orders">
+
+Click in the editor, press **Ctrl+A**, paste this and click **Run**.
+
+```sql
+SELECT COUNT(*) AS orders, MAX(order_ts) AS newest FROM dbo.orders;
+```
+
+You should now see: one row with `orders` 2200 and `newest` 2026-11-07T21:37:08.
+
+</Step>
+
+<Step id="disconnect" title="6. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. Disconnecting keeps the free database from staying awake.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second server entry also shows a green mark, disconnect it the same way.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+### Part 2: build the pipeline
+
+The plan has two activities. A Lookup finds the watermark in bronze. A Copy then asks Azure SQL only for orders newer than that.
+
+<Step id="new-pipeline" title="7. Create the pipeline">
+
+Go to `https://app.fabric.microsoft.com` and open `{{WORKSPACE}}`. Select **New item**, choose **Pipeline** (also called Data pipeline), type the name `pl_orders_incremental` and select **Create**.
+
+You should now see: an empty pipeline canvas with the name `pl_orders_incremental` at the top and a row of **Activities**.
+
+</Step>
+
+<Step id="add-lookup" title="8. Add a Lookup activity">
+
+In the **Activities** row, search for **Lookup** and select it. If you cannot see it, scroll the row to the right.
+
+You should now see: a Lookup box on the canvas.
+
+</Step>
+
+<Step id="name-lookup" title="9. Name it">
+
+Select the Lookup box. Under the canvas, open the **General** tab and set **Name** to `LookupNewestOrder`.
+
+You should now see: `LookupNewestOrder` as the box's name. The formula in step 15 uses this exact name.
+
+</Step>
+
+<Step id="lookup-settings" title="10. Fill in the Lookup's Settings tab">
+
+Open the **Settings** tab and fill it like this:
+
+- **Connection**: choose `{{LAKEHOUSE}}` (a Lakehouse connection).
+- **Use query**: choose **T-SQL Query (Preview)**. This reads the lakehouse through its [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+- **Query**: paste `SELECT MAX(order_ts) AS newest_order_ts FROM bronze.orders`
+- **First row only**: tick it. The Lookup then hands back just one row, which is all the watermark needs.
+
+You should now see: the query in the **Query** box and **First row only** ticked. The query returns one row with one column: the newest order time in bronze.
+
+</Step>
+
+<Troubleshoot>
+
+- If **T-SQL Query (Preview)** is missing or greyed out, Learn says that mode works only with a Lakehouse connection created under **Manage connections and gateways**. Make one there for `{{LAKEHOUSE}}` with **Organizational account**, then choose it here.
+- If you cannot find **Use query**, choose **Root folder**: **Tables** first. Your screen may differ; pick the option with the same meaning.
+
+</Troubleshoot>
+
+<Step id="preview-watermark" title="11. Preview the watermark">
+
+Select **Preview data**.
+
+You should now see: one row. The column `newest_order_ts` shows `2026-10-31T21:53:37` (it may be written with a space instead of the T, or with a Z or extra zeros at the end). That is the last of FreshMart's first 2,000 orders. This is the watermark **before**.
+
+</Step>
+
+<Troubleshoot>
+
+- If the cell is empty or says NULL, `bronze.orders` is empty. Run `pl_sql_full_to_bronze` from M07-L07 first.
+- If the hour or the date is different, a time zone shift has happened. Stop and read "The watermark value and the time zone" in Stage 4 before you go on.
+- If the preview fails with a message that the table is not found, wait a minute. The SQL analytics endpoint can lag a little behind a table that was just written.
+
+</Troubleshoot>
+
+<Step id="add-copy" title="12. Add a Copy data activity">
+
+In the **Activities** row, select **Copy data**, then **Add to canvas** if it asks.
+
+You should now see: a Copy data box next to the Lookup box.
+
+</Step>
+
+<Step id="name-copy" title="13. Name the copy">
+
+Select the Copy box. In the **General** tab, set **Name** to `AppendNewOrders`.
+
+You should now see: `AppendNewOrders` as the box's name.
+
+</Step>
+
+<Step id="connect-activities" title="14. Run the copy only after the Lookup succeeds">
+
+Drag from the green check icon on the right edge of the Lookup box to the Copy box. Learn calls this the **On success** link.
+
+You should now see: a green line (arrow) from `LookupNewestOrder` to `AppendNewOrders`.
+
+</Step>
+
+<Step id="source-settings" title="15. Fill in the Copy's Source tab">
+
+Select the Copy box and open the **Source** tab. Fill it like this:
+
+- **Connection**: choose `{{SQL_DB}}-entra`.
+- **Use query**: choose **Query**.
+- **Query**: click in the box. If a link **Add dynamic content** appears, select it. Paste this one line, then select **OK**.
+
+```text
+SELECT * FROM dbo.orders WHERE order_ts > '@{formatDateTime(activity('LookupNewestOrder').output.firstRow.newest_order_ts, 'yyyy-MM-ddTHH:mm:ss')}'
+```
+
+You should now see: the line in the **Query** box, with the part from `@{` to `}` shown as dynamic content. When the pipeline runs, Fabric replaces that part with the date and time from step 11.
+
+</Step>
+
+<Troubleshoot>
+
+- If the box says the expression is invalid, check that the Lookup is named exactly `LookupNewestOrder` (step 9), and that every quote mark is a plain straight one.
+- If you pasted the line into a box with no dynamic content, a later run would show the formula as plain text in the query. Use **Add dynamic content** on that box.
+
+</Troubleshoot>
+
+<Step id="dest-settings" title="16. Point the destination at bronze.orders">
+
+Open the **Destination** tab and fill it like this:
+
+- **Connection**: choose `{{LAKEHOUSE}}`.
+- **Root folder**: **Tables**.
+- **Table**: tick **Edit**, then type schema `bronze` and table name `orders`.
+- **Table action**: **Append**.
+
+You should now see: `bronze` and `orders` in the table boxes, and **Append** chosen. **Not Overwrite**: Overwrite would throw away the 2,000 orders you already have.
+
+</Step>
+
+<Troubleshoot>
+
+If **Table action** still says **Overwrite**, change it before you run. A run with Overwrite would replace `bronze.orders` with only the 200 new rows.
+
+</Troubleshoot>
+
+<Step id="save-run" title="17. Save and run the pipeline">
+
+Select **Save**, then **Run** in the **Home** tab. If asked, confirm **Save and run**.
+
+You should now see: a run starting, and a status list under the canvas that reads **In progress**.
+
+</Step>
+
+<Step id="read-first-run" title="18. Wait for it, then read the rows copied">
+
+Wait for the status **Succeeded**. The first request wakes the database, so it can take a few minutes. Then open the run's details, then the glasses icon on the `AppendNewOrders` row.
+
+You should now see: **Rows copied** (or rows written) of **200**. These are the 200 orders from 1 to 7 November. Bronze now holds 2,200.
+
+</Step>
+
+<Troubleshoot>
+
+- **Rows copied is 2,200 or more than 200:** the query ran with no watermark filter. Check step 15: the text `WHERE order_ts >` must be there. Then run `pl_sql_full_to_bronze` to put bronze back to the source, and start step 17 again after you also check the source count (it should be 2,200). After this recovery the next run should show 0 rows copied; continue at step 20.
+- **Rows copied is 0:** the source has no newer orders. Check that step 4 worked, or that the Lookup preview in step 11 shows October and not November.
+- **Failed with a client IP address message:** go back to M07-L06 and check **Allow Azure services and resources to access this server** is still ticked.
+- **Failed with a message that the database is not available:** it was asleep. Run again.
+
+</Troubleshoot>
+
+<Step id="run-again" title="19. Run it again">
+
+Wait two minutes, so the lakehouse's SQL analytics endpoint has time to notice the new rows. Select **Run** in the **Home** tab and wait for the status **Succeeded**.
+
+You should now see: a second run in the status list, with the status **Succeeded**.
+
+</Step>
+
+<Step id="read-second-run" title="20. Read the watermark after and the rows copied">
+
+Open the run's details. Select the output icon next to `LookupNewestOrder`, then the glasses icon on the `AppendNewOrders` row.
+
+You should now see: in the Lookup's output, `newest_order_ts` of `2026-11-07T21:37:08`: the watermark **after**, moved on by itself. In the copy details, **Rows copied** of **0**. Nothing was copied twice.
+
+</Step>
+
+<Troubleshoot>
+
+- **Rows copied is 200 again:** the Lookup still read the old watermark, because the endpoint had not caught up. Bronze now holds duplicate rows. Wait a few minutes, and run `pl_sql_full_to_bronze` from M07-L07: Overwrite makes bronze equal the source again (2,200 orders). Then run this pipeline once more. It must show 0.
+- If you cannot find the output icon, select the Lookup row in the status list and look for **Output**, or the small arrow next to it.
+
+</Troubleshoot>
+
+<Step id="check-paused" title="21. Check the database goes back to sleep">
+
+Close every Fabric page that previews source data, and make sure VS Code is disconnected (step 6). After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page. A pipeline stuck **In progress** also keeps it awake: cancel it from the run list.
+
+</Troubleshoot>
+
+What is now in Azure and Fabric, and what it costs: 200 more orders in the source database, one pipeline `pl_orders_incremental`, and 2,200 orders in `bronze.orders`. All free. The database is paused again. 
+
+Right now `bronze.order_lines` does not have the 521 November lines. To add them, follow the optional section in Stage 4. Running `pl_sql_full_to_bronze` again will not add them, because the source does not hold them yet. M08 starts by checking that `bronze.order_lines` has 5790 rows.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the watermark in this lesson, and where does the pipeline read it from?">
+
+The newest `order_ts` already in `bronze.orders`. The Lookup reads it from bronze itself, so it moves forward on its own after every load. No second table or file holds it.
+
+</QA>
+
+<QA q="The Copy query says WHERE order_ts is greater than a value. Where does the value come from?">
+
+From the Lookup's output, through dynamic content. `activity('LookupNewestOrder').output.firstRow.newest_order_ts` means "the first row of the Lookup's answer, the column newest_order_ts". Fabric works it out when the pipeline runs.
+
+</QA>
+
+<QA q="Why is the table action Append and not Overwrite?">
+
+The Copy sends only the 200 new rows. Overwrite would replace the whole table with them and lose the 2,000 orders already in bronze. Append adds them on top.
+
+</QA>
+
+<QA q="You run the pipeline twice in a row. What should each run copy, and how did you check?">
+
+The first run copies 200 orders. The second copies 0. You checked the rows copied in the run details, and the Lookup's output showed the watermark had moved to 2026-11-07T21:37:08.
+
+</QA>
+
+<QA q="The second run copied 200 orders again. What is the most likely reason?">
+
+The Lookup read a stale watermark, because the SQL analytics endpoint had not yet caught up with the rows the first run wrote. Wait a few minutes before the next run. The duplicates can be cleared by running the full load again.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 30 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure SwiftShip's source and bronze tables are in the state this exercise expects, and that no half-made pipeline from an earlier try is left behind. The new-shipment scripts can be run only once, so we look before we load. Everything below touches only SwiftShip's own dev workspace and database.
+
+If you skip this, a second run of the scripts fails with a primary-key error, or bronze ends up with rows twice. Neither costs money, but both can confuse the row counts.
+
+1. In Fabric, open the workspace list in the left menu, and open `{{WORKSPACE}}`, the SwiftShip workspace. Look at the item list for a pipeline named `pl_shipments_incremental`.
+
+   You should now see: either no such pipeline, or one from an earlier try. Remember which.
+2. If one is there, hover over it, select its three dots, and choose **Delete**.
+
+   You should now see: a confirm box that names the pipeline.
+3. Read the name in the confirm box. It must say `pl_shipments_incremental`, and you must be in the SwiftShip workspace. Confirm.
+
+   You should now see: the pipeline gone from the list. If there was none, skip steps 2 and 3.
+4. In VS Code, click the **MSSQL** icon, click `{{SQL_SERVER}}.database.windows.net`, then right-click `{{SQL_DB}}` and click **New Query**.
+
+   You should now see: an empty query editor tab, and a green mark next to the server.
+5. Click in the editor and paste this count query.
+
+   ```sql
+   SELECT (SELECT COUNT(*) FROM dbo.shipments) AS shipments,
+          (SELECT COUNT(*) FROM dbo.parcels) AS parcels;
+   ```
+
+   You should now see: the query in the editor.
+6. Click **Run**.
+
+   You should now see: one row. A clean start reads `shipments` 1500 and `parcels` 2491. If it reads 1650 and 2746, the new week is already loaded from an earlier try.
+7. Only if the counts were 1650 and 2746: click in the editor, press **Ctrl+A** and paste these two lines. They delete only the new week from SwiftShip's own dev database. The parcels go first, because a parcel points at a shipment.
+
+   ```sql
+   DELETE FROM dbo.parcels WHERE shipment_id > 1500;
+   DELETE FROM dbo.shipments WHERE shipment_id > 1500;
+   ```
+
+   You should now see: the two lines in the editor. If the counts were already 1500 and 2491, skip steps 7 to 9.
+8. Click **Run**.
+
+   You should now see: no red error.
+9. Click in the editor, press **Ctrl+A**, paste this count query and click **Run**.
+
+   ```sql
+   SELECT (SELECT COUNT(*) FROM dbo.shipments) AS shipments,
+          (SELECT COUNT(*) FROM dbo.parcels) AS parcels;
+   ```
+
+   You should now see: one row, `shipments` 1500 and `parcels` 2491.
+10. Only if the counts in step 6 were 1650 and 2746, or you have run `pl_shipments_incremental` before: in Fabric, open the pipeline `pl_sql_full_to_bronze` in `{{WORKSPACE}}` and select **Run**. Run it only after step 9 has made the source read 1500 and 2491. Overwrite puts the 1500 shipments and 2491 parcels back, so the first run copies exactly 150 and 255.
+
+   You should now see: the status **Succeeded**. Open the details of the `shipments` copy: 1500 rows. Skip this step if neither case applies.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip books new parcels every day. A week of new bookings has arrived in its source database. Build a pipeline that copies only the new shipments and their parcels into bronze, and prove a rerun copies nothing. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- In the SwiftShip database, run [shipments_2026-11-w1.sql](/datasets/swiftship/sql/increments/shipments_2026-11-w1.sql) first, then [parcels_2026-11-w1.sql](/datasets/swiftship/sql/increments/parcels_2026-11-w1.sql). The parcels point at the shipments.
+- Count the source again. It must read 1650 shipments and 2746 parcels.
+- **Disconnect** from the database.
+- In `{{WORKSPACE}}`, create the pipeline `pl_shipments_incremental`. It has two branches that start together.
+- Branch one: a Lookup that reads the newest `booked_ts` in `bronze.shipments`, and a Copy that appends only the newer shipments to `bronze.shipments`.
+- Branch two: a Lookup that reads the newest `shipment_id` in `bronze.parcels`, and a Copy that appends only the parcels of newer shipments to `bronze.parcels`.
+- Use the connection to the SwiftShip database with your Organizational account.
+- Run it. The first run must copy 150 shipments and 255 parcels.
+- Run it again, after two minutes. The second run must copy 0 and 0.
+- After at least 15 minutes, check the database reads **Paused**.
+- Write a short note in `m07-lakehouse/pl_shipments_incremental.md` in the SwiftShip repo `{{REPO}}`. Give it a heading, the activities in order, the key settings (queries, watermark columns, table action), the watermark values before and after, and the rows copied on each run.
+
+Done looks like: bronze holds 1650 shipments and 2746 parcels, the second run copied nothing, the database reads **Paused**, and the note file is in your repo.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Run the shipments script first. A parcel needs its shipment to exist.
+- The Lookup query has the same shape as the one you built for FreshMart: `SELECT MAX(<column>) AS <name> FROM bronze.<table>`. Tick **First row only**.
+- The Copy query has the same shape too: `SELECT * FROM dbo.<table> WHERE <column> > '<formula>'`. Use **Add dynamic content** on the Query box.
+- For shipments the formula wraps the Lookup's output in `formatDateTime(...)`, with the format `yyyy-MM-ddTHH:mm:ss`, and sits inside single quotes.
+- Parcels have no time of their own, but their `shipment_id` only grows. Use the newest `shipment_id` in `bronze.parcels` as the watermark. It is a number, so it needs no quotes and no `formatDateTime`.
+- The destination of each Copy is **Tables**, schema `bronze`, with table action **Append**. Never Overwrite.
+- Each Copy needs a green **On success** link from its own Lookup, not from the other branch.
+- Name the activities so the formulas can find them. Whatever you call a Lookup, the formula uses that exact name inside `activity('...')`.
+- If the second run copies rows again, wait a few more minutes for the SQL analytics endpoint to catch up, then check the table action is **Append**. If rows are duplicated, rerun `pl_sql_full_to_bronze` (it overwrites bronze with the source), then run the incremental pipeline once more.
+- Row counts are in the run details of each copy, behind the glasses icon.
+- The note is plain Markdown. Two or three lines per section is enough.
+
+</details>
+
+### How to submit
+
+Save the note, commit it, and from the SwiftShip repo `{{REPO}}` run:
+
+```powershell
+python check.py M07-L08
+```
+
+You should now see: this, with `[PASS]` for the note file.
+
+```text
+M07-L08 - SwiftShip incremental load
+  [PASS] pl_shipments_incremental.md exists - found m07-lakehouse/pl_shipments_incremental.md
+
+1 passed, 0 failed
+```
+
+If the file is missing, you see `[FAIL]` with `cannot find m07-lakehouse/pl_shipments_incremental.md` and the line `0 passed, 1 failed`.
+
+The check only tests that the note exists. The `--online` checks do not cover Fabric. Fabric results are self-check only for now. Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Lookup activity](https://learn.microsoft.com/en-us/fabric/data-factory/lookup-activity), [Configure lakehouse in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-lakehouse-copy-activity), [Configure Azure SQL Database in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database-copy-activity), [Expressions and functions](https://learn.microsoft.com/en-us/fabric/data-factory/expression-language), the tutorial [Incrementally load data from Data Warehouse to Lakehouse](https://learn.microsoft.com/en-us/fabric/data-factory/tutorial-incremental-copy-data-warehouse-lakehouse), [What is the SQL analytics endpoint for a lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint) and [What is Copy job](https://learn.microsoft.com/en-us/fabric/data-factory/what-is-copy-job) (all checked 2026-11-25). Screen labels can change, so match them by meaning.
+
+Not confirmed on a real screen:
+
+- The exact fields of the Lookup's **Settings** tab for a lakehouse. Learn shows a Lakehouse connection in the Lookup page and documents **Use query** with **T-SQL Query (Preview)** on the Copy source. This lesson assumes the Lookup offers the same choice.
+- How the Lookup writes `newest_order_ts` (with or without a Z or fractions). The formula in step 15 works for all of these, because `formatDateTime` rewrites the value.
+- Whether the Query box shows an **Add dynamic content** link, and the labels **On success**, **Preview data** and the glasses and output icons.
+- How long the SQL analytics endpoint takes to show new rows. Learn says it detects changes by itself and also offers ways to refresh by hand, but gives no time.
+
+- **Steps 1 to 6, new data in the source.** What: you added orders 2001 to 2200 to Azure SQL, counted them, then disconnected. Why: an incremental load needs something new to find, and a count proves the script ran. Disconnecting keeps the free database from staying awake. Alternative: a pipeline that writes the rows, but it would mix test data and the load you are testing.
+- **Steps 7 to 9, the pipeline and the Lookup.** What: a Lookup named `LookupNewestOrder`. Why: the formulas find an activity by its name. Alternative: a name with spaces works, but Learn's own tutorial uses names without them, which is easier to read inside a formula.
+- **Steps 10 and 11, reading the watermark.** What: a T-SQL query through the SQL analytics endpoint, **First row only**, and a preview. Why: Learn lists Lakehouse as a Lookup source, and says its T-SQL Query (Preview) mode reads through the SQL analytics endpoint. That mode is labelled Preview. The always-available alternative is a Copy job, below. A second alternative is the Learn tutorial's: a small watermark table and a [stored procedure](/glossary/#stored-procedure) (a saved SQL routine you can call by name) that saves the value.
+- **Steps 12 to 14, the Copy and the link.** What: a Copy that starts only if the Lookup succeeded. Why: if the Lookup fails, you do not want a copy with an empty watermark. Alternative: the link type **On completion** runs the next activity whether or not the first one worked, and **On fail** runs it only after a failure. Use those for clean-up or alerts, not for loading.
+- **Step 15, the source.** What: a query with dynamic content. Why: a table-only source cannot filter. A query lets the database send only the newer rows, so the free database does the filtering, and Fabric receives only 200. Alternative: a stored procedure as the source, which keeps the filter inside the database.
+- **Step 16, the destination.** What: Append. Why: Learn says Append adds new values to the existing table. It does not check for duplicates, which is why the watermark has to be right. Alternative: Upsert, which updates rows that already exist and adds the new ones, using key columns.
+- **Steps 17 to 20, run and rerun.** What: you read the rows copied, then the watermark after. Why: a copy that finished with no error can still copy too much or too little. Both numbers have to match what you expect.
+- **Step 21, the Paused check.** What: you looked at the portal's status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing. Alternative: a schedule with an end time (M07-L09) so runs stop on their own.
+
+### A question moved here from Stage 2
+
+**Why does a run cost free database seconds even when it copies 0 rows?** The Copy still has to connect and ask its question, which wakes the database. The query is cheap, but the wake-up and the connection time are counted. That is why the last step checks that the database pauses again.
+
+### Dynamic content, expressions and parameters
+
+Plain words first.
+
+- An **expression** is a formula. Fabric works it out while the pipeline runs, not while you type it. It starts with `@`. Learn's example: `@pipeline().parameters.password`.
+- **String interpolation** is an expression inside text, wrapped in `@{ ... }`. Learn says the result is then always a string. That is why the query can hold `'@{...}'` in the middle of SQL text.
+- **Dynamic content** is the name of the Fabric editor and the feature: any box with an **Add dynamic content** link accepts an expression.
+- An **activity output** is what an activity hands back. `activity('LookupNewestOrder').output.firstRow.newest_order_ts` follows a path: the activity, its output, the first row, the column. **First row only** is why the path has `firstRow`.
+- A **parameter** is a named input of the whole pipeline, set when the pipeline starts. Inside a formula you write `@pipeline().parameters.<name>`. Parameters turn a fixed pipeline into a reusable one.
+- `formatDateTime(value, 'yyyy-MM-ddTHH:mm:ss')` rewrites a date and time as text in the pattern you choose. Learn's example for the same pattern returns `2018-03-15T12:00:00`.
+
+**Read-only. A parameter recipe to try later.** To make the same pipeline load any table that has a time column, add a pipeline parameter `table_name` with the default value `orders`. Then write the Lookup query and the Copy query as expressions that join the text with `@{pipeline().parameters.table_name}`. The pipeline is the same, and the table is chosen when you press **Run**. You use this idea in M07-L09, where a schedule starts a pipeline with no one to type a value.
+
+### The watermark value and the time zone
+
+`orders.order_ts` is a `datetime2(0)` column in Azure SQL: a date and time to the second, with **no time zone**. The Copy writes it into bronze as a timestamp without changing the digits. So the value in bronze is the same as in the source, and the formula compares like with like. That is why step 11 asks you to compare with October's last order. A watermark that is off by hours would copy everything again (too early) or nothing (too late).
+
+Three habits make this safe:
+
+1. **Look at the value.** You did, before and after.
+2. **Format it yourself.** `formatDateTime` gives the query a plain `2026-10-31T21:53:37` whatever form the Lookup returned.
+3. **Count.** The rows copied must equal the increment: 200 orders, and 0 on the rerun.
+
+### Two rows with the same time
+
+You use `>`, so a row whose `order_ts` equals the watermark is skipped. Imagine two orders stamped at exactly the same second, and the load ran in between them: the second one is never copied. Using `>=` fixes that, but then the newest row is copied again on every run.
+
+Common answers:
+
+- **Use a column that never repeats and only grows**, such as `order_id`. This is the best fix.
+- **Use `>=` and remove duplicates later.** Silver (M08) can keep one row per `order_id`.
+- **Add an upper limit.** The Learn tutorial runs a second Lookup for the source's newest value and copies the rows greater than the old watermark and no greater than the new one. Rows then can't arrive in the gap between the two.
+
+FreshMart's till rarely stamps two orders in the same second, and the course data has no such ties, so `order_ts` with `>` is fine here. Stage 3's parcels use a different column on purpose.
+
+### What a watermark cannot see
+
+- **Updated rows.** If an order's `payment_method` is corrected later, its `order_ts` does not change, so the load never sees the change.
+- **Deleted rows.** A deleted order stays in bronze.
+- **Late rows.** An order stamped 10 November but inserted after a load that already saw 12 November is below the watermark and skipped.
+
+For those cases use a column that changes on every update, such as a `rowversion` (a column SQL Server updates by itself every time a row changes), or change data capture (a SQL feature that records every insert, update and delete as it happens). Copy job (below) supports a watermark column and, when the source has it turned on, change data capture.
+
+### Add the order lines (about 15 minutes, optional now)
+
+Stage 1 left out the lines of the 200 new orders (521 of them) to stay inside 25 minutes. Add them now with the same steps. The same recipe is what SwiftShip's parcels need.
+
+First, why not "the lines of orders newer than the watermark"? You could join `order_lines` to `orders` with the same time filter. That works only while the Copy for orders has not run yet, because that Copy moves the watermark. Run them in the wrong order and the lines are lost with no error. A simpler idea has no such trap: **every table gets its own watermark, read from its own bronze table.** An order line's `order_id` only grows, and all lines of an order arrive together, so the newest `order_id` in `bronze.order_lines` is a good watermark.
+
+1. In VS Code, connect, open a **New Query** on `{{SQL_DB}}`, and run [order_lines_2026-11-w1.sql](/datasets/freshmart/sql/increments/order_lines_2026-11-w1.sql) as you did for the orders.
+2. Run this query. You should see `order_lines` 5790 and `newest_order_id` 2200. Then **Disconnect**.
+
+   ```sql
+   SELECT COUNT(*) AS order_lines, MAX(order_id) AS newest_order_id FROM dbo.order_lines;
+   ```
+3. In `pl_orders_incremental`, add a Lookup named `LookupNewestLine`. Same settings as step 10, with this query. The preview shows 2000.
+
+   ```sql
+   SELECT MAX(order_id) AS newest_order_id FROM bronze.order_lines
+   ```
+4. Add a Copy named `AppendNewLines` with an **On success** link from `LookupNewestLine`. Source: the connection `{{SQL_DB}}-entra`, **Use query**: **Query**, with this line. It has no quote marks, because `order_id` is a number.
+
+   ```text
+   SELECT * FROM dbo.order_lines WHERE order_id > @{activity('LookupNewestLine').output.firstRow.newest_order_id}
+   ```
+5. Destination: `{{LAKEHOUSE}}`, **Tables**, schema `bronze`, table `order_lines`, **Table action**: **Append**.
+6. Save and run. In the details, `AppendNewOrders` shows **0** (it is already caught up) and `AppendNewLines` shows **521**. Run again after two minutes: 0 and 0.
+7. Check the Paused status again after 15 minutes.
+
+Why two separate branches: if the line copy fails, the line watermark does not move, so the next run picks the lines up, and the orders are not copied twice. Each branch can fail and recover alone.
+
+### Copy job: the built-in alternative
+
+<Compare id="m07-l08-incremental-method" />
+
+A [Copy job](/glossary/#copy-job) is a separate Fabric item built for moving data. Learn says its incremental copy mode copies everything on the first run and only new or changed data afterwards. It remembers the state of the last successful run for you, and if a run fails, the next one resumes from where the last good one ended. You pick the watermark column (Learn lists datetime, date, integer and `rowversion` columns, and strings read as datetimes), and you can reset to a full copy at any time.
+
+It does the job of the Lookup and the formula for you. For FreshMart that would be a Copy job from Azure SQL to `bronze.orders` with `order_ts` as the watermark column. You built the pipeline version because the exam asks how the watermark works, and because a pipeline can sit next to other steps in order. Pick a Copy job when a plain changes-only copy is all you need. Learn's [data movement strategy](https://learn.microsoft.com/en-us/fabric/data-factory/decision-guide-data-movement) page compares the choices.
+
+### Why not just mirror the database?
+
+Mirroring (M07-L11) keeps a near-live replica without a watermark at all, but it works for databases only, and it keeps the source database busy. A pipeline load gives you control over when the source is touched, which matters on a free database.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's orders table grows by 200 rows a day. A pipeline must load only the rows added since the last run into a lakehouse table. What do you build?">
+
+A Lookup that reads the newest `order_ts` already loaded, and a Copy whose source query filters on that value with dynamic content. The destination table action is Append. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip engineer wants the Copy query to use the value a Lookup returned. What expression reads it, and what setting on the Lookup makes that path work?">
+
+`activity('<name>').output.firstRow.<column>`. The Lookup must have **First row only** ticked, so its output has a `firstRow`. [DP-700 1.4.3](/exam-map/).
+
+</QA>
+
+<QA q="An incremental pipeline for SwiftShip has the table action Overwrite. What happens on each run?">
+
+Each run replaces the whole bronze table with only the newest rows, so the older history is lost. The action must be Append. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="Which Fabric item can copy only new rows without you writing a Lookup, and what must you give it?">
+
+A Copy job in incremental mode. You choose the watermark column, such as a datetime or an integer. It remembers the last run's state. [DP-700 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="What is the purpose of a pipeline parameter, and how is one read in an expression?">
+
+A parameter is a value passed in when the pipeline starts, so one pipeline can be reused with different values. An expression reads it as `@pipeline().parameters.<name>`. [DP-700 1.4.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.1.1 (the changes-only part: incremental loading with a watermark and a Copy job; M07-L07 covers the full-load part) and DP-700 1.4.3 (dynamic expressions and parameters in a pipeline). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Lookup activity](https://learn.microsoft.com/en-us/fabric/data-factory/lookup-activity), [Expressions and functions](https://learn.microsoft.com/en-us/fabric/data-factory/expression-language) and [Incremental copy in Copy job](https://learn.microsoft.com/en-us/fabric/data-factory/incremental-copy-job) pages explain the choices in this lesson.

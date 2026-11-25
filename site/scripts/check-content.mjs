@@ -59,6 +59,21 @@ function checkHardCodedStorage(body, add) {
   }
 }
 
+/**
+ * M07+ lessons: a Fabric workspace or lakehouse name written out (ws-fm..., ws-ss..., lh_fm..., lh_ss...,
+ * with or without a -test/-prod or _test/_prod ending) instead of {{WORKSPACE}} / {{LAKEHOUSE}}.
+ * The default dev/test/prod workspace names are already reported by checkHardCodedNames, so they are skipped here.
+ */
+function checkHardCodedFabric(body, add) {
+  const already = new Set(HARD_CODED.filter(([t]) => t === 'WORKSPACE').map(([, l]) => l.toLowerCase()));
+  for (const m of body.matchAll(/(?<![\w-])ws-(?:fm|ss)(?:-[a-z0-9]+)*(?![\w-])/gi)) {
+    if (!already.has(m[0].toLowerCase())) add(`hard-coded workspace name "${m[0]}": write {{WORKSPACE}} instead`);
+  }
+  for (const m of body.matchAll(/(?<![\w-])lh_(?:fm|ss)(?:_[a-z0-9]+)*(?![\w-])/gi)) {
+    add(`hard-coded lakehouse name "${m[0]}": write {{LAKEHOUSE}} instead`);
+  }
+}
+
 /** Markdown heading lines outside code fences. */
 function headingLines(body) {
   const out = [];
@@ -116,6 +131,9 @@ export function checkContent(dir, yamlDirs = []) {
       checkHardCodedNames(body, add);
     }
     if (data.module === 'M06') checkHardCodedStorage(body, add);
+    if (typeof data.module === 'string' && /^M(\d+)$/.test(data.module) && Number(data.module.slice(1)) >= 7) {
+      checkHardCodedFabric(body, add);
+    }
     if (seen.has(data.lessonId)) add(`duplicate lessonId ${data.lessonId} (also in ${seen.get(data.lessonId)})`);
     else seen.set(data.lessonId, file);
 

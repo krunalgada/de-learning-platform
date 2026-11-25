@@ -1,0 +1,24 @@
+title: How a FreshMart order travels through a mirror
+nodes:
+  - { id: source, label: Azure SQL change, x: 60, y: 100 }
+  - { id: replicator, label: Replicator, x: 230, y: 100 }
+  - { id: onelake, label: OneLake Delta, x: 400, y: 100 }
+  - { id: endpoint, label: SQL endpoint, x: 570, y: 100 }
+edges:
+  - { from: source, to: replicator }
+  - { from: replicator, to: onelake }
+  - { from: onelake, to: endpoint }
+steps:
+  - narration: "A till inserts a new order into the free Azure SQL database. The database writes the change into its transaction log, its notebook of what changed."
+    highlight: [source]
+  - narration: "Mirroring reads that log and publishes the change as small files. This reading keeps the free database awake, and it uses free vCore seconds."
+    highlight: [source, replicator]
+    token: { from: source, to: replicator }
+  - narration: "The replicator in Fabric looks for new files all the time and merges the change into the order table. Learn says this can take as little as 15 seconds."
+    highlight: [replicator, onelake]
+    token: { from: replicator, to: onelake }
+  - narration: "The mirrored table is a Delta table in OneLake. The SQL analytics endpoint reads it, so a SELECT in Fabric shows the new order with no pipeline run."
+    highlight: [onelake, endpoint]
+    token: { from: onelake, to: endpoint }
+  - narration: "Stop replication ends the reading. The copy stays in OneLake as it was, and the free database can go back to sleep."
+    highlight: [source]

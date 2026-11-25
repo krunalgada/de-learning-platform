@@ -1,0 +1,408 @@
+---
+title: Test the mirror, then stop it
+description: Add one test order to FreshMart's Azure SQL database, watch it arrive in Fabric, press Stop replication, delete the test order safely, and check the free database goes back to sleep.
+sidebar:
+  order: 12
+lessonId: M07-L12
+module: M07
+useCase: both
+estMinutes: 20
+costNote: 'Fabric runs on the free trial capacity for 60 days. The running mirror keeps the free Azure SQL database awake and uses its 100,000 free vCore seconds a month, so this lesson ends by pressing Stop replication and checking the database is Paused. If the free seconds ever run out, the database pauses until next month and nothing is billed. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.2.4" }
+prerequisites: [M07-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add one test order in Azure SQL, watch it arrive in Fabric by itself, **Stop replication**, delete the test order, and check the free database sleeps.
+- Time: about 20 minutes of work, plus a 20-minute wait you can spend on Stage 2 and a break. Your SwiftShip turn: about 20 more minutes, plus the same 20-minute wait.
+- Cost: nothing, if you finish. The mirror from M07-L11 is still running and using free seconds until step 8.
+:::
+
+**Why this matters:** a mirror you never tested is a hope, and a mirror you never stopped is a bill-shaped risk on the free tier. This lesson proves it works, then switches it off.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the mirror `{{SQL_DB}}-mirror` from M07-L11, still running, in `{{WORKSPACE}}`. You also need VS Code able to connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`, as in M05-L03, and the procedure `usp_place_order` from M05-L14.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+If you mirrored SwiftShip in M07-L11, it is still running. Do this lesson's SwiftShip turn today, or stop that mirror now.
+
+<CostNote>
+
+**This lesson costs nothing if you finish it.** While the mirror runs, Fabric keeps reading the database, so it never sleeps and uses free vCore seconds (100,000 a month). At the limit, the database pauses until next month and nothing is billed. You press **Stop replication** at step 8. The Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="check-running" title="1. Check the mirror is running">
+
+Open `{{SQL_DB}}-mirror` in `{{WORKSPACE}}` and select **Monitor replication**.
+
+You should now see: a database status **Running** and your five tables.
+
+</Step>
+
+<Troubleshoot>
+
+If the status is not **Running**, or the item is missing, go back to M07-L11. A mirror that never ran has nothing to test.
+
+</Troubleshoot>
+
+<Step id="connect-vscode" title="2. Connect VS Code to the database">
+
+Open VS Code, click the **MSSQL** icon in the left bar and fill in these details, as in M05-L03:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your work user
+- **Database:** `{{SQL_DB}}`
+
+Then click **Connect**.
+
+You should now see: `{{SQL_SERVER}}.database.windows.net` in **Object Explorer** with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- If a dialog says your IP address is not allowed, your home address changed. Add it under **Set server firewall** as in M05-L03.
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+
+</Troubleshoot>
+
+<Step id="open-editor" title="3. Open a query editor">
+
+Press **Ctrl+N**.
+
+You should now see: a new empty query editor tab.
+
+</Step>
+
+<Step id="paste-order" title="4. Paste the test order">
+
+Paste this block into the editor. It uses the procedure `usp_place_order` you wrote in M05-L14.
+
+```sql
+DECLARE @id int;
+EXEC dbo.usp_place_order @store_id = 1, @customer_id = NULL, @payment_method = N'card', @product_id = 10, @quantity = 1, @order_id = @id OUTPUT;
+SELECT @id AS new_order_id;
+```
+
+You should now see: the three statements in the editor.
+
+</Step>
+
+<Step id="run-order" title="5. Run it">
+
+Click **Run**.
+
+You should now see: one result table with a column `new_order_id`. It is one higher than the newest order you saw in M07-L11: 2201, or 2001 if you skipped the November increment. Write this number down.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that the procedure does not exist: finish M05-L14 and publish. It is part of the source database.
+- The order number is the highest existing number plus one. You delete it by that number later.
+
+</Troubleshoot>
+
+<Step id="open-endpoint" title="6. Go back to the endpoint query">
+
+In Fabric, go back to the SQL analytics endpoint query tab from M07-L11.
+
+You should now see: the line `SELECT TOP 3 order_id, store_id, order_ts FROM dbo.orders ORDER BY order_id DESC;`.
+
+</Step>
+
+<Troubleshoot>
+
+If the tab is gone, open the item of type **SQL analytics endpoint** named like your mirror, select **New SQL query**, and paste this line.
+
+```sql
+SELECT TOP 3 order_id, store_id, order_ts FROM dbo.orders ORDER BY order_id DESC;
+```
+
+</Troubleshoot>
+
+<Step id="see-arrive" title="7. Wait a minute, then run it">
+
+Wait about a minute, then select **Run**.
+
+You should now see: the new `order_id` from step 5 at the top, with today's date in `order_ts`. You ran no pipeline and pressed no refresh on the mirror.
+
+</Step>
+
+<Troubleshoot>
+
+If it is not there, wait another minute and run again. Learn says changes can be published as often as every 15 seconds.
+
+</Troubleshoot>
+
+<Step id="stop-replication" title="8. Stop replication">
+
+Open the mirror `{{SQL_DB}}-mirror` in the workspace. In the toolbar, select **Stop replication**, and confirm.
+
+You should now see: the status change to **Stopping**, then **Stopped**, on **Monitor replication**.
+
+</Step>
+
+<Troubleshoot>
+
+- Your screen may word the button slightly differently; look for the one that means stop. If it is not in the toolbar, look under a **...** menu, or in the mirror's **Settings**.
+- A status **Stopping** can last a minute. Refresh the page.
+- **Stop replication** does not delete the copied data. It stays in OneLake, as it was at the moment you stopped. **Start replication** later would copy everything again from scratch, as Learn says.
+- The copy in `{{SQL_DB}}-mirror` keeps the test order. Never use it as a bronze source; bronze is `bronze.orders` from your pipelines.
+- If you publish your M05 SQL project again while a mirror exists, set `/p:DoNotAlterReplicatedObjects=False` (see Stage 4).
+
+</Troubleshoot>
+
+<Step id="paste-delete" title="9. Paste the delete for the test order">
+
+In VS Code, replace the query text with this block.
+
+```sql
+DECLARE @id int = 2201; -- STOP: use the number from step 5, and never 2000 or lower
+DELETE FROM dbo.order_lines WHERE order_id = @id AND order_id > 2000 AND order_id IN (SELECT order_id FROM dbo.orders WHERE order_id = @id AND order_ts >= CAST(SYSUTCDATETIME() AS date));
+DELETE FROM dbo.orders WHERE order_id = @id AND order_id > 2000 AND order_ts >= CAST(SYSUTCDATETIME() AS date);
+```
+
+Change `2201` to the new number you wrote down in step 5.
+
+You should now see: your number on the first line.
+
+</Step>
+
+<Step id="run-delete" title="10. Run it">
+
+Click **Run**.
+
+You should now see: two messages: `(1 row affected)` for `order_lines`, then `(1 row affected)` for `orders`. The source is clean again.
+
+</Step>
+
+<Troubleshoot>
+
+- `(0 rows affected)`: your number is wrong. Check it against step 5.
+- Lines go first, then the order. An order line points at its order, and the database refuses to delete an order that still has lines.
+- The guards (`order_id > 2000`, and today's date on the order) stop the delete unless the number is an order placed today.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="11. Disconnect VS Code">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. Close the query tab if it stays open.
+
+You should now see: the server shown without the green mark.
+
+</Step>
+
+<Troubleshoot>
+
+Mirroring is already off from step 8, and now nothing is connected. Note the time: the Later check below needs a 20-minute wait.
+
+</Troubleshoot>
+
+<Step id="check-paused" title="12. Later check: the database is Paused">
+
+Do this after Stage 2 and a break, at least **20 minutes** after step 11. Open the Azure portal, open `{{SQL_DB}}`, and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+- Your screen may word this differently; look for a status line.
+- Still **Online**: check that the mirror shows **Stopped** (step 8), that VS Code is disconnected (step 11), and that no pipeline run is stuck **In progress**. Wait and refresh.
+- Still **Online** after 30 minutes: delete the mirrored database item `{{SQL_DB}}-mirror` in the workspace (this removes only the copy; the source is untouched). If it still will not pause, run `exec sp_change_feed_disable_db;` in VS Code on `{{SQL_DB}}`, then disconnect and wait 20 minutes.
+
+</Troubleshoot>
+
+What is now in Azure and Fabric, and what it costs: your workspace holds a mirrored database and its SQL analytics endpoint. Replication is **Stopped** and the copy sits in OneLake. The test order is gone from the source. Nothing runs, and the database sleeps.
+
+## Stage 2 — Check yourself
+
+<QA q="How did the test order get from Azure SQL to Fabric, and what did you have to run?">
+
+Nothing. The mirror read the change from the database's log and published it to OneLake, and the SQL analytics endpoint showed it within about a minute.
+
+</QA>
+
+<QA q="You pressed Stop replication. Is the data in OneLake gone, and what happens if you start again?">
+
+No, the copy stays as it was when you stopped. Starting again copies every table from scratch.
+
+</QA>
+
+<QA q="Why does the delete script have order_id greater than 2000 and a date check?">
+
+They are guards. If you typed the wrong number, the script still cannot touch the seed orders, only an order placed today.
+
+</QA>
+
+<QA q="The database still reads Online an hour after you disconnected. What do you check?">
+
+That replication shows Stopped, that nothing else is connected and that no pipeline is running. A running mirror is the likeliest cause. If it stays Online, delete the mirror item, then run `exec sp_change_feed_disable_db;` on the database.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus a 20-minute wait before the Paused check. Everything here is a self-check: `check.py` does not look at Fabric yet.
+
+<Cleanup>
+
+Cleanup means checking that the SwiftShip mirror from M07-L11 is the one you work on, and that no test shipment from an earlier try is left in the database. A leftover shipment would make your counts differ. We look first and change second.
+
+If you skip this, you could mirror-test in the wrong workspace, or delete the wrong rows.
+
+1. In Fabric, open the workspace list and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Open the item `{{SQL_DB}}-mirror` and select **Monitor replication**.
+
+   You should now see: the status **Running**. If it is not, finish M07-L11 first.
+3. In VS Code, connect with these details, as in M05-L03:
+
+   - **Server name:** `{{SQL_SERVER}}.database.windows.net`
+   - **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+   - **Account:** your work user
+   - **Database:** `{{SQL_DB}}`
+
+   Then click **Connect**.
+
+   You should now see: the server in **Object Explorer** with a green mark.
+4. Press **Ctrl+N**.
+
+   You should now see: an empty query editor tab.
+5. Paste this line.
+
+   ```sql
+   SELECT TOP 3 shipment_id FROM dbo.shipments ORDER BY shipment_id DESC;
+   ```
+
+   You should now see: the line in the editor.
+6. Click **Run**.
+
+   You should now see: three rows. The highest `shipment_id` should be 1650 (1500 if you skipped the November increment in M07-L08). If it is higher, a test shipment from an earlier try is left. If it is 1650, you are done with cleanup.
+7. Delete the parcels of the extra shipment first. Replace 1651 with the extra shipment's `shipment_id`, never 1650 or lower, then run it.
+
+   ```sql
+   DELETE FROM dbo.parcels WHERE shipment_id = 1651 AND shipment_id IN (SELECT shipment_id FROM dbo.shipments WHERE shipment_id > 1650 AND booked_ts >= CAST(SYSUTCDATETIME() AS date));
+   ```
+
+   You should now see: one or more rows affected.
+8. Then delete the shipment itself, with the same number, and run it.
+
+   ```sql
+   DELETE FROM dbo.shipments WHERE shipment_id = 1651 AND shipment_id > 1650 AND booked_ts >= CAST(SYSUTCDATETIME() AS date);
+   ```
+
+   You should now see: `(1 row affected)`.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's mirror from M07-L11 is running. Test it with one new booking, then stop it and leave the free database sleeping.
+
+Do these things:
+
+- In VS Code, book one test shipment with `dbo.usp_book_shipment`, and note its shipment number.
+- In the SQL analytics endpoint, watch the new shipment arrive with a query on `dbo.shipments`.
+- Select **Stop replication** and check it reads **Stopped**.
+- Delete the test shipment from Azure SQL: its parcel first, then the shipment. Guard both deletes so they cannot touch shipments 1 to 1650.
+- Disconnect VS Code, and after at least 20 minutes check the database reads **Paused**.
+
+Done looks like: your test shipment seen in Fabric, replication **Stopped**, the test shipment deleted from Azure SQL, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- `usp_book_shipment` needs a customer, a route, a promised date and the size of one parcel. It hands back the new shipment number in an output value.
+- Look at FreshMart's block: declare a variable, call the procedure, then select the variable.
+- A SwiftShip shipment has parcels that point at it. Delete the parcels before the shipment.
+- A guard is an extra condition in the `WHERE`, such as a number the seed data never reaches.
+- The mirror may take about a minute to show the new row.
+- Stop replication is in the mirror's toolbar, as in FreshMart's step 8.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. There is no `check.py` for this lesson, and the `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Monitor replication](https://learn.microsoft.com/en-us/fabric/mirroring/monitor), [Limitations](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-limitations), [Troubleshoot](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-troubleshoot) and the [mirroring overview](https://learn.microsoft.com/en-us/fabric/mirroring/overview) (all checked 2026-11-25). Screen labels can change, so match them by meaning. These could not be confirmed from Learn: the exact place and wording of **Stop replication**, and whether a stopped mirror lets the database pause (the Later check proves it).
+
+- **Step 1, the check.** What: you looked at **Monitor replication**. Why: testing a mirror that is not running tells you nothing.
+- **Steps 2 to 5, the test order.** What: you changed the source with a procedure. Why: it makes one small, known change. The procedure writes the order and its line together, all or nothing.
+- **Steps 6 and 7, the arrival.** What: you read the new row from Fabric. Why: seeing the row with no pipeline run is the point of mirroring.
+- **Step 8, Stop replication.** What: you switched the mirror off. Why: a mirror keeps the database awake.
+- **Steps 9 and 10, the delete.** What: you removed your test order by its number, with guards. Why: a test row left in the source would flow into every later load.
+- **Steps 11 and 12, disconnect and the Later check.** What: no connections, then a status look after 20 quiet minutes. Why: the free database pauses after a quiet spell, and the check proves nothing keeps it awake.
+
+### Stopping, deleting and starting again
+
+- **Stop replication.** Learn says stopping mirroring disables it completely. The copied data stays in OneLake. The source is not touched.
+- **Start replication.** Learn says starting again reseeds all the tables, "effectively starting from scratch".
+- **Deleting the mirrored item.** This removes the Fabric copy and its endpoint. The source database is untouched. Use it when you are finished with the mirror for good.
+- **A deleted workspace** stops mirroring by itself. Learn then says to run `exec sp_change_feed_disable_db;` on the database if mirroring is still active there. That statement switches off the change feed, the part of the database that publishes changes.
+
+### The SQL project publishes from M05
+
+Learn says `.dacpac` deployments to Azure SQL Database need the publish property `/p:DoNotAlterReplicatedObjects=False` before they may change any mirrored table. In M05 you published your SQL project with the VS Code extension, which uses the same engine as SqlPackage (see M05-L05). So:
+
+- **If you change a mirrored table's design and publish, set that property**, or the change is blocked. A change also restarts that table's snapshot.
+- **A stopped mirror** is not the same as a table that was never mirrored. Learn does not say whether the property is still needed after you stop the mirror. Set it if a publish is refused.
+- **Where to set it:** on the command line it is `/p:DoNotAlterReplicatedObjects=False`. The VS Code Publish dialog may show it under its advanced options; this was not confirmed.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="You stop replication on a mirrored database and later start it again. What happens to the tables?">
+
+Mirroring disables completely on stop, and starting again reseeds every table from scratch. [DP-700 2.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A team publishes a dacpac that alters a mirrored table and the deployment is blocked. Which publish property do you set?">
+
+`DoNotAlterReplicatedObjects` set to `False` (`/p:DoNotAlterReplicatedObjects=False`). [DP-700 2.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.2.4 (keep a replica of an external database inside Fabric: testing, stopping and managing a mirror), together with M07-L11. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Monitor replication](https://learn.microsoft.com/en-us/fabric/mirroring/monitor) and [troubleshooting page](https://learn.microsoft.com/en-us/fabric/mirroring/azure-sql-database-troubleshoot) explain the choices in this lesson.

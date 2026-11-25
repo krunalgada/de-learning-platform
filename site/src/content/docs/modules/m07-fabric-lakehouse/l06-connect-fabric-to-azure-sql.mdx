@@ -1,0 +1,400 @@
+---
+title: Let Fabric reach your Azure SQL database
+description: Turn on the one server setting Fabric needs to reach your free Azure SQL database, make a saved connection that signs in with your work account, test it, and check the database goes back to sleep.
+sidebar:
+  order: 6
+lessonId: M07-L06
+module: M07
+useCase: both
+estMinutes: 18
+costNote: 'Free. Fabric runs on the free trial capacity for 60 days. Testing the connection wakes the free Azure SQL database for a moment and uses a few of its 100,000 free vCore seconds each month. If the free seconds ever run out, the database pauses until next month and nothing is billed. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams: []
+prerequisites: [M07-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will turn on the one server setting Fabric needs, make a saved connection to the free database `{{SQL_DB}}` that signs in with your work account, test it, and check the database goes back to sleep.
+- Time: about 18 minutes, plus a 15-minute wait for the Paused check. Your SwiftShip turn: about 10 more minutes, plus the same 15-minute wait.
+- Cost: a few free vCore seconds. Nothing is billed. Fabric work is on the free trial capacity (60 days).
+- Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** FreshMart's orders live in Azure SQL, and the next lesson copies them into the lakehouse. A copy cannot start until Fabric can reach the server and sign in. This lesson opens that door on purpose, and tests it, before any copying.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` from M07-L01, and the free database `{{SQL_DB}}` on the server `{{SQL_SERVER}}` from M05, with its five tables loaded in M05-L10.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- A [firewall rule](/glossary/#firewall-rule) is a list entry that says which addresses may reach the server. Now it lets in only your own laptop.
+- A [connection](/glossary/#connection) is a saved "where" and "how to sign in", so Fabric can reach a place outside itself. Make it once, reuse it.
+- **Organizational account** means your own Microsoft Entra work sign-in. Fabric asks Entra for access as you.
+- [Auto-pause](/glossary/#auto-pause) switches the free database off after 15 minutes with no connections. The next connection wakes it.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** Testing the connection wakes the database, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month. The last steps check that it sleeps again.
+
+If the free seconds ever run out, the database pauses until next month. Nothing is billed.
+
+Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity. A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+### Part 1: let Fabric reach the server
+
+Fabric's copy jobs run inside Azure, not on your laptop, so the server's firewall blocks them. You fix that first.
+
+**The trade-off, in plain words.** You will turn on **Allow Azure services and resources to access this server**. This adds one firewall rule, from `0.0.0.0` to `0.0.0.0`, that Azure calls `AllowAllWindowsAzureIps`. It is not a range of internet addresses. It means: any service running in Azure may *knock on the door*, including services in other people's Azure accounts. It does not open the door. Every sign-in still needs a Microsoft Entra identity that the server accepts, and this server has no SQL passwords. M05-L03 told you to leave this off. You turn it on now, on purpose, because Fabric needs it. In M13 you replace it with a safer private route.
+
+<Step id="open-server" title="1. Open your SQL server in the portal">
+
+Open [portal.azure.com](https://portal.azure.com), click the search box at the top, type `{{SQL_SERVER}}` and click the server in the results.
+
+You should now see: the server's **Overview** page, with `{{SQL_SERVER}}` at the top.
+
+</Step>
+
+<Step id="open-networking" title="2. Open the Networking page">
+
+In the left menu, click **Networking**. It can sit under **Security**.
+
+You should now see: the list of firewall rules, with your own address as one rule, and a box **Allow Azure services and resources to access this server**, unticked.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Networking**, open your database instead and click **Set server firewall** in the toolbar, as in M05-L03. It leads to the same page.
+
+</Troubleshoot>
+
+<Step id="tick-azure" title="3. Tick the Azure services box">
+
+Tick **Allow Azure services and resources to access this server**. Leave your own-address rule as it is.
+
+You should now see: the box ticked, and the **Save** button ready.
+
+</Step>
+
+<Step id="save-azure" title="4. Save">
+
+Click **Save**.
+
+You should now see: a message that the server's firewall settings were saved, and the box still ticked.
+
+</Step>
+
+Now the connection. You make it in Fabric's connection manager, so any pipeline can reuse it.
+
+<Step id="open-manage" title="5. Open Manage connections and gateways">
+
+Go to `https://app.fabric.microsoft.com`, sign in with your work user, select the **Settings** gear at the top right, and choose **Manage connections and gateways**.
+
+You should now see: a list of connections (it may be nearly empty), with **New** at the top.
+
+</Step>
+
+<Step id="look-existing" title="6. Look for an old connection to this database">
+
+Look through the list for a connection named `{{SQL_DB}}-entra`.
+
+You should now see: either no such connection, or one from an earlier try. If it is there, select its name, check the **Server** and **Database** it shows are `{{SQL_SERVER}}` and `{{SQL_DB}}`, and then skip to step 16.
+
+</Step>
+
+<Step id="click-new" title="7. Start a new connection">
+
+Select **New**.
+
+You should now see: a **New connection** pane on the left.
+
+</Step>
+
+<Step id="pick-cloud" title="8. Choose Cloud">
+
+In the pane, choose **Cloud**.
+
+You should now see: boxes for **Connection name**, **Connection type**, **Server** and **Database**.
+
+</Step>
+
+<Step id="conn-name" title="9. Name the connection">
+
+In **Connection name**, type this.
+
+```text
+{{SQL_DB}}-entra
+```
+
+You should now see: the name in the box.
+
+</Step>
+
+<Step id="conn-type" title="10. Choose the connection type">
+
+In **Connection type**, choose **Azure SQL Database**. Learn's table calls this type **SQL Server**; pick the one that names Azure SQL.
+
+You should now see: the type chosen, and the **Server** and **Database** boxes still empty.
+
+</Step>
+
+<Step id="conn-server" title="11. Type the server address">
+
+In **Server**, type this.
+
+```text
+{{SQL_SERVER}}.database.windows.net
+```
+
+You should now see: the address in the box, with no spaces.
+
+</Step>
+
+<Step id="conn-db" title="12. Type the database name">
+
+In **Database**, type `{{SQL_DB}}`.
+
+You should now see: the name in the box.
+
+</Step>
+
+<Step id="conn-auth" title="13. Choose OAuth2 for the sign-in">
+
+Under **Authentication method**, choose **OAuth2**. This is the Entra sign-in, and it may be labelled **Organizational account** on your screen.
+
+You should now see: **OAuth2** chosen, and an **Edit credentials** link.
+
+</Step>
+
+<Step id="conn-signin" title="14. Sign in with your work user">
+
+Select **Edit credentials**, and sign in as your work user in the window that opens.
+
+You should now see: you back on the **New connection** pane, with your work user's name shown under the sign-in.
+
+</Step>
+
+<Troubleshoot>
+
+- **Do not choose Basic.** That is a SQL user name and password, and this server has none. This course uses Microsoft Entra sign-in only.
+- Learn also lists a **service principal**: a login that belongs to an app, not a person. You do not need one here.
+
+</Troubleshoot>
+
+<Step id="conn-create" title="15. Create the connection">
+
+Select **Create**.
+
+You should now see: the pane closing and `{{SQL_DB}}-entra` in the list. Learn says a connection is tested when it is created, so this means Fabric reached the database and signed in. The database was probably asleep, so this can take up to a minute.
+
+</Step>
+
+<Troubleshoot>
+
+- If Fabric says it is blocked when you create the connection, wait a few minutes and try again. A new firewall setting can take up to 5 minutes to reach the database. Then check that step 3 and step 4 were done, and **Allow Azure services and resources to access this server** is ticked.
+- The message is Azure SQL's firewall error (error 40615): it says a client with an IP address is not allowed to access the server. The exact words on your screen may differ.
+- If you see a message that the database is not currently available, it was asleep. The first try wakes it. Wait a minute and select **Create** again.
+
+</Troubleshoot>
+
+<Step id="see-connection" title="16. Open the new connection">
+
+Select `{{SQL_DB}}-entra` in the list.
+
+You should now see: its details, with your server address and database name, and your work user as the sign-in.
+
+</Step>
+
+Last, check the database goes back to sleep.
+
+<Step id="disconnect" title="17. Make sure nothing is connected">
+
+In VS Code, if the server shows **Disconnect**, right-click it and choose **Disconnect** (M05-L03, step 10). If VS Code is not open, there is nothing to do.
+
+You should now see: no green mark on the server in VS Code, or no connection there at all.
+
+</Step>
+
+<Step id="check-paused" title="18. After 15 minutes, check it is Paused">
+
+Wait at least 15 minutes. Open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool), wait another 15 minutes, and refresh the page.
+
+</Troubleshoot>
+
+What is now in Azure and Fabric, and what it costs: one firewall rule on `{{SQL_SERVER}}` (Allow Azure services) and one saved connection `{{SQL_DB}}-entra`. Both are free. The database is paused again.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did Fabric need the setting Allow Azure services and resources to access this server?">
+
+Fabric's copy runs inside Azure, not on your laptop, so your own-address rule does not cover it. The setting adds the `0.0.0.0` to `0.0.0.0` rule that lets Azure services reach the server.
+
+</QA>
+
+<QA q="Does that setting mean anyone can read FreshMart's orders?">
+
+No. It lets any Azure service knock on the door, including services in other people's accounts, but every sign-in still needs a Microsoft Entra identity the server accepts. It is still a wider door than before, which is why M13 replaces it.
+
+</QA>
+
+<QA q="Which sign-in does the connection use, and which did you avoid?">
+
+Your Organizational account, a Microsoft Entra sign-in. You avoided Basic, which is a SQL user name and password stored in Fabric.
+
+</QA>
+
+<QA q="You made the connection, and a message said the database was not available for a moment. Is something broken?">
+
+No. The free database was asleep, and the first connection wakes it. Try again after a minute.
+
+</QA>
+
+<QA q="Why do you check that the database is Paused afterwards?">
+
+The free tier gives 100,000 vCore seconds a month. A database that stays awake uses them all. Paused means it uses none.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes, plus the same 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work on SwiftShip's server and nowhere else, and that no half-made connection from an earlier try is left. Deleting the wrong connection could break another pipeline, so we look before we delete.
+
+If you skip this, you might make a second connection with the same name, which confuses you later but costs nothing.
+
+1. In Fabric, select the **Settings** gear at the top right, and choose **Manage connections and gateways**.
+
+   You should now see: the list of connections, including FreshMart's if you made one.
+2. Look for a connection named `{{SQL_DB}}-entra`. Remember: inside this section the token is SwiftShip's name, so it differs from FreshMart's.
+
+   You should now see: either no such connection, or one from an earlier try.
+3. If one is there, select its name and read the **Server** and **Database**. They must be SwiftShip's server `{{SQL_SERVER}}` and database `{{SQL_DB}}`.
+
+   You should now see: SwiftShip's names. If they are right, **reuse** it: do not delete it, and skip making a new one. If they are wrong, stop. Do not delete it. Make a new connection under a slightly different name, for example add `-2`, and use that one in the brief.
+4. In the Azure portal, open the SwiftShip server `{{SQL_SERVER}}`, then **Networking**. Look at the box **Allow Azure services and resources to access this server**.
+
+   You should now see: ticked from an earlier try, or unticked. Both are fine.
+
+</Cleanup>
+
+### The brief
+
+Let Fabric reach SwiftShip's free database, and prove it. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- On SwiftShip's server `{{SQL_SERVER}}`, turn on **Allow Azure services and resources to access this server**, and save.
+- In Fabric, create, or reuse from cleanup, a connection named `{{SQL_DB}}-entra` to `{{SQL_SERVER}}.database.windows.net` and the database `{{SQL_DB}}`, with your Organizational account.
+- Check that the connection was created without an error.
+- Disconnect every tool, wait at least 15 minutes, and check that the database reads **Paused**.
+
+Done looks like: the box ticked and saved, the connection in the list, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The setting is on the SQL server's **Networking** page in the portal. Remember to click **Save**.
+- The connection is made in **Manage connections and gateways**, under the **Settings** gear.
+- The server address is your server name followed by `.database.windows.net`.
+- The sign-in is **OAuth2** (Organizational account). Never Basic.
+- If Fabric says it is blocked, wait a few minutes and try again.
+
+</details>
+
+### How to submit
+
+Fabric and Azure results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. This lesson has no file for `check.py` to look for, so there is nothing to run for `check.py` here.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [IP firewall rules](https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure) and [Set up your Azure SQL Database connection](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database) (both checked 2026-11-25). Screen labels can change, so match them by meaning.
+
+Not confirmed on a real screen: where **Networking** sits in the portal menu, the connection type label (**Azure SQL Database** or **SQL Server**), whether the sign-in is labelled **OAuth2** or **Organizational account**, the exact words of Fabric's error when the firewall blocks it (Learn names Azure SQL error 40615 and does not quote Fabric's version), and whether **Create** tests the connection on your screen (Learn says it is tested and saved when the details are correct).
+
+- **Steps 1 to 4, the firewall.** What: you turned on the `0.0.0.0` rule. Why: the copy runs inside Azure. Learn says the setting creates an inbound rule for `0.0.0.0` to `0.0.0.0` named `AllowAllWindowsAzureIps`. Alternatives are in the next section.
+- **Steps 5 to 16, the connection.** What: a saved connection using your Organizational account. Why: it signs in as you, with no password to leak, and later pipelines pick it from a list. Alternatives: Basic (a stored SQL password, which this server does not have), a service principal, and a workspace identity.
+- **Steps 17 and 18, the Paused check.** What: you looked at the portal's status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### Sign-in choices
+
+<Compare id="m07-l06-sign-in-choices" />
+
+A **service principal** is a login that belongs to an app, not a person. A **workspace identity** is a login that belongs to the Fabric workspace itself. A **private endpoint** gives the server a private address inside your own network, so it needs no public door at all. A **trusted workspace connection** is Fabric's way past a storage firewall using the workspace identity; M13 comes back to these.
+
+<Flow id="m07-l06-fabric-reaches-sql" />
+
+### The firewall rule you added
+
+The rule is wider than your own address, but it is not the rule M05-L03 warned about: `0.0.0.0` to `0.0.0.0` is the special "Azure services" rule, not `0.0.0.0` to `255.255.255.255`. The M05-L03 online check, which looks for a rule that ends at `255.255.255.255`, still passes. Learn warns that the setting lets in services from other customers' Azure accounts, so your sign-in rules and the Entra-only setting are what protect the data. Learn suggests virtual network service endpoints or private endpoints for stronger protection.
+
+### The same thing without the screen
+
+**For reading only. Do not run this now.** It would create the rule. The portal checkbox is just a firewall rule, and this command shows it.
+
+```powershell
+az sql server firewall-rule create --resource-group {{RG}} --server {{SQL_SERVER}} --name AllowAllWindowsAzureIps --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
+```
+
+### What the exam asks, and what it does not
+
+This lesson sets up access and has no exam skill of its own. The next lesson, M07-L07, uses the connection to copy data and carries the exam skill. One original practice question, set in FreshMart:
+
+<QA q="Why is Allow Azure services a wider door than your own-address rule?">
+
+Your own-address rule lets in one address. The Azure services setting lets in any service running in Azure, including services in other customers' accounts. Sign-in with Entra is still required, so it is a wider door, not an open one.
+
+</QA>
+
+:::note[Next]
+In M07-L07 you build the pipeline that uses this connection to copy FreshMart's five tables into bronze.
+:::
+
+## Exam links
+
+This lesson has no exam skill of its own; it prepares the connection that M07-L07 (DP-700 2.1.1) needs. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [IP firewall rules](https://learn.microsoft.com/en-us/azure/azure-sql/database/firewall-configure) and [Azure SQL Database connection](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database) pages explain the choices in this lesson.

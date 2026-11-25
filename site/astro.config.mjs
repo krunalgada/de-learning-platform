@@ -33,6 +33,7 @@ export default defineConfig({
 						{ label: 'M04 — Azure foundations', items: [{ autogenerate: { directory: 'modules/m04-azure-foundations' } }] },
 						{ label: 'M05 — Source database (Azure SQL)', items: [{ autogenerate: { directory: 'modules/m05-source-db' } }] },
 						{ label: 'M06 — ADLS Gen2 landing zone', items: [{ autogenerate: { directory: 'modules/m06-landing-zone' } }] },
+						{ label: 'M07 — Fabric lakehouse and pipelines', items: [{ autogenerate: { directory: 'modules/m07-fabric-lakehouse' } }] },
 					],
 				},
 				{

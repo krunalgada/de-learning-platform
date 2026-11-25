@@ -127,4 +127,17 @@ describe('checkContent', () => {
   it('accepts the {{STORAGE}} token and the bare prefix in an M06 lesson', () => {
     expect(run('valid-m06.mdx')).toEqual([]);
   });
+  it('flags a literal Fabric workspace or lakehouse name (ws-fm, ws-ss, lh_fm, lh_ss and variants) in an M07 lesson', () => {
+    const p = run('hardcoded-fabric-m07.mdx');
+    for (const lit of ['ws-fm-sandbox', 'ws-ss-ab-test', 'ws-ss']) {
+      expect(p.some((x) => x.problem.includes(`"${lit}"`) && x.problem.includes('{{WORKSPACE}}')), lit).toBe(true);
+    }
+    for (const lit of ['lh_fm', 'lh_ss_prod', 'lh_fm_test']) {
+      expect(p.some((x) => x.problem.includes(`"${lit}"`) && x.problem.includes('{{LAKEHOUSE}}')), lit).toBe(true);
+    }
+    expect(p.length).toBe(6);
+  });
+  it('accepts the {{WORKSPACE}} and {{LAKEHOUSE}} tokens and bare prefixes in an M07 lesson', () => {
+    expect(run('valid-m07.mdx')).toEqual([]);
+  });
 });

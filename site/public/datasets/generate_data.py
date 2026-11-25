@@ -283,6 +283,7 @@ def generate_freshmart(out):
         write_csv(root / "landing" / "supplier_price_lists" / name,
                   ["supplier_code", "product_id", "cost_price", "valid_from"], rows)
     write_json(root / "landing" / "promotions" / "promotions_2026-11.json", make_promotions(rng, products))
+    return stores, products, customers
 
 
 # ---------- SwiftShip ----------
@@ -383,6 +384,88 @@ def generate_swiftship(out):
         write_csv(root / "landing" / "rate_cards" / name,
                   ["carrier_code", "max_weight_kg", "price_gbp", "valid_from"], rows)
     write_json(root / "landing" / "fuel_surcharges" / "fuel_surcharges_2026-11.json", make_fuel_surcharges(rng))
+    return customers, routes, parcels
+
+
+# ---------- November week-1 increment (for the M07 incremental load) ----------
+
+INC_START = date(2026, 11, 1)
+INC_END = date(2026, 11, 7)
+INC_SUFFIX = "2026-11-w1"
+INC_ORDERS = 200
+INC_SHIPMENTS = 150
+INC_STATUS_WEIGHTS = {"booked": 35, "in_transit": 40, "delivered": 20, "failed": 5}
+
+
+def make_fm_increment(rng, stores, products, customers):
+    """New orders 2001.. and their lines, all in 2026-11-01 .. 2026-11-07."""
+    moments = sorted(random_timestamp(rng, random_date(rng, INC_START, INC_END)) for _ in range(INC_ORDERS))
+    orders, lines = [], []
+    for order_id, moment in enumerate(moments, start=2001):
+        walk_in = rng.random() < 0.30
+        customer_id = "" if walk_in else rng.choice(customers)[0]
+        payment = rng.choices(["card", "cash", "mobile"], weights=[55, 20, 25])[0]
+        orders.append([order_id, rng.choice(stores)[0], customer_id, moment, payment])
+        how_many = rng.choices([1, 2, 3, 4, 5], weights=[2, 3, 3, 1, 1])[0]
+        for line_no, product in enumerate(rng.sample(products, how_many), start=1):
+            quantity = rng.choices([1, 2, 3, 4], weights=[6, 3, 2, 1])[0]
+            lines.append([order_id, line_no, product[0], quantity, product[3]])
+    return orders, lines
+
+
+def make_ss_increment(rng, customers, routes):
+    """New shipments 1501.. and their parcels. Booked and delivered inside the same week."""
+    statuses = list(INC_STATUS_WEIGHTS)
+    weights = list(INC_STATUS_WEIGHTS.values())
+    booked_times = sorted(random_timestamp(rng, random_date(rng, INC_START, INC_END), 8, 18)
+                          for _ in range(INC_SHIPMENTS))
+    shipments, parcels = [], []
+    parcel_id = 1  # the caller shifts these to continue after the existing parcel ids
+    for shipment_id, booked in enumerate(booked_times, start=1501):
+        booked_at = datetime.fromisoformat(booked)
+        promised = booked_at.date() + timedelta(days=rng.randint(2, 5))
+        status = rng.choices(statuses, weights=weights)[0]
+        delivered = ""
+        if status == "delivered":
+            if booked_at.date() >= INC_END:
+                status = "in_transit"  # booked on the last day: cannot be delivered inside the week
+            else:
+                day = random_date(rng, booked_at.date() + timedelta(days=1), INC_END)
+                delivered = random_timestamp(rng, day, 8, 19)
+        shipments.append([shipment_id, rng.choice(customers)[0], rng.choice(routes)[0],
+                          booked, promised.isoformat(), delivered, status])
+        for _ in range(rng.choices([1, 2, 3], weights=[4, 4, 1])[0]):
+            weight = round(rng.uniform(0.2, 25.0), 1)
+            parcels.append([parcel_id, shipment_id, f"{weight:.1f}", rng.randint(10, 80),
+                            rng.randint(10, 60), rng.randint(5, 50)])
+            parcel_id += 1
+    return shipments, parcels
+
+
+def generate_increments(out, fm, ss, existing_parcels):
+    """Write the week-1 increment scripts and increments.json. Own random stream, so
+    no existing file changes."""
+    rng = random.Random(SEED + 2)
+    fm_orders, fm_lines = make_fm_increment(rng, *fm)
+    ss_shipments, ss_parcels = make_ss_increment(rng, *ss)
+    offset = len(existing_parcels)
+    for row in ss_parcels:
+        row[0] += offset  # parcel ids continue after the existing ones
+    fm_header = {"orders": ["order_id", "store_id", "customer_id", "order_ts", "payment_method"],
+                 "order_lines": ["order_id", "line_no", "product_id", "quantity", "unit_price"]}
+    ss_header = {"shipments": ["shipment_id", "customer_id", "route_id", "booked_ts",
+                                "promised_date", "delivered_ts", "status"],
+                 "parcels": ["parcel_id", "shipment_id", "weight_kg", "length_cm", "width_cm", "height_cm"]}
+    for company, header, data in (
+        ("freshmart", fm_header, {"orders": fm_orders, "order_lines": fm_lines}),
+        ("swiftship", ss_header, {"shipments": ss_shipments, "parcels": ss_parcels}),
+    ):
+        for table, rows in data.items():
+            write_sql(out / company / "sql" / "increments" / f"{table}_{INC_SUFFIX}.sql", table, header[table], rows)
+    write_json(out / "increments.json", {
+        "freshmart": {"orders": len(fm_orders), "order_lines": len(fm_lines)},
+        "swiftship": {"shipments": len(ss_shipments), "parcels": len(ss_parcels)},
+    })
 
 
 def main():
@@ -390,8 +473,9 @@ def main():
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent),
                         help="folder to write into (default: the folder this script is in)")
     out = Path(parser.parse_args().out)
-    generate_freshmart(out)
-    generate_swiftship(out)
+    fm = generate_freshmart(out)
+    customers, routes, parcels = generate_swiftship(out)
+    generate_increments(out, fm, (customers, routes), parcels)
     print(f"Wrote FreshMart and SwiftShip data into {out}")
 
 

@@ -1,0 +1,498 @@
+---
+title: "Your first pipeline: landing files to bronze"
+description: Choose how to copy data into Fabric, then build the pipeline pl_land_to_bronze that copies FreshMart's price lists and promotions from the landing zone into bronze tables, and check the row counts.
+sidebar:
+  order: 5
+lessonId: M07-L05
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days, so this pipeline costs nothing extra. The files are a few KB, so the reads on the storage account are far below 1 rupee. This lesson does not touch the Azure SQL database. When the trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.2.1" }
+  - { exam: DP-600, skill: "2.1.1" }
+  - { exam: DP-600, skill: "2.2.2" }
+  - { exam: DP-700, skill: "2.2.5" }
+prerequisites: [M07-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will choose a copy method, then build a pipeline `pl_land_to_bronze` that copies FreshMart's three price lists and its promotions file from the landing zone into the bronze tables `bronze.supplier_price_lists` and `bronze.promotions`. Then you check the row counts.
+- Time: about 25 minutes. Your SwiftShip turn: about 30 more minutes. The `check.py` checks only look for two notes you write. The Fabric work itself is a self-check.
+- Cost: nothing. The trial capacity is free for 60 days, and the files are tiny.
+- Sign-in is your Microsoft Entra work account. No keys, no SAS.
+:::
+
+**Why this matters:** the shortcut from M07-L04 lets you look at the files, but a shortcut makes no table you own. Analysts need tables that stay put even if a supplier replaces a file. A pipeline makes those tables, and it can run again whenever you want.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with the schemas `bronze`, `silver` and `gold` (M07-L03). You need the shortcut `landing` (M07-L04). The files are in the storage account `{{STORAGE}}`, in the file system `landing`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Six words first, one line each:
+
+- A [pipeline](/glossary/#pipeline) is a saved list of jobs that run in order. In Fabric it is an item in your workspace.
+- An [activity](/glossary/#activity) is one job inside a pipeline. A **Copy activity** reads from a source and writes to a destination.
+- A **connection** is a saved set of "where" and "how to sign in" ([glossary](/glossary/#connection)).
+- A **wildcard** is a `*` in a name that stands for any characters. `*.csv` means every file ending in `.csv`.
+- **Overwrite** means the copy replaces what is in the table. **Append** means it adds to what is there.
+- A **run** is one go of the pipeline. The **Output** tab, under the canvas, shows each run and each activity's status.
+
+Bronze is the "as received" layer ([glossary](/glossary/#bronze)). Cleaning comes in M08.
+
+You will use a pipeline Copy activity, because FreshMart needs a table it owns, with no reshaping. Stage 4 compares it with the other copy methods.
+
+<CostNote>
+
+**This pipeline costs nothing extra.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+The files are a few KB, so the reads on `{{STORAGE}}` are far below 1 rupee. This lesson does not wake the Azure SQL database. A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Flow id="m07-l05-landing-to-bronze" />
+
+A note before you start. M07-L04 said that Learn does not support the Copy activity on a shortcut that points straight at a container. So the Copy activity here does not read through the `landing` shortcut. It reads from the storage account with its own connection. The shortcut is still how you browse the files.
+
+<Step id="new-pipeline" title="1. Start a new pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **+ New item**, search for **Data pipeline**, and select it.
+
+You should now see: a **New pipeline** window asking for a name.
+
+</Step>
+
+<Troubleshoot>
+
+If **Data pipeline** is missing, check that you are in `{{WORKSPACE}}` on the trial capacity (M07-L01). If a banner says to upgrade, go back to M07-L01.
+
+</Troubleshoot>
+
+<Step id="name-pipeline" title="2. Name the pipeline">
+
+In the **New pipeline** window:
+
+- **Name:** `pl_land_to_bronze`
+
+Select **Create**.
+
+You should now see: an empty pipeline canvas named `pl_land_to_bronze`, with **Home** and **Activities** tabs on the ribbon.
+
+</Step>
+
+<Step id="add-copy" title="3. Add a Copy activity">
+
+On the **Activities** tab, open the **Copy data** list and select **Add to canvas**.
+
+You should now see: one box on the canvas, and the tabs **General**, **Source**, **Destination**, **Mapping** and **Settings** at the bottom.
+
+</Step>
+
+<Troubleshoot>
+
+If you see a wizard called the copy assistant, you chose **Use copy assistant**. Close it and pick **Add to canvas** instead. This lesson sets each tab by hand, so you see every setting.
+
+</Troubleshoot>
+
+<Step id="source-tab" title="4. Fill in the Source tab">
+
+Set these on the activity's tabs at the bottom:
+
+- **General** tab, **Name:** `Copy supplier_price_lists`
+- **Source** tab, **Connection:** `{{STORAGE}}-landing`, the connection you made in M07-L04
+- **File path type:** **Wildcard file path**
+- **File system:** `landing`
+- **Wildcard folder path:** `supplier_price_lists/2026/11`
+- **Wildcard file name:** `*.csv`
+- **File format:** **DelimitedText**. Select **Settings** next to it, tick **First row as header**, then close the settings.
+
+You should now see: the box on the canvas showing the new name, **Connection type** showing **Azure Data Lake Storage Gen2**, the path fields filled in, and **First row as header** ticked. `*.csv` will match the SUP-A, SUP-B and SUP-C price lists.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection is not in the list, select **More** and create a new one. Choose **Azure Data Lake Storage Gen2**. For **URL**, type `https://{{STORAGE}}.dfs.core.windows.net`. Name it `{{STORAGE}}-landing`. For **Authentication kind**, choose **Organizational account**, sign in, and select **Create**.
+- Do not choose **Account key** or **Shared Access Signature (SAS)**. This course uses Microsoft Entra sign-in only.
+- If you cannot find separate boxes for the folder and the file name, look for a **Wildcard paths** area. If your screen has a single box, type `supplier_price_lists/2026/11/*.csv` in it. If your files are under another year or month, use your own folders.
+- If you cannot find **First row as header**, look for a tick box with the same meaning. Without it, the column names become a data row, and your row count ends up three too high.
+
+</Troubleshoot>
+
+<Step id="dest-tab" title="5. Fill in the Destination tab">
+
+Select the **Destination** tab and set:
+
+- **Connection:** your lakehouse `{{LAKEHOUSE}}`
+- **Root folder:** **Tables**
+- **Table:** schema `bronze`, name `supplier_price_lists`. If your screen has one box, type `bronze.supplier_price_lists`.
+- **Table action:** **Overwrite**
+
+You should now see: the destination `bronze` and `supplier_price_lists`, with **Table action** set to **Overwrite**.
+
+</Step>
+
+<Troubleshoot>
+
+- If the lakehouse is not in the list, select **More**, pick **Lakehouse**, and choose `{{WORKSPACE}}` and `{{LAKEHOUSE}}`.
+- If you leave the schema out, the table goes into `dbo`. That is the wrong place for this course. Fix it before you run.
+- Why Overwrite: you will run this pipeline more than once. With Append, every run adds the same 126 rows again. With Overwrite, each run replaces the table, so the answer is the same every time.
+
+</Troubleshoot>
+
+<Step id="run-1" title="6. Run the pipeline">
+
+On the **Home** tab, select **Run**. When asked to save, select **Save and run**.
+
+You should now see: the **Output** tab at the bottom, with one row for `Copy supplier_price_lists`. The status goes from **In progress** (or **Queued**) to **Succeeded**. It can take a minute or two.
+
+</Step>
+
+<Troubleshoot>
+
+- If the status is **Failed**, select the activity row in **Output** and read the error message. The usual causes are a wrong path (check step 4), a missing role (check M06-L02) or an expired trial (check M07-L01).
+- Want a second proof? Hover over the activity row in **Output** and select the details icon (a pair of glasses). The rows read and the rows written should be the same number, 126. If your screen words it differently, look for those two numbers.
+
+</Troubleshoot>
+
+<Step id="open-sql" title="7. Open a new SQL query on the lakehouse">
+
+Open `{{LAKEHOUSE}}` from the workspace list. In the lakehouse, switch to **SQL analytics endpoint** (the [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) lets you read tables with T-SQL) and select **New SQL query**.
+
+You should now see: an empty query editor. In the Explorer on the left, under **Schemas**, the schema **bronze** with the table **supplier_price_lists**.
+
+</Step>
+
+<Troubleshoot>
+
+If the new table is not listed, select the refresh icon. A new table can take a minute to appear in the endpoint.
+
+</Troubleshoot>
+
+<Step id="paste-count" title="8. Paste the count query">
+
+Paste this into the query editor. It counts every row in the new table.
+
+```sql
+SELECT COUNT(*) AS row_count
+FROM bronze.supplier_price_lists;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+<Step id="run-count" title="9. Run the count">
+
+Select **Run**.
+
+You should now see: one result, `row_count` with the value 126. The three files hold 42 data rows each, and the table holds all 126.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see 129, the header rows came in as data. Go back to step 4, tick **First row as header**, and run the pipeline again. Overwrite replaces the table.
+- If you see 42, only one file was read. Check the wildcard in step 4.
+
+</Troubleshoot>
+
+Now the promotions file. It is a JSON file: a list of objects, one for each promotion. You add a second Copy activity to the same pipeline.
+
+<Step id="add-copy-2" title="10. Add a second Copy activity">
+
+Go back to the pipeline `pl_land_to_bronze` in the workspace. On the **Activities** tab, open **Copy data** and select **Add to canvas**.
+
+You should now see: a second box next to the first. Leave the two boxes unconnected: they do not depend on each other.
+
+</Step>
+
+<Step id="promos-tabs" title="11. Fill in its General, Source and Destination tabs">
+
+On the **General** tab, set **Name** to `Copy promotions`. Then on the **Source** tab, set:
+
+- **Connection:** `{{STORAGE}}-landing`
+- **File path type:** **File path**
+- **File system:** `landing`, **folder path:** `promotions/2026/11`, **file name:** `promotions_2026-11.json`
+- **File format:** **JSON**
+
+Then on the **Destination** tab, set:
+
+- **Connection:** `{{LAKEHOUSE}}`, **Root folder:** **Tables**
+- **Table:** schema `bronze`, name `promotions`
+- **Table action:** **Overwrite**
+
+You should now see: the box named `Copy promotions`, the path and the JSON format on the Source tab, and the destination `bronze.promotions` with **Overwrite** on the Destination tab.
+
+</Step>
+
+<Troubleshoot>
+
+- If your screen has one path box, type `promotions/2026/11/promotions_2026-11.json` in it. Use your own folder if your file is under another month.
+- If the run in the next step fails with a mapping or format message, select the **Mapping** tab and select **Import schemas**. The columns should be `promotion_id`, `product_id`, `discount_pct`, `starts_on` and `ends_on`.
+
+</Troubleshoot>
+
+<Step id="run-2" title="12. Run the pipeline again">
+
+On the **Home** tab, select **Run**, then **Save and run**.
+
+You should now see: **Output** with two rows, both **Succeeded**. The first activity ran again and replaced its table with the same 126 rows. That is why you chose Overwrite.
+
+</Step>
+
+<Step id="paste-promos" title="13. Replace the query with the promotions count">
+
+Go back to the query window from steps 8 and 9 (or select **New SQL query**). Replace the query with this.
+
+```sql
+SELECT COUNT(*) AS row_count
+FROM bronze.promotions;
+```
+
+You should now see: the new query in the editor.
+
+</Step>
+
+<Step id="run-promos" title="14. Run the promotions count">
+
+Select **Run**.
+
+You should now see: `row_count` with the value 30, one for each promotion in the file.
+
+</Step>
+
+<Troubleshoot>
+
+If the table is missing, select the refresh icon in the Explorer and wait a minute.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one pipeline `pl_land_to_bronze` with two Copy activities, and two bronze tables, `bronze.supplier_price_lists` (126 rows) and `bronze.promotions` (30 rows). All are free on the trial. The storage files and the Azure SQL database were not changed or woken.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the pipeline not read the files through the shortcut `landing`?">
+
+Learn says the Copy activity does not work on a shortcut that points straight at a container. So the activity reads from the storage account with its own connection. The shortcut is still useful to browse and preview.
+
+</QA>
+
+<QA q="You ran the pipeline twice and the table still holds 126 rows. Why?">
+
+The table action is Overwrite. Each run replaces the table with what is in the files. With Append, the second run would have made 252 rows.
+
+</QA>
+
+<QA q="The price lists had duplicate rows and two date styles. Why did you not fix them in this pipeline?">
+
+Bronze keeps data exactly as it arrived, so you can always go back to what the supplier really sent. Cleaning belongs in silver (M08).
+
+</QA>
+
+<QA q="You run this read-only query on bronze.supplier_price_lists. It returns 6 rows, each with copies equal to 2. What does that prove? SELECT supplier_code, product_id, cost_price, valid_from, COUNT(*) AS copies FROM bronze.supplier_price_lists GROUP BY supplier_code, product_id, cost_price, valid_from HAVING COUNT(*) > 1">
+
+It proves bronze kept the planted duplicates: each supplier sent 2 rows twice, and the pipeline copied them as they were. The `valid_from` column also shows two date styles, such as `2026-11-01` and `01/11/2026`, because it arrives as plain text. You fix both in silver (M08).
+
+</QA>
+
+<QA q="What would you see if you forgot to tick First row as header?">
+
+The header line of each file would be copied as a data row. You would count 129 rows, not 126, and the columns would have generic names.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 30 more minutes. The `check.py` checks only look for two notes you write. The Fabric work is a self-check.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace only, and that no half-made pipeline or table from an earlier try is in your way. Deleting a pipeline removes only the pipeline, not the data in storage or the tables it filled. We look first and delete second.
+
+If you skip this, a half-built pipeline with the same name could confuse you, and you could build in FreshMart's workspace by mistake.
+
+1. In Fabric, open the workspace list in the left menu and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Look through the item list for an item named `pl_land_to_bronze`.
+
+   You should now see: either no such item, or a pipeline from an earlier try.
+3. If the pipeline is there, hover over it, select the three dots (**...**), and choose **Delete**. Confirm. Delete only this pipeline.
+
+   You should now see: the pipeline gone from the list. If there was none, skip this step.
+4. Open the lakehouse `{{LAKEHOUSE}}` and expand **Tables** and then **bronze**. Look only at what is listed.
+
+   You should now see: either an empty `bronze` schema, or tables called `rate_cards` or `fuel_surcharges` from an earlier try. Leave them. Overwrite replaces them on your next run.
+5. Open a new **Windows PowerShell** window. You need to be signed in with `az login` from M06. This command only lists files; it changes nothing. Run `az storage fs file list --file-system landing --path rate_cards --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv`.
+
+   You should now see: three lines, one for each rate card. If you see fewer, finish M06-L03 first.
+6. In the same window, run this list command. It also changes nothing. `az storage fs file list --file-system landing --path fuel_surcharges --recursive true --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv`.
+
+   You should now see: one line for the fuel surcharges file. If you see none, finish M06-L03 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's three rate cards (CSV) and its fuel surcharges file (JSON) are landed in `{{STORAGE}}`. Load them into bronze tables with a pipeline, and write two short notes. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- Write a short note, `m07-lakehouse/copy-method-choice.md`, in your SwiftShip repo `{{REPO}}`. Say which copy method you chose for these files, why, and why at least one other method fits less well.
+- In `{{WORKSPACE}}`, build a pipeline named `pl_land_to_bronze`. It has two Copy activities. One copies the rate cards into `bronze.rate_cards`. The other copies the fuel surcharges into `bronze.fuel_surcharges`. Use a direct Azure Data Lake Storage Gen2 connection, not the shortcut, and the table action Overwrite.
+- Run it. Compare the rows read with the rows in each bronze table, using the SQL analytics endpoint.
+- Keep the data as it arrived. Do not clean anything.
+- Write a short note, `m07-lakehouse/pl_land_to_bronze.md`, with: the activities in the pipeline, their key settings (the source connection and path, the wildcard, the destination table, the table action), and the row counts from your run.
+
+Done looks like: both bronze tables exist, each row count matches its source files, and both notes are in `m07-lakehouse/`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the same steps as FreshMart: **+ New item**, **Data pipeline**, then **Copy data** and **Add to canvas** on the **Activities** tab.
+- Your saved connection from M07-L04 can be reused in the **Connection** list of each Source tab.
+- The rate cards are CSV files with a header row. The fuel surcharges file is JSON.
+- The rate cards sit in one folder, so a wildcard on the file name picks them all up.
+- Count the data rows in your source files yourself (a header line is not a data row), then compare with the rows in each table.
+- If the count is a little too high, think about what the header line did.
+- If a table lands in `dbo`, the schema was left out of the destination.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your two notes exist.
+
+In the SwiftShip repo `{{REPO}}`, open a terminal in the repo folder and run this.
+
+```text
+python check.py M07-L05
+```
+
+If `python` opens the Microsoft Store, type `py check.py M07-L05` instead. You should see this when both notes are there:
+
+```text
+M07-L05 - SwiftShip first pipeline, landing files to bronze
+  [PASS] copy-method-choice.md exists - found m07-lakehouse/copy-method-choice.md
+  [PASS] pl_land_to_bronze.md exists - found m07-lakehouse/pl_land_to_bronze.md
+
+2 passed, 0 failed
+```
+
+If a line says FAIL, read the **Next step** line under it. Then tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [How to copy data using copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity), [Configure Azure Data Lake Storage Gen2 in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-data-lake-storage-gen2-copy-activity), [Configure lakehouse in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-lakehouse-copy-activity) and [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs) (all checked 2026-11-25). Screen labels can change, so match them by meaning. These could not be confirmed from Learn: the exact label of the **First row as header** option in the CSV settings, the details icon on the **Output** tab, whether **Add to canvas** and **+ New item** use exactly these words, and how the schema and table are split on the destination tab (Learn says to specify a table with a schema, and that no schema means `dbo`).
+
+- **Steps 1 to 3, the pipeline and the activity.** What: a pipeline with one Copy activity. Why: an activity is the unit you can name, run, check and later chain with others.
+- **Step 4, the source.** What: the direct ADLS Gen2 connection, a wildcard path and the CSV format. Why: Learn says Copy does not work on a shortcut that points at a container, so the activity reads the account itself. A wildcard picks up next month's files too, if they sit in the same folder shape. Alternative: **File path** for one file, or **List of files** for an exact set.
+- **Step 5, the destination.** What: a lakehouse table in the `bronze` schema, with Overwrite. Why: Overwrite replaces the data and schema of the table, so reruns do not double the rows. Alternatives: **Append** keeps old rows and adds new ones (useful for a changes-only load, M07-L08), and **Upsert** updates a row if its key already exists and inserts it if not.
+- **Step 6, the run.** What: you ran the pipeline and watched **Output**. Why: a pipeline can say Succeeded and still copy the wrong thing, so you compare numbers. Learn also describes a **Data consistency verification** option on the **Settings** tab, which makes the copy check its own row counts.
+- **Steps 7 to 9, the count in the table.** What: a T-SQL count in the SQL analytics endpoint, which is read-only. Why: the table is the real result, so you count it yourself. The duplicate question in Stage 2 shows that bronze did not tidy anything.
+- **Steps 10 to 14, the JSON file.** What: a second activity with the JSON format, a second run and a count. Why: it shows the same pattern with another file type. Learn lists JSON, Parquet, Avro, XML and more as supported formats.
+
+### Which copy method?
+
+<Compare id="m07-l05-copy-methods" />
+
+The Compare shows four ways; mirroring, the fifth, comes in M07-L11. The short version:
+
+- **Shortcut:** a pointer, no table. Good to look.
+- **Copy activity:** a table you own, inside a pipeline. You used it.
+- **Copy job:** a simpler item for moving data, with built-in full and changes-only modes. Learn recommends it for plain copies, and the Copy activity is the one to pick when the copy sits inside a pipeline with other steps. M07-L08 meets it again.
+- **Dataflow Gen2:** low-code reshaping. It comes in M08.
+- **Notebook:** code. It comes in M08.
+- **Mirroring:** a live replica of a database. It comes in M07-L11.
+
+Learn has a data movement decision guide that compares them in a table. Read it once, so the names are familiar.
+
+### The pipeline as a saved definition
+
+A pipeline is stored as a JSON definition (Learn calls the file `pipeline-content.json`). You did not export it in this lesson, because the pipeline editor's JSON view could not be confirmed on Learn. That is why your SwiftShip note describes the activities in words. In M14, Git integration will store the real pipeline definition in your repo, and `check.py` will then be able to read it.
+
+### Why the sign-in is your account
+
+The connection uses your Organizational account, so the pipeline reads the storage with your Entra identity and your role from M06. There is no key to leak. The pipeline runs as you, so if your role ended, the run would fail. For production you would use a workspace identity, which comes back in M13.
+
+### Why bronze keeps the mess
+
+Bronze is the "as received" layer of the [medallion architecture](/glossary/#medallion-architecture). If you cleaned on the way in, you could not prove later what the supplier sent, and a bug in your cleaning would be hard to find. So the duplicates and the two date styles stay. You deal with them in silver.
+
+### Limits worth knowing
+
+- Overwrite replaces the table, but the old data stays reachable as an older version. Fabric stores each table as a [Delta table](/glossary/#delta-table), which keeps older versions of its files. Learn says an overwritten table keeps its delta logs, so you can read a previous version.
+- A table name cannot contain `/` or `\`, and cannot start or end with a space.
+- If you leave the schema out, the table goes to `dbo`.
+- A pipeline run needs a capacity. When the trial ends, you cannot run it until you have one.
+- Pipelines can be run by a schedule or an event, which you set up in M07-L09 and M07-L10.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants to copy CSV price lists from ADLS Gen2 into a lakehouse table, once a week, after another step has finished. Which method fits best?">
+
+A pipeline Copy activity, because it sits inside a pipeline and can run after another step. A shortcut makes no table, and a notebook needs code. [DP-600 2.2.1](/exam-map/) and [DP-700 2.2.5](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip engineer runs a pipeline that copies rate cards into a lakehouse table with the table action Append. After a rerun the table has twice the rows. What should change?">
+
+Use Overwrite when the whole table should be replaced. Append is for adding only new rows. [DP-700 2.2.5](/exam-map/).
+
+</QA>
+
+<QA q="A Copy activity should read every CSV in a folder, and also next month's files. How do you set the source path?">
+
+Use the Wildcard file path type, with a wildcard such as `*.csv` for the file name. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart needs to reshape data with a visual editor before it lands in a table. Which method fits better than a plain Copy activity?">
+
+Dataflow Gen2, a low-code transformation tool. [DP-600 2.2.1](/exam-map/).
+
+</QA>
+
+<QA q="A team needs a bronze table of the data exactly as received. Where does the cleaning belong?">
+
+In the next layer, silver. Bronze is the raw record you load with the pipeline. [DP-600 2.1.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.2.1 (choose the right method to copy data), DP-600 2.2.2 (copy data using a pipeline), DP-600 2.1.1 (load data using a pipeline) and DP-700 2.2.5 (copy data using pipeline activities). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [How to copy data using copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity) and [Configure lakehouse in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-lakehouse-copy-activity) pages explain the choices in this lesson.

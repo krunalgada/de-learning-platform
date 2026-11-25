@@ -1,0 +1,30 @@
+title: How should FreshMart's orders get from Azure SQL into Fabric?
+options:
+  - id: mirroring
+    name: Mirroring
+    summary: Fabric keeps a read-only copy of the chosen tables up to date by itself, a few seconds behind the source. You build no pipeline and set no schedule.
+    goodFor:
+      - Reports that need the newest orders, with no code and no timetable
+      - Whole tables copied as they are, with no reshaping on the way
+    watchOut:
+      - It keeps the free Azure SQL database busy while it runs, so the free seconds drain faster
+      - You cannot filter or reshape rows on the way in
+      - Some tables and columns cannot be mirrored, such as computed columns
+  - id: fullload
+    name: Pipeline full load
+    summary: A pipeline copies every row again each time it runs and replaces the bronze table, as in M07-L07.
+    goodFor:
+      - Small tables such as stores and products
+      - The simplest thing that is always correct
+    watchOut:
+      - Slower and costlier as the table grows
+      - Only as fresh as the last run
+  - id: incremental
+    name: Pipeline incremental load
+    summary: A pipeline asks bronze for its newest order, then copies only newer orders, as in M07-L08. It runs when you start it, on a schedule or on a trigger.
+    goodFor:
+      - Large tables where only new rows matter
+      - Control over the query, the filter and when the database wakes up
+    watchOut:
+      - You must build and look after the watermark
+      - Changed or deleted rows are missed unless you plan for them

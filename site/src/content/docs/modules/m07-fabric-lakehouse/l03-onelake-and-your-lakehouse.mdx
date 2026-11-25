@@ -1,0 +1,414 @@
+---
+title: OneLake and your lakehouse
+description: Meet OneLake, choose the right Fabric store for FreshMart's data, create the lakehouse with schemas and add the bronze, silver and gold schemas.
+sidebar:
+  order: 3
+lessonId: M07-L03
+module: M07
+useCase: both
+estMinutes: 24
+costNote: 'Fabric runs on the free trial capacity for 60 days, so nothing here is billed. Creating a lakehouse and three empty schemas costs nothing extra on the trial. OneLake storage is part of Fabric, and the few KB in M07 are not a concern. When the trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.2.1" }
+prerequisites: [M07-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will learn what OneLake is, choose the right Fabric store for FreshMart's data, create the lakehouse `{{LAKEHOUSE}}` and add three empty schemas: `bronze`, `silver` and `gold`.
+- Time: about 24 minutes. Your SwiftShip turn: about 12 more minutes.
+- Cost: nothing. The trial capacity is free for 60 days. When it ends, your items stay but you cannot run them until you have a capacity.
+- Sign-in is your Microsoft Entra work account, the one you used in M07-L01.
+:::
+
+**Why this matters:** FreshMart's raw files and tables need a home inside Fabric, and the home must be ready for three cleaning steps: raw, clean and ready to report. Pick the wrong kind of store and you fight it for the rest of the project. This lesson builds the right one, empty and waiting.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the [workspace](/glossary/#workspace) `{{WORKSPACE}}` from M07-L01, on the Fabric trial capacity. You are its Admin, because you created it. Any role of Contributor or above can create a lakehouse.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Here is what you are about to build. It follows FreshMart order 1042 (3 bananas, Store 7) from the source to the report-ready layer.
+
+<Flow id="m07-l03-medallion" />
+
+Five words first, one line each:
+
+- [OneLake](/glossary/#onelake) is Fabric's one storage place. Your [tenant](/glossary/#tenant) (your organisation's Fabric account) gets exactly one, and every Fabric tool reads and writes it.
+- A [lakehouse](/glossary/#lakehouse) is one [item](/glossary/#item) that holds files and tables together, stored in OneLake.
+- A [schema](/glossary/#schema) is a named group of tables, like a folder. It works the same way as in Azure SQL, where your tables sit in `dbo`.
+- The [medallion architecture](/glossary/#medallion-architecture) is a three-step cleaning plan: [bronze](/glossary/#bronze) (raw), [silver](/glossary/#silver) (cleaned) and [gold](/glossary/#gold) (ready to report).
+- A table in a lakehouse is stored as a [Delta table](/glossary/#delta-table): ordinary data files plus a log of every change. You can read the same table with Spark (Fabric's engine for big data, usable from Python or SQL) or with SQL.
+
+### First, choose the store
+
+Fabric has several places to keep data. A [warehouse](/glossary/#warehouse) is a Fabric store you change with T-SQL, an [eventhouse](/glossary/#eventhouse) is a store for live event streams, and a SQL database is a transactional database inside Fabric. Details are in the picker.
+
+T-SQL is Microsoft's flavour of SQL. KQL is a different query language for event data (M11). A [transaction](/glossary/#transaction) is a group of changes that all succeed or all fail.
+
+Use the picker below to answer its questions about FreshMart's price lists and till scans. Then compare the result with FreshMart's choice for now: the lakehouse.
+
+<Compare id="m07-l03-choose-a-store" />
+
+<CostNote>
+
+**Nothing here is billed.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+A lakehouse and three empty schemas add no fee of their own on the trial. Deleting a lakehouse is permanent, so this lesson never asks you to.
+
+This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-fabric" title="1. Open Fabric">
+
+Go to `https://app.fabric.microsoft.com` and sign in with your work user.
+
+You should now see: the Fabric home page.
+
+</Step>
+
+<Step id="open-workspace" title="2. Open your workspace">
+
+Select `{{WORKSPACE}}` in the left menu.
+
+You should now see: the workspace page, with the workspace name in the header.
+
+</Step>
+
+<Troubleshoot>
+
+If you see an upgrade banner, or you cannot find the workspace, go back to M07-L01 and check the workspace type and the trial days left.
+
+</Troubleshoot>
+
+<Step id="new-item" title="3. Start a new item">
+
+In the workspace, select **+ New item**.
+
+You should now see: a pane with a list of the kinds of item you can create, and a search box.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **+ New item**, or no **Lakehouse** option appears, the workspace may not be on a capacity. Go back to M07-L01 and check the workspace type.
+
+</Troubleshoot>
+
+<Step id="pick-lakehouse" title="4. Choose Lakehouse">
+
+Search for **Lakehouse**, then select it.
+
+You should now see: a **New lakehouse** dialog (the exact title may differ slightly) with a name box.
+
+</Step>
+
+<Step id="name-lakehouse" title="5. Name it and keep schemas on">
+
+In the dialog, type `{{LAKEHOUSE}}` as the name, and check that the **Lakehouse schemas** box is ticked (it is ticked by default).
+
+You should now see: your name in the name box, and a ticked **Lakehouse schemas** box.
+
+</Step>
+
+<Step id="create-lakehouse" title="6. Create the lakehouse">
+
+Select **Create**.
+
+You should now see: the new lakehouse open on the **Explorer** pane, with its name at the top. A small message may say it is being created first.
+
+</Step>
+
+<Troubleshoot>
+
+If the name is refused, check it. A lakehouse name must start with a letter and use only letters, digits and underscores. No spaces, no dashes.
+
+Schemas are on if **Tables** shows **dbo** under it. If you see no **dbo**, the box was off and Learn says it cannot be switched on later. Do not delete anything. Create a new lakehouse with **Lakehouse schemas** ticked, using the name `{{LAKEHOUSE}}` with `_2` added at the end. Open [My Names](/my-names/), put the new name in the lakehouse box, and carry on from step 7 in the new lakehouse. The old one is empty and costs nothing; you can leave it.
+
+</Troubleshoot>
+
+Two things Fabric made for you at the same time: a [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) (a read-only SQL door into the lakehouse tables) and a default [semantic model](/glossary/#semantic-model) (the thing Power BI reads in M10). You will see both in step 13.
+
+<Step id="look-explorer" title="7. Look at the Explorer pane">
+
+On the left of the lakehouse page, find the **Explorer** pane, and expand **Tables** if it is closed.
+
+You should now see: two top-level places called **Tables** and **Files**, and under **Tables** a schema called **dbo**.
+
+</Step>
+
+The **dbo** schema comes with every schema-enabled lakehouse. You cannot rename or remove it. You will leave it alone.
+
+<Step id="new-bronze" title="8. Create the bronze schema">
+
+Hover over **Tables**, select the three dots (**…**), choose **New schema**, type `bronze`, then select **Create**.
+
+You should now see: a schema called **bronze** listed under **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+If the three dots do not appear, move the mouse over the word **Tables** and wait a second. If **New schema** is missing, the lakehouse was made without schemas (see the box after step 6).
+
+A schema name can only contain letters, numbers and underscores.
+
+</Troubleshoot>
+
+<Step id="new-silver" title="9. Create the silver schema">
+
+Hover over **Tables**, select the three dots (**…**), choose **New schema**, type `silver`, then select **Create**.
+
+You should now see: **silver** listed under **Tables**, next to **bronze**.
+
+</Step>
+
+<Step id="new-gold" title="10. Create the gold schema">
+
+Hover over **Tables**, select the three dots (**…**), choose **New schema**, type `gold`, then select **Create**.
+
+You should now see: **gold** listed under **Tables**.
+
+</Step>
+
+<Step id="check-schemas" title="11. Check all four schemas">
+
+Look at the list under **Tables**.
+
+You should now see: four schemas in alphabetical order: **bronze**, **dbo**, **gold**, **silver**. They are all empty. M07 fills `bronze`, M08 fills `silver` and M09 fills `gold`.
+
+</Step>
+
+<Step id="look-files" title="12. Look at the Files area">
+
+Expand **Files** in the Explorer pane.
+
+You should now see: an empty **Files** area. In M07-L04 a shortcut called `landing` will appear here.
+
+</Step>
+
+<Step id="see-items" title="13. See what Fabric created">
+
+Select the workspace name `{{WORKSPACE}}` in the left menu, to go back to the workspace.
+
+You should now see: three items in the list, all with your lakehouse name: a **Lakehouse**, a **SQL analytics endpoint** and a **Semantic model** (the labels may differ slightly).
+
+</Step>
+
+What is now in Fabric and what it costs: one lakehouse `{{LAKEHOUSE}}` with the schemas `bronze`, `silver` and `gold` (empty), plus its SQL analytics endpoint and semantic model, all in `{{WORKSPACE}}`. Nothing costs money. No Azure resource was created.
+
+## Stage 2 — Check yourself
+
+<QA q="In one line, what is OneLake?">
+
+Fabric's single storage place. Every tenant gets one, you cannot create a second or delete it, and every Fabric tool keeps its data there.
+
+</QA>
+
+<QA q="Why is the lakehouse the right first store for FreshMart's supplier price lists?">
+
+They arrive as files whose columns change, and a lakehouse holds files and tables together without needing a fixed shape first. It is also where the bronze, silver and gold layers live.
+
+</QA>
+
+<QA q="A colleague wants to run UPDATE on the `orders` table through the lakehouse SQL analytics endpoint. What do you tell them?">
+
+The endpoint is read-only for tables. To change rows with T-SQL they need a warehouse. In a lakehouse, data is changed with Spark or pipelines.
+
+</QA>
+
+<QA q="What would you see under Tables right after creating the lakehouse with schemas on, before step 8?">
+
+Just one schema, **dbo**. It cannot be renamed or removed.
+
+</QA>
+
+<QA q="What may happen to a record as it moves from bronze to silver to gold?">
+
+Bronze keeps it exactly as it arrived. Silver cleans it: dates get one format, duplicates go, types are fixed. Gold shapes it for reports, for example into a daily total per store.
+
+</QA>
+
+<QA q="You forgot to tick Lakehouse schemas and `bronze` cannot be created. What is true about fixing it?">
+
+Schemas are chosen when the lakehouse is created. Learn says tools to switch them on for an existing lakehouse are not available yet. You would create a new lakehouse with the box ticked, and only then retire the old one.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start with nothing left over that could confuse the next steps. Here the risk is working in FreshMart's workspace by mistake, or having a leftover lakehouse from an earlier try. You delete nothing in these steps. If you find a leftover, use it and do not make a second one. If you skip these steps, you might put SwiftShip's lakehouse in FreshMart's workspace.
+
+1. In your Fabric window, click **Workspaces** in the left navigation bar, then click the workspace named `{{WORKSPACE}}`.
+
+   You should now see: the workspace open, with `{{WORKSPACE}}` in the header.
+2. Read the header name again before you do anything else.
+
+   You should now see: the name `{{WORKSPACE}}` in the header, and not FreshMart's workspace.
+3. Look through the item list for a lakehouse named `{{LAKEHOUSE}}`.
+
+   You should now see: either a lakehouse with that name, or no item with that name.
+4. Click the lakehouse `{{LAKEHOUSE}}`. Skip this step if it did not exist.
+
+   You should now see: the lakehouse page with an **Explorer** pane.
+5. In the Explorer pane, expand **Tables**. Skip this step if there was no such lakehouse.
+
+   You should now see: either a list of schemas that includes **dbo**, or a list of tables with no **dbo** schema above them. Note which of `bronze`, `silver` and `gold` already exist and create only the missing ones later.
+
+<Troubleshoot>
+
+If there is no **dbo** schema at all (tables appear directly under **Tables**), the lakehouse was made without schemas. Do not delete it. Create a new lakehouse with the box **Lakehouse schemas** ticked, and add `_2` to the end of its name. Then use that one for this lesson.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own lakehouse with the same medallion layout, in its own workspace. Sign in as your work user.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a lakehouse named `{{LAKEHOUSE}}` with **Lakehouse schemas** ticked. Skip this only if cleanup found one with schemas on.
+- In it, create the schemas `bronze`, `silver` and `gold`. Skip any that already exist.
+- Create the file `m07-lakehouse/store-choice.md` in the repo `{{REPO}}`. It must compare a lakehouse, a warehouse and an eventhouse for SwiftShip's rate cards, fuel surcharges and parcel scans, and say which you choose first and why. Tie every reason to the shape of SwiftShip's data, not just to a feature name.
+- Make a Git branch, commit the file with a message that says why, merge into `main` with `--no-ff`, and delete the branch.
+
+Done looks like: a lakehouse `{{LAKEHOUSE}}` with the schemas **bronze**, **dbo**, **gold** and **silver**, the file in the repo, and `git status` saying "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- A new lakehouse starts at **+ New item** in the workspace. The schema box is in the creation dialog.
+- A schema is added by hovering over **Tables** and using the three dots.
+- Ask yourself what each file or event looks like when it arrives, who will query it, and whether anyone needs to change rows.
+- A store note can be a heading and three short bullets per store.
+- In VS Code, right-click the `m07-lakehouse` folder (create it if it is missing), click **New File...**, type `store-choice.md` and press **Enter**.
+- The Git commands are `git switch -c <branch>`, `git add <folder>`, `git commit -m "<reason>"`, then `git switch main`, `git merge --no-ff --no-edit <branch>` and `git branch -d <branch>`.
+- If the workspace shows a banner about upgrading, go back to M07-L01.
+
+</details>
+
+### How to submit
+
+Open a terminal in the SwiftShip folder (**Terminal** > **New Terminal**) and run:
+
+```powershell
+python check.py M07-L03
+```
+
+If `python` opens the Microsoft Store, type `py check.py M07-L03` instead. The check reads files on your laptop and sends nothing anywhere.
+
+You should now see: this output, with `1 passed, 0 failed` at the end:
+
+```text
+M07-L03 - SwiftShip OneLake and lakehouse
+
+  [PASS] store-choice.md exists - found m07-lakehouse/store-choice.md
+
+1 passed, 0 failed
+```
+
+If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script only checks that the file exists. The `--online` checks do not cover Fabric, so your Fabric results are self-check only for now. In M14, Git integration will let `check.py` read them. Tick each box below that is true, only after you have looked at your Fabric screen and your file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Create a lakehouse in Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/data-engineering/create-lakehouse), [Lakehouse schemas](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-schemas), [OneLake, the unified data lake](https://learn.microsoft.com/en-us/fabric/onelake/onelake-overview) and [Implement medallion lakehouse architecture in Fabric](https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture) (all checked 2026-11-25). Learn does not give the exact title of the create dialog or the item labels in the workspace list, so the lesson describes them by meaning. Fabric's screens change often, so match labels by meaning.
+
+- **Steps 1 to 4, open Fabric, the workspace and Lakehouse.** What: you opened `{{WORKSPACE}}` and chose the lakehouse item. Why: every item lives in one workspace, and the workspace decides which capacity runs it. Alternative: create a lakehouse from the Data Engineering workload page.
+- **Steps 5 and 6, name and schemas.** What: one name, one ticked box, then Create. Why: schemas group tables in named sets and can be used for access control and cross-lakehouse queries. Learn says they can only be chosen at creation for now, so the box matters. Alternative: untick the box for a flat list of tables. Some older lakehouses are like that, and Spark can query both kinds together.
+- **Steps 7 to 12, explorer and schemas.** What: you saw **Tables**, **Files** and **dbo**, then added three schemas. Why: **Tables** holds Delta tables and **Files** holds files of any type. A schema in front of a table name, such as `bronze.orders`, shows at a glance which layer a table belongs to. Alternative: put each layer in its own lakehouse. See the next section.
+- **Step 13, the three items.** What: you saw the lakehouse, its SQL analytics endpoint and its semantic model. Why: they come together. The endpoint lets analysts read the tables with T-SQL, and the semantic model is what Power BI uses. Deleting the lakehouse removes all three, and Learn calls that permanent.
+
+### OneLake in one page
+
+- **One per tenant.** Every Fabric tenant gets a single OneLake. You cannot create a second one or delete it, and there is nothing to set up.
+- **Built on ADLS Gen2.** The same kind of storage as your M06 landing zone. A workspace appears as a container (a top-level folder in storage) and items appear as folders in it, which is why tools that speak ADLS Gen2 can reach it, and why a shortcut works in M07-L04.
+- **Open format.** Tables are stored as Delta, which is Parquet (a compressed column file format) data files plus a transaction log, so any engine can read them. Spark, the SQL engine and Power BI read the same copy. Nothing is exported between them.
+- **Organised by tenant, workspace, item.** Governance (who can see what) follows that tree, with domains grouping workspaces by business area (M07-L02).
+
+### Choosing a store
+
+The Compare in Stage 1 was the quick version. Here is why FreshMart's answers come out as they do.
+
+| Question | Lakehouse | Warehouse | Eventhouse | SQL database |
+|---|---|---|---|---|
+| Main language | Spark (Python, Spark SQL); read-only T-SQL | T-SQL | KQL | T-SQL |
+| Can T-SQL change rows? | No (the endpoint is read-only) | Yes, with multi-table transactions | No | Yes, row by row |
+| Best data | Files and tables, structured or not | Structured tables only | Timestamped event streams | App records |
+| FreshMart's use | bronze, silver, gold from M07 | Finished sales tables (M09) | Till scans (M11) | Already covered by Azure SQL (M05) |
+
+Learn's decision guide asks three things: how you want to develop (Spark or T-SQL), whether you need multi-table transactions, and what type of data you have. Unstructured and mixed data point to a lakehouse. Structured data with T-SQL and transactions points to a warehouse. A lakehouse and a warehouse often work together: the lakehouse holds the layers, the warehouse serves the finished tables.
+
+### Medallion: one lakehouse or three?
+
+Learn describes the medallion architecture as bronze (raw), silver (enriched) and gold (curated), and shows two patterns:
+
+1. Every layer as its own lakehouse. Learn recommends a separate workspace per layer for control and governance.
+2. Bronze and silver as lakehouses, gold as a warehouse.
+
+This course uses one lakehouse with one schema per layer. It is a deliberate simplification for one learner on one trial: fewer items, fewer permissions, same idea. On a real team, separate workspaces per layer give each layer its own owner and access rules. Know all three layouts, because the exam asks you to pick between them.
+
+Bronze keeps data as it arrived, and Learn adds that bronze can use a shortcut instead of a copy when the source is OneLake, ADLS Gen2, Amazon S3 or Google storage. M07-L04 does exactly that for the landing zone.
+
+### How the exam asks about this
+
+This lesson covers [DP-700 skill 2.2.1](/exam-map/): select the right storage item for a workload. These are original practice questions.
+
+<QA q="SwiftShip scans every parcel at every depot, and the dispatch team wants to ask how many scans came in over the last 5 minutes. Which Fabric store fits?">
+
+An eventhouse. The data is a constant stream of timestamped events, and the questions are about the most recent minutes. It is queried with KQL.
+
+</QA>
+
+<QA q="FreshMart's analysts want to load finished sales tables with INSERT and UPDATE in T-SQL, and need a change across two tables to succeed or fail together. Which store, and why not a lakehouse?">
+
+A warehouse. It supports T-SQL data changes and multi-table transactions. A lakehouse's SQL analytics endpoint is read-only for tables.
+
+</QA>
+
+<QA q="FreshMart gets supplier price lists as CSV files whose columns change every few months, plus orders tables from Azure SQL, and the team writes Spark notebooks. Which single store is the best starting point?">
+
+A lakehouse. It holds files and tables together, suits mixed and changing data, and is the store the medallion layers are built in.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 2.2.1 (select the right storage item for a workload). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Warehouse and Lakehouse: a decision guide](https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse), [Lakehouse schemas](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-schemas) and [OneLake overview](https://learn.microsoft.com/en-us/fabric/onelake/onelake-overview) pages explain the choices in this lesson.
