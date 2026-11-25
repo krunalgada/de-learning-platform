@@ -72,8 +72,8 @@ describe('repo layout (one template, two repos)', () => {
     expect(types('M06-L03')).toEqual(['file_exists', 'azure_cli', 'azure_cli']);
     expect(rubrics['M06-L04'].checks).toEqual([]);
   });
-  it('all eleven M07 lessons have a rubric; L04, L06, L10 and L11 have no checks and the rest check one or two files', () => {
-    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L04', 'M07-L05', 'M07-L06', 'M07-L07', 'M07-L08', 'M07-L09', 'M07-L10', 'M07-L11']) {
+  it('all twelve M07 lessons have a rubric; L04, L06, L10, L11 and L12 have no checks and the rest check one or two files', () => {
+    for (const l of ['M07-L01', 'M07-L02', 'M07-L03', 'M07-L04', 'M07-L05', 'M07-L06', 'M07-L07', 'M07-L08', 'M07-L09', 'M07-L10', 'M07-L11', 'M07-L12']) {
       expect(rubrics[l], l).toBeDefined();
     }
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
@@ -83,6 +83,7 @@ describe('repo layout (one template, two repos)', () => {
     expect(rubrics['M07-L06'].checks).toEqual([]);
     expect(rubrics['M07-L10'].checks).toEqual([]);
     expect(rubrics['M07-L11'].checks).toEqual([]);
+    expect(rubrics['M07-L12'].checks).toEqual([]);
   });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
