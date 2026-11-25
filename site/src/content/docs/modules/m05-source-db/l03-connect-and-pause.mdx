@@ -1,0 +1,327 @@
+---
+title: Connect, check and let it pause
+description: Add a firewall rule for your own address, connect to your Azure SQL database from VS Code with Microsoft Entra sign-in, run two queries and disconnect so it can pause.
+sidebar:
+  order: 3
+lessonId: M05-L03
+module: M05
+useCase: both
+estMinutes: 13
+costNote: "Free. Open connections use up your free seconds, so you disconnect at the end of this lesson. A budget only sends emails; it never stops spending."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams: []
+prerequisites: [M05-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let your own IP address through the server's firewall, connect to FreshMart's database from VS Code, run two queries, and **disconnect** so the database can pause.
+- Time: about 13 minutes. Your SwiftShip turn: about 7 more minutes, plus a 15-minute wait before the Paused check. Cost: nothing, as long as you disconnect at the end (step 10).
+- Then you do the same for SwiftShip, and check its database shows **Paused**.
+:::
+
+**Why this matters:** a database nobody can reach is no use to FreshMart's till data. A connection from your laptop is how you will build and fill its tables in the next lessons, and disconnecting is how you keep it free.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need FreshMart's database `{{SQL_DB}}` from lesson M05-L02, your FreshMart folder `{{REPO}}` open in VS Code, and the mssql extension from lesson M05-L01.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+What you will build: a path from your laptop to the database. Press **Next** to step through it.
+
+<Flow id="m05-l03-connection-path" />
+
+<CostNote>
+
+**Free.** Your database is on the free tier, which gives 100,000 [vCore seconds](/glossary/#vcore-second) every month. An open connection keeps the database awake and uses those seconds, so you disconnect at the end. A [budget](/glossary/#budget) only sends emails; it never stops spending.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-database" title="1. Open your database in the portal">
+
+Open [portal.azure.com](https://portal.azure.com), click the search box at the top, type `{{SQL_DB}}` and click the database in the results.
+
+You should now see: the database's **Overview** page, with `{{SQL_DB}}` at the top.
+
+</Step>
+
+Next, who may connect from the internet. A [firewall rule](/glossary/#firewall-rule) lists addresses that are allowed in.
+
+<Step id="open-firewall" title="2. Open the server firewall">
+
+Click **Set server firewall** in the top toolbar.
+
+You should now see: a page with **Public network access** and a list of firewall rules.
+
+</Step>
+
+<Step id="check-rule" title="3. Add your own address as the one rule">
+
+If the list is empty, click **Add your client IPv4 address**, then click **Save**. If one rule is already there, check its start and end address are both your own public IP.
+
+You should now see: exactly one rule with the same start and end address, and the box **Allow Azure services and resources to access this server** left unticked.
+
+</Step>
+
+<Troubleshoot>
+
+- Never add a rule that starts at `0.0.0.0` and ends at `255.255.255.255`. That lets the whole internet knock on your door.
+- A home or office IP address changes sometimes. If a later connection fails with a firewall message, come back here and add your new address.
+
+</Troubleshoot>
+
+Now connect from VS Code.
+
+<Step id="add-connection" title="4. Start a new connection">
+
+Click the **MSSQL** icon in the left bar, then click **Add Connection**.
+
+You should now see: a **Connection Dialog** with an **Input type** selector set to **Parameters**.
+
+</Step>
+
+<Step id="connection-form" title="5. Fill in the connection details">
+
+Fill in these fields.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** choose your work user, or click **Add an account** and sign in as it
+- **Database:** `{{SQL_DB}}` (type it in; do not leave it on the default)
+
+You should now see: all four fields filled in and a **Connect** button at the bottom.
+
+</Step>
+
+<Step id="connect" title="6. Connect">
+
+Click **Connect**. A browser window may open for your work user's sign-in and MFA code. Finish it.
+
+You should now see: `{{SQL_SERVER}}.database.windows.net` in the **Object Explorer** under **MSSQL**, with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If a dialog says your IP address is not allowed, click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address.
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and click **Connect** again.
+- If no browser opens, look behind your other windows.
+
+</Troubleshoot>
+
+<Step id="open-editor" title="7. Open a query editor">
+
+Press **Ctrl+N**.
+
+You should now see: a new empty query editor tab.
+
+</Step>
+
+<Troubleshoot>
+
+If Ctrl+N opens a plain empty file instead of a query editor, right-click the server in **Object Explorer** and click **New Query**.
+
+</Troubleshoot>
+
+<Step id="run-checks" title="8. Run your first two queries">
+
+Paste these two lines into the editor and click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+```sql
+SELECT @@VERSION;
+SELECT DB_NAME();
+```
+
+`@@VERSION` prints which SQL engine you reached. `DB_NAME()` prints the name of the database your editor is using, so you know you are in `{{SQL_DB}}` and not another one.
+
+You should now see: two result tables. One says "Microsoft SQL Azure" and a version number. The other shows `{{SQL_DB}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- If you cannot find **Run**, press **Ctrl+Shift+E**, which runs the query in the mssql extension.
+- If the second table shows `master`, the editor is connected to the wrong database. Disconnect (step 10), edit the connection, type `{{SQL_DB}}` in **Database** and connect again.
+
+</Troubleshoot>
+
+Now the step that keeps it free. A free database pauses itself after 15 minutes with no connections. An open VS Code connection counts as a connection, so the database never sleeps and keeps using your free seconds.
+
+<Step id="close-query" title="9. Close the query tab">
+
+Click the **x** on the query tab. If VS Code asks to save, click **Don't Save**.
+
+You should now see: the query tab gone from the editor.
+
+</Step>
+
+<Step id="disconnect" title="10. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+Last, an optional check you can do later. It is not part of the timed lesson.
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in the portal and look at the **Overview** page. The **Status** should read **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used. The next connection wakes it up.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, and any other tool), wait another 15 minutes, and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What should the firewall list contain, and what must it never contain?">
+
+One rule for your own IP address. Never a rule from `0.0.0.0` to `255.255.255.255`, and leave **Allow Azure services and resources to access this server** off.
+
+</QA>
+
+<QA q="What does `SELECT DB_NAME();` tell you that `SELECT @@VERSION;` does not?">
+
+It names the database your editor is working in. `@@VERSION` only names the engine, which is the same for every database on the server.
+
+</QA>
+
+<QA q="Why do you disconnect when you finish?">
+
+The free database pauses after 15 minutes with no connections. An open connection keeps it awake and keeps using your 100,000 free vCore seconds.
+
+</QA>
+
+<QA q="A connection fails with a message about your IP address. What do you do?">
+
+Your address may have changed. Open **Set server firewall** on the server and add your new address as the single rule. Do not open the firewall to every address.
+
+</QA>
+
+<QA q="You disconnected and waited 30 minutes, but the portal still says Online. What do you check?">
+
+That nothing is still connected, in VS Code or any other tool. Then wait another 15 minutes and refresh the page.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 7 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means leaving the FreshMart work in a safe state before you start. You delete nothing in this lesson. You only check that nothing is still connected to FreshMart's database, because an open connection uses up its free seconds.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to the FreshMart server. If you skip this, the FreshMart database stays awake and spends free seconds. It cannot cost money, because the free offer auto-pauses, but it can run out early.
+
+2. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder, so your SwiftShip work does not land in it.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's database from lesson M05-L02 needs the same connection. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**).
+
+Do these things:
+
+- On SwiftShip's server, have exactly one firewall rule: your own IP address. Allow Azure services stays off. Never add a rule from `0.0.0.0` to `255.255.255.255`.
+- Connect from VS Code with **Microsoft Entra ID - Universal with MFA**, and run `SELECT DB_NAME();` to prove you are in `{{SQL_DB}}`.
+- **Disconnect** from the database, then close the query tab.
+- After at least 15 minutes, check the portal shows the database as **Paused**.
+
+Done looks like: one own-address firewall rule exists, the query returned `{{SQL_DB}}`, and the database reads **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- In the portal, open the database, then click **Set server firewall** in the top toolbar. **Add your client IPv4 address** adds your own address.
+- In VS Code, click the **MSSQL** icon, then **Add Connection**, and use your server name ending `.database.windows.net`.
+- If the connection says your address is not allowed, add your own address from **Set server firewall**.
+- Type the database name into the **Database** field of the connection. If `SELECT DB_NAME();` shows `master`, edit the connection and reconnect.
+- Disconnect with a right-click on the server in Object Explorer.
+- If the status still says Online, check nothing is connected, wait another 15 minutes and refresh.
+
+</details>
+
+### How to submit
+
+No script can see Azure, so there is no `check.py` run for this lesson. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The connection screens were read on [Connect with the MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-database-connections), the firewall steps on [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) and the idle-pause behaviour on the same page (checked 2026-11-24). Screen labels can change, so match them by meaning.
+
+- **Step 1, open the database.** What: you found the database in the portal. Why: the firewall page is reached from it. Alternative: open the server from the resource group list.
+- **Steps 2 and 3, the firewall.** What: you looked at the firewall list and made sure your own address is the one rule. Why: the firewall rule for your own address is the narrowest door that still lets you in; a `0.0.0.0` to `255.255.255.255` range is the widest door and exposes the login endpoint to the whole internet. Alternative: a private endpoint (no public door at all), which the course meets later.
+- **Steps 4 to 6, the connection.** What: the **Microsoft Entra ID - Universal with MFA** option signs in through the browser as your work user. Why: it supports MFA. Alternative: **Browse Azure** in the same dialog lists your servers and fills the name in for you.
+- **Steps 7 and 8, the two queries.** What: `@@VERSION` returns the engine, `DB_NAME()` the current database. Why: the editor's target database is the first thing to check; a query run against `master` by mistake is a classic slip.
+- **Steps 9 and 10, the disconnect.** What: you closed the editor and ended the session. Why: Microsoft says open editor and Object Explorer connections prevent the idle auto-pause and keep consuming vCore seconds. Disconnecting does not give back seconds already used.
+- **The Paused check.** What: you looked at the portal's status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### Why no 0.0.0.0 rule
+
+A firewall rule is a range of addresses. One address (start equals end) lets in one computer. The range `0.0.0.0` to `255.255.255.255` lets in every computer on the internet, and then only your sign-in stands between them and the database. The setting **Allow Azure services and resources to access this server** is also a wide door: it lets in any Azure customer's resources, not only yours. Leave it off until a lesson tells you otherwise.
+
+### The same thing from the command line
+
+**Read-only. Do not run this now.** The portal is the way this course teaches. The command shows that the firewall rule is just a setting. Replace the angle brackets with your own address.
+
+```powershell
+az sql server firewall-rule create --name <rule-name> --server {{SQL_SERVER}} --resource-group {{RG}} --start-ip-address <client-ip-address> --end-ip-address <client-ip-address>
+```
+
+The rule name can be any name you like. Start and end are the same address, so only one computer gets in.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on connecting to Azure SQL safely.
+
+<QA q="A SwiftShip analyst connects from home and gets a firewall error. The team lead proposes a rule allowing all addresses. What is the better fix?">
+
+Add a server firewall rule for that analyst's own public IP address only (start and end the same). An all-address rule exposes the sign-in endpoint to the whole internet.
+
+</QA>
+
+<QA q="FreshMart's free-tier database never seems to pause overnight. What is the first thing to check?">
+
+Whether a tool is still connected, such as a VS Code connection or query editor. Open connections prevent the idle auto-pause and keep using free vCore seconds. Disconnect them.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) and [Connect with the MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-database-connections) pages explain the choices in this lesson.

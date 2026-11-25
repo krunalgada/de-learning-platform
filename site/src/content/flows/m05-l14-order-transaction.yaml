@@ -1,0 +1,39 @@
+title: How usp_place_order saves one FreshMart order
+nodes:
+  - { id: begin, label: Begin, x: 60, y: 50 }
+  - { id: price, label: Look up price, x: 200, y: 50 }
+  - { id: number, label: Pick number, x: 340, y: 50 }
+  - { id: header, label: Save header, x: 480, y: 50 }
+  - { id: line, label: Save line, x: 480, y: 150 }
+  - { id: commit, label: Commit, x: 340, y: 150 }
+  - { id: rollback, label: Rollback, x: 200, y: 150 }
+edges:
+  - { from: begin, to: price }
+  - { from: price, to: number }
+  - { from: number, to: header }
+  - { from: header, to: line }
+  - { from: line, to: commit }
+  - { from: price, to: rollback }
+  - { from: header, to: rollback }
+  - { from: line, to: rollback }
+steps:
+  - narration: "BEGIN TRANSACTION. From here, everything the procedure does is one unit that can be undone."
+    highlight: [begin]
+  - narration: "It reads the product's price. If the product is unknown, our own THROW fires and control jumps to the CATCH part."
+    highlight: [begin, price]
+    token: { from: begin, to: price }
+  - narration: "It picks the next order number: the highest existing number plus 1."
+    highlight: [price, number]
+    token: { from: price, to: number }
+  - narration: "It inserts the order header. Nothing is saved for good yet, and other people cannot see it."
+    highlight: [number, header]
+    token: { from: number, to: header }
+  - narration: "It inserts the order line. If this fails, control jumps to the CATCH part and the header is undone too."
+    highlight: [header, line]
+    token: { from: header, to: line }
+  - narration: "COMMIT TRANSACTION saves header and line together. This is the good run."
+    highlight: [line, commit]
+    token: { from: line, to: commit }
+  - narration: "Any failure ends in ROLLBACK, which undoes everything, and then THROW passes the error to the caller. This is the bad run."
+    highlight: [price, header, line, rollback]
+    token: { from: price, to: rollback }

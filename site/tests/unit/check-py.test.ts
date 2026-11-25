@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, cpSync, writeFileSync, readFileSync, unlinkSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -201,6 +201,22 @@ describe('command_works', () => {
     return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
   }
 
+  it('fails with "took longer than N seconds" when the command is slow', () => {
+    const r = runCommand({ command: ['python', '-c', 'import time; time.sleep(8)'], timeoutSeconds: 5 });
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('took longer than 5 seconds');
+    expect(r.code).toBe(1);
+  }, 30000);
+
+  it('time limit also covers a child process that keeps running', () => {
+    const code = "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(20)']); time.sleep(20)";
+    const t0 = Date.now();
+    const r = runCommand({ command: ['python', '-c', code], timeoutSeconds: 5 });
+    expect(Date.now() - t0).toBeLessThan(15000);
+    expect(r.out).toContain('took longer than 5 seconds');
+    expect(r.code).toBe(1);
+  }, 30000);
+
   it('passes when the command runs and prints a version', () => {
     const r = runCommand({ command: ['python', '--version'] });
     expect(r.out).toMatch(/\[PASS\] tool works - version \d/);
@@ -243,5 +259,134 @@ describe('command_works', () => {
     const r = runCommand({ command: ['python', '-c', "print('1.2.3')"] });
     expect(r.out).toContain('[PASS] tool works - works');
     expect(r.out).not.toContain('version 1.2.3');
+  });
+});
+
+describe('sql_defines kinds', () => {
+  function runSql(sql: string, objects: { kind: string; name: string }[]) {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    writeFileSync(join(work, 'a.sql'), sql);
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({
+        'M54-L01': {
+          lessonId: 'M54-L01',
+          title: 'SQL',
+          checks: [{ type: 'sql_defines', id: 'sql', label: 'sql objects', hint: 'Write them.', path: 'a.sql', objects }],
+          selfCheck: [],
+        },
+      }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M54'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M54'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+  const SQL = [
+    'CREATE FUNCTION dbo.fn_x() RETURNS int AS BEGIN RETURN 1; END;',
+    'GO',
+    'CREATE OR ALTER TRIGGER dbo.tr_x ON dbo.orders AFTER INSERT AS BEGIN SET NOCOUNT ON; END;',
+    'CREATE SEQUENCE dbo.seq_x START WITH 1;',
+    'CREATE UNIQUE NONCLUSTERED INDEX ix_x ON dbo.orders (id);',
+    'CREATE CLUSTERED COLUMNSTORE INDEX cci_y ON dbo.sales;',
+    'CREATE INDEX [ix_z] ON dbo.orders (id);',
+    "-- CREATE FUNCTION dbo.fn_commented() ...",
+    "SELECT 'CREATE SEQUENCE dbo.seq_string';",
+  ].join('\n');
+
+  it.each([
+    ['function', 'fn_x'],
+    ['trigger', 'tr_x'],
+    ['sequence', 'seq_x'],
+    ['index', 'ix_x'],
+    ['index', 'cci_y'],
+    ['index', 'ix_z'],
+  ])('PASS for %s %s', (kind, name) => {
+    const r = runSql(SQL, [{ kind, name }]);
+    expect(r.out).toContain('[PASS] sql objects');
+    expect(r.code).toBe(0);
+  });
+
+  it('FAIL names the missing object', () => {
+    const r = runSql(SQL, [{ kind: 'function', name: 'fn_missing' }]);
+    expect(r.out).toContain('[FAIL]');
+    expect(r.out).toContain('no CREATE for function fn_missing');
+    expect(r.code).toBe(1);
+  });
+
+  it('ignores names inside comments and strings', () => {
+    expect(runSql(SQL, [{ kind: 'function', name: 'fn_commented' }]).out).toContain('no CREATE for function fn_commented');
+    expect(runSql(SQL, [{ kind: 'sequence', name: 'seq_string' }]).out).toContain('no CREATE for sequence seq_string');
+  });
+});
+
+describe('sql_defines with a folder path', () => {
+  function runFolder(files: Record<string, string>, objects: { kind: string; name: string }[], path = 'db') {
+    cpSync(join(TEMPLATE, 'check.py'), join(work, 'check.py'));
+    mkdirSync(join(work, 'checks'), { recursive: true });
+    cpSync(join(TEMPLATE, 'checks', 'names.json'), join(work, 'checks', 'names.json'));
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(join(work, 'db', rel, '..'), { recursive: true });
+      writeFileSync(join(work, 'db', rel), text);
+    }
+    const mk = (id: string) => ({ type: 'sql_defines', id, label: 'sql ' + id, hint: 'Write them.', path, objects });
+    writeFileSync(
+      join(work, 'checks', 'rubrics.json'),
+      JSON.stringify({ 'M55-L01': { lessonId: 'M55-L01', title: 'SQL', checks: [mk('one'), mk('two')], selfCheck: [] } }),
+    );
+    let r = spawnSync('python', [join(work, 'check.py'), 'M55'], { cwd: work, encoding: 'utf8' });
+    if (r.error) r = spawnSync('python3', [join(work, 'check.py'), 'M55'], { cwd: work, encoding: 'utf8' });
+    return { code: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') };
+  }
+  const FILES = {
+    'Tables/depots.sql': 'CREATE TABLE dbo.depots (id int);',
+    'Views/deep/v_x.sql': 'CREATE VIEW dbo.v_x AS SELECT 1 AS a;',
+    'Tables/notes.sql': '-- CREATE TABLE dbo.only_in_comment (id int)\nSELECT 1;',
+    'bin/Debug/skip.sql': 'CREATE TABLE dbo.in_bin (id int);',
+  };
+
+  it('finds objects spread over several files, including sub-folders', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'depots' }, { kind: 'view', name: 'v_x' }]);
+    expect(r.out).toContain('[PASS] sql one');
+    expect(r.out).toContain('found all 2 objects in db');
+    expect(r.code).toBe(0);
+  });
+  it('FAIL names the folder and the missing object', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'routes' }]);
+    expect(r.out).toContain('no CREATE for table routes in db');
+    expect(r.code).toBe(1);
+  });
+  it('ignores comments in each file and build output folders', () => {
+    expect(runFolder(FILES, [{ kind: 'table', name: 'only_in_comment' }]).out).toContain('no CREATE for table only_in_comment in db');
+    expect(runFolder(FILES, [{ kind: 'table', name: 'in_bin' }]).out).toContain('no CREATE for table in_bin in db');
+  });
+  it('a missing folder is reported once; the second check says needs <folder> first', () => {
+    const r = runFolder({}, [{ kind: 'table', name: 'depots' }], 'nowhere');
+    expect(r.out.match(/cannot find nowhere/g)?.length).toBe(1);
+    expect(r.out).toContain('needs nowhere first');
+  });
+  it('an existing folder with a missing object does not hide the next check', () => {
+    const r = runFolder(FILES, [{ kind: 'table', name: 'routes' }]);
+    expect(r.out.match(/no CREATE for table routes/g)?.length).toBe(2);
+    expect(r.out).not.toContain('needs db first');
+  });
+  it('a folder with no .sql files says so once instead of one line per object', () => {
+    const r = runFolder({ 'readme.md': 'nothing here' }, [{ kind: 'table', name: 'a' }, { kind: 'table', name: 'b' }]);
+    expect(r.out).toContain('no .sql files found in db');
+    expect(r.out).not.toContain('no CREATE for');
+  });
+  it('does not follow a link (junction or symlink) out of the folder', () => {
+    const outside = join(work, 'outside');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'secret.sql'), 'CREATE TABLE dbo.linked (id int);');
+    mkdirSync(join(work, 'db'), { recursive: true });
+    try {
+      symlinkSync(outside, join(work, 'db', 'link'), 'junction');
+    } catch {
+      return; // links not allowed on this machine: nothing to test
+    }
+    const r = runFolder({ 'Tables/depots.sql': 'CREATE TABLE dbo.depots (id int);' }, [{ kind: 'table', name: 'linked' }]);
+    expect(r.out).toContain('no CREATE for table linked in db');
   });
 });

@@ -1,0 +1,551 @@
+---
+title: Customers, orders and foreign keys
+description: Add FreshMart's customers and orders tables with foreign keys and an order-number sequence, then publish them to the free Azure SQL database.
+sidebar:
+  order: 6
+lessonId: M05-L06
+module: M05
+useCase: both
+estMinutes: 21
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.5" }
+  - { exam: DP-800, skill: "1.1.4" }
+prerequisites: [M05-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add FreshMart's `customers` and `orders` tables and an order-number [sequence](/glossary/#sequence), link the tables with [foreign keys](/glossary/#foreign-key), publish them, look at them in VS Code, and **disconnect**.
+- Time: about 21 minutes, including a short wait while a paused database wakes up. Your SwiftShip turn: about 18 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you do the same for SwiftShip's `customers` and `shipments` and a tracking-number sequence, and run `python check.py M05-L06`.
+:::
+
+**Why this matters:** FreshMart's tables so far stand alone. A till sale is a link between a store and, maybe, a customer. Foreign keys make the database refuse a sale that points at nothing.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with `stores` and `products` published (lessons M05-L04 and M05-L05), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals. A [pipeline](/glossary/#pipeline) is a set of automatic steps, and M14 teaches it.
+
+</CostNote>
+
+A [sequence](/glossary/#sequence) is a counter the database keeps. Each time something asks, it hands out the next number: 1, then 2, then 3. FreshMart's orders will ask it for their order number. It goes first because `orders` will use it.
+
+<Step id="new-sequence-file" title="1. Create the sequence file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Sequences/seq_order_no.sql` and press **Enter**.
+
+You should now see: a folder `Sequences` holding `seq_order_no.sql`, and an empty editor tab named `seq_order_no.sql`.
+
+</Step>
+
+<Step id="paste-sequence" title="2. Paste the sequence">
+
+Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Sequences/seq_order_no.sql"
+-- seq_order_no: hands out the next customer-facing order number (1, 2, 3, ...).
+-- orders.order_no uses it as its DEFAULT, so every new order gets a number automatically.
+CREATE SEQUENCE dbo.seq_order_no
+    AS int
+    START WITH 1
+    INCREMENT BY 1
+    NO CYCLE;
+```
+
+You should now see: the tab titled `seq_order_no.sql` with no dot on it, which means it is saved.
+
+</Step>
+
+What you just pasted, one line each:
+
+- `AS int` makes the numbers whole numbers.
+- `START WITH 1` and `INCREMENT BY 1` mean the first number is 1 and each one is 1 more.
+- `NO CYCLE` means it never goes back to 1. It stops with an error instead.
+
+<Step id="new-customers-file" title="3. Create the customers file">
+
+Right-click `m05-source-db`, click **New File...**, type `Tables/customers.sql` and press **Enter**.
+
+You should now see: `customers.sql` inside `Tables`, next to `stores.sql` and `products.sql`, and an empty editor tab.
+
+</Step>
+
+<Step id="paste-customers" title="4. Paste the customers table">
+
+Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/customers.sql"
+-- customers: one row per loyalty-card holder (500 rows, loaded from the generated insert script).
+CREATE TABLE dbo.customers
+(
+    customer_id  int           NOT NULL,
+    first_name   nvarchar(50)  NOT NULL,
+    city         nvarchar(50)  NOT NULL,
+    loyalty_tier nvarchar(10)  NOT NULL,
+    joined_on    date          NOT NULL,
+    CONSTRAINT pk_customers PRIMARY KEY CLUSTERED (customer_id),
+    CONSTRAINT ck_customers_loyalty_tier CHECK (loyalty_tier IN (N'None', N'Silver', N'Gold'))
+);
+```
+
+You should now see: the tab titled `customers.sql` with no dot, and no red squiggles in the file.
+
+</Step>
+
+Nothing new in this file: a [primary key](/glossary/#primary-key) and a [CHECK](/glossary/#check-constraint) rule, as in lesson M05-L04. The comment mentions an insert script that a later lesson runs. Ignore it for now.
+
+Now the table that links things together.
+
+<Step id="new-orders-file" title="5. Create the orders file">
+
+Right-click `m05-source-db`, click **New File...**, type `Tables/orders.sql` and press **Enter**.
+
+You should now see: `orders.sql` inside `Tables`, and an empty editor tab.
+
+</Step>
+
+<Step id="paste-orders" title="6. Paste the orders table">
+
+Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/orders.sql"
+-- orders: one row per shopping basket paid at a till (2000 rows).
+-- This is the first version of the table: keys and rules only. Later lessons add
+-- indexes and slice the table by month.
+-- order_id alone is the primary key, so order_lines can point at it with a foreign key.
+CREATE TABLE dbo.orders
+(
+    order_id       int          NOT NULL,
+    -- order_no: friendly number handed out by the sequence; an insert can leave it out.
+    order_no       int          NOT NULL CONSTRAINT df_orders_order_no DEFAULT (NEXT VALUE FOR dbo.seq_order_no),
+    store_id       int          NOT NULL,
+    -- NULL customer_id = a walk-in shopper with no loyalty card.
+    customer_id    int          NULL,
+    order_ts       datetime2(0) NOT NULL,
+    payment_method nvarchar(10) NOT NULL,
+    CONSTRAINT pk_orders PRIMARY KEY CLUSTERED (order_id),
+    CONSTRAINT fk_orders_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id),
+    CONSTRAINT fk_orders_customers FOREIGN KEY (customer_id) REFERENCES dbo.customers (customer_id),
+    CONSTRAINT ck_orders_payment_method CHECK (payment_method IN (N'card', N'cash', N'mobile'))
+);
+```
+
+You should now see: the tab titled `orders.sql` with no dot, and no red squiggles in the file.
+
+</Step>
+
+The comment mentions [indexes](/glossary/#index) and slicing by month. Later lessons teach them; ignore it for now. It also mentions `order_lines`, a table the next lesson adds.
+
+Five new ideas in this file. The full story is in Stage 4.
+
+- A [foreign key](/glossary/#foreign-key) is a rule that says "this column must hold a value that already exists in another table's key". `fk_orders_stores` means every `store_id` in `orders` must be a `store_id` that exists in `stores`.
+- That is why order matters: a row must point at a row that exists. A store and a customer come first, the order after them.
+- `customer_id` is `NULL`, so it may be empty. An empty [NULL](/glossary/#null) points at nothing, so the foreign key lets it through. That is a [walk-in shopper](/glossary/#walk-in-shopper).
+- `DEFAULT (NEXT VALUE FOR dbo.seq_order_no)` is a [DEFAULT](/glossary/#default-constraint) that asks the sequence for the next number. A new order that leaves out `order_no` gets 1, then 2, and so on.
+- `datetime2(0)` is a date and a time, down to the second.
+
+Now build it, then publish it.
+
+<Step id="open-terminal" title="7. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="8. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a typo or a missing comma in a pasted table. Save and run the command again.
+- If the error talks about an unresolved reference to `customers` or `seq_order_no`, a file is missing or not saved. Check each of the three new files in the Explorer for a dot on its tab, then build again.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal (lesson M05-L01).
+
+</Troubleshoot>
+
+<Step id="open-projects-view" title="9. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="10. Start the publish">
+
+Right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="11. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: a prompt asking for the server name (wording may vary).
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it: server name, sign-in method, account and database name.
+
+</Troubleshoot>
+
+<Step id="server-name" title="12. Enter the server name">
+
+Type `{{SQL_SERVER}}.database.windows.net` and press **Enter**.
+
+You should now see: a prompt asking how to sign in (wording may vary).
+
+</Step>
+
+<Step id="sign-in-method" title="13. Choose Microsoft Entra sign-in">
+
+Click the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login. Then pick your work user as the account, or click **Add an account** and sign in as it.
+
+You should now see: a prompt asking for the database name (wording may vary).
+
+</Step>
+
+<Step id="database-name" title="14. Enter the database name">
+
+Type `{{SQL_DB}}` and press **Enter**.
+
+You should now see: a choice between publishing now and generating a script to look at first (wording may vary).
+
+</Step>
+
+<Step id="choose-publish" title="15. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message (wording may vary).
+
+</Step>
+
+<Step id="sign-in-wait" title="16. Finish the sign-in and wait">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop. These are new tables, so it should not.
+
+</Troubleshoot>
+
+This time the database already has `stores` and `products`. The publish compares, sees they match, and adds only the two new tables and the sequence.
+
+<Step id="connect" title="17. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+- If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="see-tables" title="18. Find the four tables">
+
+Expand the server, then the database `{{SQL_DB}}`, then **Tables**.
+
+You should now see: four tables under **Tables**: `dbo.customers`, `dbo.orders`, `dbo.products` and `dbo.stores`.
+
+</Step>
+
+<Step id="see-keys" title="19. Find the keys on orders">
+
+Expand `dbo.orders`, then the **Keys** folder inside it. Your screen may word it differently; look for the folder that lists keys.
+
+You should now see: `pk_orders` and the two foreign keys `fk_orders_stores` and `fk_orders_customers` (names as in your file).
+
+</Step>
+
+<Troubleshoot>
+
+If a folder looks empty, right-click the table and click **Refresh**, then expand it again.
+
+</Troubleshoot>
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="20. Disconnect every server that shows a green mark">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to that server, and a **Connect** item (not **Disconnect**) when you right-click it again.
+
+</Step>
+
+<Troubleshoot>
+
+The publish can leave a connection of its own, so the list may show a second entry for the same server with a green mark. Disconnect it the same way. Look at the whole list before you stop.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What does `fk_orders_stores` stop from happening?">
+
+Saving an order whose `store_id` is not in `stores`. The foreign key makes the database refuse the row and name the rule that failed.
+
+</QA>
+
+<QA q="FreshMart wants to add the first order for a brand-new store. In what order do the rows go in, and why?">
+
+The store row first, then the order. A foreign key needs the row it points at to exist already. If the order goes first, the database refuses it.
+
+</QA>
+
+<QA q="`orders.customer_id` may be empty, yet it has a foreign key to `customers`. Why does an empty value pass?">
+
+An empty (NULL) value points at nothing, so there is nothing to find. The rule only checks values that are there. An empty `customer_id` is a walk-in shopper.
+
+</QA>
+
+<QA q="An insert into `orders` leaves out `order_no`. What happens, and which line makes it happen?">
+
+The column gets the next number from the sequence. The DEFAULT rule `df_orders_order_no` runs `NEXT VALUE FOR dbo.seq_order_no` when the column is left out.
+
+</QA>
+
+<QA q="You never told the project to create `stores` before `orders`. Why did the build and publish still work?">
+
+The project reads every foreign key and works out a safe order itself. You write what each table looks like, not the order to create them in.
+
+</QA>
+
+<QA q="What did the publish in step 16 add, and what did it leave alone?">
+
+It added the sequence and the two new tables. It left `stores` and `products` alone, because the database already matched the dacpac for them.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip has depots and routes. Now it needs its customers and their bookings, linked together, plus a tracking number for each booking. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with `depots` and `routes`. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Write a sequence file `Sequences/seq_tracking_no.sql` for the sequence `dbo.seq_tracking_no`: whole numbers, the first number is 1, each one is 1 more, and it never goes back to 1.
+- Write one file per table in the `Tables` folder: `customers` and `shipments`, in the `dbo` schema, with the columns in the dictionary.
+- Give `shipments` one extra column, `tracking_no`: a whole number that is never empty. When an insert leaves it out, it takes the next number from `seq_tracking_no`.
+- Every column must always have a value, except `delivered_ts`, which may be empty.
+- Each table's primary key is its `_id` column.
+- Add these foreign keys: `shipments.customer_id` points at `customers`, and `shipments.route_id` points at `routes`.
+- Change `routes.sql`: `from_depot_id` and `to_depot_id` each point at `depots`, and a route must not start and end at the same depot.
+- Add these CHECK rules: a shipment's `status` is one of `booked`, `in_transit`, `delivered` or `failed`, and a customer's `account_type` is `personal` or `business`.
+- Add one more CHECK rule on `shipments`: a shipment may only have a `delivered_ts` when its `status` is `delivered`.
+- Name every rule with a short prefix and the table, the way the project does: `pk_`, `fk_`, `ck_`, `df_`.
+- Do not add indexes or a JSON column. They come in a later lesson.
+- Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L06`.
+
+You do not publish SwiftShip in this lesson. Lesson M05-L09 publishes everything you have built since M05-L05 in one go.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Right-click `m05-source-db` in the Explorer, click **New File...** and type `Sequences/seq_tracking_no.sql`. The slash creates the folder too.
+- The options a sequence uses are `AS`, `START WITH`, `INCREMENT BY` and `NO CYCLE`. The brief gives the value for each.
+- The shape of a foreign key rule is `CONSTRAINT fk_name FOREIGN KEY (column_here) REFERENCES dbo.other_table (its_key_column)`. Put it after the columns, with a comma.
+- The shape of a column that takes its value from a sequence is `column_name int NOT NULL CONSTRAINT df_name DEFAULT (NEXT VALUE FOR dbo.sequence_name)`.
+- A column that may be empty says `NULL` instead of `NOT NULL`.
+- The project works out the order to create tables in. You do not have to write the files in a clever order.
+- Types by meaning: a whole number is `int`, a date is `date`, a date and time is `datetime2(0)`, and text is `nvarchar(n)`.
+- If the build says it cannot resolve a name, check you spelled the table or sequence exactly as the brief does, and saved the file.
+- If `dotnet` or `python` is not found, close VS Code, open it again and open a new terminal. If `python` opens the Microsoft Store, type `py` instead.
+
+</details>
+
+### How to submit
+
+In the terminal from the brief, run:
+
+```powershell
+python check.py M05-L06
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L06` instead. The check only reads your project files. It sends nothing anywhere.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot see Azure and cannot judge your keys. Tick each box below that is true for you, only after you have looked at your files and at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The SQL was read on [Sequence numbers](https://learn.microsoft.com/en-us/sql/relational-databases/sequence-numbers/sequence-numbers), [Create foreign key relationships](https://learn.microsoft.com/en-us/sql/relational-databases/tables/create-foreign-key-relationships) and [Primary and foreign key constraints](https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints) (checked 2026-11-24). The build and publish steps repeat the routine of lessons M05-L04 and M05-L05, which were read on Microsoft's SQL database projects pages. The pages do not give the exact words of every prompt, so match screens by meaning.
+
+- **Steps 1 and 2, the sequence.** What: a counter that lives in the database. Why: it is its own object, not part of any table, so any table can use it and a number can be taken before a row exists. Alternative: an `IDENTITY` column, which is a column that numbers its own rows. It belongs to one table and only fills in at insert.
+- **Steps 3 and 4, customers.** What: the table `orders` will point at. Why: a foreign key can only point at a table that exists. Alternative: none; it is the same kind of file as `stores`.
+- **Steps 5 and 6, orders.** What: a table with two foreign keys, one rule that fills in a number, and one column that may be empty. Why: each rule moves a mistake from "found in a report next month" to "refused at the till today". Alternative: add the foreign keys later with `ALTER TABLE`; in a project you write them in the table file instead.
+- **Steps 7 and 8, the build.** What: `dotnet build` compiled all the files and checked every reference. Why: it finds a typo in a foreign key before any database is involved. Alternative: right-click the project in the Database Projects view and click **Build**.
+- **Steps 9 to 16, the publish.** What: you chose the project, an existing server, your Entra sign-in and the database, and the extension compared the dacpac with the database and applied the difference. Why: only the new objects arrive, so existing data is left alone. Alternative: **Generate Script** to read the changes first.
+- **Steps 17 to 19, the look.** What: you listed the tables and the keys. Why: never trust that a publish did what you meant. Alternative: query the system views, for example `SELECT name FROM sys.sequences;` to see the sequence, which Object Explorer shows in a different folder.
+- **Step 20, the disconnect.** What: you ended every session. Why: Microsoft says open connections prevent the idle auto-pause and keep consuming vCore seconds.
+
+### Which table must exist first
+
+<Flow id="m05-l06-table-order" />
+
+Read the arrows as "must exist before". The build works the order out for you. The same rule applies to rows, which matters when lessons M05-L09 and M05-L10 load FreshMart's data: stores and customers first, then orders.
+
+### How a foreign key works
+
+```sql
+CONSTRAINT fk_orders_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id)
+```
+
+Read it as: "the `store_id` of an order must match a `store_id` in `stores`". Four facts:
+
+- **It checks both ways.** You cannot add an order for a store that does not exist. You also cannot delete a store that still has orders. By default the database refuses both.
+- **It points at a unique key.** The target is normally a primary key. Microsoft says it can also be a UNIQUE rule. A later lesson needs that second option.
+- **An empty value passes.** Microsoft says that when a value other than NULL is entered, it must exist in the referenced column. To check a foreign key made of several columns completely, make all of them `NOT NULL`.
+- **It does not make the column fast to search.** The database does not add an index to a foreign key column for you. A later lesson adds them.
+
+| Foreign key | Child (has the column) | Parent (is pointed at) |
+|---|---|---|
+| `fk_orders_stores` | `orders.store_id` | `stores.store_id` |
+| `fk_orders_customers` | `orders.customer_id` | `customers.customer_id` |
+
+The child is the table that holds the foreign key column. The parent is the table it points at. In the ER diagram you drew in module M03, each of these is one relationship line.
+
+### Sequence or identity
+
+| | Sequence | `IDENTITY` column |
+|---|---|---|
+| Belongs to | the database, on its own | one table |
+| Number before the insert | yes, with `NEXT VALUE FOR` | no |
+| Shared by several tables | yes | no |
+| Can be restarted or changed | yes | no |
+
+Two cautions from Microsoft's page.
+
+- **Gaps.** A number handed out and then not used, for example when a save fails and is undone, is not handed out again. Numbers the database keeps ready in memory can be lost on a restart.
+- **Not unique by itself.** A sequence does not make its numbers unique. `order_no` here has no UNIQUE rule, so nothing stops a duplicate if someone inserts one by hand. That is why `order_id`, not `order_no`, is the key.
+
+Why have both? `order_id` comes from the till system and identifies the row. `order_no` is the friendly number the customer reads out on the phone. The database makes it.
+
+### What publish did with the existing tables
+
+The dacpac described four tables and a sequence. The database already had two of the tables, identical. The difference was two tables and a sequence, so only those were created. This is the compare-first behaviour from lesson M05-L05.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip wants `shipments.tracking_no` and a second table's label number to draw from one shared series of numbers, and wants to reserve a number before the row is saved. Which object fits, and why not an identity column? [DP-800:1.1.5](/exam-map/)">
+
+A sequence object. An identity column belongs to one table and is filled in at insert, so it cannot be shared across tables or read in advance. A sequence is created on its own and asked with `NEXT VALUE FOR`.
+
+</QA>
+
+<QA q="FreshMart's engineer inserts an order for `store_id` 999, which is not in `stores`. What happens, and what object in `orders.sql` is responsible? [DP-800:1.1.4](/exam-map/)">
+
+The insert fails with a foreign key violation. The responsible object is the foreign key constraint `fk_orders_stores`, which requires every non-empty `store_id` to exist in `stores`.
+
+</QA>
+
+<QA q="A FreshMart report counts orders per customer. The team asks why `orders.customer_id` allows NULL while `orders.store_id` does not. What do you tell them? [DP-800:1.1.4](/exam-map/)">
+
+Some shoppers pay without a loyalty card, so an order may have no customer. NULL in a foreign key column is allowed and skips the check. Every order is made in a store, so `store_id` is `NOT NULL`, and the foreign key then makes sure that store exists.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.1.5 (generate sequential numbers with sequence objects) and 1.1.4 (enforce data rules with keys, here foreign keys). See the full list on the [Exam Map](/exam-map/). Microsoft's [Sequence numbers](https://learn.microsoft.com/en-us/sql/relational-databases/sequence-numbers/sequence-numbers) and [Create foreign key relationships](https://learn.microsoft.com/en-us/sql/relational-databases/tables/create-foreign-key-relationships) pages explain the ideas in this lesson.

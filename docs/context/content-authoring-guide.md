@@ -92,7 +92,11 @@ number of `../` depends on how deep the lesson folder is).
 - Put a **Something went wrong?** box after any step that commonly fails.
 - No theory in Stage 1. If a term needs explaining, give a one-line plain
   meaning and link the glossary; the full story waits for Stage 4.
-- Lessons stay within 10–25 minutes. Split bigger topics.
+- Lessons stay within 10–25 minutes for **Stage 1 + Stage 2** (follow along and
+  check yourself). Split bigger topics. The SwiftShip turn (Stage 3) is extra
+  time and is shown on its own: the TL;DR says "Your SwiftShip turn: about N
+  more minutes." and Stage 3 opens with the same line (owner ruling,
+  2026-11-25). Stage 4 is reading and is not counted.
 - Say what costs money **before** the step that creates it, and how to stop it.
 
 ## 4. Project-only examples
@@ -197,7 +201,9 @@ yours here — the My Names page can fill it in for you."*
   of that Stage 4 section.
 - Rubric `section` labels start with the lesson id, for example
   `M02-L03 Stage 1, step 4`.
-- Honest `estMinutes` of 25 or less. Split a lesson rather than exceed it.
+- Honest `estMinutes` of 25 or less, counting Stage 1 + Stage 2 only. Split a
+  lesson rather than exceed it. State the Stage 3 time separately ("Your
+  SwiftShip turn: about N more minutes.") in the TL;DR and at the top of Stage 3.
 
 ## 10. Evaluation rubrics
 

@@ -39,7 +39,8 @@ beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
   ({ good, broken } = await buildSamples(out));
 }, 60_000);
-afterAll(() => rmSync(out, { recursive: true, force: true }));
+// retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
+afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
 describe('repo layout (one template, two repos)', () => {
   it('template has no freshmart/ or swiftship/ folders; module folders sit at the root', () => {
@@ -53,6 +54,15 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L02')).toEqual(['feature-branch-merged', 'has-merge']);
     expect(ids('M02-L03')).toEqual(['conflict-resolved']);
     expect(ids('M02-L04')).toEqual(['github-remote']);
+  });
+  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has no checks', () => {
+    for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08', 'M05-L09', 'M05-L10', 'M05-L11', 'M05-L12', 'M05-L13', 'M05-L14', 'M05-L15', 'M05-L16', 'M05-L17', 'M05-L18', 'M05-L19']) {
+      expect(rubrics[l], l).toBeDefined();
+    }
+    expect(rubrics['M05-L02'].checks).toEqual([]);
+    const build = rubrics['M05-L04'].checks.find((c: { id: string }) => c.id === 'project-builds');
+    expect(build.command).toEqual(['dotnet', 'build', 'm05-source-db/ss_source.sqlproj']);
+    expect(build.timeoutSeconds).toBe(180);
   });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
@@ -97,16 +107,39 @@ describe('repo layout (one template, two repos)', () => {
   });
 });
 
+const dotnetProbe = spawnSync('dotnet', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
+const HAS_DOTNET = dotnetProbe.status === 0;
+if (!HAS_DOTNET) console.warn('SKIPPING the dotnet build check of M05-L04: `dotnet` was not found on PATH.');
+const BUILD_LABEL = () => label('M05-L04', 'project-builds');
+
 describe('good sample', () => {
   it('has a real Git history with a merge and a resolved conflict', () => {
     expect(existsSync(join(good, '.git'))).toBe(true);
   });
-  it.each(['M02', 'M03'])('check.py %s passes everything', (m) => {
+  it.each(['M02', 'M03', 'M04'])('check.py %s passes everything', (m) => {
     const r = py([m], good);
     expect(r.out).not.toContain('[FAIL]');
     expect(r.out).not.toContain('[SKIP]');
     expect(r.code).toBe(0);
   }, 60_000);
+  it('check.py M05 passes everything, including the dotnet build', () => {
+    const r = py(['M05'], good);
+    const fails = r.out.split('\n').filter((l) => l.includes('[FAIL]'));
+    if (HAS_DOTNET) expect(fails, r.out).toEqual([]);
+    else expect(fails.every((l) => l.includes(BUILD_LABEL()) || l.includes(label('M05-L01', 'dotnet-installed'))), r.out).toBe(true); // only the dotnet checks may fail
+    expect(r.out).not.toContain('[SKIP]');
+    if (HAS_DOTNET) expect(r.code).toBe(0);
+  }, 240_000);
+  it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
+    const log = g(good, ['log', '--format=%s']).stdout;
+    expect(log).toContain('M04: write the SwiftShip naming plan');
+    expect(log).toContain('M05: add the SwiftShip SQL project');
+    const ref = readFileSync(join(ROOT, 'evaluation', 'reference', 'swiftship', 'm05-source-db', 'Tables', 'parcels.sql'), 'utf8');
+    expect(readFileSync(join(good, 'm05-source-db', 'Tables', 'parcels.sql'), 'utf8')).toBe(ref);
+    const tracked = g(good, ['ls-files', 'm05-source-db']).stdout;
+    expect(tracked).toContain('m05-source-db/ss_source.sqlproj');
+    expect(tracked).not.toMatch(/\/(bin|obj)\//); // build output is never committed
+  });
 });
 
 describe('broken sample', () => {
@@ -131,6 +164,29 @@ describe('broken sample', () => {
     expect(r.out).toContain('ROUTE is not in your ER diagram');
     expect(r.out).toContain('[PASS] ' + label('M03-L02', 'er-diagram-exists'));
   }, 60_000);
+});
+
+describe('broken sample M04 and M05', () => {
+  it('M04 fails each missing file', () => {
+    const r = py(['M04'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M04-L02', 'naming-plan-exists'));
+    for (const [l, id] of [['M04-L03', 'cleanup-log-exists'], ['M04-L04', 'gateway-choices-exists']]) {
+      expect(failLine(r.out, l, id), id + '\n' + r.out).toBe(true);
+    }
+  }, 60_000);
+  it('M05 fails the missing project file, post-deploy script, special-tables and function', () => {
+    const r = py(['M05'], broken);
+    expect(r.code).toBe(1);
+    for (const [l, id] of [['M05-L04', 'sqlproj-exists'], ['M05-L04', 'project-builds'], ['M05-L09', 'post-deploy-script-exists'], ['M05-L13', 'functions-defined'], ['M05-L19', 'special-tables-exists']]) {
+      expect(failLine(r.out, l, id), id + '\n' + r.out).toBe(true);
+    }
+    expect(r.out).toContain('no CREATE for function fn_route_shipments in m05-source-db');
+    expect(r.out).not.toContain('no CREATE for function fn_parcel_volume_cm3');
+    for (const [l, id] of [['M05-L04', 'first-tables-defined'], ['M05-L06', 'more-tables-defined'], ['M05-L07', 'indexes-defined'], ['M05-L08', 'json-index-defined'], ['M05-L11', 'scalar-function-defined'], ['M05-L12', 'view-defined'], ['M05-L14', 'procedures-defined'], ['M05-L15', 'report-procedure-defined'], ['M05-L16', 'trigger-defined']]) {
+      expect(r.out, id).toContain('[PASS] ' + label(l, id));
+    }
+  }, 120_000);
 });
 
 describe('folder without Git', () => {

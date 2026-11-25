@@ -1,0 +1,446 @@
+---
+title: Budgets, alerts and cleanup
+description: Set a budget that emails you before Azure spending surprises you, then practise deleting and re-creating an empty resource group.
+sidebar:
+  order: 3
+lessonId: M04-L03
+module: M04
+useCase: both
+estMinutes: 16
+costNote: "Free — a budget and an empty resource group cost nothing. The budget only sends emails and never stops spending."
+lastVerified: 2026-11-24
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M04-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will set a [budget](/glossary/#budget) on your resource group that emails you at 50, 80 and 100 percent, then practise deleting an empty resource group and write down what you did.
+- Time: about 16 minutes. Your SwiftShip turn: about 18 more minutes. Cost: nothing. A budget and an empty group are free.
+- **A budget only sends emails. It does not stop spending or switch anything off.**
+- Then you do the same for SwiftShip and run `python check.py M04-L03`.
+:::
+
+**Why this matters:** FreshMart is about to create things in Azure that can cost money. [Pay-as-you-go](/glossary/#pay-as-you-go) has no hard limit, so a forgotten resource keeps charging. A budget warns you early, and knowing how to delete cleanly lets you act on the warning.
+
+## Stage 1 — Follow along (FreshMart)
+
+Before you start: VS Code has your FreshMart folder (`{{REPO}}`) open, you are on the branch `main` with nothing unsaved (run `git status` if unsure), and the resource group `{{RG}}` from lesson M04-L01 exists.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+[Cost Management](/glossary/#cost-management) is the part of the Azure portal that shows what you have spent. A budget lives inside it: you pick a place, a monthly amount and some percentages, and Azure emails you when spending reaches them.
+
+<CostNote>
+
+Nothing in this lesson costs money. A budget is free, and so is an empty resource group.
+
+**A budget sends emails. It does not stop spending, delete anything or switch anything off.** Azure also reads your costs with a delay of several hours, so an email can arrive after the money is spent. The real protection is you: delete what you are not using.
+
+</CostNote>
+
+<Step id="open-portal" title="1. Open the Azure portal as your work user">
+
+Open [portal.azure.com](https://portal.azure.com) and sign in with your work user.
+
+You should now see: the Azure portal home page, with your work user's name at the top right.
+
+</Step>
+
+A budget has a scope: the place it watches. Opening Budgets from inside a resource group sets that group as the scope.
+
+<Step id="open-budgets" title="2. Open the budgets of your resource group">
+
+In the search box at the top, type `Resource groups` and click **Resource groups**. Then click `{{RG}}`. In its left menu, click **Budgets**, then click **Add**.
+
+You should now see: a "Create budget" screen with the scope showing `{{RG}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- Your screen may word some labels slightly differently from this lesson. Match them by meaning.
+- If there is no **Budgets** item, look under a **Cost Management** heading in the left menu.
+- A brand-new subscription can take up to 48 hours before Cost Management works. If you see an error, come back tomorrow and carry on from step 2.
+- If you cannot create a budget, check that your work user has the Contributor role (lesson M01-L06).
+
+</Troubleshoot>
+
+<Step id="budget-details" title="3. Fill in the budget details">
+
+Fill in these fields, then click **Next**.
+
+- **Name:** `budget-{{PROJECT}}-{{ENV}}-monthly`
+- **Reset period:** Monthly. The cost counter starts again at zero each month.
+- **Creation date:** leave the first day of this month.
+- **Expiration date:** a date about two years away. A budget stops working on this date.
+- **Budget amount:** an amount in your own billing currency, for example 1,000 in your currency. Pick a number you would be unhappy to pass.
+
+You should now see: a screen for alerts with an empty list of alert conditions.
+
+</Step>
+
+<Step id="budget-alerts" title="4. Add the four alerts and create the budget">
+
+An actual alert fires after the money is spent. A [forecasted](/glossary/#forecasted-cost) alert fires when Azure predicts you will pass the amount. Add four alert conditions, one row each, then click **Create** at the bottom.
+
+- **Type** Actual, **% of budget** 50
+- **Type** Actual, **% of budget** 80
+- **Type** Actual, **% of budget** 100
+- **Type** Forecasted, **% of budget** 100
+- **Alert recipients (email):** your own email address
+
+You should now see: the Budgets list with `budget-{{PROJECT}}-{{ENV}}-monthly` in it, and a bar showing spending so far against your amount. The bar may read zero for a day.
+
+</Step>
+
+<Troubleshoot>
+
+- If emails never come, add Azure's no-reply sender to your safe senders and look in your junk folder.
+- The list may need a click on **Refresh** before the new budget shows.
+- Azure checks the budget about once a day, so no email is expected today.
+- Your screen may word the field labels slightly differently. Match them by meaning.
+
+</Troubleshoot>
+
+Now practise cleanup on something safe. You will make a tiny empty resource group and delete it. Never practise on `{{RG}}` itself: deleting a resource group deletes everything inside it.
+
+<Step id="open-terminal" title="5. Open a terminal in your FreshMart folder">
+
+In VS Code, click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="create-practice" title="6. Create the practice resource group">
+
+[Tags](/glossary/#tag) are labels such as `owner` that say whose a group is. Type this as one line and press **Enter**. The group is empty, so it costs nothing.
+
+```powershell
+az group create --name rg-{{PROJECT}}-practice --location {{REGION}} --tags project={{PROJECT}} env=practice owner={{LEARNER}}
+```
+
+You should now see: a block of text with `"provisioningState": "Succeeded"` and the name `rg-{{PROJECT}}-practice`.
+
+</Step>
+
+<Step id="delete-practice" title="7. Ask Azure to delete it">
+
+Type this and press **Enter**. Azure does not delete yet. It asks first.
+
+```powershell
+az group delete --name rg-{{PROJECT}}-practice
+```
+
+You should now see: the question "Are you sure you want to perform this operation? (y/n):".
+
+</Step>
+
+<Step id="confirm-delete" title="8. Answer the question">
+
+The question does not repeat the group name, so check the name you typed in step 7 ends in `-practice`. Then type `y` and press **Enter**. This cannot be undone.
+
+You should now see: a pause of up to a minute, then the prompt coming back with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- If you type `n` or press **Enter** alone, nothing is deleted. Run step 7 again.
+- If you get "AuthorizationFailed", the active subscription is the wrong one. Redo lesson M04-L01, steps 4 to 6.
+
+</Troubleshoot>
+
+<Step id="check-deleted" title="9. Check it is gone">
+
+Type this and press **Enter**:
+
+```powershell
+az group exists --name rg-{{PROJECT}}-practice
+```
+
+You should now see: the single word `false`.
+
+</Step>
+
+<Step id="rebuild-and-delete" title="10. Re-create it, then delete it without the question">
+
+The flag `--yes` answers the safety question for you. Use it only for a group you are sure about, such as one you made a moment ago. Type these two lines and press **Enter**.
+
+```powershell
+az group create --name rg-{{PROJECT}}-practice --location {{REGION}} --tags project={{PROJECT}} env=practice owner={{LEARNER}}
+az group delete --name rg-{{PROJECT}}-practice --yes
+```
+
+You should now see: `"provisioningState": "Succeeded"` from the first line, then a pause of up to a minute and the prompt coming back with no question.
+
+</Step>
+
+<Troubleshoot>
+
+- If the first line shows red text, the group was not made, so the second line also shows an error. Stop, fix what the red text says, then redo this step.
+
+</Troubleshoot>
+
+<Step id="check-deleted-again" title="11. Check it is gone again">
+
+Type this and press **Enter**:
+
+```powershell
+az group exists --name rg-{{PROJECT}}-practice
+```
+
+You should now see: the single word `false`.
+
+</Step>
+
+Now write down what you did, in a file Git keeps. A cleanup log tells your future self what was removed and how you know it is really gone.
+
+<Step id="new-log-file" title="12. Create the log file">
+
+In the file list, right-click the `m04-azure-foundations` folder, click **New File...**, type `cleanup-log.md` and press **Enter**.
+
+You should now see: `cleanup-log.md` under `m04-azure-foundations`, and an empty tab with the same name.
+
+</Step>
+
+<Step id="paste-log" title="13. Paste the log">
+
+Click inside the empty tab and paste this text.
+
+```text
+# FreshMart cleanup log
+
+| What I deleted | When | How I checked it was gone |
+|---|---|---|
+| Empty practice resource group rg-{{PROJECT}}-practice | TODAY | az group exists printed false |
+
+Never deleted: {{RG}}, because it holds the real FreshMart resources.
+```
+
+You should now see: the text in the tab, with a dot on the tab title that means "not saved yet".
+
+</Step>
+
+<Step id="date-and-save" title="14. Add today's date and save">
+
+1. Find the word `TODAY` and type today's date over it as year-month-day, for example 2026-11-24.
+2. Press **Ctrl+S**.
+
+You should now see: a date in the "When" column, and the dot on the tab title has gone (the file is saved).
+
+</Step>
+
+<Step id="commit-log" title="15. Save the log on a branch">
+
+New work goes on a branch, never straight on `main`. These three lines make the branch, add the folder and commit it (save a snapshot of the files).
+
+```powershell
+git switch -c feature/m04-cleanup-log
+git add m04-azure-foundations
+git commit -m "Add FreshMart cleanup log so we know what was deleted and how it was checked"
+```
+
+You should now see: "Switched to a new branch 'feature/m04-cleanup-log'", then a line starting `[feature/m04-cleanup-log` with your message and "1 file changed".
+
+</Step>
+
+<Step id="merge-log" title="16. Merge the log into main">
+
+These three lines go back to `main`, merge the branch with a merge commit and delete the finished branch.
+
+```powershell
+git switch main
+git merge --no-ff --no-edit feature/m04-cleanup-log
+git branch -d feature/m04-cleanup-log
+```
+
+You should now see: "Switched to branch 'main'", then "Merge made by the 'ort' strategy." naming `m04-azure-foundations/cleanup-log.md`, then "Deleted branch feature/m04-cleanup-log (was" and a short code.
+
+</Step>
+
+<Troubleshoot>
+
+If Git says "not something we can merge", the branch name has a typo. Run `git branch` to see the real names.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What does a budget do when spending reaches 100 percent?">
+
+It sends an email to the addresses you listed. It does not stop spending, delete anything or switch anything off.
+
+</QA>
+
+<QA q="Why add a forecasted alert as well as actual ones?">
+
+Actual alerts fire after the money is spent. A forecast alert fires when Azure predicts you will pass the limit, so you hear about it earlier.
+
+</QA>
+
+<QA q="Why might an alert email arrive late?">
+
+Azure reads cost data with a delay of several hours and checks budgets about once a day, so there is always a lag.
+
+</QA>
+
+<QA q="Why did you practise deleting on `rg-{{PROJECT}}-practice` and not on `{{RG}}`?">
+
+Deleting a resource group deletes everything in it and cannot be undone. The practice group is empty, so nothing is lost.
+
+</QA>
+
+<QA q="What does `--yes` do on `az group delete`, and when is it safe?">
+
+It skips the "Are you sure?" question. It is safe only for a group you are sure about, such as one you just made.
+
+</QA>
+
+<QA q="How did you prove the practice group was really gone?">
+
+`az group exists` printed `false`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup means removing something you made so it stops costing money or cluttering your account. Nothing is removed yet. These two steps only make sure you start in the right place, because deleting in the wrong place is the one mistake in this lesson that hurts.
+
+1. Skip this step if VS Code already shows "NO FOLDER OPENED". Otherwise click **File** > **Close Folder**. This removes nothing from your laptop. It only tells VS Code to stop showing the FreshMart folder, so your SwiftShip files do not land in it.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+2. In the Azure portal, open **Resource groups** and find the two groups you keep: your FreshMart resource group and your SwiftShip resource group `{{RG}}`. Do not delete either one. Every later lesson uses them. In this lesson you delete only an empty practice group.
+
+You should now see: a list headed "Resource groups" that includes both. Deleting a real group by mistake would remove every resource in it, and that cannot be undone.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own cost warning and its own cleanup habit. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick the folder, then click **Select Folder**) and open a terminal in it (**Terminal** > **New Terminal**).
+
+Remember: **a budget sends emails. It does not stop spending.**
+
+Do these things:
+
+- In the Azure portal, create a monthly budget on SwiftShip's resource group `{{RG}}`, with an amount in your own billing currency.
+- Give it four alerts sent to your own email: 50, 80 and 100 percent of **actual** cost, and 100 percent of **forecasted** cost.
+- Create an empty practice resource group `rg-{{PROJECT}}-practice` in `{{REGION}}`, with the three tags `project`, `env` and `owner`.
+- Delete it with `az group delete` and answer the question, then check it is gone with `az group exists`.
+- Create it again, delete it again with `--yes`, and check it is gone.
+- Make a Git branch and write `m04-azure-foundations/cleanup-log.md` with a table: what you deleted, when, and how you checked. Say which group you never delete.
+- Commit with a message that says why, merge into `main` with `--no-ff`, and delete the branch.
+
+Done looks like: the budget lists four alerts, no practice group is left in Azure, the log exists, and `git status` says "nothing to commit, working tree clean".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- In the portal, go to Resource groups, then your group, then Budgets, then Add. Each alert is one row with a Type and a percentage.
+- `az group create` takes `--name`, `--location` and `--tags`. `az group delete` asks before it deletes. Answer `y`.
+- `az group exists --name <name>` prints `true` or `false`.
+- If Budgets is missing or errors, a brand-new subscription can take up to 48 hours.
+- If `check.py` says the file is missing, check that it sits in `m04-azure-foundations`, not next to it.
+- The Git commands are `git switch -c <branch>`, `git add <folder>`, `git commit -m "<reason>"`, then `git switch main`, `git merge --no-ff --no-edit <branch>` and `git branch -d <branch>`.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M04-L03
+```
+
+If `python` opens the Microsoft Store, type `py check.py M04-L03` instead. The check reads files on your laptop and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" for `cleanup-log.md` and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The budget lives in Azure, which no script can see. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The budget screens were read on [Create and manage budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets) and the commands on [az group](https://learn.microsoft.com/en-us/cli/azure/group) (checked 2026-11-24). Screen labels can change, so match them by meaning.
+
+- **Steps 1 and 2, getting to the budget screen.** What: you opened Budgets from inside a resource group. Why: opening it from the group sets the scope to that group, so the budget watches only `{{RG}}`. Alternative: open Cost Management from the portal home and use the scope button at the top.
+- **Step 3, the details.** What: a name, a monthly reset, dates and an amount. Why: the reset period makes the cost count restart each month, and the expiration date means a budget quietly ends one day, so pick a date far away. Alternative: quarterly or annual resets, or billing-month resets if your invoice does not follow the calendar.
+- **Step 4, the four alerts.** What: three actual and one forecasted alert. Why: 50 and 80 percent give you time to react, 100 percent says the line is crossed, and the forecast warns before the money is gone. A budget accepts up to five alert rows. Alternative: an action group (a saved list of who or what to notify, such as an email, a phone push or an automation) can be attached to the budget; it is still only a notification unless you build something that acts.
+- **Steps 5 and 6, the terminal and the practice group.** What: you made an empty group with tags. Why: you learn deleting on something harmless. Alternative: the portal's **Create** button.
+- **Steps 7 to 9, delete and check.** What: `az group delete` asked, you answered, `az group exists` proved it. Why: the question is the last safety; the check proves the delete worked. Alternative: `az group show` fails with "could not be found" when the group is gone.
+- **Steps 10 and 11, re-create, delete with `--yes`, check.** What: you rebuilt the group from one command and removed it without the question. Why: if a group comes from a command, losing it is cheap, which is the idea behind repeatable setups later. Alternative: `--no-wait` returns at once and lets the delete finish in the background.
+- **Steps 12 to 16, the log and Git.** What: a small table, committed on a branch and merged. Why: a log survives your memory and shows a reviewer what you removed. Alternative: a note in the pull request, which is harder to find later.
+
+### What a budget is, and is not
+
+| It does | It does not |
+|---|---|
+| Compare cost so far with your amount | Stop a resource from running |
+| Email people at the percentages you set | Delete or pause anything |
+| Reset each month (or quarter or year) | Work in real time |
+
+Azure's cost data typically arrives 8 to 24 hours late, budgets are checked every 24 hours, and emails normally follow within an hour of the check. A fast mistake can therefore cost money before any email arrives.
+
+A budget can be set on a management group, a subscription or a resource group. A resource-group budget only sees that group's costs, which is why a separate budget on SwiftShip's group is useful. To create or manage a budget you need the Contributor role, an [Azure role](/glossary/#azure-role) that lets you create and change resources.
+
+To really cap spending you act yourself: delete or pause the resource. An action group on the budget can trigger automation that does it, but that is something you build.
+
+### Why delete a resource group and not single items
+
+Everything created in `{{RG}}` lives in that group. Deleting the group removes all of it in one command, which is why the course puts each environment in its own group. The risk is the same fact: one wrong name deletes everything. Resource locks (`az group lock create`) can block a delete on a group you care about.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on cost control.
+
+<QA q="FreshMart's head of data set a budget of 1,000 on the dev group and is surprised the dev resources kept running after the 100 percent email. What is the correct explanation?">
+
+A budget only notifies. It does not stop or delete resources. To stop the spending, someone (or an automation the team built) must pause or delete the resources.
+
+</QA>
+
+<QA q="SwiftShip wants a warning before month-end spending crosses its limit, not after. Which alert type helps, and why?">
+
+A forecasted alert. It fires when the projected total for the period passes the threshold, so the warning comes while there is still time to act.
+
+</QA>
+
+<QA q="A SwiftShip engineer must remove a whole test environment cleanly, and nothing from other environments. How should the resources have been arranged?">
+
+Each environment in its own resource group, so deleting the test group removes exactly the test resources.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Create and manage budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets) explains the screens, and [az group](https://learn.microsoft.com/en-us/cli/azure/group) lists the commands.

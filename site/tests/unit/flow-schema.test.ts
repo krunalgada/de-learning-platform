@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from 'yaml';
 import { flowSchema } from '../../src/lib/flow-schema';
+import { compareSchema } from '../../src/lib/compare';
 
 const demo = () =>
   parse(readFileSync(new URL('../../src/content/flows/m00-freshmart-journey.yaml', import.meta.url), 'utf8'));
@@ -71,5 +72,20 @@ describe('flowSchema', () => {
     const f = demo();
     f.nodes[0].label = 'A very long label here';
     expect(messages(flowSchema.safeParse(f))).toContain('"azure-sql"');
+  });
+});
+
+// Every real Flow and Compare file must pass its schema here, so a too-long label
+// fails in seconds instead of at the end of the site build.
+describe('every content flow and compare file matches its schema', () => {
+  const dir = (d: string) => new URL(`../../src/content/${d}/`, import.meta.url);
+  const files = (d: string) => readdirSync(dir(d)).filter((f) => /\.ya?ml$/.test(f));
+  it.each(files('flows'))('flows/%s', (f) => {
+    const r = flowSchema.safeParse(parse(readFileSync(new URL(f, dir('flows')), 'utf8')));
+    expect(messages(r)).toBe('');
+  });
+  it.each(files('compares'))('compares/%s', (f) => {
+    const r = compareSchema.safeParse(parse(readFileSync(new URL(f, dir('compares')), 'utf8')));
+    expect(r.success ? '' : r.error.issues.map((i) => i.message).join('\n')).toBe('');
   });
 });

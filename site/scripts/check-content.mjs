@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { ALL_TOKENS } from '../src/data/names.ts';
+import { ALL_TOKENS, BASE_DEFAULTS, DERIVED_TEMPLATES } from '../src/data/names.ts';
 import { MODULE_NAMES } from '../src/data/modules.ts';
 import { parseStepIds, parseSteps } from '../src/lib/step-ids.ts';
 
@@ -31,6 +31,24 @@ function checkTokens(text, add) {
   }
   if (text.includes('\\{\\{')) {
     add('escaped token braces \\{\\{ found; tokens in prose belong in inline code, e.g. `{{RG}}`');
+  }
+}
+
+/** Literal default values that a token resolves to (M04+ lessons must write the token instead). */
+const HARD_CODED = ['dev', 'test', 'prod'].flatMap((env) => [
+  ...(env === 'dev' ? [['REGION', BASE_DEFAULTS.REGION]] : []),
+  ...['RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE'].map((t) => [
+    t,
+    DERIVED_TEMPLATES[t].replace(TOKEN, (_, base) => (base === 'ENV' ? env : BASE_DEFAULTS[base])),
+  ]),
+]);
+
+/** Reports default resource names written out in full instead of as a token. */
+function checkHardCodedNames(body, add) {
+  for (const [token, literal] of HARD_CODED) {
+    if (new RegExp(String.raw`(?<![\w-])${literal}(?![\w-])`, 'i').test(body)) {
+      add(`hard-coded name "${literal}": write {{${token}}} instead`);
+    }
   }
 }
 
@@ -86,6 +104,9 @@ export function checkContent(dir, yamlDirs = []) {
       if (typeof data.lessonId === 'string' && !data.lessonId.startsWith(`${data.module}-`)) {
         add(`lessonId ${data.lessonId} must start with its module (module ${data.module}, e.g. ${data.module}-L01)`);
       }
+    }
+    if (typeof data.module === 'string' && /^M(\d+)$/.test(data.module) && Number(data.module.slice(1)) >= 4) {
+      checkHardCodedNames(body, add);
     }
     if (seen.has(data.lessonId)) add(`duplicate lessonId ${data.lessonId} (also in ${seen.get(data.lessonId)})`);
     else seen.set(data.lessonId, file);

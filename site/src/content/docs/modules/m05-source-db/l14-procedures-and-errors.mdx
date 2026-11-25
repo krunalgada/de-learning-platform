@@ -1,0 +1,638 @@
+---
+title: Procedures and error handling
+description: Write FreshMart's order-placing stored procedure with a transaction, TRY...CATCH and THROW, publish it to the free Azure SQL database, run it with good and bad input in VS Code, and disconnect.
+sidebar:
+  order: 14
+lessonId: M05-L14
+module: M05
+useCase: both
+estMinutes: 22
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.2.4" }
+  - { exam: DP-800, skill: "1.3.8" }
+prerequisites: [M05-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a [stored procedure](/glossary/#stored-procedure) that places one FreshMart order as a single all-or-nothing [transaction](/glossary/#transaction), publish it, run it once with good input and once with a bad product id, prove the bad run saved nothing, and **disconnect**.
+- Time: about 22 minutes, including a short wait while a paused database wakes up. Your SwiftShip turn: about 18 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you write SwiftShip's `usp_book_shipment` the same way, build it, and run `python check.py M05-L14`.
+:::
+
+**Why this matters:** A FreshMart sale writes two things: an order and its line. If the second write fails, a half-saved order is worse than no order. A procedure with a transaction makes the till save both or neither.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with all the tables and a build that works, and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}` with the seed data loaded (lesson M05-L10).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+A [stored procedure](/glossary/#stored-procedure) is a saved block of SQL with a name. You call it by name and hand it values, instead of pasting the SQL each time. Earlier you wrote functions that return a value or rows. A procedure does work: it can change data.
+
+<Step id="new-procedure-file" title="1. Create the procedure file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Procedures/usp_place_order.sql` and press **Enter**.
+
+You should now see: a folder `Procedures` holding `usp_place_order.sql`, and an empty editor tab named `usp_place_order.sql`.
+
+</Step>
+
+<Step id="paste-procedure" title="2. Paste the procedure">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Procedures/usp_place_order.sql"
+-- usp_place_order: records one new order with one line, all or nothing.
+-- Example:  DECLARE @id int;
+--           EXEC dbo.usp_place_order @store_id = 26, @customer_id = NULL,
+--                @payment_method = N'card', @product_id = 10, @quantity = 2, @order_id = @id OUTPUT;
+CREATE PROCEDURE dbo.usp_place_order
+    @store_id       int,
+    @customer_id    int,            -- pass NULL for a walk-in shopper
+    @payment_method nvarchar(10),
+    @product_id     int,
+    @quantity       int,
+    @order_id       int OUTPUT      -- the new order's number is handed back here
+AS
+BEGIN
+    SET NOCOUNT ON;
+    -- XACT_ABORT ON: if any statement fails, SQL Server cancels the whole transaction instead of
+    -- leaving a half-saved order behind.
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @price decimal(10, 2);
+        SELECT @price = unit_price FROM dbo.products WHERE product_id = @product_id AND is_active = 1;
+
+        -- THROW raises our own error. 50001 is an error number we chose (custom numbers start at 50000),
+        -- 1 is the state, and the text is the message the caller sees.
+        IF @price IS NULL
+            THROW 50001, N'Product not found or no longer sold.', 1;
+
+        -- New order number = highest existing number + 1 (ISNULL gives 0 when the table is empty, so the first is 1).
+        -- UPDLOCK + HOLDLOCK lock the orders table while we read, so two people placing orders
+        -- at the same moment cannot both pick the same number.
+        SELECT @order_id = ISNULL(MAX(order_id), 0) + 1 FROM dbo.orders WITH (UPDLOCK, HOLDLOCK);
+
+        INSERT INTO dbo.orders (order_id, store_id, customer_id, order_ts, payment_method)
+        VALUES (@order_id, @store_id, @customer_id, SYSUTCDATETIME(), @payment_method); -- SYSUTCDATETIME() = the current date and time in UTC (no time zone or summer-time surprises)
+
+        INSERT INTO dbo.order_lines (order_id, line_no, product_id, quantity, unit_price)
+        VALUES (@order_id, 1, @product_id, @quantity, @price);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        -- Something failed: undo everything this procedure did, then pass the error on.
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH;
+END;
+```
+
+You should now see: the procedure text in the tab, starting with the line `-- usp_place_order: records one new order with one line, all or nothing.`
+
+</Step>
+
+<Step id="save-procedure" title="3. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `usp_place_order.sql` with no dot on it (your version may show this differently), which means it is saved.
+
+</Step>
+
+Read it in pieces. The full story is in Stage 4.
+
+- **Parameters.** The lines under `CREATE PROCEDURE` are its [parameters](/glossary/#parameter): the values a caller hands in, such as the store and the product. `@order_id ... OUTPUT` goes the other way. The procedure fills it in and hands the new order number back.
+- **Transaction.** `BEGIN TRANSACTION` says "everything from here is one unit". `COMMIT TRANSACTION` saves it all. `ROLLBACK TRANSACTION` throws it all away. A [transaction](/glossary/#transaction) is all or nothing.
+- **TRY and CATCH.** Code in `BEGIN TRY` runs normally. If any statement in it fails, SQL jumps straight to `BEGIN CATCH`. See [TRY and CATCH](/glossary/#try-and-catch).
+- **THROW with numbers.** `THROW 50001, ...` makes FreshMart's own error when the product is not found. See [THROW](/glossary/#throw).
+- **THROW alone.** The `THROW;` in the `CATCH` part sends the error that was caught on to the caller, after the rollback.
+- `SET NOCOUNT ON` stops SQL printing "N rows affected" messages.
+- `@@TRANCOUNT` is how many transactions are open right now. The `CATCH` part rolls back only if one is open.
+- `EXEC` runs a procedure. `DECLARE @id int` makes a named box to hold the number it hands back.
+
+Now build it, then publish it.
+
+<Step id="open-terminal" title="4. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="5. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac` (the packed-up project).
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a typo in the pasted procedure. Save and run the command again.
+- If the error says a table or column cannot be found, a table file from an earlier lesson is missing or not saved. Check the Explorer for a dot on any tab.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal (lesson M05-L01).
+
+</Troubleshoot>
+
+<Step id="open-projects-view" title="6. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="7. Start the publish">
+
+Right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="8. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="9. Enter the connection details">
+
+Give it these four values:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user, or **Add an account** and sign in as it
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="10. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in" title="11. Finish the sign-in">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked.
+
+You should now see: a progress message while the publish runs.
+
+</Step>
+
+<Step id="sign-in-wait" title="12. Wait for the publish">
+
+Wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop. A new procedure should not.
+
+</Troubleshoot>
+
+The publish compared your project with the database and added only the new procedure. Now use it.
+
+<Step id="connect" title="13. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+- If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="new-query" title="14. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+First, count what is there now, so you can prove later what changed.
+
+<Step id="count-before" title="15. Count the orders and lines before">
+
+Paste this into the editor, then click **Run**.
+
+```sql
+SELECT (SELECT COUNT(*) FROM dbo.orders) AS orders,
+       (SELECT COUNT(*) FROM dbo.order_lines) AS order_lines;
+```
+
+You should now see: one row with `orders` = 2000 and `order_lines` = 5269.
+
+</Step>
+
+<Troubleshoot>
+
+If a count is 0, the seed data is not loaded. Go back to lesson M05-L10. If it is a different number, you ran an extra insert earlier. Write your numbers down and compare against them below instead of 2000 and 5269.
+
+</Troubleshoot>
+
+Now a good order: two Pears Large (product 10) bought by a walk-in shopper at store 26.
+
+<Step id="run-good" title="16. Place one good order">
+
+Press **Ctrl+A** in the editor, paste this over the old query, then click **Run**.
+
+```sql
+DECLARE @id int;
+EXEC dbo.usp_place_order @store_id = 26, @customer_id = NULL, @payment_method = N'card',
+     @product_id = 10, @quantity = 2, @order_id = @id OUTPUT;
+SELECT @id AS new_order_id;
+```
+
+You should now see: no red error, and a result with `new_order_id` = 2001 (one more than the highest of the 2000 orders).
+
+</Step>
+
+<Troubleshoot>
+
+- A red error that says `Could not find stored procedure 'dbo.usp_place_order'` means the publish did not reach this database. Go back to step 7 and publish again.
+- If `new_order_id` is 2002, you ran this step twice. Step 17 still shows order 2001, so go to step 20, which now removes both.
+
+</Troubleshoot>
+
+<Step id="check-good" title="17. Look at the new order">
+
+Press **Ctrl+A**, paste this over the old query, then click **Run**.
+
+```sql
+SELECT o.order_id, o.store_id, o.payment_method, l.product_id, l.quantity, l.unit_price
+FROM dbo.orders AS o
+JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+WHERE o.order_id = 2001;
+```
+
+You should now see: one row: `order_id` 2001, `store_id` 26, `payment_method` card, `product_id` 10, `quantity` 2 and `unit_price` 3.58. The procedure looked the price up itself; you never typed it.
+
+</Step>
+
+Now a bad order. Product 99999 does not exist.
+
+<Step id="run-bad" title="18. Place an order for a product that does not exist">
+
+Press **Ctrl+A**, paste this over the old query, then click **Run**.
+
+```sql
+DECLARE @id int;
+EXEC dbo.usp_place_order @store_id = 26, @customer_id = NULL, @payment_method = N'card',
+     @product_id = 99999, @quantity = 2, @order_id = @id OUTPUT;
+SELECT @id AS new_order_id;
+```
+
+You should now see: a red error that includes the text "Product not found or no longer sold." and usually the number 50001. That is the error your own `THROW` raised, passed to you by the `CATCH` part.
+
+</Step>
+
+<Troubleshoot>
+
+If you see a different error, such as one about a missing procedure, go back to steps 7 to 12. If you see no error and `new_order_id` = 2002, product 99999 exists in your data. Change `99999` to `12345678` and run it again.
+
+</Troubleshoot>
+
+<Step id="count-after" title="19. Prove nothing half-saved">
+
+Press **Ctrl+A**, paste this over the old query, then click **Run**.
+
+```sql
+SELECT (SELECT COUNT(*) FROM dbo.orders) AS orders,
+       (SELECT COUNT(*) FROM dbo.order_lines) AS order_lines;
+```
+
+You should now see: `orders` = 2001 and `order_lines` = 5270. Those are the old numbers plus the one good order, and the bad run added nothing.
+
+</Step>
+
+Be honest about what that proved: this bad run failed before it wrote anything. Stage 4 has a harder test, where the order header is saved first and then undone.
+
+Now put the row counts back, so later lessons see the same numbers.
+
+<Step id="remove-test-order" title="20. Remove the test order">
+
+Check the tab shows your database `{{SQL_DB}}`. This deletes only the test orders numbered above 2000, the lines first because they point at the order. Press **Ctrl+A**, paste this over the old query, then click **Run**.
+
+```sql
+DELETE FROM dbo.order_lines WHERE order_id > 2000;
+DELETE FROM dbo.orders WHERE order_id > 2000;
+SELECT (SELECT COUNT(*) FROM dbo.orders) AS orders, (SELECT COUNT(*) FROM dbo.order_lines) AS order_lines;
+```
+
+You should now see: `orders` = 2000 and `order_lines` = 5269, the same as in step 15.
+
+</Step>
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="21. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again. If VS Code asks about the open query tab, click **Don't Save**.
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="What does a stored procedure give FreshMart that a pasted INSERT does not?">
+
+One saved, named block that every till calls the same way. The rules (look the price up, number the order, save both rows or neither) live in one place, so no till can forget one.
+
+</QA>
+
+<QA q="In `usp_place_order`, which three words in the code make the order all-or-nothing?">
+
+`BEGIN TRANSACTION` starts the unit, `COMMIT TRANSACTION` saves it, and `ROLLBACK TRANSACTION` in the `CATCH` part undoes it.
+
+</QA>
+
+<QA q="What happens to a statement inside `BEGIN TRY` that fails?">
+
+SQL stops running the `TRY` part at that statement and jumps to the first statement of the `CATCH` part. The rest of the `TRY` part is skipped.
+
+</QA>
+
+<QA q="Why does the `CATCH` part end with `THROW;` and not just stop?">
+
+Without it the error would be swallowed and the caller would think the order worked. `THROW;` passes the same error on after the rollback, so the caller sees it.
+
+</QA>
+
+<QA q="In `THROW 50001, N'Product not found or no longer sold.', 1;`, what are the three values?">
+
+The error number (our own, 50000 or higher), the message the caller sees, and a state number that helps you tell apart two places that raise the same message.
+
+</QA>
+
+<QA q="You ran the bad order and the counts did not change. Does that prove the rollback works?">
+
+Only partly. This bad run failed before anything was written, so there was nothing to undo. The stronger test is a failure after the order header is saved, which Stage 4 shows.
+
+</QA>
+
+<QA q="Why does the procedure look the price up itself instead of taking it as a parameter?">
+
+A caller could pass any price, including a wrong one. Reading `unit_price` from `products` makes the database the single source of truth, and an unknown or inactive product stops the order.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart objects stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would run commands in the FreshMart folder.
+
+You should now see: the terminal panel gone. If you skip this, `python check.py` may run in the wrong folder and fail.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's booking desk needs to book a shipment and its parcel in one go. If the parcel cannot be saved, the shipment must not be left behind. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the tables from the earlier lessons. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Write a procedure named `usp_book_shipment` in the `dbo` schema, in its own file in a `Procedures` folder.
+- Give it these parameters: `@customer_id`, `@route_id`, `@promised_date`, `@weight_kg`, `@length_cm`, `@width_cm`, `@height_cm`, and an `OUTPUT` parameter `@shipment_id` that hands back the new shipment's number. Use the same types as the columns they fill.
+- Make it save one new shipment and one new parcel for it, in one transaction.
+- The shipment starts with the status `booked`, a booked time of the current UTC time and no delivered time.
+- Give each new row the next number: the highest existing `shipment_id` (or `parcel_id`) plus 1.
+- Before saving anything, check that the route exists. If it does not, raise your own error with `THROW`: a number of 50000 or more and a message of your choice.
+- Wrap the work in `TRY...CATCH`. The `CATCH` part rolls back any open transaction, then raises the same error again with `THROW`.
+- Turn on `SET XACT_ABORT` and `SET NOCOUNT`.
+- Open a terminal (**Terminal** > **New Terminal**). Its path must end with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Run `python check.py M05-L14`.
+
+You do not publish SwiftShip in this lesson. Its next publish brings everything you have built so far.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Right-click `m05-source-db` in the Explorer, click **New File...** and type `Procedures/usp_book_shipment.sql`. The slash creates the folder too.
+- Use the FreshMart procedure as your shape: parameters, `AS BEGIN`, the two `SET` lines, then `BEGIN TRY` ... `END TRY` and `BEGIN CATCH` ... `END CATCH`.
+- A check that a row exists can be `IF NOT EXISTS (SELECT 1 FROM dbo.table_name WHERE column = @parameter)`, followed by your `THROW`.
+- The shape of your own error is `THROW 50001, N'your message', 1;`. The line before a `THROW` must end with a semicolon.
+- The shape of a number that is one more than the highest is `SELECT @x = ISNULL(MAX(the_id), 0) + 1 FROM dbo.table_name;`.
+- Order matters: the shipment goes in before the parcel, because the parcel points at the shipment.
+- A time of right now in UTC is `SYSUTCDATETIME()`.
+- In the `CATCH` part the order is: roll back if a transaction is open (`IF @@TRANCOUNT > 0`), then `THROW;` on its own.
+- If the build says it cannot resolve a name, check you spelled the table and column names exactly as your own table files do, and saved the file.
+- If `dotnet` or `python` is not found, close VS Code, open it again and open a new terminal. If `python` opens the Microsoft Store, type `py` instead.
+
+</details>
+
+### How to submit
+
+In the terminal from the brief, run:
+
+```powershell
+python check.py M05-L14
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L14` instead. The check only reads your project files. It sends nothing anywhere.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your transaction or your error handling. Answer the two boxes below by reading your own code, and tick only what is true.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The T-SQL was read on Microsoft's [TRY...CATCH](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/try-catch-transact-sql), [THROW](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/throw-transact-sql) and [SET XACT_ABORT](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-xact-abort-transact-sql) pages (checked 2026-11-24). The publish steps repeat the routine of lessons M05-L05 and M05-L06, which were read on Microsoft's SQL database projects pages.
+
+**Not confirmed on a real screen:** the wording of the VS Code prompts and success notices in steps 7 to 12, and the exact text of the red error in step 18 (the layout in the results pane may differ from the plain description). Match screens by meaning.
+
+- **Steps 1 to 3, the procedure.** What: a named, saved block of SQL in the project. Why: it is source-controlled like a table, so it is reviewed and published with the rest. Alternative: run the same SQL from the app each time (copies drift apart).
+- **Steps 4 and 5, the build.** What: `dotnet build` compiled the procedure and checked every table and column it names. Why: a misspelled column is found before any database is involved. Alternative: right-click the project in the Database Projects view and click **Build**.
+- **Steps 6 to 12, the publish.** What: the extension compared your project with the database and added the one new object. Why: the same safe, repeatable publish as in lesson M05-L05. Alternative: **Generate Script** to read the change first.
+- **Steps 13 and 14, connect and query.** What: you opened a session and an editor on the database. Why: you test what you built, against the real database. Alternative: the same statements from Azure Data Studio or `sqlcmd`.
+- **Step 15, the count before.** What: you wrote down the starting numbers. Why: a test with no starting point proves nothing. Alternative: none that is as cheap.
+- **Steps 16 and 17, the good run.** What: you called the procedure and looked at what it saved. Why: it checks the happy path, including that the price came from `products`. Alternative: check `order_lines` only; checking both tables is better.
+- **Steps 18 and 19, the bad run.** What: you called it with an unknown product and counted again. Why: an error you never test is an error you only hope works. Alternative: the harder test below.
+- **Step 20, the cleanup.** What: you deleted your own test orders (everything above order 2000), lines first. Why: later lessons count the seed data, and a test should leave the row counts as it found them. The `order_no` sequence is not reset, so its numbers skip. Alternative: none that is as short.
+- **Step 21, the disconnect.** What: you ended every session. Why: Microsoft says open connections prevent the idle auto-pause and keep consuming vCore seconds.
+
+### What the procedure does, in order
+
+Press **Next** to step through one order.
+
+<Flow id="m05-l14-order-transaction" />
+
+| Order | What runs | If it fails |
+|---|---|---|
+| 1 | `BEGIN TRANSACTION` | nothing to undo yet |
+| 2 | look up the price of the product | no price found: our own `THROW` jumps to `CATCH` |
+| 3 | pick the next order number | any error jumps to `CATCH` |
+| 4 | insert the order header | any error jumps to `CATCH` |
+| 5 | insert the order line | any error jumps to `CATCH`: the header is undone too |
+| 6 | `COMMIT TRANSACTION` | both rows are now saved for good |
+| CATCH | `ROLLBACK`, then `THROW;` | caller sees the original error |
+
+Every row of that table except the last two is a way out through the `CATCH` part, and the `CATCH` part always undoes everything.
+
+### Transactions
+
+A transaction is a group of changes that the database treats as one. Either all of them are saved (`COMMIT`) or none are (`ROLLBACK`). Other people never see the half-way state.
+
+- **Why FreshMart needs it.** `orders` and `order_lines` are two tables. Without a transaction, a failure between the two inserts leaves an order with no lines, which makes every sales report wrong.
+- **`XACT_ABORT`.** `SET XACT_ABORT ON` tells SQL Server to cancel the whole transaction when a statement fails. Microsoft says that with it off, only the failed statement may be undone while the rest carries on. Here that would mean a saved header without a line.
+- **`@@TRANCOUNT`.** It counts open transactions. `IF @@TRANCOUNT > 0 ROLLBACK` means "roll back, but only if one is open", because a rollback with none open is itself an error.
+- **`XACT_STATE()`.** Microsoft says an error inside a `TRY` block with `XACT_ABORT` on can leave a transaction that cannot be committed, only rolled back. `XACT_STATE()` returns -1 for that. This procedure rolls back in every case, so it does not need to ask.
+- **Locks.** `UPDLOCK, HOLDLOCK` stop two tills picking the same new number. A sequence, as `order_no` uses, avoids the problem; this procedure shows the manual way because `order_id` has no sequence.
+
+### TRY...CATCH
+
+- Microsoft says it catches execution errors with a severity above 10 that do not close the connection.
+- It does **not** catch syntax errors in the same batch, or warnings. Those fail before the procedure runs.
+- Inside `CATCH` you can read what happened with `ERROR_NUMBER()`, `ERROR_MESSAGE()`, `ERROR_LINE()` and friends. They return NULL outside a `CATCH` part.
+- A `CATCH` block that does nothing **swallows** the error: the caller sees success. That is why this one ends with `THROW;`.
+
+### THROW, with and without numbers
+
+| Form | Where | What it does |
+|---|---|---|
+| `THROW 50001, N'text', 1;` | anywhere | raises a new error of ours. Number must be 50000 or more; severity is always 16 |
+| `THROW;` | only inside `CATCH` | raises the caught error again, unchanged |
+
+The older `RAISERROR` does much the same, but Microsoft says new code should use `THROW`. One difference that matters here: `THROW` honours `XACT_ABORT`, and `RAISERROR` does not.
+
+The line before a `THROW` must end with a semicolon, which is why the procedure has one after every statement.
+
+### A harder test (optional, about 3 minutes, not counted in the time)
+
+The bad product stopped the procedure before it wrote anything. To see the rollback undo something, make it fail on the **second** write. A quantity of 0 breaks the rule `ck_order_lines_quantity` on the line, after the header was saved.
+
+If you do it, connect again (right-click the server and click **Connect**), open a new query, run the count from step 15, then run this, then count again, then **Disconnect**.
+
+```sql
+DECLARE @id int;
+EXEC dbo.usp_place_order @store_id = 26, @customer_id = NULL, @payment_method = N'card',
+     @product_id = 10, @quantity = 0, @order_id = @id OUTPUT;
+```
+
+You should see a red error that names `ck_order_lines_quantity`, and the counts unchanged: 2000 orders and 5269 lines. The header was saved inside the transaction, then undone. Without the transaction, the header would stay and you would have an order with no lines.
+
+One more thing you may see: the sequence `seq_order_no` is not rolled back. A number it handed out stays used, so `order_no` can skip a value. Microsoft's sequence page says the same: a number taken and not used is not given out again.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's engineer needs a reusable, named unit that inserts an order and its line and hands the new order number back to the caller. Which object and which parameter kind? [DP-800:1.2.4](/exam-map/)">
+
+A stored procedure, with an `OUTPUT` parameter for the order number. A function cannot change data, so it does not fit.
+
+</QA>
+
+<QA q="A SwiftShip booking procedure inserts a shipment and then its parcel. The parcel insert fails. There is no transaction and no TRY...CATCH. What is left in the database, and what two additions fix it? [DP-800:1.3.8](/exam-map/)">
+
+The shipment row stays, with no parcel. Wrapping both inserts in a transaction and adding a `CATCH` part that rolls back when a transaction is open fixes it. `SET XACT_ABORT ON` helps too.
+
+</QA>
+
+<QA q="A CATCH block in FreshMart's procedure rolls back and then ends, with no THROW. The till shows 'order saved'. Why, and what do you add? [DP-800:1.3.8](/exam-map/)">
+
+The `CATCH` part handled the error, so the caller never learns it failed. Add `THROW;` as the last statement, which raises the caught error again to the caller.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.2.4 (create stored procedures that package logic and data changes) and 1.3.8 (catch and handle runtime errors in T-SQL). See the full list on the [Exam Map](/exam-map/). Microsoft's [TRY...CATCH](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/try-catch-transact-sql), [THROW](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/throw-transact-sql) and [SET XACT_ABORT](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-xact-abort-transact-sql) pages explain the ideas in this lesson.

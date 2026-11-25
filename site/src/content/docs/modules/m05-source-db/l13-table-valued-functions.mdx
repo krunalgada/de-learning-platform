@@ -1,0 +1,492 @@
+---
+title: Table-valued functions and CROSS APPLY
+description: Write FreshMart's first function that returns rows, publish it to the free Azure SQL database, call it for every store with CROSS APPLY in VS Code, and disconnect.
+sidebar:
+  order: 13
+lessonId: M05-L13
+module: M05
+useCase: both
+estMinutes: 18
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.2.3" }
+prerequisites: [M05-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a [table-valued function](/glossary/#table-valued-function) that returns all of one FreshMart store's orders, publish it, and call it for every store at once with [CROSS APPLY](/glossary/#cross-apply).
+- Time: about 18 minutes. Your SwiftShip turn: about 12 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you build SwiftShip's `fn_route_shipments` and run `python check.py M05-L13`. You do not publish SwiftShip in this lesson.
+:::
+
+**Why this matters:** FreshMart's regional managers ask "show me store 26's orders", and then "now do it for every store". A function that takes a store and returns its orders answers both, without copying the query 40 times.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with `fn_line_total` from lesson M05-L11 (published), and the database `{{SQL_DB}}` on `{{SQL_SERVER}}` with the seed data loaded.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Two ideas, one line each. The full story is in Stage 4.
+
+- Lesson M05-L11's [scalar function](/glossary/#scalar-function) returned **one value**. A [table-valued function](/glossary/#table-valued-function) returns **rows**, so you use it in the `FROM` part of a query, like a table.
+- [CROSS APPLY](/glossary/#cross-apply) calls such a function once for every row of another table, and joins the returned rows onto that row.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last step disconnects.
+
+This is the dev setup only. Test and prod come later, through [pipelines](/glossary/#pipeline) with approvals (M14).
+
+</CostNote>
+
+<Step id="open-explorer" title="1. Open the Explorer">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: the file list of `{{REPO}}` on the left, headed **EXPLORER**.
+
+</Step>
+
+<Step id="new-tvf-file" title="2. Create the function file">
+
+Right-click `m05-source-db`, click **New File...**, type `Functions/fn_store_orders.sql` and press **Enter**.
+
+You should now see: `fn_store_orders.sql` inside the `Functions` folder, next to `fn_line_total.sql`, and an empty editor tab with that name.
+
+</Step>
+
+<Troubleshoot>
+
+- If there is no `fn_line_total.sql` next to it, lesson M05-L11 is not finished. Do it first, because this function calls `fn_line_total`.
+- If no **New File...** shows, make sure you right-clicked the folder name `m05-source-db`, not an empty space.
+
+</Troubleshoot>
+
+<Step id="paste-tvf" title="3. Paste the function">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Functions/fn_store_orders.sql"
+-- fn_store_orders: a table-valued function (returns rows). All orders of one store
+-- with their basket total. Use it like a table:  SELECT * FROM dbo.fn_store_orders(26);
+CREATE FUNCTION dbo.fn_store_orders (@store_id int)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT
+        o.order_id,
+        o.order_ts,
+        o.payment_method,
+        SUM(dbo.fn_line_total(l.quantity, l.unit_price)) AS order_total
+    FROM dbo.orders AS o
+    JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+    WHERE o.store_id = @store_id
+    GROUP BY o.order_id, o.order_ts, o.payment_method
+);
+```
+
+You should now see: the function text in the tab, with a dot on the tab meaning it is not saved yet.
+
+</Step>
+
+<Step id="save-tvf" title="4. Save the function file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot gone from the `fn_store_orders.sql` tab.
+
+</Step>
+
+What you just saved:
+
+- `(@store_id int)` is the input: which store to look up.
+- `RETURNS TABLE` says the answer is rows, not one value.
+- There is no `BEGIN ... END`. The function is just `RETURN` followed by one `SELECT` in brackets. This shape is called an inline table-valued function.
+- The `SELECT` is a join and `GROUP BY` you know. It calls `fn_line_total` for each line and adds the lines up into `order_total`.
+
+Now check it builds.
+
+<Step id="open-terminal" title="5. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="6. Build the project">
+
+Type this and press **Enter**. The build packs the project into one file, a [dacpac](/glossary/#dacpac).
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `dbo.fn_line_total` cannot be found, the function file from lesson M05-L11 is missing or has a different name.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send the new function to the database. A [publish](/glossary/#publish) compares your dacpac with the database and changes only what is different.
+
+<Step id="open-projects-view" title="7. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="8. Start the publish">
+
+Right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="9. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it. Your screen may word things slightly differently. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="10. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="11. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in-wait" title="12. Finish the sign-in and wait">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop and re-read your function file for a typo.
+
+</Troubleshoot>
+
+Now use it.
+
+<Step id="open-mssql" title="13. Open the MSSQL view">
+
+Click the **MSSQL** icon in the left bar.
+
+You should now see: the connection list, with `{{SQL_SERVER}}.database.windows.net` in it.
+
+</Step>
+
+<Troubleshoot>
+
+If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+
+</Troubleshoot>
+
+<Step id="connect" title="14. Connect to the database">
+
+Click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="new-query" title="15. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Step id="paste-apply" title="16. Paste the query">
+
+Paste this into the editor. It asks for the orders of every store at once.
+
+```sql
+SELECT TOP 10 s.store_name, f.order_id, f.order_total
+FROM dbo.stores AS s
+CROSS APPLY dbo.fn_store_orders(s.store_id) AS f
+ORDER BY s.store_id, f.order_id;
+```
+
+You should now see: the query text in the editor.
+
+</Step>
+
+<Step id="run-apply" title="17. Run the query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: a result table with the headings `store_name`, `order_id` and `order_total`, and up to ten rows. The same store name repeats down the rows, because each row is one of that store's orders. Your names and amounts depend on your generated data.
+
+</Step>
+
+<Troubleshoot>
+
+- If a red error says `Invalid object name 'dbo.fn_store_orders'`, the publish did not reach this database. Go back to step 8 and publish again.
+- If you get the headings but no rows, the seed data from lesson M05-L10 is missing.
+
+</Troubleshoot>
+
+Read the middle line of that query: `s.store_id` is a column of the `stores` row, passed into the function. That is the new thing. A normal join cannot do this.
+
+Last, the step that keeps it free.
+
+<Step id="disconnect" title="18. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second entry also has a green mark (the publish can leave its own), disconnect it the same way.
+- If VS Code asks about an open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between `fn_line_total` and `fn_store_orders`?">
+
+`fn_line_total` is a scalar function: it returns one value. `fn_store_orders` is a table-valued function: it returns rows, so you read it in the `FROM` part of a query.
+
+</QA>
+
+<QA q="What would `SELECT * FROM dbo.fn_store_orders(26);` return?">
+
+All the orders of store 26, one row each, with `order_id`, `order_ts`, `payment_method` and the basket total `order_total`.
+
+</QA>
+
+<QA q="In your own words, what does CROSS APPLY do?">
+
+For every row of the table on its left, it calls the function on its right with that row's values, and joins the rows that come back onto that row.
+
+</QA>
+
+<QA q="Why can a plain `JOIN` not do what step 17 did?">
+
+A join compares two ready-made tables. Here the right side is a function whose input is a column from the left row, so it must run once per left row. That is what `APPLY` is for.
+
+</QA>
+
+<QA q="A store has no orders at all. Does it appear in the `CROSS APPLY` result?">
+
+No. Its function call returns nothing, so the store disappears. `OUTER APPLY` keeps such a store, with empty (NULL) columns.
+
+</QA>
+
+<QA q="Why does `fn_store_orders` have no `BEGIN ... END`?">
+
+It is an inline table-valued function: just `RETURN` and one `SELECT`. SQL Server treats it like a view that takes an input, so it can plan it together with the rest of the query.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in.
+
+You should now see: the terminal panel gone.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's route planners want to look up one route's shipments. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj`, including the function `fn_parcel_volume_cm3` from lesson M05-L11. The columns are in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+
+Do these things:
+
+- Write a table-valued function named `fn_route_shipments`, in its own file in the `Functions` folder inside `m05-source-db`.
+- It takes a route id and returns that route's shipments with: the shipment id, the booked time, the status and the total volume of its parcels in cubic centimetres.
+- Use `fn_parcel_volume_cm3` for the volume.
+- Build the project with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Be ready to say what happens, if you use `CROSS APPLY` from `routes`, to a route that has no shipments.
+
+You do not publish SwiftShip in this lesson. Its next publish brings everything you have built so far.
+
+Done looks like: the build succeeds and the check ends with "1 passed, 0 failed".
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape of the function is `CREATE FUNCTION dbo.name (@x int) RETURNS TABLE AS RETURN ( SELECT ... );`.
+- You need shipments joined to their parcels, filtered by the input route id, then grouped by the shipment columns you show.
+- Add up the volume of every parcel in the shipment with `SUM` over a call to your scalar function.
+- The shape of the `CROSS APPLY` query you should be able to explain is `SELECT ... FROM routes AS r CROSS APPLY dbo.name(r.route_id) AS f`.
+- If the build names a file and line, open that file and look for a missing bracket or a cut-off paste.
+- If the check cannot find `dotnet`, close VS Code, open it again and open a new terminal.
+
+</details>
+
+### How to submit
+
+In a terminal opened in the SwiftShip folder (**Terminal** > **New Terminal**), run:
+
+```powershell
+python check.py M05-L13
+```
+
+If `python` opens the Microsoft Store, type `py check.py M05-L13` instead. The check reads your repo and sends nothing anywhere.
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed". If you see [FAIL], read the Next step line, fix it and run it again.
+
+The script cannot judge your reasons, so tick the boxes below only after you have looked at your file.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The `APPLY` behaviour was read on Microsoft's [FROM clause plus JOIN, APPLY, PIVOT](https://learn.microsoft.com/en-us/sql/t-sql/queries/from-transact-sql) page (checked 2026-11-24). The publish and connect steps follow lesson M05-L05. Microsoft's pages do not give the wording of every VS Code prompt, so match screens by meaning. The result in step 17 was not run, so yours will differ.
+
+- **Step 1, the Explorer.** What: you opened the file list. Why: the project is files under source control. Alternative: the Database Projects view.
+- **Steps 2 to 4, the function file.** What: you made, filled and saved `fn_store_orders.sql`. Why: one object per file keeps Git changes small. Alternative: put several functions in one file.
+- **Steps 5 and 6, the build.** What: `dotnet build` checked the new function with the old one. Why: a missing `fn_line_total` is caught here, on your laptop. Alternative: **Build** in the Database Projects view.
+- **Steps 7 to 12, the publish.** What: the compare found one new object and created it. Why: Microsoft Entra ID is the only way in, and the first connection wakes a paused database. Alternative: **Generate Script** shows the change first.
+- **Steps 13 to 15, connect and an editor.** What: a connection and an editor on the right database. Why: you check results, not just notices. Alternative: expand the function in Object Explorer to see it exists.
+- **Steps 16 and 17, `CROSS APPLY`.** What: the function ran once per store. Why: this is the way to feed a column from one table into a function. Alternative: call the function for one store, `SELECT * FROM dbo.fn_store_orders(26);`, which is a good way to test it alone; or use `OUTER APPLY`, below.
+- **Step 18, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### How CROSS APPLY works
+
+Press **Next** to step through it.
+
+<Flow id="m05-l13-cross-apply" />
+
+Microsoft describes it as evaluating the right side against every row of the left side, then combining the results. If the right side returns nothing for a row, `CROSS APPLY` drops that row and `OUTER APPLY` keeps it with NULLs.
+
+### Which function is which
+
+| | Scalar function | Inline table-valued function |
+|---|---|---|
+| Returns | One value | Rows |
+| FreshMart example | `fn_line_total` | `fn_store_orders` |
+| Where you use it | In a `SELECT` list or `WHERE`, like a column | In `FROM`, like a table |
+| Body | `BEGIN ... END` with `RETURN` | Just `RETURN ( SELECT ... )` |
+| Cost | Called once per row (unless inlined, see M05-L11) | Planned together with the query |
+
+There is also a multi-statement table-valued function. It builds a table variable (a temporary table held in memory) with several statements and then returns it. The database finds that harder to plan, so prefer the inline form when one `SELECT` is enough.
+
+### Function or view?
+
+An inline table-valued function is like a view that takes an input. Use a view when the query needs no input, as in lesson M05-L12. Use the function when callers must pass a value, such as a store.
+
+### How the exam asks about this
+
+These are original practice questions, one per idea.
+
+<QA q="SwiftShip needs every depot's shipments, found by calling a function that takes a depot id. Which join operator passes each depot's id into the function?">
+
+`CROSS APPLY` (or `OUTER APPLY`). A normal join cannot use a column from the left row as the function's input. [DP-800:1.2.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's report must list every store, even a new one with no orders, next to its orders from `fn_store_orders`. Which operator, and why?">
+
+`OUTER APPLY`. `CROSS APPLY` drops a store whose function call returns no rows. `OUTER APPLY` keeps it, with NULL in the function's columns. [DP-800:1.2.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart writes `RETURNS TABLE AS RETURN (SELECT ...)` with no `BEGIN`. What kind of function is it, and where can it appear in a query?">
+
+An inline table-valued function. It appears in the `FROM` clause, like a table, and can be used with `CROSS APPLY`. [DP-800:1.2.3](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.2.3 (write functions that return result sets usable inside queries). The Microsoft Learn module Implement programmability objects (`implement-programmability-objects`) covers the same ground. Scalar functions are in lesson M05-L11 and views in lesson M05-L12. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [FROM clause plus JOIN, APPLY, PIVOT](https://learn.microsoft.com/en-us/sql/t-sql/queries/from-transact-sql) page explains `APPLY`.

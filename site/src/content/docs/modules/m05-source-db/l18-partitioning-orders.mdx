@@ -1,0 +1,416 @@
+---
+title: Partitioning orders by month
+description: Put FreshMart's orders table on the monthly partition scheme, build, publish, and prove with a $PARTITION query that the 2000 orders landed in monthly slices.
+sidebar:
+  order: 18
+lessonId: M05-L18
+module: M05
+useCase: both
+estMinutes: 24
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds, and rebuilding a table that holds rows uses a few more. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.6" }
+prerequisites: [M05-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will put FreshMart's `orders` table on the monthly partition scheme from lesson M05-L17, build, publish, and count the 2000 orders slice by slice with a `$PARTITION` query.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you do the same for SwiftShip's `shipments`, publish, and run the query on your own data.
+:::
+
+**Why this matters:** FreshMart's reports ask about one month at a time. A table cut into monthly slices lets the database read only the month asked for. The cut must be built into the table's key, and that needs care.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the two partition files from lesson M05-L17 (the build must have worked), the 2000 orders loaded in lesson M05-L10, and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused. The publish **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Changing a table that already holds rows means the publish copies those rows into a rebuilt table. With 2000 rows that should still be quick, but it can take a little longer than earlier publishes. Nothing is lost.
+
+Every open connection keeps the database awake and spending those seconds. The last step disconnects everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+Your `orders.sql` is still the version from lesson M05-L07: one table in one piece. This lesson swaps it for a sliced version.
+
+<Step id="open-orders" title="1. Open the orders file">
+
+In the Explorer, in the `Tables` folder, click `orders.sql`.
+
+You should now see: a tab named `orders.sql` holding a `CREATE TABLE dbo.orders` statement.
+
+</Step>
+
+<Step id="replace-orders" title="2. Replace the orders table">
+
+Press **Ctrl+A** in the tab, then paste this over the old text.
+
+```sql title="m05-source-db/Tables/orders.sql"
+-- orders: one row per shopping basket paid at a till (2000 rows), sliced by month on order_ts.
+--
+-- Why the key looks odd: a partitioned table's clustered index must contain the
+-- partitioning column (order_ts). So the primary key is (order_id, order_ts) and
+-- is stored on the month scheme. order_lines still needs to point at order_id
+-- alone, and a foreign key can only point at a unique key, so we add a second
+-- UNIQUE constraint on order_id by itself, stored on [PRIMARY] (not sliced).
+CREATE TABLE dbo.orders
+(
+    order_id       int          NOT NULL,
+    -- order_no: friendly number from the sequence; the generated inserts leave it out.
+    order_no       int          NOT NULL CONSTRAINT df_orders_order_no DEFAULT (NEXT VALUE FOR dbo.seq_order_no),
+    store_id       int          NOT NULL,
+    -- NULL customer_id = a walk-in shopper with no loyalty card.
+    customer_id    int          NULL,
+    order_ts       datetime2(0) NOT NULL,
+    payment_method nvarchar(10) NOT NULL,
+    CONSTRAINT pk_orders PRIMARY KEY CLUSTERED (order_id, order_ts) ON ps_orders_month (order_ts),
+    CONSTRAINT uq_orders_order_id UNIQUE NONCLUSTERED (order_id) ON [PRIMARY],
+    CONSTRAINT fk_orders_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id),
+    CONSTRAINT fk_orders_customers FOREIGN KEY (customer_id) REFERENCES dbo.customers (customer_id),
+    CONSTRAINT ck_orders_payment_method CHECK (payment_method IN (N'card', N'cash', N'mobile'))
+) ON ps_orders_month (order_ts);
+GO
+
+CREATE NONCLUSTERED INDEX ix_orders_store_id ON dbo.orders (store_id) ON [PRIMARY];
+GO
+
+CREATE NONCLUSTERED INDEX ix_orders_customer_id ON dbo.orders (customer_id) ON [PRIMARY];
+```
+
+You should now see: the new text in the tab, with `ON ps_orders_month (order_ts)` near the end of the table.
+
+</Step>
+
+<Step id="save-orders" title="3. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `orders.sql` with no dot on it.
+
+</Step>
+
+What changed, one piece at a time.
+
+- **`ON ps_orders_month (order_ts)`** at the end of the table says: store this table on the monthly scheme, and use `order_ts` to pick the slice. `order_ts` is the [partitioning column](/glossary/#partitioning-column).
+- **The primary key is now the pair `(order_id, order_ts)`.** The database's rule is that a table's clustered index (the table itself, kept sorted) must contain the partitioning column. A [composite key](/glossary/#composite-key) of both columns obeys it.
+- **`uq_orders_order_id` is a second key on `order_id` alone.** `order_lines` points at an order by `order_id` only, and a foreign key can only point at something unique. `(order_id, order_ts)` is unique as a pair, but `order_id` alone is not what it points at. So `order_id` gets its own [unique constraint](/glossary/#unique-constraint), kept on `[PRIMARY]` (Microsoft calls these storage groups filegroups), unsliced. Microsoft's page calls a unique index that does not contain the partitioning column "nonaligned" (it is not sliced the same way as the table).
+- **The two lookup indexes** now say `ON [PRIMARY]`, so they stay in one piece. That keeps them simple for this course.
+
+You do not touch `order_lines.sql`. Its foreign key `fk_order_lines_orders` still says `REFERENCES dbo.orders (order_id)`, and now it finds `uq_orders_order_id`.
+
+Now check it builds.
+
+<Step id="open-terminal" title="4. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="5. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `ps_orders_month` cannot be found, a partition file from lesson M05-L17 is missing or not saved. Finish that lesson first.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+Now send it to the database. A [publish](/glossary/#publish) sends only the difference. Here that is the function, the scheme, and a rebuilt `orders` table that keeps its rows.
+
+<Step id="start-publish" title="6. Start the publish">
+
+In the **Database Projects** view (the icon in the left bar), right-click `fm_source` and click **Publish**, then **Publish to an existing SQL server**. If asked about a publish profile, click **Don't use profile**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Step id="publish-connection" title="7. Enter the connection details">
+
+Give it these four values. If it offers the connection you used before, pick that instead.
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="publish" title="8. Publish">
+
+Choose the option that publishes now (not **Generate Script**). A browser window may open for your work user's sign-in and [MFA](/glossary/#mfa) code. Finish it, then wait: a paused database needs up to a minute to wake, and the table rebuild takes a little longer.
+
+You should now see: a notice that the publish or deployment succeeded. The exact words vary by version.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal, the page you used in lesson M05-L03.
+- If the publish fails with an error that names an object, read the message. Do not run other scripts to force it through. Check that your files match the lesson and that the earlier lessons' tables exist, then publish again.
+- If the publish says it would drop or change something that holds data, stop and re-read the message. Changing the key of a table with rows should rebuild it and keep every row, but this lesson was not run against a real database. If you are unsure, choose **Generate Script** and read it first.
+
+</Troubleshoot>
+
+Now look at what arrived.
+
+<Step id="connect" title="9. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Step id="new-query" title="10. Open a query editor on the database">
+
+Expand the server, right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Step id="paste-partition-query" title="11. Paste the partition query">
+
+Paste this into the editor.
+
+```sql
+SELECT $PARTITION.pf_orders_month(order_ts) AS partition_no, COUNT(*) AS orders_in_partition FROM dbo.orders GROUP BY $PARTITION.pf_orders_month(order_ts);
+```
+
+`$PARTITION.pf_orders_month(order_ts)` asks the function which slice each order belongs to. The query counts orders per slice.
+
+You should now see: the query text in the editor tab.
+
+</Step>
+
+<Step id="run-partition-query" title="12. Run the query">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: two rows, `partition_no` 2 and 3, because the seed orders cover September and October 2026. The two counts add up to 2000. How they split between September and October is not given here, so check the sum.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see one row, or the counts add up to less than 2000, the orders may not all be loaded. Lesson M05-L10 loads them.
+- If you see a third row, an order has a date outside September and October 2026. That is fine, as long as the counts still add up to 2000; it simply lives in that slice.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="13. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+- If a second server entry shows a green mark (the publish can leave its own), disconnect that one too.
+- If VS Code asks about the open query tab, click **Don't Save**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the partitioning column of `orders`, and where do you say so?">
+
+`order_ts`. It appears in brackets after `ps_orders_month` at the end of the table definition and in the primary key's `ON ps_orders_month (order_ts)`.
+
+</QA>
+
+<QA q="Why does the primary key now include `order_ts`?">
+
+A partitioned table's clustered index must contain the partitioning column. The pair `(order_id, order_ts)` does, and it is still unique on every row.
+
+</QA>
+
+<QA q="Why does `uq_orders_order_id` exist?">
+
+`order_lines` points at an order by `order_id` alone, and a foreign key can only point at a unique key. `order_id` alone must therefore be unique, and the unique constraint says so.
+
+</QA>
+
+<QA q="What does `$PARTITION.pf_orders_month(order_ts)` return for an order?">
+
+The number of the slice the order lives in. For an October 2026 order it is 3.
+
+</QA>
+
+<QA q="Why do the seed orders land in two slices and not six?">
+
+They were placed in September and October 2026 only, so only the slices for those months hold rows. Slices for later months stay empty until later orders arrive.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would build the FreshMart project.
+
+You should now see: the terminal panel gone. If you skip this, your build may run in the wrong folder.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's `shipments` table holds the 1500 bookings you loaded. Put it on the monthly scheme from lesson M05-L17, and prove it with a query. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with `pf_shipments_month` and `ps_shipments_month`.
+
+This publish also brings every SwiftShip object you have built since your last publish, as well as the partitioned table. The first publish can take a minute while the database wakes, and a little longer while `shipments` is rebuilt with its rows.
+
+Do these things:
+
+- Edit `Tables/shipments.sql`, and keep the table's columns and rules.
+- Make the table live on `ps_shipments_month`, sliced by the column that holds when the shipment was booked.
+- Make the primary key a pair that includes the booking-time column, stored on the scheme.
+- Keep `shipment_id` unique on its own, in a unique constraint named `uq_shipments_shipment_id`, stored on `[PRIMARY]`.
+- Store the lookup indexes you made on the foreign key columns of `shipments` on `[PRIMARY]`.
+- Open a terminal (**Terminal** > **New Terminal**) and check that its path ends with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
+- Connect with the MSSQL icon and run a query with `$PARTITION.pf_shipments_month` on the booking column that counts shipments per slice.
+- **Disconnect** every server entry that shows a green mark.
+
+Done looks like: the publish succeeded, the query shows your shipments spread over two or more slices (September and October 2026 bookings), and no server shows a green mark.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- A table goes on a scheme with `ON scheme_name (column)` after its closing bracket, and a primary key goes on it the same way.
+- A partitioned table's clustered index must contain the partitioning column. Add the booking-time column to the primary key.
+- Your parcels table points at a shipment by `shipment_id` alone, and a foreign key can only point at something unique. That is why the unique constraint is needed.
+- A unique constraint on one column is written `CONSTRAINT name UNIQUE NONCLUSTERED (column) ON [PRIMARY]`.
+- A lookup index on `[PRIMARY]` is `CREATE NONCLUSTERED INDEX name ON dbo.shipments (column) ON [PRIMARY];`.
+- If the publish warns it would drop or change something that holds data, stop. Choose **Generate Script** and read it first.
+- The query shape is `SELECT $PARTITION.<function>(<column>) AS partition_no, COUNT(*) FROM dbo.<table> GROUP BY $PARTITION.<function>(<column>);`.
+- Right-click `{{SQL_DB}}` in Object Explorer and click **New Query** to open an editor on the right database.
+- The first publish after a pause can fail once. Wait a minute and run it again.
+- If the connection says your address is not allowed, add your own address under **Set server firewall** in the portal.
+- If the build names a file and line, open that file and look for a missing comma or bracket.
+- If the query shows one slice only, check that you loaded the shipments in lesson M05-L10 and that the function's boundaries are the first day of each month.
+
+</details>
+
+### How to submit
+
+No script can see Azure, so there is no `check.py` run for this lesson. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [Partitioned tables and indexes](https://learn.microsoft.com/en-us/sql/relational-databases/partitions/partitioned-tables-and-indexes) and [CREATE PARTITION SCHEME](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-partition-scheme-transact-sql) (checked 2026-11-24). Those pages say a clustered index key must contain the partitioning column, that a unique nonclustered index on a partitioned table must contain it too unless it is a deliberate nonaligned index, and that Azure SQL Database stores everything on `PRIMARY` (a filegroup). They do not describe how long a publish takes while rebuilding a table with rows or what the publish prints, so the timing, the exact notices and the two counts in step 12 are unverified. The publish steps follow lesson M05-L05.
+
+- **Steps 1 to 3, the file.** What: you replaced the table definition with a sliced one. Why: the project holds the table's final shape, and publish works out the change. Alternative: add the slicing to an existing table with `ALTER TABLE` by hand. Never write that here: the project does it for you.
+- **The partitioning column.** What: `order_ts`. Why: reports ask by month, and the column holds the time of each order. Alternative: a column that is never filtered on gives no benefit.
+- **The key `(order_id, order_ts)`.** What: a composite primary key. Why: the clustered index must contain the partitioning column. Alternative: leave the key on `order_id` alone and store the table on `[PRIMARY]` in one piece, which is what you had.
+- **`uq_orders_order_id`.** What: a unique constraint on `order_id`, unsliced. Why: `order_lines` points at `order_id`, and a foreign key needs a unique target. Alternative: change `order_lines` to carry `order_ts` as well, which makes every join wider.
+- **The lookup indexes on `[PRIMARY]`.** What: the two indexes stay in one piece. Why: it keeps them simple in this course. Alternative: leave them off `[PRIMARY]` so they follow the table's slices, which Microsoft calls aligned indexes (aligned = sliced the same way as the table) and which suits switching slices in and out. Either is valid.
+- **Steps 4 and 5, the build.** What: `dotnet build` checked every file together, including the partition files. Why: a missing function would fail on your laptop, before Azure. Alternative: **Build** in the Database Projects view.
+- **Steps 6 to 8, the publish.** What: the extension created the function and scheme and rebuilt the table. Why: a key change cannot be done by a simple edit; the table is rebuilt, which is why it can take longer. Alternative: **Generate Script** to read the change first.
+- **Steps 9 to 12, connect and count.** What: a second connection and a `$PARTITION` query. Why: the query proves where each row lives, instead of trusting that the publish worked. Alternative: in the portal or Object Explorer, look at the table's storage properties.
+- **Step 13, the disconnect.** What: you ended every session. Why: open connections prevent the idle auto-pause and keep using free seconds.
+
+### What changed in the table
+
+| Before (lesson M05-L07) | After (this lesson) |
+|---|---|
+| Primary key `(order_id)` | Primary key `(order_id, order_ts)`, on the month scheme |
+| `order_id` unique because it is the key | `order_id` unique because of `uq_orders_order_id` |
+| One table in one piece | Six slices, two of them holding rows |
+| `order_lines` points at the primary key | `order_lines` points at `uq_orders_order_id` |
+
+### What partitioning is worth here
+
+At 2000 rows you will not notice any speed difference; this is the habit for tables that grow to millions of rows. A query helps most when it filters on the partitioning column, because the database can skip slices. A query that does not filter on it may be a little slower. Microsoft says partitioning rarely improves performance in systems made of single-row lookups.
+
+`MERGE RANGE` removes a cut. `SWITCH` moves a whole slice in or out as a metadata change.
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 1.1.6.
+
+<QA q="FreshMart's engineer partitions `orders` by `order_ts`, but the build fails because the primary key is only `order_id`. What must change, and what must then be added so `order_lines` can still point at one order?">
+
+Add the partitioning column to the clustered primary key: `(order_id, order_ts)`. Then add a unique constraint on `order_id` alone, so the foreign key from `order_lines` has a unique target. [DP-800:1.1.6](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants the slice number for an order placed at 2026-10-15 12:00. What expression gives it?">
+
+`SELECT $PARTITION.pf_orders_month('2026-10-15 12:00:00');` It returns 3, the October slice, because slice 1 is before September, slice 2 is September and slice 3 starts on 1 October. [DP-800:1.1.6](/exam-map/)
+
+</QA>
+
+<QA q="On Azure SQL Database, FreshMart's scheme says `ALL TO ([PRIMARY])`. A teammate asks if old months can go to cheaper storage. What is the answer?">
+
+Not in Azure SQL Database: only the `PRIMARY` storage group is provided, so every slice shares it. Different storage groups need a server you run yourself. [DP-800:1.1.6](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.1.6 (split large tables into partitions): a partitioned table, the partitioning column in its key, and a `$PARTITION` check. The partition function and scheme come from lesson M05-L17. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Partitioned tables and indexes](https://learn.microsoft.com/en-us/sql/relational-databases/partitions/partitioned-tables-and-indexes) page explains the main idea.

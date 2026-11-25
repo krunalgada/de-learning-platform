@@ -1,0 +1,357 @@
+---
+title: Create your free Azure SQL database
+description: Create a free-tier Azure SQL database with Microsoft Entra sign-in only, and check the free offer is on.
+sidebar:
+  order: 2
+lessonId: M05-L02
+module: M05
+useCase: both
+estMinutes: 14
+costNote: 'Free, if the form shows the free offer, a zero cost, and auto-pause. STOP if no free offer is shown, if the cost shown is not zero, or if "Continue using database for additional charges" is selected and you cannot change it to "Auto-pause the database until next month". If Auto-pause is already selected, or your form shows no separate pick, carry on. If you must stop, do not click Create. The paid option cannot be switched back. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams: []
+prerequisites: [M05-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create a [free-tier](/glossary/#free-tier) Azure SQL database for FreshMart, with Microsoft Entra sign-in only, and check the free offer is on. The next lesson connects to it.
+- Time: about 14 minutes, including one to three minutes of deployment waiting. Your SwiftShip turn: about 10 more minutes. Cost: nothing, if the form shows the free offer, a zero cost, and auto-pause (step 7).
+- **STOP if no free offer is shown, if the cost shown is not zero, or if "Continue using database for additional charges" is selected and you cannot change it to "Auto-pause the database until next month". If Auto-pause is already selected, or your form shows no separate pick, carry on. If you must stop, do not click Create.**
+- Then you do the same for SwiftShip with its own server and database.
+:::
+
+**Why this matters:** FreshMart's till sales have to live somewhere before they can be moved into Fabric. That place is an Azure SQL database. Getting the free setup exactly right now means every later M05 lesson costs nothing.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the resource group `{{RG}}` from lesson M04-L01 and your Azure work user from lesson M01-L04.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+Two words first, one line each:
+
+- A [logical server](/glossary/#logical-server) is the Azure object that holds your databases and decides who may connect. It is not a machine you log in to.
+- A database is the place where the tables live. FreshMart's `stores`, `products` and `orders` tables will sit inside `{{SQL_DB}}`.
+
+<CostNote>
+
+**Free, if you choose exactly as told.** The [free tier](/glossary/#free-tier) gives each database 100,000 [vCore seconds](/glossary/#vcore-second) and 32 GB of data every month.
+
+When the seconds run out there are two behaviours. **Auto-pause the database until next month** stops everything and costs nothing. **Continue using database for additional charges** keeps running and bills you, and you cannot switch back. Your form may show this pick, or it may default to auto-pause. Either way, you want auto-pause.
+
+**STOP if no free offer is shown, if the cost shown is not zero, or if "Continue using database for additional charges" is selected and you cannot change it to "Auto-pause the database until next month". If Auto-pause is already selected, or your form shows no separate pick, carry on. If you must stop, do not click Create.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+Open connections use up your free seconds, so the next lesson ends with a disconnect. A [budget](/glossary/#budget) only sends emails; it never stops spending.
+
+</CostNote>
+
+<Step id="start-free" title="1. Open the free-database form">
+
+Open [aka.ms/azuresqlhub](https://aka.ms/azuresqlhub) and sign in with your work user. In the pane **Create a database**, click **Start free**.
+
+You should now see: a form with a **Basics** tab, and a **Cost summary** card on the right.
+
+</Step>
+
+<Troubleshoot>
+
+- If you cannot find **Start free**, open Microsoft's page [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) (the one that explains how to deploy it for free), follow its **Start free** link, then continue here.
+- If the form never shows the free offer or a **Cost summary** card, stop. Do not create a database.
+
+</Troubleshoot>
+
+<Step id="basics-project" title="2. Fill in the project and database details">
+
+Fill in these fields. Do not click **Create** yet.
+
+- **Subscription:** your free subscription
+- **Resource group:** `{{RG}}`
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: `{{RG}}` and `{{SQL_DB}}` in the form.
+
+</Step>
+
+<Step id="new-server" title="3. Create a new server">
+
+Next to **Server**, click **Create new**. A side form opens. Fill in these fields.
+
+- **Server name:** `{{SQL_SERVER}}`
+- **Location:** `{{REGION}}`
+- **Authentication method:** **Use Microsoft Entra-only authentication**
+
+Do not click **OK** yet. With this choice nobody can sign in with a SQL user name and password, so there is no password to leak.
+
+You should now see: a **Set admin** button, and no password boxes.
+
+</Step>
+
+<Troubleshoot>
+
+If the portal says the server name is not available, someone else has it. Names are global across Azure. Add a few letters to `{{SQL_SERVER}}` in My Names, then use the new name from here on.
+
+</Troubleshoot>
+
+<Step id="pick-admin" title="4. Pick your work user as the admin">
+
+Click **Set admin**. In the **Microsoft Entra ID** pane, type your work user's name in the search box and click it.
+
+You should now see: your work user's name shown as the selected admin in the pane.
+
+</Step>
+
+<Step id="confirm-admin" title="5. Confirm the admin">
+
+Click **Select**, then click **OK** on the server form.
+
+You should now see: the server form closed, and `{{SQL_SERVER}}` shown next to **Server**.
+
+</Step>
+
+<Step id="check-cost-zero" title="6. Check the cost is zero">
+
+Look at the **Cost summary** card on the right.
+
+You should now see: **Estimated Cost/Month** showing zero.
+
+</Step>
+
+<Troubleshoot>
+
+Stop if the cost is not zero. Close the form without creating anything and start again at step 1 from **Start free**. Do not create a normal database: it can cost money.
+
+</Troubleshoot>
+
+<Step id="choose-free-limit" title="7. Check what happens when the free limit is reached">
+
+**STOP if no free offer is shown, if the cost shown is not zero, or if "Continue using database for additional charges" is selected and you cannot change it to "Auto-pause the database until next month". If Auto-pause is already selected, or your form shows no separate pick, carry on. If you must stop, do not click Create.**
+
+- If **Auto-pause the database until next month** is shown, make sure it is selected.
+- If your form shows no separate free-limit choice, Microsoft makes auto-pause the default. Carry on.
+- Never keep **Continue using database for additional charges**.
+
+You should now see: **Auto-pause the database until next month** selected, or no separate choice and a cost summary still at zero.
+
+</Step>
+
+<Troubleshoot>
+
+- Stop only if no free offer is shown, or the paid option is selected and you cannot change it. Close the form without creating anything and start again at step 1 from **Start free**. If it is still the same, do not create a normal database: it can cost money.
+- Microsoft says the free-limit behavior can be changed later on the database's **Compute + storage** page, but the paid option cannot be switched back. Leave it on auto-pause.
+
+</Troubleshoot>
+
+<Step id="review" title="8. Review the form">
+
+Click **Review + create**.
+
+You should now see: a review page that lists `{{SQL_DB}}` and a cost of zero.
+
+</Step>
+
+<Step id="create-db" title="9. Create the server and database">
+
+Click **Create**. Azure builds the server first and the database second.
+
+You should now see: "Your deployment is complete" after one to three minutes.
+
+</Step>
+
+<Step id="go-to-resource" title="10. Open the database">
+
+Click **Go to resource**.
+
+You should now see: the database's **Overview** page, with `{{SQL_DB}}` at the top.
+
+</Step>
+
+<Troubleshoot>
+
+- To confirm the behaviour, open **Compute + storage** on the database and check the free-limit setting. Your screen may word this differently.
+
+  You should now see: a free-limit setting that says auto-pause until next month.
+- If it says the database continues for additional charges, that cannot be switched back, and it keeps billing until you delete it. Delete the whole server, which is safe because it only holds this one new database. In the portal search box type `{{SQL_SERVER}}`, open the server, click **Delete** in the top toolbar, type the server name to confirm and click **Delete**.
+
+  You should now see: a message that the server was deleted.
+
+  Then start again at step 1 from **Start free**.
+
+</Troubleshoot>
+
+<Step id="check-free-amount" title="11. See that the free offer is on">
+
+On the **Overview** page, look for the free-seconds line, called **Free monthly vCore amount**. It shows how many seconds remain this month. Your screen may word this differently; look for the free-seconds line.
+
+You should now see: a line with a number of seconds remaining for this month.
+
+</Step>
+
+<Troubleshoot>
+
+- If you cannot find that line, scroll down the **Overview** page and look at the **Essentials** block.
+- You can click the seconds value to open a **Metrics** chart called **Free amount remaining**. If clicking it does nothing on your screen, skip it. It is a bonus view.
+
+</Troubleshoot>
+
+Nothing is connected to the database yet, so you have nothing to disconnect. The database pauses on its own after 15 idle minutes. The next lesson connects to it, and ends with a disconnect.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between a logical server and a database?">
+
+The logical server is the container that holds databases and decides who may connect (logins, firewall). The database holds the tables. One server can hold several databases.
+
+</QA>
+
+<QA q="Which free-limit behaviour do you want, and why not the other one?">
+
+**Auto-pause the database until next month**. Your form may pre-select it or show no separate pick, since Microsoft makes it the default. The other choice, **Continue using database for additional charges**, bills you after the free seconds run out and cannot be switched back.
+
+</QA>
+
+<QA q="When do you stop and not click Create?">
+
+When no free offer is shown, when the cost is not zero, or when the paid option is selected and you cannot change it to auto-pause. If auto-pause is already selected, or there is no separate pick, you carry on.
+
+</QA>
+
+<QA q="Why does the server use Microsoft Entra-only authentication?">
+
+It blocks SQL user names and passwords, so there is no password to leak. Everyone signs in as a named person, with MFA, and Azure records who did what.
+
+</QA>
+
+<QA q="Where in the portal do you see how many free seconds are left?">
+
+On the database **Overview** page, in the free-seconds line (**Free monthly vCore amount**). Click it to open the **Free amount remaining** chart.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+<Cleanup>
+
+Cleanup means checking for leftovers before you start. You delete nothing here. A failed earlier try can leave a half-made database that keeps using free seconds or money, so you look for one.
+
+1. Check there is no half-made database left in `{{RG}}` from a failed try: in the portal open `{{RG}}` and look at its list.
+
+You should now see: only the resources you expect in the list. If you see a database or server you did not mean to keep, stop and ask for help before going on.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own source database, separate from FreshMart's. This lesson is all in the Azure portal.
+
+**STOP if no free offer is shown, if the cost shown is not zero, or if "Continue using database for additional charges" is selected and you cannot change it to "Auto-pause the database until next month". If Auto-pause is already selected, or your form shows no separate pick, carry on. If you must stop, do not click Create.**
+
+Do these things:
+
+- In the Azure portal, create a new server `{{SQL_SERVER}}` in `{{REGION}}` and a database `{{SQL_DB}}` in the resource group `{{RG}}`, through **Start free** at [aka.ms/azuresqlhub](https://aka.ms/azuresqlhub).
+- Use **Microsoft Entra-only authentication** with your work user as admin.
+- Make sure the behaviour at the free limit is **Auto-pause the database until next month**, selected or default. Never keep **Continue using database for additional charges**.
+- Before you click Create, confirm the cost summary reads zero.
+- After the deployment, confirm the Overview page shows the free monthly vCore amount.
+
+Done looks like: the cost summary read zero, the Overview shows a free monthly vCore amount, and the server is Entra-only. Nothing is connected yet.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Open [aka.ms/azuresqlhub](https://aka.ms/azuresqlhub) and click **Start free**. On the **Basics** tab, click **Create new** next to **Server**, choose **Use Microsoft Entra-only authentication**, click **Set admin** and pick your work user.
+- The cost summary must read zero before you click Create. If it does not, you are not on the free offer.
+- Make sure auto-pause until next month is the behaviour, selected or default.
+- If your server name is taken, add letters in My Names and use the new name.
+- The server's **Microsoft Entra ID** page in the portal shows whether Entra-only authentication is on.
+
+</details>
+
+### How to submit
+
+No script can see Azure, so there is no `check.py` run for this lesson. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The free-tier form was read on [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) and the server form on [Create a server with Microsoft Entra-only authentication](https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-azure-ad-only-authentication-create-server) (checked 2026-11-24). Screen labels can change, so match them by meaning.
+
+- **Steps 1 to 10, the form.** What: Start free opens a form with the free offer built in. Why: a normal **Create** form does not turn the free tier on, so picking serverless alone can still cost money. Alternative: the Azure CLI, shown below.
+- **Steps 3 to 5, Entra-only and admin.** What: the server accepts only Microsoft Entra sign-ins, and you named your work user as admin. Why: someone must be able to sign in first, and the admin is a named person, not a shared password. SQL passwords get copied into scripts and chats, and there is no MFA on them. Alternative: SQL authentication, which the course avoids.
+- **Steps 6 and 7, the cost check and free-limit behavior.** What: you checked the cost is zero and checked or chose what happens when the 100,000 seconds run out (the portal may pre-select auto-pause). Why: auto-pause stops at zero and the allowance resets at the start of the next month. The paid option cannot be switched back. Alternative: none that keeps it free.
+- **Step 11, the free-seconds line.** What: you looked at free seconds remaining. Why: never trust that a form did what you meant. Alternative: the **Metrics** chart behind that line.
+
+### Serverless or provisioned
+
+The free database runs on the **serverless** compute tier: it scales itself and bills per second while it works. **Provisioned** compute stays on and bills per hour. Serverless suits a learner's database that sits idle most of the day, which is why the free tier uses it.
+
+### The free tier limits
+
+| Limit | Value |
+|---|---|
+| Free vCore seconds | 100,000 per database per month |
+| Free data storage | 32 GB per database |
+| Free databases | up to 10 per subscription |
+| Auto-pause delay | 15 minutes, fixed, cannot change |
+| Service-level agreement | none |
+
+If you use **Advanced configuration** when creating, the region of your first free database applies to every free database in that subscription and cannot be changed. You can only apply the free tier to a new database; you cannot convert an existing one.
+
+### The same thing from the command line
+
+**Read-only. Do not run these now.** The portal is the way this course teaches. The commands show that the choices above are just settings. Replace the angle brackets with your own values; the admin sid is your work user's object ID from Entra ID.
+
+```powershell
+az sql server create --name {{SQL_SERVER}} --resource-group {{RG}} --location {{REGION}} --enable-ad-only-auth --external-admin-principal-type User --external-admin-name <work-user> --external-admin-sid <object-id>
+az sql db create --name {{SQL_DB}} --server {{SQL_SERVER}} --resource-group {{RG}} --edition GeneralPurpose --family Gen5 --capacity 2 --compute-model Serverless --use-free-limit true --free-limit-exhaustion-behavior AutoPause
+```
+
+Without `--use-free-limit true` you create a billable serverless database. `AutoPause` is the safe value; `BillOverUsage` is the paid one.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on Azure SQL setup and security.
+
+<QA q="FreshMart's engineer must make sure nobody can sign in to the source server with a stored password. What setting do they use, and what can they still do?">
+
+Turn on Microsoft Entra-only authentication on the logical server. Sign-in then works only through Microsoft Entra ID, so people and apps use their Entra identity. SQL logins stop working.
+
+</QA>
+
+<QA q="SwiftShip's test database is free-tier. It must never produce a bill, even if the free seconds run out. What is the right choice, and what is the catch?">
+
+Use the behavior that auto-pauses the database until next month. The catch: the database is unavailable until the allowance resets at the start of the next calendar month.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) and [Microsoft Entra-only authentication](https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-azure-ad-only-authentication) pages explain the choices in this lesson.

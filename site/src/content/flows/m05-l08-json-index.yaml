@@ -1,0 +1,29 @@
+title: How FreshMart finds Spanish products with the origin index
+nodes:
+  - { id: query, label: "WHERE origin", x: 80, y: 50 }
+  - { id: origin, label: "origin column", x: 240, y: 50 }
+  - { id: attributes, label: "attributes", x: 400, y: 50 }
+  - { id: index, label: "origin index", x: 240, y: 150 }
+  - { id: rows, label: "Matching rows", x: 80, y: 150 }
+edges:
+  - { from: query, to: origin }
+  - { from: origin, to: attributes }
+  - { from: origin, to: index }
+  - { from: index, to: rows }
+steps:
+  - narration: "A FreshMart report asks for every product whose origin is Spain. Without help, the database would open the JSON text of every product and look."
+    highlight: [query]
+  - narration: "The table has a computed column called origin. It is not typed by hand: it is worked out from the JSON text."
+    highlight: [query, origin]
+    token: { from: query, to: origin }
+  - narration: "To work it out, JSON_VALUE reads the origin key inside the attributes text, for example {\"origin\":\"Spain\",\"organic\":true}."
+    highlight: [origin, attributes]
+    token: { from: origin, to: attributes }
+  - narration: "The index ix_products_origin was built from those worked-out values and keeps them in order, like the index at the back of a book."
+    highlight: [origin, index]
+    token: { from: origin, to: index }
+  - narration: "The database jumps straight to the Spain entries in the index instead of reading every product."
+    highlight: [index, rows]
+    token: { from: index, to: rows }
+  - narration: "Because the query used the same JSON_VALUE path as the computed column, the index could help. A different path would not use it."
+    highlight: [query, index, rows]

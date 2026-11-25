@@ -1,0 +1,29 @@
+title: How FreshMart's stores and products arrive when you publish
+nodes:
+  - { id: dacpac, label: fm_source.dacpac, x: 80, y: 50 }
+  - { id: plan, label: Table changes, x: 240, y: 50 }
+  - { id: postdeploy, label: Post-deploy file, x: 400, y: 50 }
+  - { id: merge, label: MERGE, x: 400, y: 150 }
+  - { id: tables, label: stores, products, x: 240, y: 150 }
+edges:
+  - { from: dacpac, to: plan }
+  - { from: plan, to: postdeploy }
+  - { from: postdeploy, to: merge }
+  - { from: merge, to: tables }
+steps:
+  - narration: "You publish. The dacpac carries two things: the table files, and a copy of PostDeployment.sql."
+    highlight: [dacpac]
+  - narration: "First the publish works out the table changes and applies them, so stores and products exist (or are already there)."
+    highlight: [dacpac, plan]
+    token: { from: dacpac, to: plan }
+  - narration: "Only after the table changes are done does the post-deployment script start."
+    highlight: [plan, postdeploy]
+    token: { from: plan, to: postdeploy }
+  - narration: "Its first MERGE lines up the 40 store rows in the script with the stores table, matching on store_id."
+    highlight: [postdeploy, merge]
+    token: { from: postdeploy, to: merge }
+  - narration: "A store that is missing is inserted. A store that differs is updated. A store that already matches is left alone."
+    highlight: [merge, tables]
+    token: { from: merge, to: tables }
+  - narration: "The second MERGE does the same for the 120 products. Publish again and every row matches, so the counts stay 40 and 120."
+    highlight: [merge, tables]

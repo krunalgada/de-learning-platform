@@ -120,3 +120,10 @@ later on GitHub as a *pull request*.
 | `git pull` | Downloads new commits from `origin` into your current branch (here: the merge made on GitHub). | Commit or stash your own edits first if they touch the same files. |
 | `git fetch --prune` | Updates what your laptop knows about GitHub, and forgets branches deleted there. | It never changes your own files. |
 | `gh auth login` / `gh pr checks 1` | The GitHub CLI: sign in once in the browser, then read a pull request's check results from the terminal. | Sign-in uses a one-time code: only the owner types it. |
+
+## 2026-11-24 to 2026-11-25 — Plan 6 (M04 and M05)
+
+- Plan 6 runs in a **worktree**: a second folder, `learning_module-plan6`, that shows the branch `feat/m04-m05` while the main folder keeps showing `main`. It was made with `git worktree add ../learning_module-plan6 -b feat/m04-m05`. Both folders share one repository, so a commit in either is seen by both.
+- Work was saved in small commits, each with `git add <paths>` (naming the files) and `git commit`: first the test machinery (rubrics, stage snapshots, tests), then the M04 time lines, then the 19 M05 lessons, then the docs. If one turns out wrong, only that commit needs undoing.
+- Git printed "CRLF will be replaced by LF" for files written on Windows. That is normal: Windows ends lines with two characters, and Git stores the one-character Linux form. Nothing to fix.
+- Still to come: `git push -u origin feat/m04-m05`, a pull request whose **verify** check must be green, the owner clicks **Merge**, then `git switch main`, `git pull`, `git worktree remove ../learning_module-plan6` and `git branch -d feat/m04-m05`.

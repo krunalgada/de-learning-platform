@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -88,17 +89,59 @@ def _version_tuple(text, size=0):
     return tuple(parts + [0] * (size - len(parts)))
 
 
+def _kill_tree(proc):
+    """Stop the command and every process it started."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        else:
+            os.killpg(proc.pid, 9)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_limited(cmd, repo, seconds):
+    """Run cmd with a time limit that also covers child processes. Output goes to temp files, not pipes,
+    so a leftover child cannot keep us waiting. Returns an object with returncode, stdout, stderr."""
+    # No build servers left running after dotnet build: they would hold locks on bin/obj.
+    env = dict(os.environ, MSBUILDDISABLENODEREUSE="1", DOTNET_CLI_USE_MSBUILD_SERVER="0",
+               UseSharedCompilation="false", DOTNET_SKIP_FIRST_TIME_EXPERIENCE="1")
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        extra = {"start_new_session": True} if os.name != "nt" else {}
+        proc = subprocess.Popen(cmd, cwd=str(repo), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **extra)
+        try:
+            proc.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            raise
+
+        def read(f):
+            f.seek(0)
+            return f.read().decode("utf-8", errors="replace")
+
+        return subprocess.CompletedProcess(cmd, proc.returncode, read(out), read(err))
+
+
 def check_command_works(check, repo, names):
     """Run a tool's own version command (no shell, nothing is sent anywhere). Never prints the command's output."""
     exe, args = check["command"][0], check["command"][1:]
+    seconds = check.get("timeoutSeconds", 30)
     resolved = shutil.which(exe)  # finds git.exe and npm.cmd on Windows
     if not resolved:
         return False, "cannot find %s - is it installed?" % exe
     try:
-        r = subprocess.run([resolved] + list(args), cwd=str(repo), capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace", timeout=30)
+        r = run_limited([resolved] + list(args), repo, seconds)
     except subprocess.TimeoutExpired:
-        return False, "%s took too long to answer" % exe
+        return False, "%s took longer than %d seconds" % (exe, seconds)
     except OSError:
         return False, "cannot find %s - is it installed?" % exe
     if r.returncode != 0:
@@ -349,6 +392,10 @@ SQL_KINDS = {
     "table": r"CREATE\s+(?:OR\s+ALTER\s+)?(?:EXTERNAL\s+|(?:GLOBAL\s+)?TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?",
     "view": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?",
     "procedure": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?(?:PROCEDURE|PROC)\s+",
+    "function": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?FUNCTION\s+",
+    "trigger": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?TRIGGER\s+",
+    "sequence": r"CREATE\s+SEQUENCE\s+",
+    "index": r"CREATE\s+(?:UNIQUE\s+)?(?:(?:CLUSTERED|NONCLUSTERED)\s+)?(?:COLUMNSTORE\s+)?INDEX\s+",
 }
 SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
 
@@ -361,11 +408,47 @@ def strip_sql_comments(sql):
     return SQL_TOKEN_RE.sub(" ", sql)
 
 
+SKIPPED_FOLDERS = {"bin", "obj", ".git", "node_modules"}
+
+
+def _is_junction(path):
+    """True for a Windows junction (Python 3.12+ has Path.is_junction; older versions need the attribute)."""
+    try:
+        if hasattr(path, "is_junction"):
+            return path.is_junction()
+        return bool(os.stat(str(path), follow_symlinks=False).st_file_attributes & 0x400)
+    except (OSError, AttributeError):
+        return False
+
+
+def sql_files_under(folder):
+    """Every .sql file under a folder (sub-folders too), leaving out build output such as bin and obj."""
+    found = []
+    for item in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+        if item.is_symlink() or _is_junction(item):
+            continue  # never follow links out of the folder
+        if item.is_dir():
+            if item.name.lower() not in SKIPPED_FOLDERS:
+                found.extend(sql_files_under(item))
+        elif item.suffix.lower() == ".sql":
+            found.append(item)
+    return found
+
+
 def check_sql_defines(check, repo, names):
-    rel, text, bad = load_learner_file(check, repo, names)
-    if bad:
-        return False, bad
-    code = strip_sql_comments(text)
+    """`path` is one .sql file, or a folder: then every .sql file under it is searched (each with comments stripped)."""
+    rel = fill(check["path"], names)
+    target = repo / rel
+    if target.is_dir():
+        files = sql_files_under(target)
+        if not files:
+            return False, "no .sql files found in " + rel
+        code = "\n".join(strip_sql_comments(read_text(f)) for f in files)
+    else:
+        rel, text, bad = load_learner_file(check, repo, names)
+        if bad:
+            return False, bad
+        code = strip_sql_comments(text)
     missing = []
     for obj in check["objects"]:
         kind, name = obj["kind"], obj["name"]
@@ -626,7 +709,7 @@ def run(argv):
                 failed += 1
                 continue
             status, reason = run_check(check, repo, names)
-            if rel and status == "FAIL" and not (repo / rel).is_file():
+            if rel and status == "FAIL" and not (repo / rel).exists():
                 missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))
             if status == "PASS":

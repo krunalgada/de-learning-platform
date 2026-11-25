@@ -1,0 +1,29 @@
+title: How the report adds up each customer's spend
+nodes:
+  - { id: outer, label: customers rows, x: 80, y: 50 }
+  - { id: inner, label: Inner query, x: 240, y: 50 }
+  - { id: lines, label: North lines, x: 400, y: 50 }
+  - { id: total, label: total_spent, x: 240, y: 150 }
+  - { id: filter, label: Outer filter, x: 400, y: 150 }
+edges:
+  - { from: outer, to: inner }
+  - { from: inner, to: lines }
+  - { from: lines, to: total }
+  - { from: total, to: filter }
+steps:
+  - narration: "The outer query starts on the first row of customers. Its customer_id is the value the inner query needs."
+    highlight: [outer]
+  - narration: "That customer_id is handed to the inner query. The inner query cannot run without it, which is why it is called correlated."
+    highlight: [outer, inner]
+    token: { from: outer, to: inner }
+  - narration: "The inner query looks only at order lines of this customer's orders, in stores of the chosen region."
+    highlight: [inner, lines]
+    token: { from: inner, to: lines }
+  - narration: "SUM adds those lines up. The answer becomes total_spent for this one customer."
+    highlight: [lines, total]
+    token: { from: lines, to: total }
+  - narration: "A customer with no purchases in the region gets NULL, because a sum of nothing is NULL. The outer filter drops that row."
+    highlight: [total, filter]
+    token: { from: total, to: filter }
+  - narration: "Then the outer query moves to the next customer and the whole walk repeats, once per row."
+    highlight: [outer, inner]

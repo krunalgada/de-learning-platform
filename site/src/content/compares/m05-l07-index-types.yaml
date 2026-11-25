@@ -1,0 +1,30 @@
+title: Which kind of index fits the question?
+options:
+  - id: rowstore
+    name: Nonclustered index (a sorted lookup list)
+    summary: A sorted lookup list on one or a few columns, with a pointer back to the full row. It is built for finding a few rows fast.
+    goodFor:
+      - FreshMart's "all orders for store 7" on orders(store_id)
+      - 'The question "how many of product 12 did we sell?" on order_lines(product_id)'
+      - Foreign key columns that queries filter or join on
+    watchOut:
+      - Every insert, update and delete must also update the list, so each extra index slows writes a little
+      - It takes extra storage, and an index nobody's query uses is pure cost
+  - id: columnstore
+    name: Nonclustered columnstore index
+    summary: A compressed copy of chosen columns, stored column by column. It is built for adding up a lot of rows.
+    goodFor:
+      - FreshMart's sales totals per product over every order line
+      - Reports that read a few columns of a big table
+    watchOut:
+      - It is no good for fetching one single row quickly
+      - It is a second copy of those columns, so it uses extra storage and is updated on every write
+picker:
+  questions:
+    - id: shape
+      text: What does the question look like?
+      answers:
+        - text: Find the few order lines for one product
+          points: { rowstore: 2 }
+        - text: Add up the quantity and price of every order line
+          points: { columnstore: 2 }

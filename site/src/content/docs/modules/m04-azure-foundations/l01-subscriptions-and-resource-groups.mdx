@@ -1,0 +1,370 @@
+---
+title: Subscriptions and resource groups
+description: Sign in to Azure from the terminal, pick your subscription and region, and create one tagged resource group.
+sidebar:
+  order: 1
+lessonId: M04-L01
+module: M04
+useCase: both
+estMinutes: 14
+costNote: "Free — a resource group costs nothing. No resource that costs money is created in this lesson."
+lastVerified: 2026-11-24
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M03-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will sign in to Azure from the terminal, pick your [subscription](/glossary/#azure-subscription) and [region](/glossary/#region), and create one tagged [resource group](/glossary/#resource-group).
+- Time: about 14 minutes. Your SwiftShip turn: about 6 more minutes. Cost: nothing. A resource group is free.
+- Then you do the same for SwiftShip with its own resource group.
+:::
+
+**Why this matters:** FreshMart is about to build a database, storage and more in Azure. If everything lands in one unnamed heap, nobody can find it, budget it or delete it cleanly. A resource group is the first tidy shelf.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need VS Code open on your FreshMart folder `{{REPO}}`, the Azure CLI installed, and your Azure work user from lesson M01-L04 with the Contributor role from lesson M01-L06.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+Nothing in this lesson costs money. A resource group is only a container, and Azure charges for what you put in it, not for the container.
+
+</CostNote>
+
+<Step id="open-terminal" title="1. Open a terminal in your FreshMart folder">
+
+In VS Code, click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="az-login" title="2. Start the sign-in">
+
+Type this and press **Enter**. It opens a sign-in window.
+
+```powershell
+az login
+```
+
+You should now see: a Microsoft sign-in window or browser tab open on top of VS Code.
+
+</Step>
+
+<Step id="az-login-work-user" title="3. Choose your work user">
+
+In the window, choose your **work user**, the one whose name ends in `.onmicrosoft.com`, not your personal account. If it asks for a password, copy it from your password manager.
+
+You should now see: the terminal print a table of subscriptions, or ask you to type a number to choose one.
+
+</Step>
+
+<Troubleshoot>
+
+- If `az` is not recognized, close the terminal and open a new one.
+- If the window shows "User cancelled the Accounts Control Operation", run `az config set core.enable_broker_on_windows=false`, then `az login` again.
+- If no window opens, run `az login --use-device-code` and follow what the terminal says.
+- If the table is empty, the work user has no Contributor role yet. Redo lesson M01-L06, steps 1 to 12.
+
+</Troubleshoot>
+
+A [subscription](/glossary/#azure-subscription) is the agreement Azure bills you under. A [resource group](/glossary/#resource-group) is a container inside it for things that belong together. You may have more than one subscription, so you now say which one you are using.
+
+<Step id="list-subscriptions" title="4. List your subscriptions">
+
+Type this and press **Enter**. The flag `--output table` asks for a plain table instead of long [JSON](/glossary/#json) text (text made of names and values in curly brackets).
+
+```powershell
+az account list --output table
+```
+
+You should now see: a table with the columns Name, SubscriptionId, State and IsDefault, and one row for each subscription you can use.
+
+</Step>
+
+<Step id="set-subscription" title="5. Pick the subscription to use">
+
+Copy the Name of your free subscription from the table. Type this with your name between the quotes, and press **Enter**. The flag `--subscription` says which subscription you mean.
+
+```powershell
+az account set --subscription "your subscription name"
+```
+
+You should now see: a new empty prompt line and no red error text. The Azure CLI stays quiet when a command works.
+
+</Step>
+
+<Step id="show-subscription" title="6. Check which subscription is active">
+
+Type this and press **Enter**:
+
+```powershell
+az account show --output table
+```
+
+You should now see: one row with your subscription's Name, State "Enabled" and IsDefault "True".
+
+</Step>
+
+<Troubleshoot>
+
+If State says "Disabled", your free credit ended. Stop here and ask the course owner. If the Name is not the one you meant, run step 5 again with the right name.
+
+</Troubleshoot>
+
+A [region](/glossary/#region) is where Microsoft stores the data, for example UK South. Pick one close to you and keep it for the whole course. Some free offers are tied to one region for a subscription, so changing your mind later costs time.
+
+<Step id="open-my-names" title="7. Look at your region and environment">
+
+On this site, open the My Names page from the left menu.
+
+You should now see: a form listing your project code, your initials, your environment and your region, with `{{RG}}` already built from them.
+
+</Step>
+
+<Step id="list-regions" title="8. Check your region is a real one">
+
+Type this and press **Enter**:
+
+```powershell
+az account list-locations --output table
+```
+
+You should now see: a long table. Find the row whose Name is `{{REGION}}`. Its DisplayName, such as "UK South", is the friendly name.
+
+</Step>
+
+<Troubleshoot>
+
+If no row has your region as its Name, the name has a typo or a capital letter. Region names are lowercase with no spaces. Fix it on the My Names page.
+
+</Troubleshoot>
+
+<Step id="create-rg" title="9. Create the resource group with its tags">
+
+[Tags](/glossary/#tag) are labels that say what the group is for and whose it is. Type this as one line and press **Enter**. The flag `--name` is the group's name, `--location` is its region and `--tags` is a list of `name=value` labels.
+
+```powershell
+az group create --name {{RG}} --location {{REGION}} --tags project={{PROJECT}} env={{ENV}} owner={{LEARNER}}
+```
+
+You should now see: a block of text with `"provisioningState": "Succeeded"`, your group name, your region, and the three tags.
+
+</Step>
+
+<Troubleshoot>
+
+- "AuthorizationFailed" means this user may not create groups here. Check step 6 shows the right subscription, and that lesson M01-L06 gave the work user the Contributor role.
+- "Invalid resource group location" means a group with this name already exists in a different region. Fix the name or the region on the My Names page, or ask the course owner.
+- If the command stops at the first `--`, you pasted it as several lines. Paste it as one line.
+
+</Troubleshoot>
+
+Now look at the same group in the portal, so you know what to expect when you click instead of type.
+
+<Step id="open-portal" title="10. Open the Azure portal as your work user">
+
+Open [portal.azure.com](https://portal.azure.com) and sign in with your work user.
+
+You should now see: the Azure portal home page, with your work user's name at the top right.
+
+</Step>
+
+<Step id="search-resource-groups" title="11. Search for resource groups">
+
+In the search box at the top, type `Resource groups` and click **Resource groups** in the results.
+
+You should now see: a list headed "Resource groups" that includes `{{RG}}`.
+
+</Step>
+
+<Step id="open-your-rg" title="12. Open your resource group">
+
+Click the group named `{{RG}}`.
+
+You should now see: its Overview page, with your subscription, your region as "Location", and an empty resources list.
+
+</Step>
+
+<Step id="check-tags" title="13. Check the tags">
+
+In the left menu, click **Tags**.
+
+You should now see: three rows, `project`, `env` and `owner`, each with the value you typed.
+
+</Step>
+
+<Troubleshoot>
+
+If you do not see the group, the portal may be showing a different directory or subscription. Click your name at the top right, then **Switch directory**, and pick the one the CLI used. Click **Refresh** at the top of the list.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between a subscription and a resource group?">
+
+A subscription is the agreement Azure bills you under. A resource group is a container inside it that holds resources that belong together.
+
+</QA>
+
+<QA q="Which two commands choose and then confirm the subscription the CLI will use?">
+
+`az account set --subscription` chooses it, and `az account show` confirms it.
+
+</QA>
+
+<QA q="Which three tags did you put on the resource group, and what is one use of them?">
+
+`project`, `env` and `owner`. They let you search, split a bill by environment and see who owns a group.
+
+</QA>
+
+<QA q="You run `az group create` and it ends with an error about the location. What is the likely cause?">
+
+The region name is wrong (a capital letter or a space), or a group with that name already exists in another region.
+
+</QA>
+
+<QA q="Does creating the resource group cost money?">
+
+No. A resource group is only a container. Charges start when you add resources that cost money, which is why lesson M04-L03 sets a budget first (a budget only emails you; it never stops spending).
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 6 more minutes.
+
+<Cleanup>
+
+Skip this step if VS Code already shows "NO FOLDER OPENED".
+
+Close the FreshMart folder in VS Code first. This removes nothing from your laptop or from Azure. It only tells VS Code to stop showing that folder, and your FreshMart files stay on disk. If you skip it, you may work in the wrong folder, and the SwiftShip steps would not match.
+
+1. In VS Code, click **File** > **Close Folder**.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+Your FreshMart resource group stays. Do not delete it. Every later FreshMart lesson uses it.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own place in Azure. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick the folder, then click **Select Folder**) and open a terminal in it (**Terminal** > **New Terminal**).
+
+Do these things:
+
+- Run `az login` if the terminal says you are not signed in. Sign in as your work user.
+- Make sure the subscription you want is the active one. Ask the CLI to show it.
+- Create SwiftShip's own resource group `{{RG}}` in `{{REGION}}`.
+- Give it three tags: `project` is your SwiftShip project code, `env` is your environment, and `owner` is your initials.
+- Open the group in the Azure portal and check that all three tags are shown.
+
+Done looks like: the group is in the portal's Resource groups list with three tags, and the subscription the CLI shows is the one you meant.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The CLI command is `az group create`. It takes `--name`, `--location` and `--tags`. Names fill in from the My Names page.
+- `az account show --output table` tells you which subscription is active, and `az account set --subscription` changes it.
+- If the portal list is empty, click **Refresh**, and check you are in the same directory (the portal's name for your tenant, see Stage 4) as the CLI.
+- If the command says "AuthorizationFailed", check that the active subscription is the one your work user has the Contributor role on.
+
+</details>
+
+### How to submit
+
+Azure is not on your laptop, so no script can see it. Tick each box below that is true for you. Tick one only when you have really looked at the screen or the terminal.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Where it fits
+
+This picture shows the layers of Azure and where your resource group sits. Press **Next** to step through it.
+
+<Flow id="m04-l01-azure-layers" />
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about `az group create`, `az account` and the portal screens were read on [az group](https://learn.microsoft.com/en-us/cli/azure/group) and [Manage resource groups in the portal](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal) (checked 2026-11-24). The wording of the portal's **Tags** menu item and **Switch directory** is from memory of the screens.
+
+- **Step 1, the terminal.** What: you opened a terminal inside the FreshMart folder. Why: so `az` and `git` act on this project folder. Alternative: a standalone terminal window, which works the same for `az`.
+- **Steps 2 and 3, `az login`.** What: it opened a sign-in and saved a token on your laptop. Why: Azure must know who is asking, and the work user holds the Contributor [Azure role](/glossary/#azure-role), the permission to create things. Alternative: `az login --use-device-code` when no window opens.
+- **Steps 4 to 6, listing, setting and showing the subscription.** What: you listed what you can use, chose one, and read the choice back. Why: every resource is billed to one subscription, so choosing wrongly bills the wrong one. Alternative: pass `--subscription` on each command, or use the portal's subscription filter.
+- **Steps 7 and 8, the region.** What: you read your region name and checked it is on Azure's list. Why: a typo would fail the group creation later. Alternative: the portal's region drop-down shows the same names.
+- **Step 9, `az group create`.** What: one command made the group and tagged it. Why: tags added at creation cost one extra word each and make cost reports usable from day one. Alternatives: the portal's **Create** button, or a Bicep file (Bicep is Azure's text language for describing resources; a later module covers it).
+- **Steps 10 to 13, the portal check.** What: you saw the same group by clicking. Why: the portal confirms what the CLI did and shows where the tags live. The "directory" in **Switch directory** is the tenant, your private space of users. Alternative: `az group show --name` prints the group and its tags in the terminal.
+
+### Subscription, resource group, resource
+
+Each layer holds the one below, as the flow showed.
+
+| Layer | Plain words | FreshMart example |
+|---|---|---|
+| Tenant | Your private space of users (Microsoft Entra ID) | the one made when you signed up |
+| Subscription | The agreement you are billed under | your free subscription |
+| Resource group | A container for things that share a life | the dev group |
+| Resource | One actual thing | the SQL server, the storage account |
+
+Permissions and budgets can be set on any layer and flow downward (a budget only emails you; it never stops spending). A resource lives in exactly one group, and deleting the group deletes its resources.
+
+### Regions
+
+A resource group has a region, and that region is where its metadata is stored (the facts about the resources, not the data inside them). Resources inside it may sit in other regions, but this course keeps everything in one, because moving data between regions is slower and can cost money. Two things make the choice matter. First, laws and company rules can say where data may live. Second, some free offers tie a subscription to one region, as lesson M05-L02 shows.
+
+### Tags
+
+A tag is a name and a value. Tags do not change how a resource works. They let you search ("show everything with `env` of `dev`"), group costs on the bill, and see an owner. Tags on a resource group are not copied to the resources inside it by default. You tag the resources too later, or use Azure Policy (rules Azure checks your resources against) to do it.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. It is the Azure groundwork that later skills assume. These are original practice questions on Azure basics.
+
+<QA q="FreshMart's engineer wants to delete everything that belongs to the dev environment in one action, and be sure nothing from prod goes too. How should the resources be arranged?">
+
+Put dev resources in one resource group and prod resources in another. Deleting the dev group removes only what is inside it.
+
+</QA>
+
+<QA q="SwiftShip's finance team wants the Azure bill split by environment and by who owns each group. What is the cheapest way to prepare for that?">
+
+Add tags such as `env` and `owner` when the resource groups are created, so cost reports can group by them.
+
+</QA>
+
+<QA q="A SwiftShip engineer runs `az group create` and gets 'AuthorizationFailed'. What should she check first?">
+
+Whether the CLI is signed in as the right user and the right subscription is active, because creating a group needs a role such as Contributor on that subscription.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's page [Manage resource groups in the Azure portal](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/manage-resource-groups-portal) explains resource groups.

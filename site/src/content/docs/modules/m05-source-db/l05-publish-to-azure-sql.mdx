@@ -1,0 +1,379 @@
+---
+title: Publish to Azure SQL
+description: Publish your SQL project to the free Azure SQL database with Microsoft Entra sign-in, check the tables in VS Code, see a second publish change nothing, and disconnect.
+sidebar:
+  order: 5
+lessonId: M05-L05
+module: M05
+useCase: both
+estMinutes: 16
+costNote: "Free, but the publish wakes a paused free-tier database and uses a few of its 100,000 free vCore seconds. Open connections keep using them, so you disconnect at the end. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams: []
+prerequisites: [M05-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will publish FreshMart's `stores` and `products` tables from your project to the free Azure SQL database, look at them in VS Code, publish again to see nothing change, and **disconnect**.
+- Time: about 16 minutes, including a short wait while a paused database wakes up. Your SwiftShip turn: about 12 more minutes. Cost: nothing, if you disconnect at the end.
+- Then you publish SwiftShip's `depots` and `routes` the same way.
+:::
+
+**Why this matters:** FreshMart's tables so far exist only as files on your laptop. Publishing is the step that makes them real in the database, and it must be safe to repeat, because it will run every time the project changes.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` from lesson M05-L04 (the build must have worked), and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+A [publish](/glossary/#publish) compares your [dacpac](/glossary/#dacpac) with the database and changes only what is different. You will see that for yourself in step 10. Stage 4 has an animation of it.
+
+<CostNote>
+
+**Free, if you disconnect.** The database is probably paused ([auto-pause](/glossary/#auto-pause) switches it off after 15 minutes with no connections). Your first connection **wakes it up**, which can take up to a minute and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second).
+
+Every open connection keeps it awake and spending those seconds. The last steps disconnect everything.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals. A [pipeline](/glossary/#pipeline) is a set of automatic steps, and M14 teaches it.
+
+</CostNote>
+
+<Step id="open-projects-view" title="1. Open the Database Projects view">
+
+Click the **Database Projects** icon in the left bar.
+
+You should now see: your project `fm_source` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+- If the icon is missing or the list is empty, press **Ctrl+Shift+P**, type `Database Projects: Open existing`, press **Enter** and pick `m05-source-db/fm_source.sqlproj`.
+- If you did not finish lesson M05-L04, do that first. A publish needs a project that builds.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="2. Start the publish">
+
+Right-click `fm_source` and click **Publish**.
+
+You should now see: a pick list at the top with a choice such as **Publish to an existing SQL server** (your version may word it differently).
+
+</Step>
+
+<Step id="pick-existing" title="3. Choose an existing server">
+
+Click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+- If asked about a publish profile, click **Don't use profile**.
+- If your version shows one form with all the fields instead of prompts one after the other, fill the same four values in it. Your screen may word things slightly differently. Match them by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="4. Enter the connection details">
+
+Give it these four values:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user, or **Add an account** and sign in as it
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="5. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in-wait" title="6. Finish the sign-in and wait">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again.
+- If a dialog says your IP address is not allowed, add your own address from **Set server firewall** in the portal. A [firewall rule](/glossary/#firewall-rule) is the list of addresses allowed in, and you made one in lesson M05-L03.
+- If the publish says it would drop or change something that holds data, stop. On a new database it should not.
+
+</Troubleshoot>
+
+Now look at what arrived.
+
+<Step id="connect" title="7. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click `{{SQL_SERVER}}.database.windows.net` in the connection list.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- If the connection list is empty, click **Add Connection** and fill it in as you did in lesson M05-L03, with `{{SQL_DB}}` as the database.
+- If it asks you to sign in, use your work user and your MFA code.
+
+</Troubleshoot>
+
+<Step id="see-tables" title="8. Find the two tables">
+
+Expand the server, then the database `{{SQL_DB}}`, then **Tables**.
+
+You should now see: `dbo.products` and `dbo.stores` listed under **Tables**.
+
+</Step>
+
+<Step id="see-rules" title="9. Find the rules on products">
+
+Expand `dbo.products`, then the folders inside it. Your screen may word them differently; look for folders such as **Columns**, **Keys** and **Constraints**.
+
+You should now see: the rules from your file by name, such as `pk_products`, `ck_products_unit_price` and `df_products_is_active`.
+
+</Step>
+
+<Troubleshoot>
+
+If a folder looks empty, right-click the table and click **Refresh**, then expand it again.
+
+</Troubleshoot>
+
+<Step id="publish-again" title="10. Publish a second time">
+
+Go back to the **Database Projects** view, right-click `fm_source` and click **Publish**, then choose the same connection and publish now.
+
+You should now see: the same success notice, and under **Tables** still exactly `dbo.products` and `dbo.stores` (right-click **Tables** and click **Refresh** if you want to be sure). Nothing was added twice, because the publish found nothing to change.
+
+</Step>
+
+<Troubleshoot>
+
+If it asks for the server, sign-in method and database again instead of offering the connection, enter the same four values as in step 4.
+
+</Troubleshoot>
+
+Last, the steps that keep it free.
+
+<Step id="check-second-entry" title="11. Check for a second server entry">
+
+Click the **MSSQL** icon and look at the connection list in **Object Explorer**.
+
+You should now see: either your one server with a green mark, or two entries for the same server. The publish can leave a connection of its own.
+
+</Step>
+
+<Step id="disconnect" title="12. Disconnect from the database">
+
+Right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Troubleshoot>
+
+If a second entry also has a green mark, disconnect it the same way.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What does a publish actually do?">
+
+It compares your dacpac with the database and works out the changes needed to make the database match. On an empty database it creates the tables. On a database that already matches it does nothing.
+
+</QA>
+
+<QA q="You publish the same dacpac twice. What happens the second time, and why is that useful?">
+
+Nothing changes, because the database already matches the dacpac. That makes publishing safe to repeat, so a pipeline can run it every time without checking first.
+
+</QA>
+
+<QA q="Which sign-in did you use to publish, and which must you never use?">
+
+Microsoft Entra ID, signed in as your work user with MFA. Never a SQL login: the server is Entra-only, so there is no password to use or leak.
+
+</QA>
+
+<QA q="Why can your first publish take a minute or fail once?">
+
+The free database pauses after 15 minutes with no connections. The first connection wakes it, and that can take up to a minute. Waiting and trying again usually works.
+
+</QA>
+
+<QA q="Where in VS Code do you see that the tables arrived?">
+
+In **Object Explorer** under the MSSQL icon: the database, then **Tables**, listing `dbo.products` and `dbo.stores`.
+
+</QA>
+
+<QA q="Why do you check for a second server entry before the last step?">
+
+An open connection keeps the free database awake and spends free vCore seconds. The publish can leave a connection of its own, so check the whole list, not only the one you made.
+
+</QA>
+
+<QA q="Does a build change Azure? Does a publish?">
+
+A build never does: it only writes a dacpac on your laptop. A publish does: it changes the database.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart tables stay in their database and the FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in.
+
+You should now see: the terminal panel gone.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's two tables exist only as files so far. Put them in its database. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` that you built before.
+
+The first publish can take a minute while the database wakes.
+
+Do these things:
+
+- Open a terminal (**Terminal** > **New Terminal**) and check that its path ends with the SwiftShip folder name.
+- Check that the project still builds: `dotnet build m05-source-db/ss_source.sqlproj` says "Build succeeded.".
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
+- Connect with the MSSQL icon and check that `depots` and `routes` show under **Tables**.
+- Publish a second time and check that nothing changes.
+- **Disconnect** every server entry that shows a green mark.
+
+Done looks like: both tables are in the SwiftShip database, a second publish succeeded without adding anything, and no server shows a green mark.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Click the **Database Projects** icon, right-click `ss_source`, click **Publish**, then **Publish to an existing SQL server**.
+- The server name ends in `.database.windows.net`. The authentication choice is the Microsoft Entra ID one.
+- If the project is not listed, press **Ctrl+Shift+P**, type `Database Projects: Open existing` and pick the `.sqlproj`.
+- The first publish after a pause can fail once. Wait a minute and run it again.
+- If the connection says your address is not allowed, add your own address under **Set server firewall** in the portal.
+- If a table does not show up, right-click **Tables** in Object Explorer and click **Refresh**.
+- If the build fails, fix the file and line it names, then publish again.
+
+</details>
+
+### How to submit
+
+No script can see Azure, so there is no `check.py` run for this lesson. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The publish steps were read on [Get started with SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/get-started), [Getting started with the SQL Database Projects extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/sql-database-projects/getting-started-sql-database-projects-extension) and [What are SQL database projects?](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects) (checked 2026-11-24). Those pages say the extension asks for a server name, an authentication method and a database name, and offers to publish or to generate a script.
+
+**Not confirmed on a real screen:** the exact wording of the pick list in steps 2 and 3, the authentication label in step 4, the success notice in step 6 and the folder names in step 9. Treat them as unverified; a real run will confirm them. Match screens by meaning.
+
+- **Step 1, the view.** What: you opened the list of projects. Why: publish starts from the project, not from the database. Alternative: **Database Projects: Open existing** in the command palette.
+- **Steps 2 to 4, the target.** What: you chose an existing server and typed where it is. Why: the dacpac says what the database should look like; these values say which database to compare with. Alternatives: use a saved publish profile, or publish to a local container (not needed here).
+- **Steps 5 and 6, the publish.** What: the extension compared and applied. Why: sign-in with Microsoft Entra ID and MFA is the only way in, because the server is Entra-only. The first connection wakes a paused serverless database. Alternative: **Generate Script** shows the changes without running them.
+- **Steps 7 and 8, connect and look.** What: you opened a second connection and listed the tables. Why: never trust that a publish did what you meant. Alternative: a query such as `SELECT name FROM sys.tables;`.
+- **Step 9, the rules.** What: you found the named rules in the database. Why: the names you wrote in the file arrive unchanged, which is why you named them. Alternative: query the system views.
+- **Step 10, the second publish.** What: the same dacpac was sent again. Why: to show that publish is **idempotent** (repeating it gives the same result): it compares first, and finds nothing to do. Alternative: change the project first (the next lessons do), then publish to see only the difference arrive.
+- **Steps 11 and 12, the disconnect.** What: you checked for leftover connections, then ended every session. Why: Microsoft says open connections prevent the idle auto-pause and keep consuming vCore seconds. Disconnecting does not give back seconds already used.
+
+### What publish does
+
+Press **Next** to step through what happens when you publish.
+
+<Flow id="m05-l05-publish" />
+
+On an empty database the difference is "create `stores` and `products`". Run it again and the difference is empty. Edit `products.sql` to add a column, build, publish, and the difference is one `ALTER TABLE`. You never write that statement.
+
+### Risky changes
+
+A change that could lose data, such as shrinking a column or dropping one that holds values, is normally blocked until you say otherwise. Treat that warning as a stop sign. Test and prod get the same dacpac only through a pipeline with approvals (M14), never from your laptop.
+
+### The same publish from the command line
+
+**Read-only. Do not run this now.** The extension uses the same engine as SqlPackage, Microsoft's command-line tool for publishing a dacpac. The connection string is one line of text that says which server and database to sign in to. Replace the angle brackets with your own values.
+
+```powershell
+sqlpackage /Action:Publish /SourceFile:m05-source-db/bin/Debug/fm_source.dacpac /TargetConnectionString:<connection-string>
+```
+
+A pipeline uses this form, because nobody can click in a pipeline.
+
+### How the exam asks about this
+
+No skill is tagged here. These questions preview DP-800 2.3.7 (find differences) and 2.3.8 (change a project and deploy), which M14 teaches in full.
+
+<QA q="FreshMart's engineer publishes the same dacpac to the database twice by mistake. What is the result, and what is that property called?">
+
+The second publish changes nothing, because the compare finds the database already matches. The property is idempotence.
+
+</QA>
+
+<QA q="SwiftShip's team wants to read the changes a publish would make before running it against the database. What do they choose?">
+
+**Generate Script** instead of publishing now. It produces the change script to review first.
+
+</QA>
+
+<QA q="FreshMart's engineer adds a column to `products.sql`, builds and publishes. How does the database get the column, and what did the engineer write?">
+
+Publish works out an `ALTER TABLE` from the difference between the new dacpac and the database. The engineer only edited the table file, so the project stays the one source of truth.
+
+</QA>
+
+## Exam links
+
+No skill is tagged here. These questions preview DP-800 2.3.7 (find differences) and 2.3.8 (change a project and deploy), which M14 teaches in full. The build and rules skills are tagged in lesson M05-L04. See the whole list on the [Exam Map](/exam-map/). Microsoft's [Get started with SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/get-started) and [What are SQL database projects?](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects) pages explain the build and publish steps.

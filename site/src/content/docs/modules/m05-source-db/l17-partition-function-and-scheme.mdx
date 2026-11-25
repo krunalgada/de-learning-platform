@@ -1,0 +1,344 @@
+---
+title: Partition function and scheme
+description: Write FreshMart's monthly partition function and partition scheme as project files, build the project, and learn what RANGE RIGHT, boundaries and ALL TO PRIMARY mean. Nothing goes to Azure yet.
+sidebar:
+  order: 17
+lessonId: M05-L17
+module: M05
+useCase: both
+estMinutes: 20
+costNote: "Free. This lesson only edits files and builds on your laptop, so it never touches Azure and uses none of the free database's vCore seconds. Dev only: test and prod come later through pipelines with approvals (M14)."
+lastVerified: 2026-11-24
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.1.6" }
+prerequisites: [M05-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write FreshMart's two partition files, a [partition function](/glossary/#partition-function) and a [partition scheme](/glossary/#partition-scheme), and build the project.
+- Time: about 20 minutes. Your SwiftShip turn: about 12 more minutes. Cost: nothing, because you never connect to Azure in this lesson.
+- Then you write SwiftShip's pair the same way. The next lesson uses them to slice the real tables.
+:::
+
+**Why this matters:** FreshMart's `orders` table grows every day. [Partitioning](/glossary/#partitioning) cuts it into monthly slices, so a question about October reads October's slice only. First you define where the cuts go.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code and the project `fm_source` from the earlier lessons (the build must have worked).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Nothing here touches Azure.** You edit two files and run a build on your laptop. There is no publish, no connection and no disconnect in this lesson, so no free vCore seconds are used.
+
+</CostNote>
+
+A partitioned table is one table that the database keeps in slices. Two files describe the slicing. The function says **where to cut**. The scheme says **where each slice is stored**.
+
+Each slice is called a **partition**; the exam and Microsoft's pages use that word.
+
+<Step id="new-function-file" title="1. Create the partition function file">
+
+In the Explorer, right-click `m05-source-db`, click **New File...**, type `Partitioning/pf_orders_month.sql` and press **Enter**.
+
+You should now see: `pf_orders_month.sql` inside a new `Partitioning` folder, and an empty editor tab with that name.
+
+</Step>
+
+<Step id="paste-function" title="2. Paste the partition function">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Partitioning/pf_orders_month.sql"
+-- pf_orders_month: a partition function says WHERE to cut a big table into slices.
+-- RANGE RIGHT means each boundary date starts a new slice: an order paid on
+-- 2026-10-01 07:00 lands in the October slice. Our seed data covers September
+-- and October 2026; the extra boundaries leave room for the next months.
+CREATE PARTITION FUNCTION pf_orders_month (datetime2(0))
+AS RANGE RIGHT FOR VALUES
+(
+    '2026-09-01',
+    '2026-10-01',
+    '2026-11-01',
+    '2026-12-01',
+    '2027-01-01'
+);
+```
+
+You should now see: the pasted text in the tab, with `CREATE PARTITION FUNCTION pf_orders_month` after the comments.
+
+</Step>
+
+<Step id="save-function" title="3. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `pf_orders_month.sql` with no dot on it, which means it is saved.
+
+</Step>
+
+What you just saved, piece by piece.
+
+- `(datetime2(0))` is the type of value the function cuts on: a date and time to the second, the same type as `orders.order_ts`.
+- Each date in `VALUES` is a **boundary**: a cut between two slices. Five boundaries make six slices.
+- `RANGE RIGHT` means a boundary belongs to the slice on its **right**. The slice that starts at `'2026-10-01'` holds everything from midnight on 1 October up to (not including) `'2026-11-01'`.
+
+| Slice number | Holds order times |
+|---|---|
+| 1 | before 2026-09-01 |
+| 2 | 2026-09-01 up to 2026-10-01 |
+| 3 | 2026-10-01 up to 2026-11-01 |
+| 4 | 2026-11-01 up to 2026-12-01 |
+| 5 | 2026-12-01 up to 2027-01-01 |
+| 6 | 2027-01-01 and later |
+
+FreshMart's seed orders fall in September and October 2026, so in the next lesson they will land in slices 2 and 3. The other slices wait for later months.
+
+Now the scheme.
+
+<Step id="new-scheme-file" title="4. Create the partition scheme file">
+
+In the Explorer, right-click the `Partitioning` folder, click **New File...**, type `ps_orders_month.sql` and press **Enter**.
+
+You should now see: `ps_orders_month.sql` next to `pf_orders_month.sql`, and an empty editor tab with that name.
+
+</Step>
+
+<Step id="paste-scheme" title="5. Paste the partition scheme">
+
+Paste this into the empty tab.
+
+```sql title="m05-source-db/Partitioning/ps_orders_month.sql"
+-- ps_orders_month: a partition scheme says WHERE each slice is stored.
+-- Azure SQL Database has a single storage group called [PRIMARY], so every
+-- slice goes there (ALL TO). The slicing still helps queries that filter by month.
+CREATE PARTITION SCHEME ps_orders_month
+AS PARTITION pf_orders_month
+ALL TO ([PRIMARY]);
+```
+
+You should now see: the pasted text in the tab, with `CREATE PARTITION SCHEME ps_orders_month` after the comments.
+
+</Step>
+
+<Step id="save-scheme" title="6. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the tab titled `ps_orders_month.sql` with no dot on it.
+
+</Step>
+
+What you just saved.
+
+- `AS PARTITION pf_orders_month` ties the scheme to the function above. The function must exist first; the project works out the order for you.
+- A server you run yourself can keep slices in different storage groups, for example old months on slower disks. Azure SQL Database offers one storage group, called `[PRIMARY]` (Microsoft calls these filegroups), so `ALL TO ([PRIMARY])` sends every slice there. Microsoft's Learn pages say the same.
+- The brackets around `[PRIMARY]` are needed because `PRIMARY` is also a keyword.
+- Nothing uses the scheme yet. The `orders` table is still one piece. The next lesson changes it.
+
+Now check it builds.
+
+<Step id="open-terminal" title="7. Open a terminal">
+
+Click **Terminal** in the menu, then click **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name.
+
+</Step>
+
+<Step id="build" title="8. Build the project">
+
+Type this and press **Enter**.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: "Build succeeded." near the end of the output, then "0 Error(s)", and a line that ends with `fm_source.dacpac`.
+
+</Step>
+
+<Troubleshoot>
+
+- If the output says "error" and names a file and line, open that file and fix the line. The usual cause is a paste that cut off a line. Paste the whole block again, save and rebuild.
+- If an error says `pf_orders_month` cannot be found, check that the function file is saved and has the exact name from step 2.
+- If `dotnet` is not recognized, close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+You did not publish anything. The two files wait in your project until a later publish sends them.
+
+## Stage 2 — Check yourself
+
+<QA q="In plain words, what is partitioning?">
+
+Keeping one table in several slices, cut by the values of one column, such as the month of `order_ts`. It is still one table to every query. The database simply knows which slice a row belongs to.
+
+</QA>
+
+<QA q="What does the partition function do, and what does the partition scheme do?">
+
+The function says where to cut: the boundary values. The scheme says where each slice is stored. Two objects, two jobs.
+
+</QA>
+
+<QA q="With RANGE RIGHT and a boundary of 2026-10-01, which slice gets an order paid at 2026-10-01 00:00:00?">
+
+The October slice. With RANGE RIGHT, the boundary value belongs to the slice on its right, so it is the first moment of October.
+
+</QA>
+
+<QA q="The function has five boundaries. How many slices is that?">
+
+Six: one before the first boundary, and one starting at each of the five boundaries.
+
+</QA>
+
+<QA q="Why does the scheme say `ALL TO ([PRIMARY])`?">
+
+Azure SQL Database provides only one storage group, `[PRIMARY]`. `ALL TO` puts every slice there.
+
+</QA>
+
+<QA q="Does this lesson change anything in Azure?">
+
+No. You only wrote two files and built them on your laptop. A publish sends them to Azure, and you do that in the next lesson.
+
+</QA>
+
+<QA q="Why does the function list months beyond October 2026, when the seed data stops there?">
+
+To leave room: November, December and January orders will find their slices ready. The project does not have to change every month.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means tidying what is open, so your SwiftShip work does not mix with FreshMart's. You delete nothing. The FreshMart files stay on your laptop.
+
+1. In VS Code, click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**. This ends the session and removes nothing.
+
+You should now see: no green mark next to any server. If you skip this, a connected database stays awake and spends free seconds.
+
+2. If a terminal panel is open at the bottom, click the small bin icon on it. A terminal remembers the folder it started in, so an old one would build the FreshMart project.
+
+You should now see: the terminal panel gone. If you skip this, your build may run in the wrong folder.
+
+3. Click **File** > **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+You should now see: the left panel says "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip books about 1500 shipments across September and October 2026, and the table will keep growing. Define the monthly slices for it. Open the folder `{{REPO}}` in VS Code (click **File** > **Open Folder...**, pick it, then click **Select Folder**). It holds the project `m05-source-db/ss_source.sqlproj` with the table `shipments`.
+
+Do these things:
+
+- Find the column of `shipments` that holds when a shipment was booked, and note its type.
+- Create the file `Partitioning/pf_shipments_month.sql` in `m05-source-db`.
+- In it, create a partition function named `pf_shipments_month`, `RANGE RIGHT`, on a value of the same type as that column.
+- Give it five boundaries: the first day of each month from September 2026 to January 2027.
+- Create the file `Partitioning/ps_shipments_month.sql`.
+- In it, create a partition scheme named `ps_shipments_month` for `pf_shipments_month` that puts every slice on `[PRIMARY]`.
+- Open a terminal (**Terminal** > **New Terminal**) and check that its path ends with the SwiftShip folder name.
+- Build it with `dotnet build m05-source-db/ss_source.sqlproj` until it says "Build succeeded.".
+- Be ready to say which slice a shipment booked at 07:00 on 1 October 2026 lands in, and why.
+
+You do not publish SwiftShip in this lesson. Its next publish, in lesson M05-L18, brings everything you have built so far.
+
+Done looks like: the build succeeds, and you can say which slice a shipment booked on a boundary date lands in.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To create a file in a new folder, right-click `m05-source-db` in the Explorer, click **New File...**, type the path such as `Partitioning/pf_shipments_month.sql` and press **Enter**.
+- The shape of a function is `CREATE PARTITION FUNCTION name (type) AS RANGE RIGHT FOR VALUES ('date', 'date')`. Dates are quoted text such as `'2026-09-01'`.
+- The shape of a scheme is `CREATE PARTITION SCHEME name AS PARTITION function_name ALL TO ([PRIMARY])`.
+- The function type must match the column type. A date and time to the second is `datetime2(0)`.
+- Five boundaries make six slices. Count them to check.
+- If the build names a file and line, open that file and look for a missing bracket or comma between boundaries.
+- If the build says it cannot find the function, check that its file is saved and the name is spelled the same in both files.
+
+</details>
+
+### How to submit
+
+No script checks this lesson, so there is no `check.py` run. The build is your proof it compiles, and the ticks below cover what a script cannot judge. Tick each box only after you have looked at your files and your build output.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [Partitioned tables and indexes](https://learn.microsoft.com/en-us/sql/relational-databases/partitions/partitioned-tables-and-indexes) and [CREATE PARTITION SCHEME](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-partition-scheme-transact-sql) (checked 2026-11-24). They say that Azure SQL Database provides only the `PRIMARY` storage group, so all slices go there, and that `RANGE RIGHT` suits date-and-time columns. The exact wording of every VS Code menu was not confirmed on a real screen, so match screens by meaning. The files themselves are built by the course's tests.
+
+- **Steps 1 to 3, the function.** What: a file holding `CREATE PARTITION FUNCTION`. Why: the function is the map from a value to a slice number. Alternative: `RANGE LEFT`, where a boundary belongs to the slice on its left. It is the default, and it suits dates less well: a time of midnight would count as the end of the previous slice.
+- **The boundaries.** What: five dates, one per month start. Why: each date is the first moment of a month, and `RANGE RIGHT` puts it in that month. Alternative: add a boundary later with `ALTER PARTITION FUNCTION ... SPLIT RANGE`, which cuts a new slice. A project that rebuilds from files usually edits the list instead.
+- **Steps 4 to 6, the scheme.** What: a file holding `CREATE PARTITION SCHEME`. Why: a table needs both a function and a scheme to be partitioned. Alternative: on SQL Server you run yourself, list several storage groups, for example to keep old months on cheaper disks.
+- **`ALL TO ([PRIMARY])`.** What: every slice on the one storage group (filegroup). Why: Microsoft says only `PRIMARY` is supported in Azure SQL Database. Alternative: none in Azure SQL Database.
+- **Steps 7 and 8, the build.** What: `dotnet build` compiled every file and wrote the dacpac. Why: it proves the two files are valid and in a good order before Azure is involved. Alternative: **Build** in the Database Projects view.
+
+### What partitioning does and does not do
+
+| It can help | It does not do |
+|---|---|
+| A query that filters on the partitioning column can skip slices it does not need. | It does not make queries that ignore the partitioning column faster. They may be a little slower. |
+| Maintenance or removal of one month's data can target one slice. | It does not create more storage in Azure SQL Database: all slices share `[PRIMARY]`. |
+
+Microsoft says to test before using very many partitions.
+
+`MERGE RANGE` removes a cut. `SWITCH` moves a whole slice in or out as a metadata change.
+
+### How the exam asks about this
+
+These are original practice questions. This lesson teaches the objects; the next lesson tags the skill, DP-800 1.1.6, after the table uses them.
+
+<QA q="FreshMart wants one slice per month on `order_ts`, and an order paid at exactly midnight on the first of a month must belong to that month. Which range type, and why?">
+
+`RANGE RIGHT`. A boundary value belongs to the slice on its right, so midnight on the first of the month starts that month's slice.
+
+</QA>
+
+<QA q="SwiftShip's partition function has seven boundary dates. How many partitions does it define?">
+
+Eight: one before the first boundary plus one starting at each boundary.
+
+</QA>
+
+<QA q="An engineer on Azure SQL Database tries to map each FreshMart slice to a different storage group. What is the problem, and what is the form that works?">
+
+Azure SQL Database provides only the `PRIMARY` storage group. The form that works is `ALL TO ([PRIMARY])`, which keeps every slice on it.
+
+</QA>
+
+## Exam links
+
+This lesson teaches the first half of DP-800 skill 1.1.6 (split large tables into partitions): the partition function and the partition scheme. The skill is tagged here and in lesson M05-L18, where a table uses them. See the whole list on the [Exam Map](/exam-map/). Microsoft's [Partitioned tables and indexes](https://learn.microsoft.com/en-us/sql/relational-databases/partitions/partitioned-tables-and-indexes) page explains the main idea.
