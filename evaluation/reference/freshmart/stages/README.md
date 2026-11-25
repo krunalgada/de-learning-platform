@@ -4,7 +4,7 @@ Some lessons show an EARLIER version of a file that the finished project
 (`../m05-source-db/`) has in its final form.
 
 - A lesson-specific version lives at `stages/<lessonId>/<same path as in the project>`,
-  for example `stages/M05-L03/Tables/products.sql`.
+  for example `stages/M05-L04/Tables/products.sql`.
 - A lesson block titled `m05-source-db/<path>` is compared with the stage file for
   that lesson if there is one, otherwise with the final file.
 - Every stage file must be quoted by a titled block in its own lesson.

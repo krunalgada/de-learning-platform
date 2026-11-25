@@ -55,12 +55,12 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L03')).toEqual(['conflict-resolved']);
     expect(ids('M02-L04')).toEqual(['github-remote']);
   });
-  it('all eleven M04-M05 lessons have a rubric; M05-L01 has no checks', () => {
-    for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08']) {
+  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has no checks', () => {
+    for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08', 'M05-L09', 'M05-L10', 'M05-L11', 'M05-L12', 'M05-L13', 'M05-L14', 'M05-L15', 'M05-L16', 'M05-L17', 'M05-L18', 'M05-L19']) {
       expect(rubrics[l], l).toBeDefined();
     }
-    expect(rubrics['M05-L01'].checks).toEqual([]);
-    const build = rubrics['M05-L02'].checks.find((c: { id: string }) => c.id === 'project-builds');
+    expect(rubrics['M05-L02'].checks).toEqual([]);
+    const build = rubrics['M05-L04'].checks.find((c: { id: string }) => c.id === 'project-builds');
     expect(build.command).toEqual(['dotnet', 'build', 'm05-source-db/ss_source.sqlproj']);
     expect(build.timeoutSeconds).toBe(180);
   });
@@ -109,8 +109,8 @@ describe('repo layout (one template, two repos)', () => {
 
 const dotnetProbe = spawnSync('dotnet', ['--version'], { encoding: 'utf8', shell: process.platform === 'win32' });
 const HAS_DOTNET = dotnetProbe.status === 0;
-if (!HAS_DOTNET) console.warn('SKIPPING the dotnet build check of M05-L02: `dotnet` was not found on PATH.');
-const BUILD_LABEL = () => label('M05-L02', 'project-builds');
+if (!HAS_DOTNET) console.warn('SKIPPING the dotnet build check of M05-L04: `dotnet` was not found on PATH.');
+const BUILD_LABEL = () => label('M05-L04', 'project-builds');
 
 describe('good sample', () => {
   it('has a real Git history with a merge and a resolved conflict', () => {
@@ -126,7 +126,7 @@ describe('good sample', () => {
     const r = py(['M05'], good);
     const fails = r.out.split('\n').filter((l) => l.includes('[FAIL]'));
     if (HAS_DOTNET) expect(fails, r.out).toEqual([]);
-    else expect(fails.every((l) => l.includes(BUILD_LABEL())), r.out).toBe(true); // only the dotnet build may fail
+    else expect(fails.every((l) => l.includes(BUILD_LABEL()) || l.includes(label('M05-L01', 'dotnet-installed'))), r.out).toBe(true); // only the dotnet checks may fail
     expect(r.out).not.toContain('[SKIP]');
     if (HAS_DOTNET) expect(r.code).toBe(0);
   }, 240_000);
@@ -178,12 +178,12 @@ describe('broken sample M04 and M05', () => {
   it('M05 fails the missing project file, post-deploy script, special-tables and function', () => {
     const r = py(['M05'], broken);
     expect(r.code).toBe(1);
-    for (const [l, id] of [['M05-L02', 'sqlproj-exists'], ['M05-L02', 'project-builds'], ['M05-L04', 'post-deploy-script-exists'], ['M05-L05', 'functions-defined'], ['M05-L08', 'special-tables-exists']]) {
+    for (const [l, id] of [['M05-L04', 'sqlproj-exists'], ['M05-L04', 'project-builds'], ['M05-L09', 'post-deploy-script-exists'], ['M05-L13', 'functions-defined'], ['M05-L19', 'special-tables-exists']]) {
       expect(failLine(r.out, l, id), id + '\n' + r.out).toBe(true);
     }
     expect(r.out).toContain('no CREATE for function fn_route_shipments in m05-source-db');
     expect(r.out).not.toContain('no CREATE for function fn_parcel_volume_cm3');
-    for (const [l, id] of [['M05-L02', 'first-tables-defined'], ['M05-L03', 'more-tables-defined'], ['M05-L05', 'view-defined'], ['M05-L06', 'procedures-defined'], ['M05-L07', 'trigger-defined']]) {
+    for (const [l, id] of [['M05-L04', 'first-tables-defined'], ['M05-L06', 'more-tables-defined'], ['M05-L07', 'indexes-defined'], ['M05-L08', 'json-index-defined'], ['M05-L11', 'scalar-function-defined'], ['M05-L12', 'view-defined'], ['M05-L14', 'procedures-defined'], ['M05-L15', 'report-procedure-defined'], ['M05-L16', 'trigger-defined']]) {
       expect(r.out, id).toContain('[PASS] ' + label(l, id));
     }
   }, 120_000);

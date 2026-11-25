@@ -52,6 +52,12 @@ describe('the SwiftShip reference answer never reaches the site', () => {
         if (l.length >= 30 && !l.startsWith('--') && !l.startsWith('/*') && !l.startsWith('*')) lines.add(l);
       }
     }
+    // A line that is also in the public FreshMart reference (the lesson code) is not a secret:
+    // both companies have tables such as customers, so some column lines are the same.
+    const fmRef = join(ROOT, 'evaluation', 'reference', 'freshmart');
+    for (const f of walk(fmRef).filter((p) => p.endsWith('.sql') && !/[\/](bin|obj)[\/]/.test(p))) {
+      for (const raw of readFileSync(f, 'utf8').split(/\r?\n/)) lines.delete(raw.trim());
+    }
     // the guarded material must exist, so the guard cannot rot silently
     expect(lines.size).toBeGreaterThanOrEqual(20);
     const files = [...walk(join(SITE, 'src', 'content')), ...walk(join(SITE, 'public'))].filter((f) => TEXT.test(f) || /\.(sql|csv)$/i.test(f))

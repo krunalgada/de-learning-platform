@@ -566,19 +566,51 @@
   },
   "M05-L01": {
     "lessonId": "M05-L01",
-    "title": "SwiftShip free database and first connection",
+    "title": "Tools for the SwiftShip source database",
+    "checks": [
+      {
+        "id": "dotnet-installed",
+        "label": ".NET SDK 10 or newer is installed",
+        "hint": "Install the .NET SDK with winget, then open a new terminal and try again.",
+        "section": "M05-L01 Stage 1, step 5",
+        "type": "command_works",
+        "command": [
+          "dotnet",
+          "--version"
+        ],
+        "minVersion": "10.0"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "mssql-extension",
+        "question": "Does VS Code show the MSSQL icon in the left bar?",
+        "goodExample": "The FreshMart terminal printed a number starting with 10. for dotnet --version and VS Code shows the MSSQL icon in the left bar"
+      }
+    ]
+  },
+  "M05-L02": {
+    "lessonId": "M05-L02",
+    "title": "SwiftShip free Azure SQL database",
     "checks": [],
     "selfCheck": [
       {
         "id": "free-offer-applied",
-        "question": "When you created the database, did you choose the free-tier option that pauses the database until next month?",
-        "goodExample": "I chose Apply free offer and set the free-limit behavior to Auto-pause the database until next month"
+        "question": "When you created the database, did you use Start free, see a zero cost, and make sure the database auto-pauses until next month?",
+        "goodExample": "I used Start free, the cost summary showed zero, and Auto-pause the database until next month was selected"
       },
       {
         "id": "entra-only-sign-in",
         "question": "Is the server set to Microsoft Entra-only authentication, so there is no SQL password to leak?",
         "goodExample": "The FreshMart server's Microsoft Entra ID page shows Microsoft Entra-only authentication turned on"
-      },
+      }
+    ]
+  },
+  "M05-L03": {
+    "lessonId": "M05-L03",
+    "title": "SwiftShip connection and auto-pause",
+    "checks": [],
+    "selfCheck": [
       {
         "id": "firewall-own-ip-only",
         "question": "Is the only firewall rule one that allows your own IP address, and not a wide-open range?",
@@ -587,7 +619,7 @@
       {
         "id": "connected-from-vscode",
         "question": "Did you connect from VS Code and run a query that returned a result?",
-        "goodExample": "In VS Code I ran SELECT 1 against the FreshMart database and saw one row"
+        "goodExample": "In VS Code I ran SELECT DB_NAME(); against the FreshMart database and saw its name"
       },
       {
         "id": "shows-paused-after-disconnect",
@@ -596,15 +628,15 @@
       }
     ]
   },
-  "M05-L02": {
-    "lessonId": "M05-L02",
-    "title": "SwiftShip SQL project and first tables",
+  "M05-L04": {
+    "lessonId": "M05-L04",
+    "title": "SwiftShip SQL project, first tables and build",
     "checks": [
       {
         "id": "sqlproj-exists",
         "label": "The SQL project file exists",
         "hint": "Create your SQL project in m05-source-db, with the project file name the brief gives.",
-        "section": "M05-L02 Stage 3, brief",
+        "section": "M05-L04 Stage 3, brief",
         "type": "file_exists",
         "path": "m05-source-db/ss_source.sqlproj"
       },
@@ -612,7 +644,7 @@
         "id": "project-builds",
         "label": "The SQL project builds",
         "hint": "Read the build messages for the first error line, fix that file, and build again.",
-        "section": "M05-L02 Stage 3, brief",
+        "section": "M05-L04 Stage 3, brief",
         "type": "command_works",
         "command": [
           "dotnet",
@@ -625,7 +657,7 @@
         "id": "first-tables-defined",
         "label": "The first two SwiftShip tables are defined in the project",
         "hint": "Add one .sql file per table to your project, using the table names the brief gives.",
-        "section": "M05-L02 Stage 3, brief",
+        "section": "M05-L04 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
@@ -642,26 +674,63 @@
     ],
     "selfCheck": [
       {
+        "id": "target-azure-sql",
+        "question": "Does the DSP line in your project file end in SqlAzureV12DatabaseSchemaProvider?",
+        "goodExample": "My fm_source.sqlproj has a DSP line that ends in SqlAzureV12DatabaseSchemaProvider"
+      },
+      {
+        "id": "keys-and-not-null",
+        "question": "Does each table have a primary key on its _id column, and is every column NOT NULL?",
+        "goodExample": "stores has a primary key on store_id and every column of stores is NOT NULL"
+      },
+      {
+        "id": "distance-check",
+        "question": "Does routes have a CHECK rule that makes the distance more than zero?",
+        "goodExample": "products has a CHECK rule that unit_price is zero or more"
+      },
+      {
+        "id": "no-foreign-keys-yet",
+        "question": "Did you leave foreign keys out of both tables for now?",
+        "goodExample": "stores and products have no FOREIGN KEY lines, because linking tables comes in a later lesson"
+      }
+    ]
+  },
+  "M05-L05": {
+    "lessonId": "M05-L05",
+    "title": "SwiftShip publish to Azure SQL",
+    "checks": [],
+    "selfCheck": [
+      {
         "id": "tables-published",
         "question": "After you published, do the new tables show up in the database when you look in VS Code?",
         "goodExample": "After publishing, the stores and products tables appear under Tables for the FreshMart database"
       },
       {
-        "id": "rules-in-tables",
-        "question": "Does each table have a primary key, and at least one CHECK, DEFAULT or UNIQUE rule that the brief asks for?",
-        "goodExample": "The products table has a primary key, a CHECK that price is not negative and a UNIQUE on the product code"
+        "id": "entra-signin",
+        "question": "Did you sign in with Microsoft Entra, and not a SQL login?",
+        "goodExample": "I picked the Microsoft Entra ID option and signed in as my work user"
+      },
+      {
+        "id": "second-publish-unchanged",
+        "question": "After publishing a second time, do the tables still show exactly once?",
+        "goodExample": "After the second publish, stores and products still appear once each under Tables"
+      },
+      {
+        "id": "disconnected-after-publish",
+        "question": "Did you disconnect in VS Code after checking the tables, so the database can pause?",
+        "goodExample": "After I saw the FreshMart tables I clicked Disconnect, and the connection no longer shows as connected"
       }
     ]
   },
-  "M05-L03": {
-    "lessonId": "M05-L03",
-    "title": "SwiftShip more tables, indexes and keys",
+  "M05-L06": {
+    "lessonId": "M05-L06",
+    "title": "SwiftShip customers, shipments and keys",
     "checks": [
       {
         "id": "more-tables-defined",
-        "label": "The next three SwiftShip tables are defined in the project",
-        "hint": "Add one .sql file per table to your project, using the table names the brief gives.",
-        "section": "M05-L03 Stage 3, brief",
+        "label": "The customers and shipments tables and the tracking number sequence are defined in the project",
+        "hint": "Add one .sql file per table and one for the sequence, using the names the brief gives.",
+        "section": "M05-L06 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
@@ -674,8 +743,8 @@
             "name": "shipments"
           },
           {
-            "kind": "table",
-            "name": "parcels"
+            "kind": "sequence",
+            "name": "seq_tracking_no"
           }
         ]
       }
@@ -687,26 +756,89 @@
         "goodExample": "Each FreshMart order points to a customer and a store, exactly as the ER diagram shows"
       },
       {
+        "id": "project-still-builds",
+        "question": "Does the project still build after adding the tables?",
+        "goodExample": "dotnet build for the FreshMart project finished with 0 errors after I added customers and orders"
+      }
+    ]
+  },
+  "M05-L07": {
+    "lessonId": "M05-L07",
+    "title": "SwiftShip parcels and indexes",
+    "checks": [
+      {
+        "id": "indexes-defined",
+        "label": "The parcels table and its columnstore index are defined in the project",
+        "hint": "Add the table file, then each index below its table in the same .sql file, using the names the brief gives.",
+        "section": "M05-L07 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
+          {
+            "kind": "table",
+            "name": "parcels"
+          },
+          {
+            "kind": "index",
+            "name": "ncci_parcels"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
         "id": "index-has-a-reason",
         "question": "Can you say, for each index you added, which query it should speed up?",
         "goodExample": "The index on order_lines product_id speeds up the question: how many of this product did we sell?"
       },
       {
-        "id": "project-still-builds",
-        "question": "Does the project still build after adding the tables, and did you publish the changes?",
-        "goodExample": "dotnet build for the FreshMart project finished with 0 errors, and the new tables appeared after publishing"
+        "id": "still-builds",
+        "question": "Does the project still build after your changes?",
+        "goodExample": "dotnet build for the FreshMart project finished with 0 errors after I added order_lines and its indexes"
       }
     ]
   },
-  "M05-L04": {
-    "lessonId": "M05-L04",
-    "title": "SwiftShip reference data and seed data",
+  "M05-L08": {
+    "lessonId": "M05-L08",
+    "title": "SwiftShip JSON in a column",
+    "checks": [
+      {
+        "id": "json-index-defined",
+        "label": "The index on the JSON lookup column is defined in the project",
+        "hint": "Add the index below the shipments table in the same .sql file, using the index name the brief gives.",
+        "section": "M05-L08 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
+          {
+            "kind": "index",
+            "name": "ix_shipments_handling_type"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "json-rejects-bad-text",
+        "question": "Does your JSON column reject text that is not valid JSON, and can you say how?",
+        "goodExample": "The FreshMart products table has a CHECK with ISJSON, so an insert with broken JSON text fails"
+      },
+      {
+        "id": "still-builds",
+        "question": "Does the project still build after your changes?",
+        "goodExample": "dotnet build for the FreshMart project finished with 0 errors after I added the JSON column and its index"
+      }
+    ]
+  },
+  "M05-L09": {
+    "lessonId": "M05-L09",
+    "title": "SwiftShip reference data in source control",
     "checks": [
       {
         "id": "post-deploy-script-exists",
         "label": "The post-deployment script exists",
         "hint": "Put your reference-data script in the Scripts folder of your project, using the file name the brief gives.",
-        "section": "M05-L04 Stage 3, brief",
+        "section": "M05-L09 Stage 3, brief",
         "type": "file_exists",
         "path": "m05-source-db/Scripts/PostDeployment.sql"
       }
@@ -719,25 +851,74 @@
       },
       {
         "id": "publish-twice-same-rows",
-        "question": "If you publish twice, do the row counts stay the same?",
-        "goodExample": "I published FreshMart twice and the stores table still had the same number of rows"
-      },
-      {
-        "id": "counts-match-files",
-        "question": "Do the row counts in your database match the row counts of the data files you loaded?",
-        "goodExample": "The FreshMart orders table has the same number of rows as the orders data file"
+        "question": "If you publish a second time, why do the reference tables keep the same number of rows?",
+        "goodExample": "The FreshMart MERGE updates rows that exist and inserts only missing ones, so stores stays at 40 rows after a second publish"
       }
     ]
   },
-  "M05-L05": {
-    "lessonId": "M05-L05",
-    "title": "SwiftShip views and functions",
+  "M05-L10": {
+    "lessonId": "M05-L10",
+    "title": "SwiftShip loading the seed data",
+    "checks": [],
+    "selfCheck": [
+      {
+        "id": "counts-match-files",
+        "question": "Do the row counts in your database match the number of data rows in the data files you loaded?",
+        "goodExample": "The FreshMart orders table has the same number of rows as the orders data file"
+      },
+      {
+        "id": "loaded-in-fk-order",
+        "question": "Did you run the insert scripts in the order that each table points at the one before it?",
+        "goodExample": "I ran customers first, then orders, then order lines, so no row pointed at something missing"
+      },
+      {
+        "id": "no-reference-scripts-run",
+        "question": "Did you leave out the insert scripts for the tables that your publish already loaded?",
+        "goodExample": "I never ran the FreshMart stores or products scripts, because publishing had already loaded them"
+      },
+      {
+        "id": "disconnected-after-load",
+        "question": "Did you disconnect in VS Code after counting the rows, so the database can pause?",
+        "goodExample": "After counting the FreshMart rows I clicked Disconnect, and no server shows a green mark"
+      }
+    ]
+  },
+  "M05-L11": {
+    "lessonId": "M05-L11",
+    "title": "SwiftShip scalar function",
+    "checks": [
+      {
+        "id": "scalar-function-defined",
+        "label": "The SwiftShip scalar function is defined in the project",
+        "hint": "Add a .sql file for the function to your project, using the function name the brief gives.",
+        "section": "M05-L11 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
+          {
+            "kind": "function",
+            "name": "fn_parcel_volume_cm3"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "one-value-per-call",
+        "question": "Can you say what one call of your function returns for one parcel, with a worked example?",
+        "goodExample": "For FreshMart, fn_line_total with quantity 2 and unit price 1.70 returns 3.40"
+      }
+    ]
+  },
+  "M05-L12": {
+    "lessonId": "M05-L12",
+    "title": "SwiftShip view",
     "checks": [
       {
         "id": "view-defined",
         "label": "The SwiftShip view is defined in the project",
         "hint": "Add a .sql file for the view to your project, using the view name the brief gives.",
-        "section": "M05-L05 Stage 3, brief",
+        "section": "M05-L12 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
@@ -746,19 +927,28 @@
             "name": "v_daily_depot_bookings"
           }
         ]
-      },
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "view-row-explained",
+        "question": "Can you name the tables your view joins and say what one row of it means?",
+        "goodExample": "v_daily_store_sales joins orders, order_lines and stores, and one row is one FreshMart store on one day"
+      }
+    ]
+  },
+  "M05-L13": {
+    "lessonId": "M05-L13",
+    "title": "SwiftShip table-valued function",
+    "checks": [
       {
         "id": "functions-defined",
-        "label": "The two SwiftShip functions are defined in the project",
-        "hint": "Add one .sql file per function to your project, using the function names the brief gives.",
-        "section": "M05-L05 Stage 3, brief",
+        "label": "The SwiftShip table-valued function is defined in the project",
+        "hint": "Add one .sql file for the function to your project, using the function name the brief gives.",
+        "section": "M05-L13 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
-          {
-            "kind": "function",
-            "name": "fn_parcel_volume_cm3"
-          },
           {
             "kind": "function",
             "name": "fn_route_shipments"
@@ -768,33 +958,56 @@
     ],
     "selfCheck": [
       {
-        "id": "view-returns-rows",
-        "question": "Does a SELECT from your view return rows in VS Code after you publish?",
-        "goodExample": "SELECT TOP 5 * FROM v_daily_store_sales returned five FreshMart rows"
-      },
-      {
-        "id": "table-function-with-cross-apply",
-        "question": "Did you call your table-valued function with CROSS APPLY and get one result set per row?",
-        "goodExample": "CROSS APPLY fn_store_orders gave each FreshMart store its own list of orders"
+        "id": "empty-route-drops-out",
+        "question": "Can you say what CROSS APPLY with your function returns for a route that has no shipments, and why?",
+        "goodExample": "A FreshMart store with no orders drops out of stores CROSS APPLY fn_store_orders, because the call returns no rows to glue on"
       }
     ]
   },
-  "M05-L06": {
-    "lessonId": "M05-L06",
-    "title": "SwiftShip procedures and a correlated report",
+  "M05-L14": {
+    "lessonId": "M05-L14",
+    "title": "SwiftShip booking procedure with error handling",
     "checks": [
       {
         "id": "procedures-defined",
-        "label": "The two SwiftShip procedures are defined in the project",
-        "hint": "Add one .sql file per procedure to your project, using the procedure names the brief gives.",
-        "section": "M05-L06 Stage 3, brief",
+        "label": "The SwiftShip booking procedure is defined in the project",
+        "hint": "Add a .sql file for the procedure to your project, using the procedure name the brief gives.",
+        "section": "M05-L14 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
           {
             "kind": "procedure",
             "name": "usp_book_shipment"
-          },
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "rollback-in-catch",
+        "question": "Does your procedure start a transaction, and does its CATCH block roll it back when something fails?",
+        "goodExample": "usp_place_order has BEGIN TRANSACTION in TRY and ROLLBACK TRANSACTION in CATCH, so a bad product leaves no FreshMart order header"
+      },
+      {
+        "id": "error-is-rethrown",
+        "question": "Does your CATCH block end with THROW, so the caller knows it failed?",
+        "goodExample": "Running usp_place_order with a bad product showed the error message in VS Code"
+      }
+    ]
+  },
+  "M05-L15": {
+    "lessonId": "M05-L15",
+    "title": "SwiftShip late-shipments report",
+    "checks": [
+      {
+        "id": "report-procedure-defined",
+        "label": "The SwiftShip report procedure is defined in the project",
+        "hint": "Add a .sql file for the procedure to your project, using the procedure name the brief gives.",
+        "section": "M05-L15 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
           {
             "kind": "procedure",
             "name": "usp_late_shipments_by_depot"
@@ -804,31 +1017,21 @@
     ],
     "selfCheck": [
       {
-        "id": "booking-rolls-back-on-error",
-        "question": "When you force an error inside your booking procedure, are no half-saved rows left behind?",
-        "goodExample": "When usp_place_order failed on a bad product, no order header row was left in FreshMart"
-      },
-      {
-        "id": "error-is-rethrown",
-        "question": "Does your procedure send the error on to the caller with THROW, so the caller knows it failed?",
-        "goodExample": "Running usp_place_order with a bad product showed the error message in VS Code"
-      },
-      {
         "id": "correlated-subquery-explained",
         "question": "Can you say in one sentence why your report's subquery runs once for every row of the outer query?",
         "goodExample": "The FreshMart report looks up each customer's latest order, so the inner query needs that customer's id"
       }
     ]
   },
-  "M05-L07": {
-    "lessonId": "M05-L07",
-    "title": "SwiftShip trigger and partitioning",
+  "M05-L16": {
+    "lessonId": "M05-L16",
+    "title": "SwiftShip status-change trigger",
     "checks": [
       {
         "id": "trigger-defined",
         "label": "The status-change trigger and its log table are defined in the project",
         "hint": "Add a .sql file for the log table and one for the trigger to your project, using the names the brief gives.",
-        "section": "M05-L07 Stage 3, brief",
+        "section": "M05-L16 Stage 3, brief",
         "type": "sql_defines",
         "path": "m05-source-db",
         "objects": [
@@ -848,11 +1051,35 @@
         "id": "trigger-writes-log-row",
         "question": "When you change a shipment's status, does exactly one new row appear in the log table?",
         "goodExample": "After I changed a product price, one new row appeared in FreshMart price_change_log"
+      }
+    ]
+  },
+  "M05-L17": {
+    "lessonId": "M05-L17",
+    "title": "SwiftShip partition function and scheme",
+    "checks": [],
+    "selfCheck": [
+      {
+        "id": "boundary-slice-explained",
+        "question": "Can you say which monthly slice a shipment booked exactly on a boundary date lands in, and why?",
+        "goodExample": "With RANGE RIGHT, a FreshMart order paid at 07:00 on 1 October 2026 lands in the October slice, because each boundary starts a new slice"
       },
+      {
+        "id": "project-still-builds",
+        "question": "Does the project still build after adding the partition function and scheme?",
+        "goodExample": "dotnet build for the FreshMart project finished with 0 errors after I added pf_orders_month and ps_orders_month"
+      }
+    ]
+  },
+  "M05-L18": {
+    "lessonId": "M05-L18",
+    "title": "SwiftShip shipments partitioned by month",
+    "checks": [],
+    "selfCheck": [
       {
         "id": "partition-rows-spread",
         "question": "Does a $PARTITION query show your shipments spread over several monthly partitions?",
-        "goodExample": "$PARTITION on orders showed FreshMart rows in partitions 1 to 12, one per month"
+        "goodExample": "$PARTITION on orders showed FreshMart rows in partitions 2 and 3, one per month"
       },
       {
         "id": "partition-scheme-published",
@@ -861,15 +1088,15 @@
       }
     ]
   },
-  "M05-L08": {
-    "lessonId": "M05-L08",
+  "M05-L19": {
+    "lessonId": "M05-L19",
     "title": "SwiftShip special tables, written answers",
     "checks": [
       {
         "id": "special-tables-exists",
         "label": "special-tables.md exists",
         "hint": "Write your answers in m05-source-db/special-tables.md, one short section per question in the brief.",
-        "section": "M05-L08 Stage 3, brief",
+        "section": "M05-L19 Stage 3, brief",
         "type": "file_exists",
         "path": "m05-source-db/special-tables.md"
       }
