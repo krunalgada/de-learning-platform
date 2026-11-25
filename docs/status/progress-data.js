@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-24 — PR #1 merged (cb589b1); Plan 5 Task 4 docs in review",
-  phase: "v0 — Plan 5 finishing (docs PR #2); Plan 6 (M04 + M05) next; owner reviewing the site",
-  now: "Plan 5 Task 4: M02-L04 fix in review, then docs go through PR #2",
+  updated: "2026-11-25 — M05 written: 19 lessons, all lesson-reviewer PASS; verify green; committed",
+  phase: "v0 — Plan 6 (M04 + M05) running; owner reviewing the site",
+  now: "Whole-branch review next, then Task 16 (your real Azure run: Rs 10,000 budget + free database), then the pull request",
 
   kpis: [
-    { label: "v0 plans merged", value: 4, of: 5 },
-    { label: "Plan 5 tasks done", value: 3, of: 4 },
+    { label: "v0 plans merged", value: 5, of: 5 },
+    { label: "Plan 6 tasks done", value: 8, of: 19 },
     { label: "v0 'done' criteria met", value: 3, of: 5 },
-    { label: "Lessons written (M00–M03)", value: 13, of: 13 },
-    { label: "Exam skills taught so far", value: 3, of: 179 },
-    { label: "Course modules with lessons", value: 4, of: 17 },
+    { label: "Lessons written (M00–M05)", value: 36, of: 36 },
+    { label: "Exam skills taught so far", value: 21, of: 179 },
+    { label: "Course modules with lessons", value: 6, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -61,17 +61,17 @@ window.PROGRESS = {
       ["Review of every lesson → PASS", "lesson-reviewer (Sonnet 5.5)"],
       ["Whole-branch review + fix wave", "Opus 5.5"],
     ]},
-    { id: "Plan 5", name: "GitHub (private repo, push, PR, Actions)", status: "active", merge: "—", tasks: [
+    { id: "Plan 5", name: "GitHub (private repo, push, PR, Actions)", status: "done", merge: "cb589b1, 56b42b5", tasks: [
       ["Write the plan (done)", "Opus 5.5"],
       ["T1 secret scan, README, CI workflow (done, review clean)", "Sonnet 5.5 + Sonnet reviewer + Haiku re-review"],
       ["T2 create private repo + first push (done)", "Opus 5.5 (main) explains each Git step"],
       ["T3 first PR with Actions (done: green first time, merged cb589b1)", "Opus 5.5 + owner"],
-      ["T4 lesson truth-check (M02-L04), docs, PR-only way of working", "Opus 5.5 + lesson-author/reviewer (Sonnet)"],
+      ["T4 lesson truth-check (M02-L04), docs, PR-only way of working (done, PR #2)", "Opus 5.5 + lesson-author/reviewer (Sonnet)"],
     ]},
-    { id: "Plan 6", name: "M04 Azure foundations + M05 Azure SQL (11 lessons)", status: "next", merge: "—", tasks: [
+    { id: "Plan 6", name: "M04 Azure foundations + M05 Azure SQL (23 lessons)", status: "active", merge: "—", tasks: [
       ["Write the plan (done)", "Opus 5.5"],
       ["T1–T4 check.py SQL kinds, SQL seed scripts, reference SQL projects + build/sync tests, rubrics", "Sonnet 5.5"],
-      ["T5–T15 eleven lessons", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T5–T15 twenty-three lessons (M04 four done; M05 nineteen)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T16 owner's real run on Azure (budget, free DB)", "Owner + Opus 5.5"],
       ["T17 final review, PR", "Opus 5.5"],
     ]},
@@ -124,6 +124,23 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-25", what: "Owner ruled: 25-minute limit counts Stage 1+2; SwiftShip turn shown separately (S24). All 19 M05 lessons PASS; verify exit 0 (333 unit, 75 browser); committed 93dbd2f, 1e0ef85, 0b162b6" },
+    { when: "2026-11-24", what: "M05-L04 to L08 PASS. Reviews kept failing on honest time, so M05 grew to 19 lessons (rulings S14–S23); SwiftShip Stage 3 now publishes only where live data is the point (S20). L09–L19 written; usage limit hit once, work resumed" },
+    { when: "2026-11-24", what: "M05-L01 Tools, M05-L02 Create free DB, M05-L03 Connect and pause: lesson-reviewer PASS. Splits S10, S11, S13 make M05 twelve lessons; rubrics renumbered, tests pass" },
+    { when: "2026-11-24", what: "Resumed: M05-L01 split started with the seven review fixes; ruling S9 — earlier versions of reference SQL files live in evaluation/reference/freshmart/stages/<lesson>/ and are tested too" },
+    { when: "2026-11-24", what: "M05-L01 review FAIL (too long; STOP-if-not-free warning too late). Ruling: split into Tools + Free database; M05 now 9 lessons; rubrics renumbered, tests pass; paused here (usage limit)" },
+    { when: "2026-11-24", what: "M04-L04 Capacity and gateways committed (6f33016): DP-600 1.2.5 + 1.1.3 covered; M04 complete (4 lessons)" },
+    { when: "2026-11-24", what: "M04-L03 Budgets, alerts and cleanup committed (7e8ae66): trimmed 20 → 16 steps after review; PASS; verify exit 0" },
+    { when: "2026-11-24", what: "M04-L01 + M04-L02 committed (88c6fcf) after lesson-reviewer PASS; verify exit 0 (297 unit, 75 browser); fixed a stale test and the flaky rubric test" },
+    { when: "2026-11-24", what: "M04-L01 review FAIL (honest time 40+ min): ruling — split into M04-L01 resource groups + M04-L02 naming plan; budgets → L03, gateways → L04; rubrics renumbered, sample tests pass" },
+    { when: "2026-11-24", what: "Plan 6 Task 4 DONE (d04fa81): 11 rubrics; check.py searches SQL project folders; no lingering dotnet build servers; leak guard now protects reference code" },
+    { when: "2026-11-24", what: "Plan 6 Task 3 DONE (9ebe47b): FreshMart + SwiftShip SQL projects build in CI; review found a price-reset trap for the trigger demo, fixed; comments made beginner-friendly" },
+    { when: "2026-11-24", what: "Plan 6 Task 2 DONE (4a3bfde): 10 SQL insert scripts from the seed data; Azure foundations map node; review approved" },
+    { when: "2026-11-24", what: "Plan 6 Task 1 DONE (23e82c1): review found a Windows hang risk in the time limit; fixed (kills the whole process tree) and re-review approved" },
+    { when: "2026-11-24", what: "Plan 6 Task 1 built (76dbf29): check.py knows SQL functions/triggers/sequences/indexes, command time limit, hard-coded-name rule for M04+" },
+    { when: "2026-11-24", what: ".NET SDK 10.0.404 installed; Plan 6 worktree created (feat/m04-m05)" },
+    { when: "2026-11-24", what: "Plan 5 DONE: PR #2 merged (56b42b5)" },
+    { when: "2026-11-24", what: "PR #2 opened: lesson fix (passed lesson-reviewer after one fix round), Plan 5 docs, Plan 6 plan" },
     { when: "2026-11-24", what: "Task 4: M02-L04 fixed from the real run (.git optional, no window if signed in, real output lines); journal, spec (host decided), CLAUDE.md (PR-only), execution record" },
     { when: "2026-11-24", what: "Owner merged PR #1 (cb589b1); local main pulled, feat/ci deleted" },
     { when: "2026-11-24", what: "PR #1 verify passed first time on GitHub Actions (1m26s): 253 unit, build, 75 browser tests" },
