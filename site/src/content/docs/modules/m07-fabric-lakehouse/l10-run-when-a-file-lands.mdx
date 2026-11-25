@@ -1,0 +1,457 @@
+---
+title: Run when a file lands
+description: Make the pipeline pl_land_to_bronze start by itself when a new file lands in FreshMart's promotions folder, test it with one upload, see the run start, then stop the rule and delete the eventstream so nothing is left running.
+sidebar:
+  order: 10
+lessonId: M07-L10
+module: M07
+useCase: both
+estMinutes: 25
+costNote: 'Fabric runs on the free trial capacity for 60 days. The event trigger needs an eventstream and an Activator item, which use a little capacity while they exist, so the lesson ends by stopping and deleting them. The storage account sends its events through Azure Event Grid. Event Grid gives the first 100,000 operations a month free, and this lesson makes a handful, so far below 1 rupee. This lesson does not touch Azure SQL. When the Fabric trial ends, your items stay but you cannot run them until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-11-25
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "1.4.2" }
+  - { exam: DP-600, skill: "2.2.4" }
+prerequisites: [M07-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make `pl_land_to_bronze` start by itself when a new file lands in the `promotions` folder of `{{STORAGE}}`. You test it with one upload, see the run start, then **stop the rule and delete the eventstream**.
+- Time: about 25 minutes, plus up to 10 minutes of waiting in the steps that watch the run and stop the rule. Your SwiftShip turn: about 20 more minutes. The `check.py` command has no check for this lesson. The Fabric work is a self-check.
+- Cost: nothing meaningful. Event Grid's first 100,000 operations a month are free, and you make a handful. The turn-offs stop the trial [capacity](/glossary/#capacity) being used up. An idle Event Grid topic may remain.
+- The pipeline copies files into bronze and never touches Azure SQL.
+:::
+
+**Why this matters:** a partner can send a promotions file at any time. A timetable would either miss it for hours or run for nothing. An [event trigger](/glossary/#event-trigger) starts the pipeline the moment the file arrives.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}`, the pipeline `pl_land_to_bronze` (M07-L05) and the storage account `{{STORAGE}}` with its `landing` file system (M06). You also need your local `freshmart-landing` folder from M06-L03, and the Azure CLI signed in.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Six words first, one line each:
+
+- An **event** is a message that says something happened. Here: "a file was created in the storage account".
+- **Azure Event Grid** is the Azure service that sends events from a storage account to whoever listens.
+- An [eventstream](/glossary/#eventstream) is a Fabric item that receives events and passes them on.
+- [Activator](/glossary/#activator) is a Fabric item that holds **rules** such as "when this event arrives, run this pipeline". Fabric names this item type **Reflex**.
+- **BlobCreated** is the name of the event Azure sends when a file is created or replaced.
+- A **subject** is the part of an event that names the file, such as its container and folder. You filter on it, so other files do not start the pipeline.
+
+<CostNote>
+
+**This lesson costs almost nothing.** Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+The eventstream and the Activator rule use a little capacity while they exist, so you delete them at the end. Azure Event Grid carries the storage events. Its first 100,000 operations a month are free, and this lesson makes a handful. A [budget](/glossary/#budget) only sends alerts; it never stops spending. This is the dev setup only. Test and prod come later, through deployment pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="check-provider" title="1. Check that Event Grid is registered">
+
+Azure services are switched on per subscription by a **resource provider**. Event Grid's is called `Microsoft.EventGrid`. In a PowerShell window, run this. It only reads.
+
+```powershell
+az provider show --namespace Microsoft.EventGrid --query registrationState -o tsv
+```
+
+You should now see: one word, `Registered`.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see `NotRegistered`, the provider is off. Registering changes your subscription, so do it deliberately. You need Contributor or Owner on the subscription. Run `az provider register --namespace Microsoft.EventGrid`, wait a few minutes, and run step 1 again until it says `Registered`.
+- If you see "Please run 'az login'", run `az login`, sign in, and run step 1 again.
+- Learn's Fabric pages do not mention this check. It is here because Fabric makes an Event Grid system topic on your account for you, and Azure needs the provider for that.
+
+</Troubleshoot>
+
+<Step id="open-pipeline" title="2. Open the pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com` and select `pl_land_to_bronze`.
+
+You should now see: the pipeline canvas with your two Copy activities, and a **Home** tab.
+
+</Step>
+
+<Troubleshoot>
+
+If a banner says to upgrade, go back to M07-L01. Your workspace must be on the trial capacity, in a region that supports Azure Blob Storage events. Learn lists the unsupported regions, such as Central US and West US 2. Check your capacity region on the workspace settings (M07-L01).
+
+</Troubleshoot>
+
+<Step id="trigger" title="3. Open Trigger and choose Azure Blob Storage events">
+
+On the **Home** tab, select **Trigger**. In the **Set alert** panel that opens, choose the type of events: **Azure Blob Storage events**.
+
+You should now see: Azure Blob Storage named as the event source. If your screen words it differently, pick the choice that means events from an Azure storage account (not OneLake events).
+
+</Step>
+
+<Step id="connect-source" title="4. Connect your storage account and name the eventstream">
+
+Select **Source**, then **Select events**. On that screen, set:
+
+- **Azure subscription:** the one that holds `{{STORAGE}}`.
+- **Storage account:** `{{STORAGE}}`.
+- **Workspace** (under **Stream details**): `{{WORKSPACE}}`.
+- **Eventstream name:** `es_landing_files`.
+
+Select **Next**.
+
+You should now see: the next page, about event types. Fabric makes the [eventstream](/glossary/#eventstream) `es_landing_files` in your workspace.
+
+</Step>
+
+<Troubleshoot>
+
+- If `{{STORAGE}}` is not in the list, check that you are signed in to Fabric with the account that has access to the Azure subscription, and that step 1 said `Registered`.
+- The account must be a general purpose v2 storage account. M06 made one.
+
+</Troubleshoot>
+
+<Step id="event-filter" title="5. Choose BlobCreated and filter on the promotions folder">
+
+On the event-types page, set:
+
+- **Event types:** tick only **Microsoft.Storage.BlobCreated**. Untick the others, such as deleted and renamed.
+- **Subject** filter: container `landing`, folder `promotions`. The subject of a file in this folder reads like `/blobServices/default/containers/landing/blobs/promotions/...`.
+
+Select **Next**.
+
+You should now see: one event type ticked, and a filter that mentions `landing` and `promotions`. A price list landing in `supplier_price_lists` will not match.
+
+</Step>
+
+<Troubleshoot>
+
+- If you leave other events ticked, a deleted file would also start a run.
+- The filter box's exact wording (for example "begins with") is not spelled out on Learn, only shown in screenshots. Pick the option that means "starts with", and type `/blobServices/default/containers/landing/blobs/promotions/`.
+
+</Troubleshoot>
+
+<Step id="action" title="6. Say what to run, and create the trigger">
+
+On the last screen, set:
+
+- **Action:** run a Fabric item.
+- **Workspace** and **Item:** `{{WORKSPACE}}` and the pipeline `pl_land_to_bronze`.
+- **Save location:** `{{WORKSPACE}}`, with a new [Activator](/glossary/#activator) item named `act_land_to_bronze`.
+
+Select **Create**. If Fabric shows one more review screen, select **Create** or **Save** there too.
+
+You should now see: a notice that the alert was created. In the workspace list there are two new items: the eventstream `es_landing_files` and an Activator item `act_land_to_bronze` of type **Reflex**.
+
+</Step>
+
+<Troubleshoot>
+
+If **Create** fails with a permission message, you need Contributor or higher on `{{WORKSPACE}}`, and on the Azure side the right to create an Event Grid subscription on the storage account.
+
+</Troubleshoot>
+
+Now the test. You land one new promotions file with a single command. The M06 script does not suit here: it would try all four files and report three as skipped.
+
+<Step id="rename-copy" title="7. Make a renamed copy of the promotions file">
+
+Open a PowerShell window. Run this. It copies the promotions file you landed in M06 to a new name, in the same local folder.
+
+```powershell
+Copy-Item "$HOME\freshmart-landing\promotions\promotions_2026-11.json" "$HOME\freshmart-landing\promotions\promotions_2026-11-extra.json"
+```
+
+You should now see: no output, and no red text.
+
+</Step>
+
+<Troubleshoot>
+
+If the file is not found, your M06-L03 folder is elsewhere. Use your own folder path. The new name must be different, because the upload uses `--overwrite false` and never replaces an existing file.
+
+</Troubleshoot>
+
+<Step id="upload" title="8. Land the new file">
+
+Run this. It uploads the copy as a **new** file. `--overwrite false` means it can never replace an existing file.
+
+```powershell
+az storage fs file upload --file-system landing --path promotions/2026/11/promotions_2026-11-extra.json --source "$HOME\freshmart-landing\promotions\promotions_2026-11-extra.json" --overwrite false --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: a block of JSON with `"name"` set to `promotions/2026/11/promotions_2026-11-extra.json`, or similar, and no error.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see an error saying the file already exists, you ran this twice. That is the protection working. Rename the copy again, for example `promotions_2026-11-extra2.json`, and change both the file name in `--path` and `--source`.
+- If you see an authorization error, check your role from M06-L02.
+
+</Troubleshoot>
+
+<Step id="wait-run" title="9. Wait for the run">
+
+Wait up to 5 minutes. The first event can take a few minutes. You press nothing.
+
+You should now see: nothing to do yet. Use the time to read Stage 2.
+
+</Step>
+
+<Step id="see-run" title="10. See the pipeline run start">
+
+In Fabric, select **Monitor** in the left menu, or open the pipeline's run history.
+
+You should now see: a new run of `pl_land_to_bronze` that you did not start. When it finishes it reads **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- Nothing after 10 minutes: check the subject filter (step 5) names `promotions`, and that only **BlobCreated** is ticked. Upload a differently named copy and wait again.
+- Remember this run only proves **the trigger works**. The pipeline reads the fixed file `promotions_2026-11.json` with Overwrite, so `bronze.promotions` still holds 30 rows. The new file did not change the table.
+
+</Troubleshoot>
+
+Now turn it all off. A rule you forget keeps listening and keeps using capacity.
+
+<Step id="open-rule" title="11. Open the rule">
+
+In the workspace list, open `act_land_to_bronze`, then select the rule in the Explorer on the left.
+
+You should now see: the rule's card, with its state shown. It reads **Running**, or something similar.
+
+</Step>
+
+<Step id="stop-rule" title="12. Stop the rule">
+
+Select **Stop** on the toolbar.
+
+You should now see: the rule's state reading **Stopped**, not **Running**. It can take up to five minutes for the stop to take full effect.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop**, look for the on/off control on the rule. Learn says rules start in a Stopped state until you start them, and that **Stop** is on the toolbar. A trigger made from a pipeline may already be running.
+
+</Troubleshoot>
+
+<Step id="delete-activator" title="13. Delete the Activator item">
+
+Go back to the workspace list. Hover over `act_land_to_bronze`, select the three dots (**...**), and choose **Delete**. Confirm.
+
+You should now see: the item gone from the list.
+
+</Step>
+
+<Step id="delete-stream" title="14. Delete the eventstream">
+
+Hover over `es_landing_files`, select the three dots (**...**), and choose **Delete**. Confirm.
+
+You should now see: the item gone from the list.
+
+</Step>
+
+<Step id="check-gone" title="15. Check both are gone">
+
+Refresh the workspace list and look for `act_land_to_bronze` and `es_landing_files`.
+
+You should now see: neither. Your pipeline `pl_land_to_bronze` and the extra file in the landing zone stay. The extra file is harmless. Raw files are never deleted in this course. An Event Grid system topic may still exist on `{{STORAGE}}`. Look at it in the Troubleshoot below. You do not need to delete it.
+
+</Step>
+
+<Troubleshoot>
+
+Learn does not say whether deleting the eventstream removes the Event Grid system topic that Fabric made on `{{STORAGE}}`. To look, run `az eventgrid system-topic list --resource-group {{RG}} -o table`, or open the storage account in the Azure portal and select **Events**. These only read. An idle system topic costs almost nothing.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `pl_land_to_bronze` is as before. In Fabric, nothing is left running: the rule, the Activator item and the eventstream are gone. One extra file sits in the landing zone. An idle Event Grid system topic may remain on your storage account (see step 15). It costs almost nothing.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did you filter on the promotions folder instead of listening to the whole storage account?">
+
+Without a filter, every file landing anywhere, such as a supplier price list, would start the pipeline. The subject filter limits the trigger to the folder you mean.
+
+</QA>
+
+<QA q="The pipeline ran after your upload, but bronze.promotions still has 30 rows. Is something wrong?">
+
+No. The pipeline reads one fixed file name with Overwrite, so the new file did not change the table. The run proves the trigger fires. Using the arriving file's name needs trigger parameters, which Learn describes.
+
+</QA>
+
+<QA q="Why did you choose BlobCreated only?">
+
+That is the event for a file being created. A deleted or renamed file should not start a load.
+
+</QA>
+
+<QA q="When does an event trigger beat a schedule for FreshMart?">
+
+When data arrives at unpredictable times, like the promotions file. A schedule would be late or run for nothing.
+
+</QA>
+
+<QA q="Why did you stop the rule and delete the eventstream at the end?">
+
+Both keep listening and using trial capacity while they exist, and a rule left running starts the pipeline for every matching file. Turning them off leaves nothing running.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The `check.py` command has no check for this lesson. The Fabric work is a self-check.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace only, and that no rule or eventstream from an earlier try is still listening. Deleting an Activator item or an eventstream removes only that item, not your pipeline or your files. We look first and delete second.
+
+If you skip this, an old rule could start runs while you work, and you could build the trigger in FreshMart's workspace by mistake.
+
+1. In Fabric, open the workspace list and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Look through the item list for an Activator (Reflex) item named `act_land_to_bronze` and an eventstream named `es_landing_files`.
+
+   You should now see: either neither, or items from an earlier try.
+3. If an Activator item is there, open it, select its rule, and select **Stop**. Then delete the item with the three dots (**...**) and **Delete**. Delete only this item.
+
+   You should now see: the item gone. If there was none, skip this step.
+4. If the eventstream is there, delete it with the three dots (**...**) and **Delete**. Delete only this item.
+
+   You should now see: the item gone. If there was none, skip this step.
+5. In a new **Windows PowerShell** window, run `az provider show --namespace Microsoft.EventGrid --query registrationState -o tsv`.
+
+   You should now see: `Registered`. If not, follow the Troubleshoot under step 1 of the FreshMart steps.
+6. Optional, and only reading: run `az eventgrid system-topic list --resource-group {{RG}} -o table`.
+
+   You should now see: a table that is empty, or lists a system topic from an earlier try. Leave it. An idle topic costs almost nothing, and you delete nothing here.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip lands a fuel surcharges file that can arrive at any time. Make `pl_land_to_bronze` in the SwiftShip workspace start when a new file lands in the `fuel_surcharges` folder, test it, and turn it all off.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, add an event trigger on the pipeline `pl_land_to_bronze`: Azure Blob Storage events from `{{STORAGE}}`, event type BlobCreated only, a subject filter on the `fuel_surcharges` folder of `landing`. Name the eventstream `es_landing_files` and the Activator item `act_land_to_bronze`.
+- Land one new file with a single upload command, named `fuel_surcharges_2026-11-extra.json` under `fuel_surcharges/2026/11/`, using `--overwrite false` and `--auth-mode login` as in step 8. Make the renamed copy from your local `fuel_surcharges_2026-11.json`.
+- See a run of `pl_land_to_bronze` start that you did not press.
+- Stop the rule, delete the Activator item and delete the eventstream, then check both are gone.
+
+Done looks like: a run that started by itself, a stopped rule, and neither item left in the workspace.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start the same way as FreshMart: open the pipeline, select **Trigger** on the **Home** tab.
+- The subject of a file includes its container and folder. Think about what your filter should say so that rate cards do not start the run.
+- The new file needs a name nobody has used, because the upload never replaces.
+- The run history is in the **Monitor** page.
+- Stop the rule before you delete the items.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. This lesson has no `check.py` step at all, so there is nothing to run. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs), [Build event-driven pipelines with OneLake events and Azure Blob Storage events](https://learn.microsoft.com/en-us/fabric/real-time-hub/tutorial-build-event-driven-data-pipelines), [Get Azure Blob Storage events in Real-Time hub](https://learn.microsoft.com/en-us/fabric/real-time-hub/get-azure-blob-storage-events) and [Create Activator rules](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-create-activators) (all checked 2026-11-25). Screen labels can change, so match them by meaning. These could not be confirmed from Learn:
+
+- the exact wording of the subject filter's operator (screenshots only)
+- whether the `Microsoft.EventGrid` provider must be registered by you. Fabric pages do not say so, so step 1 is a safe read-only check
+- whether deleting the eventstream also removes the **Event Grid system topic** on your storage account. This is the unconfirmed behaviour: the Troubleshoot under step 15 shows how to look, and an idle topic costs almost nothing
+- whether an upload through the `dfs` endpoint (what `az storage fs` uses) raises BlobCreated. Storage accounts with a hierarchical namespace send blob events, so it should
+- the exact words for stopping a rule in an Activator item created from a pipeline, and whether a trigger made this way starts running at once (Learn's page says the trigger becomes active when created)
+
+- **Step 1, the provider.** What: a read-only look at the registration state. Why: Azure features are switched on per subscription. Registering needs Contributor or Owner, so the lesson says so plainly rather than doing it for you.
+- **Steps 3 to 5, the source.** What: the Trigger button opens the **Set alert** panel, and you pick Azure Blob Storage events, your account, BlobCreated and a subject filter. Why: Learn says triggers use eventstreams and Activator alerts, and that a new eventstream is created in your workspace. The subject carries the container, the folder and the file name, so a filter keeps unrelated files from starting the run.
+- **Step 6, the action.** What: run the pipeline, and name the Activator item. Why: the rule is the glue: when an event matches, run this Fabric item. The item is stored as a Reflex item.
+- **Steps 7 and 8, the test.** What: one new file, uploaded with `--overwrite false`. Why: the file must be new, because the landing rule never replaces. A renamed copy fits the M06 folder rule, which reads the month from the name.
+- **Steps 9 and 10, the run.** What: you waited and watched a run you did not press. Why: that is the only proof the whole chain works: storage, Event Grid, eventstream, Activator, pipeline.
+- **Steps 11 to 15, the turn-offs.** What: open the rule, stop, delete, delete, check. Why: Activator says a deleted rule can keep acting for up to five minutes, so you stop first. An idle chain still holds capacity.
+
+### How the chain works
+
+<Flow id="m07-l10-file-lands-event" />
+
+1. You (or a partner) create a file in storage.
+2. Azure sends a BlobCreated event through Event Grid.
+3. The eventstream receives it.
+4. The Activator rule checks it against your filter.
+5. If it matches, the rule runs the pipeline.
+
+### Using the file's name inside the pipeline
+
+Learn describes built-in trigger parameters, filled in when the pipeline starts from a storage event. You can reach the file's name with `@pipeline()?.TriggerEvent?.FileName`. The `?` matters: when you press **Run** by hand, there is no event, and the value is empty. With it, a Copy activity could read exactly the file that arrived. This lesson does not change the pipeline, so the run only proves that the trigger works.
+
+### OneLake events
+
+The same panel can listen to **OneLake events** (files created in a lakehouse). The Learn tutorial uses a lakehouse `Files` folder. For FreshMart's files, which land in an Azure storage account, the Azure Blob Storage events are the right source.
+
+### Limits worth knowing
+
+- The storage account must be general purpose v2, Block Blob or Blob Storage. General purpose v1 is not supported.
+- The Azure Blob Storage events connector is not supported in some capacity regions. Learn lists Central US, Germany West Central, South-Central US, West US 2, West US 3 and West India.
+- Workspace outbound access protection or tenant private links can block these events. Not an issue in a trial workspace.
+- Events and runs need a capacity. When the trial ends, triggered runs fail until you have one.
+- Dev only: triggers on test and prod come later, with deployment pipelines (M14).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's promotions file arrives at unpredictable times. Which start would you design for the pipeline that loads it?">
+
+An event-based trigger on Azure Blob Storage events, with a BlobCreated filter on the promotions folder. A schedule would be late or run for nothing. [DP-700 1.4.2](/exam-map/).
+
+</QA>
+
+<QA q="Which Fabric items does a storage event trigger created from a pipeline make?">
+
+An eventstream that receives the events, and an Activator (Reflex) item that holds the rule. [DP-600 2.2.4](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip tests its trigger and is finished. What should it do so nothing keeps running?">
+
+Stop the rule, then delete the Activator item and the eventstream. [DP-600 2.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 1.4.2 (design and implement event-based triggers) and DP-600 2.2.4 (schedule data ingestion, the event part). The schedule part is in M07-L09. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs) page explains the choices in this lesson.
