@@ -1,0 +1,37 @@
+title: How FreshMart data travels through Fabric, end to end
+nodes:
+  - { id: files, label: Landing files, x: 80, y: 50 }
+  - { id: sql, label: Azure SQL, x: 80, y: 150 }
+  - { id: bronze, label: Bronze, x: 240, y: 100 }
+  - { id: silver, label: Silver, x: 400, y: 50 }
+  - { id: gold, label: Gold, x: 560, y: 50 }
+  - { id: warehouse, label: Warehouse, x: 560, y: 150 }
+  - { id: powerbi, label: Power BI, x: 400, y: 150 }
+edges:
+  - { from: files, to: bronze }
+  - { from: sql, to: bronze }
+  - { from: bronze, to: silver }
+  - { from: silver, to: gold }
+  - { from: gold, to: warehouse }
+  - { from: warehouse, to: powerbi }
+steps:
+  - narration: "FreshMart's data starts in two places. Supplier and promotion files wait in the landing zone from M06. Orders and products sit in the Azure SQL database from M05."
+    highlight: [files, sql]
+  - narration: "The landing files are copied into the Bronze layer of one Fabric lakehouse. Bronze keeps data as it arrived, mistakes included. Module M07 builds this step."
+    highlight: [files, bronze]
+    token: { from: files, to: bronze }
+  - narration: "The Azure SQL tables are copied into Bronze too, first in full, then only the new rows. M07 builds this as well, so every later layer starts from the same raw data."
+    highlight: [sql, bronze]
+    token: { from: sql, to: bronze }
+  - narration: "Silver is Bronze after cleaning: duplicates removed, types fixed. A later module builds it."
+    highlight: [bronze, silver]
+    token: { from: bronze, to: silver }
+  - narration: "Gold is Silver shaped for questions, such as a daily total per store."
+    highlight: [silver, gold]
+    token: { from: silver, to: gold }
+  - narration: "A Fabric warehouse serves the Gold tables to anyone who can write SQL."
+    highlight: [gold, warehouse]
+    token: { from: gold, to: warehouse }
+  - narration: "Power BI reads from the warehouse and draws the reports. Everything in this chain lives in one Fabric workspace, which you create in this lesson."
+    highlight: [warehouse, powerbi]
+    token: { from: warehouse, to: powerbi }
