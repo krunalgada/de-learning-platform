@@ -8,5 +8,5 @@
 ## Why not the others (for now)
 
 - Warehouse: good for the finished tables that analysts query with T-SQL. I will use it later for gold tables, not for the raw files.
-- Eventhouse: made for a constant stream of events. SwiftShip scans arrive in daily batches in this project, so it does not fit yet.
+- Eventhouse: made for a constant stream of events. SwiftShip's data arrives in daily batches in this project, so it does not fit yet.
 - SQL database: this is the booking system itself, the source I copy from, not the place to analyse from.
