@@ -19,12 +19,14 @@ test('each exam has real skills and no coming-soon text', async ({ page }) => {
 
 test('DP-700 skill rows show status, module name and Learn links', async ({ page }) => {
   await page.goto(PAGE);
-  const planned = page.locator('[id="DP-700-1.1.1"]');
+  // M07 (Plan 8) covered DP-700 1.1.x, so the planned example is a later skill.
+  const planned = page.locator('[id="DP-700-1.2.1"]');
   await expect(planned).toContainText('Planned');
   await expect(planned).toContainText(/M\d\d — \S/);
   const learn = planned.getByRole('link').first();
   await expect(learn).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//);
-  await expect(page.locator('[id="DP-700-1.1.2"]')).toContainText('M07 — Fabric lakehouse and pipelines');
+  await expect(page.locator('[id="DP-700-2.2.2"]')).toContainText('M08 — Notebooks and Dataflow Gen2');
+  await expect(page.locator('[id="DP-700-1.1.1"]')).toContainText('Covered');
 });
 
 test('anchor #DP-700-1.1.1 exists', async ({ page }) => {
