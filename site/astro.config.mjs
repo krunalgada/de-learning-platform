@@ -32,6 +32,7 @@ export default defineConfig({
 						{ label: 'M03 — Requirements and diagrams', items: [{ autogenerate: { directory: 'modules/m03-requirements' } }] },
 						{ label: 'M04 — Azure foundations', items: [{ autogenerate: { directory: 'modules/m04-azure-foundations' } }] },
 						{ label: 'M05 — Source database (Azure SQL)', items: [{ autogenerate: { directory: 'modules/m05-source-db' } }] },
+						{ label: 'M06 — ADLS Gen2 landing zone', items: [{ autogenerate: { directory: 'modules/m06-landing-zone' } }] },
 					],
 				},
 				{

@@ -1,0 +1,415 @@
+---
+title: Access with your Entra account
+description: Give yourself a data role on the storage account, create the landing file system and turn on soft delete, all with Microsoft Entra sign-in and no keys.
+sidebar:
+  order: 2
+lessonId: M06-L02
+module: M06
+useCase: both
+estMinutes: 20
+costNote: 'A storage account is not free. Storage is charged per GB per month plus a tiny charge per operation. For the few KB in M06 that is far below 1 rupee a month. The role, the file system and soft delete add no extra fee of their own. Soft-deleted files are billed like normal files until 7 days pass, which is still tiny here. Keep the account, because M07 uses it. The M04 budget on the resource group covers it, but budgets only send alerts; they never stop spending. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-11-25
+whereAmI: adls
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams: []
+prerequisites: [M06-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give yourself permission to work with the files in FreshMart's storage account, turn on a 7-day undo for deleted files, and create the `landing` file system, where the partner files will go.
+- Time: about 20 minutes, including a few minutes of waiting for the permission to start working. Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes).
+- Cost: the account costs far below 1 rupee a month for the few KB in M06, and this lesson adds nothing on top. It is not free, and it stays, because M07 uses it.
+- Sign-in is your Microsoft Entra account only. You never copy a key.
+:::
+
+**Why this matters:** FreshMart's supplier price lists must land in storage exactly as they arrive, with nobody quietly editing them. That needs two things: a named person who is allowed to write, and an undo for accidental deletes. This lesson sets up both.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the storage account `{{STORAGE}}` and the resource group `{{RG}}` from M06-L01, and the Azure CLI (installed in M01, signed in in M04-L01).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some messages slightly differently. Match them by meaning.
+
+Five words first, one line each:
+
+- A blob is a file stored in a storage account; the role names say Blob for that reason.
+- A [role assignment](/glossary/#role-assignment) says: this person has this role in this place.
+- A [scope](/glossary/#scope) is that place. Here it is the storage account `{{STORAGE}}`, and nothing wider.
+- The [control plane](/glossary/#control-plane) is how you manage the account itself. The [data plane](/glossary/#data-plane) is how you work with the files inside it. A role for one does not work on the other.
+- A [file system](/glossary/#file-system) is the top-level box in the account that holds folders and files. Yours is called `landing`.
+
+<CostNote>
+
+**Nothing here adds a fee of its own.** Giving yourself a role is free. Creating an empty file system is free. Soft delete costs only the storage of deleted files, which are billed like normal files until the 7 days pass.
+
+The account itself is not free: storage is charged per GB per month, plus a tiny charge per operation. For the few KB in M06, far below 1 rupee a month. Keep the account, because M07 uses it.
+
+A [budget](/glossary/#budget) only sends emails; it never stops spending. This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-terminal" title="1. Open a terminal and check you are signed in">
+
+Open **Windows PowerShell** and run this. It prints the name of the account the Azure CLI is signed in with.
+
+```powershell
+az account show --query user.name -o tsv
+```
+
+You should now see: your work user's name, one line.
+
+</Step>
+
+<Troubleshoot>
+
+If you see "Please run 'az login'", run `az login`, sign in with your work user in the browser window, then run step 1 again.
+
+</Troubleshoot>
+
+<Step id="see-the-wall" title="2. Try to list the files before you have a role">
+
+This is on purpose. You are the Owner of the subscription, so let us see what that gets you. Run this.
+
+```powershell
+az storage fs list --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: red error text that includes "AuthorizationPermissionMismatch" and says the request is not authorized to perform this operation.
+
+</Step>
+
+<Troubleshoot>
+
+- If it prints `[]` and no error, you already have a data role on the account from an earlier try. Carry on, and step 5 will tell you so.
+- If it says "Please run 'az login'", go back to step 1.
+
+</Troubleshoot>
+
+The error is the point. Owner is a control plane role: it manages the account. Reading and writing files is the data plane, and needs its own role.
+
+<Step id="get-object-id" title="3. Get your own ID in Microsoft Entra">
+
+Run this. It asks Entra for your [object ID](/glossary/#object-id), the unique number that stands for you, and keeps it in a variable called `$me`. The second line prints it.
+
+```powershell
+$me = az ad signed-in-user show --query id -o tsv
+$me
+```
+
+You should now see: one long ID made of letters, digits and dashes, like `aaaaaaaa-0000-1111-2222-bbbbbbbbbbbb`.
+
+</Step>
+
+<Troubleshoot>
+
+Keep this terminal open until step 5 is done. The variables `$me` and `$scope` live only in this window. If you close it before then, run steps 3 and 4 again.
+
+</Troubleshoot>
+
+<Step id="get-scope" title="4. Get the ID of the storage account">
+
+Run this. Every Azure resource has a long ID, and that ID is the scope for the role. The command keeps it in `$scope`, and the second line prints it.
+
+```powershell
+$scope = az storage account show --name {{STORAGE}} --resource-group {{RG}} --query id -o tsv
+$scope
+```
+
+You should now see: one long path that starts with `/subscriptions/` and ends with `/storageAccounts/` and your storage account name.
+
+</Step>
+
+<Step id="assign-role" title="5. Give yourself Storage Blob Data Contributor">
+
+Run this. It gives you the role that works with files, at the storage account and no wider.
+
+```powershell
+az role assignment create `
+  --role "Storage Blob Data Contributor" `
+  --assignee-object-id $me `
+  --assignee-principal-type User `
+  --scope $scope
+```
+
+You should now see: a block of JSON that includes `"principalType": "User"` and a `"scope"` ending in `/storageAccounts/` and your storage account name.
+
+</Step>
+
+<Troubleshoot>
+
+- If it says the role assignment already exists, that is fine. You already have it. Carry on.
+- If it says you do not have authorization to perform `Microsoft.Authorization/roleAssignments/write`, your work user is not Owner of the subscription. In the portal, open your subscription, then **Access control (IAM)**, and check that your work user has the **Owner** role.
+
+</Troubleshoot>
+
+A new role can take a few minutes to start working. The next three steps do not need it, so use the wait.
+
+<Step id="blob-soft-delete" title="6. Turn on blob soft delete for 7 days">
+
+Run this. [Soft delete](/glossary/#soft-delete) keeps a deleted file for 7 days, so you can bring it back.
+
+```powershell
+az storage account blob-service-properties update --account-name {{STORAGE}} --resource-group {{RG}} --enable-delete-retention true --delete-retention-days 7
+```
+
+You should now see: JSON that includes a `deleteRetentionPolicy` with `"days": 7` and `"enabled": true`.
+
+</Step>
+
+<Step id="container-soft-delete" title="7. Turn on container soft delete for 7 days">
+
+Run this. It does the same for a whole file system, in case someone deletes `landing` itself.
+
+```powershell
+az storage account blob-service-properties update --account-name {{STORAGE}} --resource-group {{RG}} --enable-container-delete-retention true --container-delete-retention-days 7
+```
+
+You should now see: JSON that includes a `containerDeleteRetentionPolicy` with `"days": 7` and `"enabled": true`.
+
+</Step>
+
+<Step id="check-soft-delete" title="8. Check both settings">
+
+Run this. It reads the two settings back.
+
+```powershell
+az storage account blob-service-properties show --account-name {{STORAGE}} --resource-group {{RG}} --query "{blob:deleteRetentionPolicy,container:containerDeleteRetentionPolicy}"
+```
+
+You should now see: two blocks, `blob` and `container`, each with `"enabled": true` and `"days": 7`.
+
+</Step>
+
+<Step id="create-file-system" title="9. Create the landing file system">
+
+Run this. It is a data plane command, so it uses your new role. `--auth-mode login` means it signs in as you.
+
+```powershell
+az storage fs create --name landing --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: JSON that includes `"created": true`, and no red error. If you run it a second time, `"created": false` is fine: the file system was already there.
+
+</Step>
+
+<Troubleshoot>
+
+If you see "AuthorizationPermissionMismatch" again, the role has not started working yet. This is normal. Azure says a role change can take up to 10 minutes. Wait two minutes, run step 9 again, and repeat until it works.
+
+If it still fails after 10 minutes, check the role. In the portal, open `{{STORAGE}}`, click **Access control (IAM)**, then **Role assignments**, and look for your work user with **Storage Blob Data Contributor**.
+
+</Troubleshoot>
+
+<Step id="check-file-system" title="10. Check the file system exists">
+
+Run this.
+
+```powershell
+az storage fs exists --name landing --account-name {{STORAGE}} --auth-mode login
+```
+
+You should now see: `"exists": true`.
+
+</Step>
+
+What is now in Azure and what it costs: the storage account `{{STORAGE}}` (a few KB or less, far below 1 rupee a month), a role for you on it (free), 7-day soft delete for files and file systems (no extra fee), and an empty `landing` file system. The files arrive in M06-L03.
+
+## Stage 2 — Check yourself
+
+<QA q="You are Owner of the subscription. Why could you not list the files in `{{STORAGE}}` in step 2?">
+
+Owner is a control plane role: it manages the account as an Azure resource. Listing files is a data plane action, which needs a Storage Blob Data role. They are separate on purpose.
+
+</QA>
+
+<QA q="Which role did you give yourself, and at which scope?">
+
+Storage Blob Data Contributor, at the scope of the storage account `{{STORAGE}}` only. Not on the subscription and not on the resource group.
+
+</QA>
+
+<QA q="What does `--auth-mode login` do, and what does the course use instead of keys?">
+
+It makes the command sign in as you, with your Microsoft Entra account, so Azure can check your role. The account has key access switched off, so there is no key to copy or leak.
+
+</QA>
+
+<QA q="Step 9 fails with AuthorizationPermissionMismatch right after step 5. What do you do?">
+
+Wait two minutes and try again. A new role can take up to 10 minutes to start working. If it still fails, check that the role is assigned to you at the storage account.
+
+</QA>
+
+<QA q="What does 7-day soft delete protect, and what does it not protect?">
+
+It protects against deletes: a deleted file, or a deleted file system, can be restored for 7 days. On an account like this one it does not protect against overwrites (this account type cannot keep old versions of a file), which is why M06-L03 lands files without overwriting.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes).
+
+<Cleanup>
+
+Cleanup means making sure nothing left over points your commands at the wrong place. You delete nothing here. The risk is real: the variables `$me` and `$scope` from the FreshMart steps may still be set in an old terminal window. If you reuse them, you would give yourself a role on FreshMart's account and think you had done SwiftShip's.
+
+If you skip this, you could set up the wrong account, which costs time but no money.
+
+1. Close every PowerShell window you used for the FreshMart steps. The variables disappear with them.
+
+   You should now see: no PowerShell windows open.
+2. Open a new **Windows PowerShell** window.
+
+   You should now see: a window with a prompt that starts with `PS`.
+3. Go to the SwiftShip repo folder `{{REPO}}`. Either open File Explorer, right-click the folder and choose **Open in Terminal** (use that window from now on), or type `cd` and the folder path you used in M02.
+
+   You should now see: a prompt whose path ends with the SwiftShip repo folder name.
+4. Run `az account show --query user.name -o tsv`.
+
+   You should now see: your work user's name, one line.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs the same landing set-up as FreshMart, in its own storage account `{{STORAGE}}` in the resource group `{{RG}}`. Sign in with Microsoft Entra only. Never use keys.
+
+Do these things:
+
+- Give your work user the **Storage Blob Data Contributor** role on the storage account `{{STORAGE}}`, at the scope of that account and no wider.
+- Create a file system called `landing` in `{{STORAGE}}`.
+- Turn on blob soft delete and container soft delete, both for 7 days.
+
+Done looks like: a data role for you on the account, a file system named `landing`, and both soft delete settings on at 7 days.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- You need two IDs first: your own object ID from Entra, and the ID of the storage account. Two `az` commands give them, and the role command takes them as `--assignee-object-id` and `--scope`.
+- The role name is written in full, with quotes: "Storage Blob Data Contributor".
+- Soft delete settings live under `az storage account blob-service-properties update`. Blob and container soft delete are two separate commands.
+- Creating the file system is a data command, so it needs `--auth-mode login`.
+- If you see AuthorizationPermissionMismatch, wait two minutes and retry. A new role can take up to 10 minutes.
+- In the portal, open the storage account, then **Data protection**, to see both soft delete settings.
+
+</details>
+
+### How to submit
+
+There is no required `check.py` run for this lesson. If you run `python check.py M06-L02` without `--online`, you should see this exact output:
+
+```text
+M06-L02 - SwiftShip access, file system and soft delete
+  [SKIPPED] online - the landing file system exists - online check: run python check.py M06-L02 --online after az login
+  [SKIPPED] online - deleted files can be recovered (blob soft delete is on) - online check: run python check.py M06-L02 --online after az login
+  [SKIPPED] online - a deleted file system can be recovered (container soft delete is on) - online check: run python check.py M06-L02 --online after az login
+
+0 passed, 0 failed
+3 online checks skipped: run python check.py M06-L02 --online after az login.
+```
+
+The online checks are optional.
+
+**Optional step A: sign in to Azure.** Open a terminal in the SwiftShip folder, then run `az login` and sign in with your work user in the browser window.
+
+You should now see: a JSON list that includes your subscription's `name` and `"state": "Enabled"`.
+
+**Optional step B: run the online check.** Run `python check.py M06-L02 --online`. It only reads from Azure: it asks whether the `landing` file system exists and reads the two soft delete settings. It changes nothing.
+
+You should now see: one line per check, like this, with `3 passed, 0 failed` at the end:
+
+```text
+[PASS] online - the landing file system exists - matches
+[PASS] online - deleted files can be recovered (blob soft delete is on) - matches
+[PASS] online - a deleted file system can be recovered (container soft delete is on) - matches
+```
+
+If you see [FAIL], read the Next step line. If the first check fails with a permission message, give your new role a few minutes and run it again.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The role steps were read on [Assign an Azure role for blob data access](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access), the soft delete steps on [Enable soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-enable) and [Enable soft delete for containers](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-enable), the file system step on [Use Azure CLI to manage data in Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-directory-file-acl-cli), and the error on [Troubleshoot 403 errors in Blob Storage](https://learn.microsoft.com/en-us/troubleshoot/azure/azure-storage/blobs/authentication/storage-troubleshoot-403-errors) (all checked 2026-11-25). Screen labels can change, so match them by meaning.
+
+- **Step 1, the sign-in check.** What: it printed who the CLI acts as. Why: every later command runs as that person, so the role must go to the same person. Alternative: `az account show` for the full details.
+- **Step 2, the failed list.** What: it showed that Owner is not enough for files. Why: seeing the error once makes it easy to recognise later. Alternative: skip it, and meet the same error in step 9 if you were too early.
+- **Steps 3 and 4, the two IDs.** What: your object ID and the account's ID. Why: a role assignment names a who and a where, and Azure wants IDs, not names. Alternative: pass your sign-in name with `--assignee`; the object ID is safer because it cannot be mistyped into another person.
+- **Step 5, the role assignment.** What: Storage Blob Data Contributor, at the storage account. Why: it lets you read, write and delete files, which is what landing needs, and no more. The account scope keeps it away from every other resource in the subscription. Alternative: the portal, **Access control (IAM)** then **Add** then **Add role assignment**. Learn says a change can take up to 10 minutes.
+- **Steps 6 to 8, soft delete.** What: 7 days of undo for deleted files and file systems. Why: the raw copy must keep what arrived, and a mistaken delete should be reversible. Alternative: the portal, under **Data protection**. Learn recommends at least 7 days.
+- **Steps 9 and 10, the file system.** What: one `landing` file system, then a check. Why: it is the top-level box, and one per company keeps folders and roles simple. Alternative: the portal, but the CLI step can be repeated exactly.
+
+### Control plane or data plane
+
+<Compare id="m06-l02-owner-vs-data-role" />
+
+A single account has both planes. The control plane is Azure Resource Manager, the service that manages Azure resources: create the account, change its settings, give out roles. The data plane is the storage service itself, at an address ending in `dfs.core.windows.net` for file system commands: list, read, write and delete files.
+
+A role names which plane it covers. Owner and Contributor are control plane roles. The Storage Blob Data roles are data plane roles. Owner can give itself a data role, which is exactly what you did in step 5.
+
+### Why soft delete here covers only deletes
+
+A [hierarchical namespace](/glossary/#hierarchical-namespace) is the setting that gives the account real folders (it makes it a data lake). Blob versioning, which keeps old copies of a file, is not available on these accounts. On these accounts soft delete protects against deletes, and it does not capture an overwrite. That is why M06-L03 lands files without `--overwrite`: a second upload of the same name fails instead of replacing the raw file.
+
+Soft-deleted data is billed like normal data until the retention period ends. M06-L04 shows how to delete a file on purpose and bring it back.
+
+### Troubleshooting AuthorizationPermissionMismatch
+
+The message says the request is not authorized to perform this operation using this permission. Learn lists the common causes:
+
+| Cause | What to check |
+|---|---|
+| The role is missing | Is there a Storage Blob Data role for you at the account, or above it? |
+| The role is too small | Reading needs Storage Blob Data Reader at least; writing needs Storage Blob Data Contributor |
+| The role is only a control plane role | Owner and Contributor do not open files |
+| The role was only just assigned | Wait; it can take up to 10 minutes |
+
+### The same thing in the portal
+
+Open the storage account, then **Access control (IAM)** to add the role assignment, and **Data protection** under data management to switch on soft delete for blobs and for containers. In the portal, your work user also needs the **Reader** role at least, to open the files in the browser. The CLI steps do not.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on storage access.
+
+<QA q="SwiftShip's engineer is Owner of the subscription and gets AuthorizationPermissionMismatch when listing rate cards in the storage account. What is the smallest fix?">
+
+Assign Storage Blob Data Contributor, or Storage Blob Data Reader if they only read, at the scope of the storage account. Owner manages the account but does not open the data.
+
+</QA>
+
+<QA q="FreshMart's analyst deleted the promotions file by mistake three days ago, and blob soft delete was on for 7 days. Can it be recovered, and what if soft delete had been off?">
+
+Yes, within the 7 days, by restoring the soft-deleted file. If soft delete had been off, the file is gone for good.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Assign an Azure role for blob data access](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access) and [Soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-overview) pages explain the choices in this lesson.

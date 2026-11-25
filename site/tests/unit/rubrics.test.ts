@@ -125,6 +125,84 @@ describe('command_works schema', () => {
   });
 });
 
+describe('azure_cli schema', () => {
+  const withCheck = (c: Record<string, unknown>) => {
+    const d = parse(readFileSync(join(FIXTURES, 'valid', 'M01-L01.yml'), 'utf8'));
+    d.checks = [{ id: 'sa-hns', label: 'Storage', hint: 'Fix it.', type: 'azure_cli', query: 'isHnsEnabled', expect: true, ...c }];
+    return rubricSchema.safeParse(d);
+  };
+  const show = ['storage', 'account', 'show', '--name', '{{STORAGE}}', '--resource-group', '{{RG}}'];
+  it('accepts a read-only show command with name tokens', () => {
+    expect(withCheck({ args: show }).success).toBe(true);
+    expect(withCheck({ args: ['storage', 'fs', 'exists', '--name', 'landing', '--account-name', '{{STORAGE}}', '--auth-mode', 'login'], expect: 'x', timeoutSeconds: 300 }).success).toBe(true);
+  });
+  it('accepts each allowed command and nothing else', () => {
+    for (const c of [
+      'storage account show',
+      'storage account blob-service-properties show',
+      'storage fs exists',
+      'storage fs file list',
+      'sql db show',
+      'sql server ad-only-auth get',
+      'sql server firewall-rule list',
+      'consumption budget list',
+    ]) {
+      expect(withCheck({ args: [...c.split(' '), '--name', 'x'] }).success, c).toBe(true);
+    }
+    for (const c of ['webapp config appsettings list', 'search admin-key show', 'group show', 'group exists', 'storage account show extra', 'account show']) {
+      expect(withCheck({ args: [...c.split(' '), '--name', 'x'] }).success, c).toBe(false);
+    }
+  });
+  it.each(['&', '|', '^', '%', '<', '>', '"'])('rejects %s in args and in the query', (ch) => {
+    const a = withCheck({ args: ['storage', 'account', 'show', '--name', `a${ch}b`] });
+    expect(a.success).toBe(false);
+    expect(JSON.stringify(a.error?.issues)).toContain('cmd.exe');
+    const q = withCheck({ args: show, query: `isHns${ch}Enabled` });
+    expect(q.success).toBe(false);
+    expect(JSON.stringify(q.error?.issues)).toContain('cmd.exe');
+  });
+  it('accepts the real queries, with brackets, quotes, backticks and !', () => {
+    for (const query of ['length([?!isDirectory])', 'length(@) != `0`', "length([?endIpAddress=='255.255.255.255'])"]) {
+      expect(withCheck({ args: show, query }).success, query).toBe(true);
+    }
+  });
+  it('rejects write verbs', () => {
+    expect(withCheck({ args: ['storage', 'account', 'delete', '--name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['storage', 'fs', 'file', 'upload', '--path', 'x'] }).success).toBe(false);
+  });
+  it('rejects key-based access flags', () => {
+    for (const bad of ['--account-key', '--sas-token', '--connection-string']) {
+      expect(withCheck({ args: [...show, bad, 'v'] }).success, bad).toBe(false);
+    }
+    expect(withCheck({ args: [...show, '--auth-mode', 'key'] }).success).toBe(false);
+    expect(withCheck({ args: [...show, '--auth-mode', 'login'] }).success).toBe(true);
+  });
+  it('a single-dash flag cannot hide a write verb', () => {
+    expect(withCheck({ args: ['group', 'delete', '-n', 'show'] }).success).toBe(false);
+    expect(withCheck({ args: ['sql', 'db', 'show', '-n', 'x'] }).success).toBe(true);
+  });
+  it('rejects secret-returning reads', () => {
+    expect(withCheck({ args: ['storage', 'account', 'keys', 'list', '--account-name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['account', 'get-access-token'] }).success).toBe(false);
+    expect(withCheck({ args: ['keyvault', 'secret', 'show', '--name', 'x'] }).success).toBe(false);
+    expect(withCheck({ args: ['storage', 'account', 'show', '--name', 'KEYS'] }).success).toBe(false);
+  });
+  it('rejects --account-key=abc and --query, --output, -o, --debug, --verbose inside args', () => {
+    expect(withCheck({ args: [...show, '--account-key=abc'] }).success).toBe(false);
+    for (const f of ['--query', '--output', '-o', '--debug', '--verbose']) {
+      expect(withCheck({ args: [...show, f, 'x'] }).success, f).toBe(false);
+    }
+  });
+  it('rejects timeoutSeconds outside 5-300', () => {
+    expect(withCheck({ args: show, timeoutSeconds: 1000 }).success).toBe(false);
+    expect(withCheck({ args: show, timeoutSeconds: 4 }).success).toBe(false);
+  });
+  it('rejects empty args and a non-ASCII query', () => {
+    expect(withCheck({ args: [] }).success).toBe(false);
+    expect(withCheck({ args: show, query: 'gït' }).success).toBe(false);
+  });
+});
+
 describe('schema and check.py agree', () => {
   it('every check type in the schema has a check.py handler, and the other way round', () => {
     const schema = readFileSync(join(__dirname, '..', '..', 'src', 'lib', 'rubric-schema.ts'), 'utf8');

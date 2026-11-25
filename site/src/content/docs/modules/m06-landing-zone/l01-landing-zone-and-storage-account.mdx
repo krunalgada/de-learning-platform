@@ -1,0 +1,451 @@
+---
+title: A landing zone and your storage account
+description: Learn what a landing zone is, create a data-lake storage account for FreshMart with safe settings, and write down the plan for the raw files.
+sidebar:
+  order: 1
+lessonId: M06-L01
+module: M06
+useCase: both
+estMinutes: 20
+costNote: 'A storage account is NOT free. Storage is charged per GB per month plus a tiny charge per operation. For the few KB in this module the cost is far below 1 rupee a month. Keep the account, because M07 uses it. The M04 budget on your resource group covers it, but a budget only sends emails; it never stops spending. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-11-25
+whereAmI: adls
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams: []
+prerequisites: [M05-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create an [ADLS Gen2](/glossary/#adls-gen2) storage account for FreshMart's raw partner files, look at its safe settings, and write a one-page landing plan.
+- Time: about 20 minutes, including one to two minutes of waiting for Azure. Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes). Cost: **a storage account is not free**, but for these few KB it is far below 1 rupee a month.
+- Keep the account. Module M07 uses it.
+- Then you do the same for SwiftShip with your own account and plan.
+:::
+
+**Why this matters:** FreshMart's rule R7 says to keep the raw files exactly as received, so any report can be traced back to its source. A [landing zone](/glossary/#landing-zone) is the place that keeps them, mistakes included.
+
+:::note[Why this matters for the exam]
+M06 itself is setup, and no exam asks about it directly. But in module M07, a Fabric [shortcut](/glossary/#shortcut) will point at the storage you build here. Shortcuts are exam skills **DP-600 2.1.2** and **DP-700 2.2.3**.
+
+So keep this account. M07 uses it.
+:::
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the resource group `{{RG}}` from lesson M04-L01, and the Azure CLI (installed in M01, signed in in M04-L01). Nothing from M05 is needed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+Three words first, one line each:
+
+- A [storage account](/glossary/#storage-account) is the Azure object that holds your files. It is the building; folders and files go inside it.
+- A [file system](/glossary/#file-system) is the top-level folder of a data lake. FreshMart's will be called `landing`. You create it in the next lesson.
+- A [hierarchical namespace](/glossary/#hierarchical-namespace) turns on real folders. It is the switch that makes a storage account an ADLS Gen2 data lake.
+
+Three more you will meet in the next command:
+
+- [Microsoft Entra ID](/glossary/#microsoft-entra-id) is the sign-in service for your work user. You sign in as yourself, with MFA, and Azure records who did what.
+- TLS is the lock that encrypts the connection between your laptop and Azure. Version 1.2 is the oldest version still considered safe.
+- An account key, a SAS token and a connection string are three ways into storage that work like a password, with no name attached. This course never uses them.
+
+Here is what you are about to build:
+
+<Flow id="m06-l01-file-to-shortcut" />
+
+<CostNote>
+
+**A storage account is not free.** Azure charges per GB stored each month, plus a tiny charge for each operation (each upload or read). FreshMart's four files are a few KB, so the monthly cost is far below 1 rupee.
+
+**Keep the account.** Module M07 points Fabric at it. Deleting it now means building it again.
+
+Your budget on `{{RG}}` (from M04-L03) covers it, but a [budget](/glossary/#budget) only sends emails. It never stops spending.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...**, pick the folder `{{REPO}}`, then click **Select Folder**.
+
+You should now see: the folder name `{{REPO}}` at the top of the Explorer panel on the left.
+
+</Step>
+
+<Step id="open-terminal" title="2. Open a terminal">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with `{{REPO}}`.
+
+</Step>
+
+<Step id="check-ready" title="3. Check you are signed in and your resource group is there">
+
+Run these two lines. The first prints the user the [Azure CLI](/glossary/#azure-cli) is signed in as. The second prints your resource group's name.
+
+```powershell
+az account show --query user.name --output tsv
+az group show --name {{RG}} --query name --output tsv
+```
+
+You should now see: two lines, your work user's name (for example `you@yourdomain.com`), then `{{RG}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- If you see "Please run 'az login'", run `az login`, sign in with your work user in the browser window, then run step 3 again.
+- If you see "az is not recognized", close the terminal, open a new one and try again. If it still fails, redo the Azure CLI install in M01.
+- If you see "ResourceGroupNotFound", you are in the wrong subscription or the group was deleted. Run `az account list --output table`, pick yours with `az account set --subscription "your subscription name"`, and try step 3 again. If the group is gone, redo M04-L01 first.
+
+</Troubleshoot>
+
+<Step id="create-account" title="4. Create the storage account">
+
+Run this command. The backtick at the end of a line tells PowerShell the command continues on the next line.
+
+```powershell
+az storage account create `
+  --name {{STORAGE}} `
+  --resource-group {{RG}} `
+  --location {{REGION}} `
+  --kind StorageV2 `
+  --sku Standard_LRS `
+  --access-tier Hot `
+  --enable-hierarchical-namespace true `
+  --min-tls-version TLS1_2 `
+  --allow-blob-public-access false `
+  --allow-shared-key-access false `
+  --public-network-access Enabled
+```
+
+You should now see: after one to two minutes, a block of JSON that contains `"provisioningState": "Succeeded"` (it is not the last line).
+
+</Step>
+
+<Troubleshoot>
+
+- If you see "StorageAccountAlreadyTaken", someone else has that name. Storage names are global across Azure. Add a few letters to `{{STORAGE}}` in My Names (3 to 24 lowercase letters and digits, no hyphens), then run step 4 again with the new name.
+- If you see "MissingSubscriptionRegistration", run `az provider register --namespace Microsoft.Storage`, wait two minutes, then run step 4 again.
+
+</Troubleshoot>
+
+<Step id="show-settings" title="5. Look at the settings Azure saved">
+
+Run this one line. It asks Azure for six settings and prints them as a table.
+
+```powershell
+az storage account show --name {{STORAGE}} --resource-group {{RG}} --query "{Hns:isHnsEnabled, SharedKey:allowSharedKeyAccess, PublicBlob:allowBlobPublicAccess, Tls:minimumTlsVersion, Sku:sku.name, Tier:accessTier}" --output table
+```
+
+You should now see: a table with the column names `Hns`, `SharedKey`, `PublicBlob`, `Tls`, `Sku` and `Tier`, a line of dashes, and one row: `True`, `False`, `False`, `TLS1_2`, `Standard_LRS` and `Hot`.
+
+</Step>
+
+<Step id="show-endpoint" title="6. Find the data lake address">
+
+Run this one line. It prints the address your tools use to talk to the data lake.
+
+```powershell
+az storage account show --name {{STORAGE}} --resource-group {{RG}} --query primaryEndpoints.dfs --output tsv
+```
+
+You should now see: an address that starts with `https://` and contains `.dfs.core.windows.net`.
+
+</Step>
+
+<Step id="make-file" title="7. Create the plan file">
+
+Run this one line. It makes the folder `m06-landing-zone` and an empty file `landing-plan.md` inside it.
+
+```powershell
+New-Item -ItemType File -Force m06-landing-zone/landing-plan.md
+```
+
+You should now see: a line with `Mode`, `LastWriteTime` and the name `landing-plan.md`.
+
+</Step>
+
+<Step id="open-plan" title="8. Open the plan file">
+
+In the VS Code Explorer, open the folder `m06-landing-zone` and click `landing-plan.md`.
+
+You should now see: an empty editor tab named `landing-plan.md`.
+
+</Step>
+
+<Step id="write-plan" title="9. Paste the plan and save">
+
+Paste this into the open file, then press **Ctrl+S**.
+
+```markdown title="m06-landing-zone/landing-plan.md"
+# FreshMart landing plan
+
+## Where the files live
+- Storage account: {{STORAGE}} in {{RG}}, region {{REGION}}
+- File system: landing
+- Sources: supplier_price_lists, promotions
+
+## Folder rule
+<source folder>/<yyyy>/<mm>/<file name as received>
+
+Example: supplier_price_lists/2026/11/price_list_SUP-A_2026-11.csv
+
+## Who may write
+- Me, as the data engineer, with the role Storage Blob Data Contributor (set up in M06-L02).
+
+## Who may read
+- Anyone who only reads, such as Fabric in M07, with the role Storage Blob Data Reader.
+
+## Rules
+- Files are never edited and never overwritten (R7).
+- No account keys, SAS tokens or connection strings. Sign-in is Microsoft Entra only.
+```
+
+You should now see: the file in the VS Code Explorer under `m06-landing-zone`, with no unsaved dot on its tab.
+
+</Step>
+
+You now have one storage account in `{{RG}}` and one file in your repo. The account is empty and costs far less than 1 rupee a month. The next lesson gives you access to it and creates the `landing` file system.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a landing zone, and why does FreshMart keep the raw copy unchanged?">
+
+A landing zone is the place where files from outside arrive and are kept untouched. FreshMart's rule R7 says to keep the raw files exactly as received, so if a cleaning step goes wrong, or a report looks odd, you can go back to what really arrived.
+
+</QA>
+
+<QA q="What does the hierarchical namespace give you that plain blob storage does not?">
+
+Real folders. Without it, a name like `supplier_price_lists/2026/11/file.csv` is just one long label. With it, the folders are real, so you can rename a folder or set access on it in one step. It is what makes the account ADLS Gen2.
+
+</QA>
+
+<QA q="Is a storage account free? What stops you paying more than you expect?">
+
+No. You pay per GB per month plus a tiny charge per operation. For FreshMart's few KB it is far below 1 rupee. The budget on `{{RG}}` emails you if spending grows, but a budget never stops spending.
+
+</QA>
+
+<QA q="Which two settings in step 4 mean nobody can read the files without signing in?">
+
+`--allow-blob-public-access false` blocks anonymous access, and `--allow-shared-key-access false` blocks sign-in with the account's keys. People then sign in with Microsoft Entra, and Azure records who did what.
+
+</QA>
+
+<QA q="You see StorageAccountAlreadyTaken in step 4. What do you do?">
+
+Storage names are global across Azure. Change `{{STORAGE}}` in My Names by adding a few letters (3 to 24 lowercase letters and digits, no hyphens), then run the command again with the new name.
+
+</QA>
+
+<QA q="Why do we keep this account after the lesson?">
+
+Module M07 builds a Fabric shortcut that points at it. If you delete it, you build it again before M07.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes).
+
+Open a terminal whose path ends with your SwiftShip repo folder `{{REPO}}` (in VS Code, **File** > **Open Folder...**, pick the folder, then **Terminal** > **New Terminal**).
+
+<Cleanup>
+
+Cleanup means checking for leftovers before you start, so a failed earlier try does not get in your way or keep costing money. Steps 1 and 2 only look and change nothing. Step 3 deletes, and you may not need it.
+
+1. Look at which storage accounts are in `{{RG}}`.
+
+```powershell
+az storage account list --resource-group {{RG}} --query "[].name" --output tsv
+```
+
+You should now see: nothing at all, or only names you recognise. If the list is empty, you have nothing to clean: go on to the brief. If you see a name you do not know, stop and re-read M04-L03 on listing resources.
+
+2. Only if `{{STORAGE}}` is in the list: look at its settings.
+
+```powershell
+az storage account show --name {{STORAGE}} --resource-group {{RG}} --query "{Hns:isHnsEnabled, SharedKey:allowSharedKeyAccess}" --output table
+```
+
+You should now see: one row. If `Hns` is `True` and `SharedKey` is `False`, the account is already right: keep it and skip step 3. If not, the account was made with the wrong settings, so do step 3.
+
+3. Only if step 2 showed wrong settings: delete the account and make it again later in the brief. Deleting is safe because you have landed no files yet. If you skip it, the wrong account keeps charging a tiny amount, and the hierarchical namespace cannot be turned off again. The flag `--yes` means 'do not ask me to confirm'; it is there because the command cannot ask you in this lesson.
+
+```powershell
+az storage account delete --name {{STORAGE}} --resource-group {{RG}} --yes
+```
+
+You should now see: no output. Run the step 1 command again and check the name is gone from the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip lands rate cards and fuel surcharges from its partners. It needs its own landing zone, separate from FreshMart's.
+
+**A storage account is not free**, but for a few KB it is far below 1 rupee a month. Keep it for M07.
+
+Do these things:
+
+- Create your own storage account `{{STORAGE}}` in your own resource group `{{RG}}`, in `{{REGION}}`, with the same settings as FreshMart's: StorageV2, `Standard_LRS`, Hot, hierarchical namespace on, TLS 1.2 minimum, no anonymous blob access, shared key access off. Leave public network access on.
+- Show the settings with `az storage account show` and check them.
+- Write `m06-landing-zone/landing-plan.md` in your SwiftShip repo. It states the account, the file system `landing`, the folder rule `<source folder>/<yyyy>/<mm>/<file name as received>` with one example path for a rate card, who may write, and who may read.
+- Use Microsoft Entra sign-in only. Never copy an account key, SAS token or connection string anywhere.
+
+Done looks like: the settings table shows what you chose, and the plan file is saved in your repo.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The command is the same shape as the FreshMart one in step 4. Only the names change, and the tokens do that for you.
+- To see the settings, use `az storage account show` with `--query` and `--output table`, as in step 5.
+- The plan has five parts: where the files live, the folder rule, who may write, who may read, and the rules.
+- If the name is taken, pick a new one (3-24 lowercase letters and digits), use it in place of `{{STORAGE}}` in every SwiftShip command, and add the line `SS_STORAGE: <your name>` to `learner.config.yml` in your SwiftShip repo, so `check.py --online` looks at the right account.
+
+</details>
+
+### How to submit
+
+In the terminal opened in the SwiftShip folder, run:
+
+```powershell
+python check.py M06-L01
+```
+
+If `python` opens the Microsoft Store, type `py check.py M06-L01` instead. The plain check reads files on your laptop and sends nothing anywhere.
+
+You should now see: this exact output, with a last line "1 passed, 0 failed". The online lines are skipped for now.
+
+```text
+M06-L01 - SwiftShip landing zone and storage account
+  [PASS] landing-plan.md exists - found m06-landing-zone/landing-plan.md
+  [SKIPPED] online - the storage account has the hierarchical namespace turned on - online check: run python check.py M06-L01 --online after az login
+  [SKIPPED] online - the storage account does not allow sign-in with its shared keys - online check: run python check.py M06-L01 --online after az login
+  [SKIPPED] online - the storage account does not allow anonymous public access - online check: run python check.py M06-L01 --online after az login
+  [SKIPPED] online - the storage account needs at least TLS 1.2 - online check: run python check.py M06-L01 --online after az login
+
+1 passed, 0 failed
+4 online checks skipped: run python check.py M06-L01 --online after az login.
+```
+
+If you see [FAIL], read the Next step line, fix it and run it again.
+
+**Optional step A: sign in to Azure.** You can also ask `check.py` to read Azure for you. In the same terminal, run `az login` and sign in with your work user in the browser window.
+
+You should now see: the terminal lists your subscription.
+
+**Optional step B: run the online check.** Run `python check.py M06-L01 --online`. It only reads the settings of your storage account and changes nothing.
+
+You should now see: this exact output, now with the online lines passing:
+
+```text
+M06-L01 - SwiftShip landing zone and storage account
+  [PASS] landing-plan.md exists - found m06-landing-zone/landing-plan.md
+  [PASS] online - the storage account has the hierarchical namespace turned on - matches
+  [PASS] online - the storage account does not allow sign-in with its shared keys - matches
+  [PASS] online - the storage account does not allow anonymous public access - matches
+  [PASS] online - the storage account needs at least TLS 1.2 - matches
+
+5 passed, 0 failed
+```
+
+If you see [FAIL], read the Next step line, fix it and run it again.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The commands were read on [az storage account](https://learn.microsoft.com/en-us/cli/azure/storage/account) and [Create a storage account for Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/create-data-lake-storage-account) (checked 2026-11-25). Screen labels and flags can change, so match them by meaning.
+
+- **Steps 1 to 3, folder, terminal and readiness check.** What: you opened your repo, opened a terminal in it, and checked you are signed in and that `{{RG}}` exists. Why: `az storage account create` fails with a confusing message if either is wrong, and a cheap check first saves a failed create. Alternative: the Azure portal, **Storage accounts** > **Create**.
+- **Step 4, the create command.** What: one command made the account with every safe setting named out loud. Why: defaults change over time, so you say what you want. Each flag is explained in the tables below. Alternative: the portal form, where the hierarchical namespace is under the **Advanced** tab as **Enable hierarchical namespace**.
+- **Step 5, the settings table.** What: you asked Azure what it saved. Why: never trust that a command did what you meant. This is also what the online check reads. Alternative: the portal, storage account > **Configuration**.
+- **Step 6, the data lake address.** What: you printed the `dfs` address. Why: ADLS Gen2 has its own address next to the blob one, covered below. Fabric uses it in M07. Alternative: the portal, **Endpoints** page of the account.
+- **Steps 7 to 9, the plan.** What: you wrote down the decisions before filling the account. Why: the folder rule and the access rules are easier to change on paper than after files are in. A later lesson turns the plan into real folders and roles. Alternative: none that is as cheap.
+
+### Blob storage and ADLS Gen2
+
+Both live in the same kind of account. The hierarchical namespace is the difference.
+
+<Compare id="m06-l01-blob-vs-adls" />
+
+ACLs are per-folder permission lists: they say who may read or write one folder.
+
+### The two addresses
+
+One account has several addresses, one for each kind of storage. The `blob` address speaks the blob service. The `dfs` address speaks the data lake service, which understands folders. Tools for data lakes, including the `az storage fs` commands in the next lessons, use `dfs`.
+
+### What each setting in step 4 does
+
+| Flag | Value | Why |
+|---|---|---|
+| `--kind` | `StorageV2` | The general-purpose type that supports a hierarchical namespace. |
+| `--sku` | `Standard_LRS` | Three copies in one data centre. The cheapest option, enough for practice. |
+| `--access-tier` | `Hot` | For files you read often. Cool would be cheaper to store but dearer to read. |
+| `--enable-hierarchical-namespace` | `true` | Real folders. Set at creation. It cannot be turned off later. |
+| `--min-tls-version` | `TLS1_2` | Refuses old, weak connections. |
+| `--allow-blob-public-access` | `false` | Nobody can read a file without signing in. |
+| `--allow-shared-key-access` | `false` | The account keys cannot be used to get in. See below. |
+| `--public-network-access` | `Enabled` | See the next section. |
+
+### Why shared key access is off
+
+Each storage account has account keys. They are like a master password that opens everything, cannot name who used them, and get pasted into scripts and chats. Turning them off means every person signs in with Microsoft Entra and Azure records who did what. The course never uses keys, SAS tokens or connection strings.
+
+### Why there is no firewall yet
+
+A storage firewall blocks everyone except the addresses you list. It sounds safer, but it would break M07. Fabric can pass a firewall using trusted workspace access, and that needs a paid Fabric capacity (an F SKU), not the free trial. So the account stays reachable over the public network, and the sign-in rules above protect it: no sign-in, no files. Module M13 comes back to private access.
+
+### The same thing in the portal
+
+**Read-only. You do not need to do this.** In the portal, search for **Storage accounts**, click **Create**, pick your subscription and `{{RG}}`, enter `{{STORAGE}}` and `{{REGION}}`, choose **Standard** and **Locally-redundant storage (LRS)**, then on the **Advanced** tab tick **Enable hierarchical namespace**. The CLI does the same in one command and is easier to repeat for SwiftShip.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on what you built, and on why it matters for M07.
+
+<QA q="FreshMart wants a Fabric shortcut to read its landing folders without copying them. Which storage feature must the account have, and which exam skills are about shortcuts?">
+
+The account should be an ADLS Gen2 account with a hierarchical namespace, so Fabric sees real folders. Shortcuts are the skills DP-600 2.1.2 and DP-700 2.2.3. You build the shortcut in M07.
+
+</QA>
+
+<QA q="SwiftShip turned shared key access off. A script still has a copied account key in it. What happens, and what should the script use?">
+
+The key stops working, because the account refuses key sign-in. The script should sign in with Microsoft Entra, for example with `--auth-mode login`, and the person needs a data role on the account.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. The storage you build here is what the M07 shortcut skills point at, so see them on the [Exam Map](/exam-map/). Microsoft's [Create a storage account for Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/create-data-lake-storage-account) and [Introduction to Azure Data Lake Storage Gen2](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction) pages explain the choices in this lesson.

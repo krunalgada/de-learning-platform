@@ -18,12 +18,16 @@ function walk(dir: string): string[] {
 
 const lessonIdOf = (text: string) => text.match(/^lessonId:\s*["']?([\w-]+)["']?\s*$/m)?.[1];
 
-/** [path, body] for each sql block titled "m05-source-db/<path>". */
-function titledBlocks(text: string): [string, string][] {
-  const fence = /^```sql\b([^\r\n]*)\r?\n([\s\S]*?)^```[ \t]*$/gm;
+const FENCE = /^```LANG\b([^\r\n]*)\r?\n([\s\S]*?)^```[ \t]*$/gm;
+/** The fence regex of FENCE with LANG replaced by `lang`. */
+const fenceRegex = (lang: string) => new RegExp(FENCE.source.replace('LANG', lang), 'gm');
+
+/** [path, body] for each `lang` block titled "<folder>/<path>" (default: sql blocks of m05-source-db). */
+function titledBlocks(text: string, lang = 'sql', folder = 'm05-source-db'): [string, string][] {
+  const fence = fenceRegex(lang);
   const out: [string, string][] = [];
   for (const m of text.matchAll(fence)) {
-    const title = m[1].match(/title="m05-source-db\/([^"]+)"/);
+    const title = m[1].match(new RegExp('title="' + folder + '/([^"]+)"'));
     if (title) out.push([title[1], m[2]]);
   }
   return out;
@@ -33,13 +37,13 @@ function titledBlocks(text: string): [string, string][] {
  * One problem string per sql block titled "m05-source-db/<path>" that does not match its reference file.
  * The reference is stages/<lessonId>/<path> when that exists (Ruling S9), otherwise the final file in refDir.
  */
-function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string): { problems: string[]; checked: number } {
+function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string, lang = 'sql', folder = 'm05-source-db'): { problems: string[]; checked: number } {
   const problems: string[] = [];
   let checked = 0;
   for (const f of mdxFiles) {
     const text = readFileSync(f, 'utf8');
     const id = lessonIdOf(text);
-    for (const [path, body] of titledBlocks(text)) {
+    for (const [path, body] of titledBlocks(text, lang, folder)) {
       checked++;
       const stageFile = stagesDir && id ? join(stagesDir, id, path) : undefined;
       const useStage = stageFile !== undefined && existsSync(stageFile);
@@ -169,5 +173,52 @@ describe('M05 lessons quote the FreshMart reference project exactly', () => {
   });
   it('every stage file is quoted by a block in its own lesson', () => {
     expect(orphanProblems(mdx(), STAGES)).toEqual([]);
+  });
+});
+
+describe('powershell blocks in M06 lessons (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-ps-'));
+  const ref = join(dir, 'ref');
+  mkdirSync(ref, { recursive: true });
+  writeFileSync(join(ref, 'land-files.ps1'), 'param([string]$StorageAccount)\nWrite-Host "hi"\n');
+  const mk = (name: string, body: string) => {
+    const p = join(dir, name);
+    writeFileSync(p, body);
+    return p;
+  };
+  const ps = (f: string[]) => syncProblems(f, ref, undefined, 'powershell', 'm06-landing-zone');
+  const fence = (head: string, body: string) => ['```' + head, body, '```', ''].join('\n');
+  const T = 'powershell title="m06-landing-zone/land-files.ps1"';
+
+  it('passes an equal block, ignoring CRLF and trailing whitespace', () => {
+    const f = mk('ok.mdx', fence(T, 'param([string]$StorageAccount)\r\nWrite-Host "hi"\r\n\r\n'));
+    expect(ps([f])).toEqual({ problems: [], checked: 1 });
+  });
+  it('fails a block that differs', () => {
+    const f = mk('bad.mdx', fence(T, 'param([string]$StorageAccount)\nWrite-Host "bye"'));
+    expect(ps([f]).problems).toHaveLength(1);
+  });
+  it('fails a block pointing at a missing file', () => {
+    const f = mk('missing.mdx', fence('powershell title="m06-landing-zone/nope.ps1"', 'Write-Host 1'));
+    expect(ps([f]).problems[0]).toContain('no reference file');
+  });
+  it('ignores untitled blocks, other titles and sql blocks', () => {
+    const f = mk(
+      'other.mdx',
+      fence('powershell', 'Write-Host 1') + fence('powershell title="other.ps1"', 'Write-Host 2') + fence('sql title="m06-landing-zone/land-files.ps1"', 'SELECT 1;'),
+    );
+    expect(ps([f])).toEqual({ problems: [], checked: 0 });
+  });
+});
+
+describe('M06 lessons quote the FreshMart reference scripts exactly', () => {
+  const REF_FM = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm06-landing-zone');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m06-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('every titled powershell block matches its reference file (zero blocks passes)', () => {
+    expect(syncProblems(mdx(), REF_FM, undefined, 'powershell', 'm06-landing-zone').problems).toEqual([]);
   });
 });

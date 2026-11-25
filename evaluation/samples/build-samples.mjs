@@ -21,6 +21,10 @@ const copyDb = (dest, skip = []) =>
     },
   });
 
+// The good sample's M06 files are the reference answer too (landing plan and landing script).
+const REFERENCE_LZ = join(HERE, '..', 'reference', 'swiftship', 'm06-landing-zone');
+const M06 = 'm06-landing-zone/';
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -148,6 +152,11 @@ function buildGood(dir) {
   commit(dir, 'M05: add the SwiftShip SQL project', {
     'm05-source-db/special-tables.md': '# Special tables\n\nShipment status history fits a temporal table. It is explained here, not built.\n',
   });
+  // M06: the landing plan and the landing script are copies of the reference answer.
+  commit(dir, 'M06: write the landing plan and the landing script', {
+    [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
+    [M06 + 'land-files.ps1']: readFileSync(join(REFERENCE_LZ, 'land-files.ps1'), 'utf8'),
+  });
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -177,7 +186,12 @@ function buildBroken(dir) {
   // M05: no project file, no post-deployment script and no fn_route_shipments.sql, no special-tables.md.
   // These ride in the third commit so the repo still has only 3 commits (the min-commits mistake).
   copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
-  commit(dir, 'Add ER diagram', { [M03 + 'er-diagram.md']: ER_BROKEN, [M04 + 'naming-plan.md']: NAMING_PLAN });
+  // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
+  commit(dir, 'Add ER diagram', {
+    [M03 + 'er-diagram.md']: ER_BROKEN,
+    [M04 + 'naming-plan.md']: NAMING_PLAN,
+    [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
+  });
   // No context-diagram.md, no branch, no merge.
 }
 

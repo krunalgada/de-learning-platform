@@ -14,10 +14,14 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   `npm run verify` on every pull request (`.github/workflows/verify.yml`),
   and Plan 6 (PR #3): M04 Azure foundations ×4 and M05 Azure SQL source
   database ×19, each with a `lesson-reviewer` PASS; 21 exam skills covered.
-- **Owner-paced:** Plan 6 Task 16, the real Azure run (M04-L01–L03 with the
-  ₹10,000 budget, M05-L01–L05, later up to M05-L18). Lessons say "Checked
-  against docs only" until it is done. See `docs/handoff/2026-11-25-after-plan-6.md`.
-- **Next:** Plan 7 — M06 ADLS Gen2 landing zone (plan not written yet).
+- **Plan 7 (branch `feat/m06-landing-zone`, PR pending):** M06 ADLS Gen2
+  landing zone ×4 (0 exam skills; an exam aside in L01 and L04 points at the
+  M07 shortcut skills) and the optional read-only `python check.py Mxx --online`.
+- **Owner-paced:** the real Azure run. Part A is M04-L01–L03 with the ₹10,000
+  budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
+  Lessons say "Checked against docs only" until it is done. See
+  `docs/handoff/2026-11-25-after-plan-7.md`.
+- **Next:** Plan 8 — M07 Fabric workspace, lakehouse, shortcuts (plan not written yet).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -119,6 +123,13 @@ content that breaks any of them.
 - **Lesson code is tested code:** a titled `sql` block must equal the
   reference file, or its stage snapshot under
   `evaluation/reference/freshmart/stages/<lessonId>/` (Plan 6 ruling S9).
+- **Lesson PowerShell is tested code too (Plan 7 T7):** a titled `powershell`
+  block equals `evaluation/reference/freshmart/<path>`; reference `.ps1` files
+  must parse and are run against a fake `az` in tests.
+- **`check.py --online` (owner decision, Plan 7):** optional and read-only.
+  `azure_cli` checks accept only the 8 allow-listed read commands. Their names
+  resolve with SwiftShip scope (`SS_<TOKEN>` overrides in `learner.config.yml`).
+  Queries must not contain `& | ^ % < > "`.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

@@ -225,6 +225,9 @@ The sidebar groups by phase; a "you are here" strip shows all four.
      The learner runs `python check.py M03` in their repo. It reads
      `learner.config.yml` and the lesson's rubric and prints pass/fail per check,
      each fail with the lesson section to re-read. It works offline.
+     Optional `--online` mode (owner decision 2026-11-25): read-only Azure CLI
+     checks, run only when the learner asks. Plain `python check.py Mxx` stays
+     offline and skips them.
   2. **Self-assessment checklist.** The judgement parts become tick-box
      questions at the end of Stage 3 ("Does every SwiftShip table in your ER
      diagram have a primary key?"), each with a FreshMart example of what good

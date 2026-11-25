@@ -52,6 +52,13 @@ function checkHardCodedNames(body, add) {
   }
 }
 
+/** M06 lessons: a storage account name written out (stfm..., stss...) instead of {{STORAGE}}. */
+function checkHardCodedStorage(body, add) {
+  for (const m of body.matchAll(/(?<![\w-])st(?:fm|ss)[a-z0-9]*[a-z][a-z0-9]*(?![\w-])/gi)) {
+    add(`hard-coded storage account name "${m[0]}": write {{STORAGE}} instead`);
+  }
+}
+
 /** Markdown heading lines outside code fences. */
 function headingLines(body) {
   const out = [];
@@ -108,6 +115,7 @@ export function checkContent(dir, yamlDirs = []) {
     if (typeof data.module === 'string' && /^M(\d+)$/.test(data.module) && Number(data.module.slice(1)) >= 4) {
       checkHardCodedNames(body, add);
     }
+    if (data.module === 'M06') checkHardCodedStorage(body, add);
     if (seen.has(data.lessonId)) add(`duplicate lessonId ${data.lessonId} (also in ${seen.get(data.lessonId)})`);
     else seen.set(data.lessonId, file);
 

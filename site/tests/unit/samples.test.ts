@@ -55,14 +55,22 @@ describe('repo layout (one template, two repos)', () => {
     expect(ids('M02-L03')).toEqual(['conflict-resolved']);
     expect(ids('M02-L04')).toEqual(['github-remote']);
   });
-  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has no checks', () => {
+  it('all twenty-three M04-M05 lessons have a rubric; M05-L02 has only online checks', () => {
     for (const l of ['M04-L01', 'M04-L02', 'M04-L03', 'M04-L04', 'M05-L01', 'M05-L02', 'M05-L03', 'M05-L04', 'M05-L05', 'M05-L06', 'M05-L07', 'M05-L08', 'M05-L09', 'M05-L10', 'M05-L11', 'M05-L12', 'M05-L13', 'M05-L14', 'M05-L15', 'M05-L16', 'M05-L17', 'M05-L18', 'M05-L19']) {
       expect(rubrics[l], l).toBeDefined();
     }
-    expect(rubrics['M05-L02'].checks).toEqual([]);
+    expect(rubrics['M05-L02'].checks.map((c: { type: string }) => c.type)).toEqual(['azure_cli', 'azure_cli', 'azure_cli']);
     const build = rubrics['M05-L04'].checks.find((c: { id: string }) => c.id === 'project-builds');
     expect(build.command).toEqual(['dotnet', 'build', 'm05-source-db/ss_source.sqlproj']);
     expect(build.timeoutSeconds).toBe(180);
+  });
+  it('all four M06 lessons have a rubric; L04 has no checks and L01-L03 carry the online checks', () => {
+    for (const l of ['M06-L01', 'M06-L02', 'M06-L03', 'M06-L04']) expect(rubrics[l], l).toBeDefined();
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    expect(types('M06-L01')).toEqual(['file_exists', 'azure_cli', 'azure_cli', 'azure_cli', 'azure_cli']);
+    expect(types('M06-L02')).toEqual(['azure_cli', 'azure_cli', 'azure_cli']);
+    expect(types('M06-L03')).toEqual(['file_exists', 'azure_cli', 'azure_cli']);
+    expect(rubrics['M06-L04'].checks).toEqual([]);
   });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
@@ -130,6 +138,20 @@ describe('good sample', () => {
     expect(r.out).not.toContain('[SKIP]');
     if (HAS_DOTNET) expect(r.code).toBe(0);
   }, 240_000);
+  it('check.py M06 passes everything offline (the online checks only run with --online)', () => {
+    const r = py(['M06'], good);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+    expect(r.out).toContain('[PASS] ' + label('M06-L01', 'landing-plan-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M06-L03', 'land-script-exists'));
+    expect(r.code).toBe(0);
+  }, 60_000);
+  it('good sample M06 files are the reference landing plan and script', () => {
+    for (const f of ['landing-plan.md', 'land-files.ps1']) {
+      const ref = readFileSync(join(ROOT, 'evaluation', 'reference', 'swiftship', 'm06-landing-zone', f), 'utf8');
+      expect(readFileSync(join(good, 'm06-landing-zone', f), 'utf8')).toBe(ref);
+    }
+  });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
     expect(log).toContain('M04: write the SwiftShip naming plan');
@@ -187,6 +209,15 @@ describe('broken sample M04 and M05', () => {
       expect(r.out, id).toContain('[PASS] ' + label(l, id));
     }
   }, 120_000);
+});
+
+describe('broken sample M06', () => {
+  it('M06 passes the landing plan and fails the missing landing script', () => {
+    const r = py(['M06'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M06-L01', 'landing-plan-exists'));
+    expect(failLine(r.out, 'M06-L03', 'land-script-exists'), r.out).toBe(true);
+  }, 60_000);
 });
 
 describe('folder without Git', () => {
