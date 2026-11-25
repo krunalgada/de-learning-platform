@@ -1,0 +1,528 @@
+---
+title: Landing the files without overwriting
+description: Copy FreshMart's four partner files into the landing file system with a PowerShell script that never overwrites a file that already landed, then run it twice.
+sidebar:
+  order: 3
+lessonId: M06-L03
+module: M06
+useCase: both
+estMinutes: 25
+costNote: 'A storage account is not free. Storage is charged per GB per month plus a tiny charge per operation. The four FreshMart files together are a few KB, so uploading them, listing them and the second run that skips them cost far below 1 rupee a month. Keep the account, because M07 uses it. The M04 budget on the resource group covers it, but budgets only send alerts; they never stop spending. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-11-25
+whereAmI: adls
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams: []
+prerequisites: [M06-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will copy FreshMart's four partner files into the `landing` file system with a script, run the script a second time, and watch it refuse to copy anything again.
+- Time: about 25 minutes. Your SwiftShip turn: about 17 more minutes (the optional online check adds about 2 minutes).
+- Cost: the four files are a few KB, so far below 1 rupee a month. It is not free, and the account stays, because M07 uses it.
+- Sign-in is your Microsoft Entra account only. You never copy a key.
+:::
+
+**Why this matters:** FreshMart's rule is that a partner file is kept exactly as it arrived, mistakes included, so any report can be traced back to it. A script that quietly replaced a file would break that rule. So this script is built to say no.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `{{STORAGE}}` and the `landing` file system from M06-L02, your role on the account, and the FreshMart repo `{{REPO}}` from M02.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some messages slightly differently. Match them by meaning.
+
+Three things to know first:
+
+- A [landing file](/glossary/#landing-file) is a file sent in from outside, kept untouched. FreshMart has four: three supplier price lists and one promotions file.
+- The folder rule: each file goes to `<source folder>/<year>/<month>/<file name as received>` inside `landing`. The year and month come from the file name, for example `2026-11`.
+- The script is code you will run in a [terminal](/glossary/#terminal). It uses the [Azure CLI](/glossary/#azure-cli) to do the copying.
+
+<CostNote>
+
+**Uploading adds no fee of its own beyond a tiny per-operation charge.** Four uploads, a list and four refused uploads cost far below 1 rupee.
+
+The account itself is not free: storage is charged per GB per month. For these few KB, far below 1 rupee a month. Keep the account, because M07 uses it.
+
+A [budget](/glossary/#budget) only sends emails; it never stops spending. This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-terminal" title="1. Open a terminal in the FreshMart repo">
+
+In File Explorer, open the folder `{{REPO}}`, right-click an empty spot and choose **Open in Terminal**. Use this window for the whole lesson.
+
+You should now see: a **PowerShell** window whose prompt path ends with the `{{REPO}}` folder name.
+
+</Step>
+
+<Step id="check-signin" title="2. Check you are signed in to Azure">
+
+Run this. It prints the account the Azure CLI acts as.
+
+```powershell
+az account show --query user.name -o tsv
+```
+
+You should now see: your work user's name, one line.
+
+</Step>
+
+<Troubleshoot>
+
+If you see "Please run 'az login'", run `az login`, sign in in the browser window, then run step 2 again.
+
+</Troubleshoot>
+
+<Step id="make-folders" title="3. Make a local folder for the landing files">
+
+Run this. It makes a folder called `freshmart-landing` in your home folder, with one sub-folder per source, and keeps the folder's path in `$src`. A variable like `$src` is a short name for a value, and lives only in this window.
+
+```powershell
+$src = "$HOME\freshmart-landing"
+New-Item -ItemType Directory -Force "$src\supplier_price_lists", "$src\promotions"
+```
+
+You should now see: two lines of folder details, one ending in `supplier_price_lists` and one in `promotions`.
+
+</Step>
+
+<Step id="save-price-lists" title="4. Save the three supplier price lists">
+
+Right-click each link below, choose **Save link as**, and save it into `freshmart-landing\supplier_price_lists` in your home folder. Keep the file name.
+
+- [price_list_SUP-A_2026-11.csv](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-A_2026-11.csv)
+- [price_list_SUP-B_2026-11.csv](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-B_2026-11.csv)
+- [price_list_SUP-C_2026-11.csv](/datasets/freshmart/landing/supplier_price_lists/price_list_SUP-C_2026-11.csv)
+
+You should now see: the folder `supplier_price_lists` holding three files, `price_list_SUP-A_2026-11.csv`, `price_list_SUP-B_2026-11.csv` and `price_list_SUP-C_2026-11.csv`.
+
+</Step>
+
+<Troubleshoot>
+
+If the browser saves a file as `.txt` or renames it, rename it back to the original name. The script reads the year and month from the name.
+
+</Troubleshoot>
+
+<Step id="save-promotions" title="5. Save the promotions file">
+
+Right-click the link below, choose **Save link as**, and save it into `freshmart-landing\promotions`. Keep the file name.
+
+- [promotions_2026-11.json](/datasets/freshmart/landing/promotions/promotions_2026-11.json)
+
+You should now see: four files in two folders, names unchanged: three price lists in `supplier_price_lists` and `promotions_2026-11.json` in `promotions`.
+
+</Step>
+
+<Step id="make-script-folder" title="6. Make a folder for the script in your repo">
+
+Run this. It makes the module folder inside `{{REPO}}`.
+
+```powershell
+New-Item -ItemType Directory -Force m06-landing-zone
+```
+
+You should now see: one line of folder details ending in `m06-landing-zone`.
+
+</Step>
+
+<Step id="create-script-file" title="7. Create the empty script file">
+
+Run this. It creates the empty file now, so Notepad does not guess its name.
+
+```powershell
+New-Item m06-landing-zone\land-files.ps1 -ItemType File -Force
+```
+
+You should now see: a row listing `land-files.ps1`.
+
+</Step>
+
+<Step id="open-notepad" title="8. Open the script file in Notepad">
+
+Run this.
+
+```powershell
+notepad m06-landing-zone\land-files.ps1
+```
+
+You should now see: an empty Notepad window titled `land-files.ps1`.
+
+</Step>
+
+<Step id="paste-script" title="9. Paste the script">
+
+Copy everything in the block below and paste it into Notepad. Stage 4 explains every line.
+
+```powershell title="m06-landing-zone/land-files.ps1"
+# land-files.ps1 - copies the FreshMart landing files into your ADLS Gen2 account.
+# Each file goes to  <source>/<year>/<month>/<file name>  in the "landing" container.
+# Run it again any time: files that already landed are skipped, never overwritten.
+param(
+    [Parameter(Mandatory = $true)][string]$StorageAccount,
+    [Parameter(Mandatory = $true)][string]$SourceFolder
+)
+
+$landed = 0
+$skipped = 0
+$failed = 0
+
+# Each sub-folder of the landing folder is one source, for example promotions.
+foreach ($folder in Get-ChildItem -Path $SourceFolder -Directory) {
+    foreach ($file in Get-ChildItem -Path $folder.FullName -File) {
+        # The file name holds the month it belongs to, like 2026-11.
+        $part = [regex]::Match($file.Name, '(\d{4})-(\d{2})')
+        if (-not $part.Success) {
+            Write-Host "FAILED $($folder.Name)/$($file.Name): no YYYY-MM in the file name"
+            $failed++
+            continue
+        }
+        $path = "$($folder.Name)/$($part.Groups[1].Value)/$($part.Groups[2].Value)/$($file.Name)"
+
+        # --overwrite false: never replace a file that already landed.
+        $lines = az storage fs file upload --file-system landing --path $path --source $file.FullName --overwrite false --account-name $StorageAccount --auth-mode login 2>&1 | ForEach-Object { "$_" }
+        $text = $lines -join "`n"
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "LANDED $path"
+            $landed++
+        }
+        elseif ($text -match '(?i)already exists|PathAlreadyExists') {
+            Write-Host "SKIPPED ${path}: already landed"
+            $skipped++
+        }
+        else {
+            $firstLine = ($lines | Where-Object { $_.Trim() } | Select-Object -First 1)
+            Write-Host "FAILED ${path}: $firstLine"
+            $failed++
+        }
+    }
+}
+
+Write-Host "Landed $landed, skipped $skipped, failed $failed"
+if ($failed -gt 0) { exit 1 }
+```
+
+You should now see: Notepad showing the first line `# land-files.ps1 - copies the FreshMart landing files` and the rest of the script under it.
+
+</Step>
+
+<Step id="save-script" title="10. Save and close">
+
+Press **Ctrl+S**, then close Notepad.
+
+You should now see: Notepad closed, and no unsaved-changes question.
+
+</Step>
+
+<Step id="run-script" title="11. Run the script">
+
+Run this. It reads your four local files and uploads each one.
+
+```powershell
+.\m06-landing-zone\land-files.ps1 -StorageAccount {{STORAGE}} -SourceFolder $src
+```
+
+You should now see: four `LANDED` lines and a summary, like this.
+
+```text
+LANDED promotions/2026/11/promotions_2026-11.json
+LANDED supplier_price_lists/2026/11/price_list_SUP-A_2026-11.csv
+LANDED supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv
+LANDED supplier_price_lists/2026/11/price_list_SUP-C_2026-11.csv
+Landed 4, skipped 0, failed 0
+```
+
+</Step>
+
+<Troubleshoot>
+
+**Windows blocks the script.** An [execution policy](/glossary/#execution-policy) is a Windows rule about which PowerShell scripts may run. If yours is strict, step 11 stops with red text such as "running scripts is disabled on this system". Use these safe steps, in this order.
+
+1. Allow locally written scripts for your user only. Run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` and answer `Y`. This changes nothing for other people on the laptop.
+2. Only if the text says the file is not digitally signed, Windows marked it as downloaded. Run `Unblock-File .\m06-landing-zone\land-files.ps1`.
+3. Check the result with `Get-ExecutionPolicy -List`. The `CurrentUser` row should say `RemoteSigned`.
+
+Then run the first-run step (step 11) again.
+
+Never set `Unrestricted`, and never set anything for the whole machine (`LocalMachine`) to make a lesson work. If the error says the setting comes from Group Policy, your organisation controls it. Ask your IT team, or do the lesson on a personal laptop. Learn explains all this in [about_Execution_Policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies).
+
+**Other errors.**
+
+- If you see `FAILED` lines with AuthorizationPermissionMismatch, your role from M06-L02 has not started working yet. Wait two minutes and run step 11 again. Files that already landed are skipped, and the rest are tried again.
+- If a `FAILED` line says anything else, read it, fix the cause, and run step 11 again. Any failure makes the script finish with an error.
+
+</Troubleshoot>
+
+<Step id="list-landed" title="12. List what landed">
+
+Run this. It asks the storage account for every file in `landing` and prints only the paths.
+
+```powershell
+az storage fs file list --file-system landing --account-name {{STORAGE}} --auth-mode login --query "[?!isDirectory].name" -o tsv
+```
+
+You should now see: four paths, in the shape `<source>/2026/11/<file name>`, like this.
+
+```text
+promotions/2026/11/promotions_2026-11.json
+supplier_price_lists/2026/11/price_list_SUP-A_2026-11.csv
+supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv
+supplier_price_lists/2026/11/price_list_SUP-C_2026-11.csv
+```
+
+</Step>
+
+<Step id="run-again" title="13. Run the script a second time">
+
+Run the same command again. Now every file is already there.
+
+```powershell
+.\m06-landing-zone\land-files.ps1 -StorageAccount {{STORAGE}} -SourceFolder $src
+```
+
+You should now see: four `SKIPPED` lines and `Landed 0, skipped 4, failed 0`, like this. That is not an error. It is the raw copy being protected.
+
+```text
+SKIPPED promotions/2026/11/promotions_2026-11.json: already landed
+SKIPPED supplier_price_lists/2026/11/price_list_SUP-A_2026-11.csv: already landed
+SKIPPED supplier_price_lists/2026/11/price_list_SUP-B_2026-11.csv: already landed
+SKIPPED supplier_price_lists/2026/11/price_list_SUP-C_2026-11.csv: already landed
+Landed 0, skipped 4, failed 0
+```
+
+</Step>
+
+What is now in Azure and what it costs: four small files in the `landing` file system (a few KB, far below 1 rupee a month), plus the account, the role and the soft delete from earlier lessons. On your laptop: the local `freshmart-landing` folder and the script. You commit the script to Git in your SwiftShip turn.
+
+## Stage 2 — Check yourself
+
+<QA q="Where in `landing` did `price_list_SUP-A_2026-11.csv` end up, and where did the year and month come from?">
+
+At `supplier_price_lists/2026/11/price_list_SUP-A_2026-11.csv`. The script read `2026-11` from the file name, and the source folder is the local sub-folder the file sat in.
+
+</QA>
+
+<QA q="The second run printed `Landed 0, skipped 4, failed 0`. Was something wrong?">
+
+No. The files were already there, and the upload command says `--overwrite false`, so Azure refused to replace them and the script reported SKIPPED. The raw copy stayed exactly as it first arrived.
+
+</QA>
+
+<QA q="A supplier sends a corrected price list with the same file name. What happens if you run the script?">
+
+The corrected file is skipped, because a file with that path already exists. The raw copy is not touched. A correction should arrive as its own new file name, or be handled by someone who decides on purpose to delete the old one (M06-L04 shows deletes).
+
+</QA>
+
+<QA q="Half the uploads failed because your role was too new, and then you ran the script again. What happens to the files that did land?">
+
+They are skipped, and the rest are landed. The script is safe to run again any number of times.
+
+</QA>
+
+<QA q="Why did Windows block the script, and what is the safe fix?">
+
+An execution policy decides which scripts may run. The safe fix is `Unblock-File` for this one file, or `RemoteSigned` for the current user only. Never `Unrestricted`, and never for the whole machine.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 17 more minutes (the optional online check adds about 2 minutes).
+
+<Cleanup>
+
+Cleanup means making sure nothing left over points your commands at the wrong place. You delete nothing here. The risk is real: the variable `$src` from the FreshMart steps may still be set in an old window, and it points at FreshMart's files. If you reuse it, you would land FreshMart's price lists in SwiftShip's raw zone, where they would stay, because the script never overwrites.
+
+If you skip this, you could mix two companies' files in one storage account, which costs time to untangle.
+
+1. Close every PowerShell window you used for the FreshMart steps. The variables disappear with them.
+
+   You should now see: no PowerShell windows on the taskbar.
+2. Open a new **Windows PowerShell** window in the SwiftShip repo folder `{{REPO}}`: in File Explorer, right-click an empty spot in the folder and choose **Open in Terminal**.
+
+   You should now see: a prompt whose path ends with the SwiftShip repo folder name.
+3. Run `az account show --query user.name -o tsv`.
+
+   You should now see: your work user's name, one line.
+4. Run `Get-ChildItem variable:src -ErrorAction SilentlyContinue`.
+
+   You should now see: nothing printed. If it prints a row, close the window and start again from step 2.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its four partner files in its own storage account `{{STORAGE}}`, in the file system `landing`, protected the same way FreshMart's are.
+
+Do these things:
+
+- Save SwiftShip's four landing files into a new local folder (not the FreshMart one), with two sub-folders called `rate_cards` and `fuel_surcharges`. Right-click, **Save link as**, and keep the names:
+  - [rate_card_CAR-A_2026-11.csv](/datasets/swiftship/landing/rate_cards/rate_card_CAR-A_2026-11.csv)
+  - [rate_card_CAR-B_2026-11.csv](/datasets/swiftship/landing/rate_cards/rate_card_CAR-B_2026-11.csv)
+  - [rate_card_CAR-C_2026-11.csv](/datasets/swiftship/landing/rate_cards/rate_card_CAR-C_2026-11.csv)
+  - [fuel_surcharges_2026-11.json](/datasets/swiftship/landing/fuel_surcharges/fuel_surcharges_2026-11.json)
+- Save your own landing script as `m06-landing-zone/land-files.ps1` in `{{REPO}}`. Start from the FreshMart script and adapt it so it is yours and speaks about SwiftShip. It must never overwrite.
+- Run it with your own `-StorageAccount` and `-SourceFolder` to land all four files, then run it a second time and see them all skipped.
+- List what landed.
+- Commit the script to `{{REPO}}`: stage it with `git add`, then `git commit` with a message that says why the script exists.
+
+Done looks like: `rate_cards/2026/11/` holds three files, `fuel_surcharges/2026/11/` holds one, and your second run said `Landed 0, skipped 4, failed 0`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Keep the names exactly as saved; the script reads 2026-11 from them.
+- Keep the SwiftShip local folder under a different name from the FreshMart one, so the two can never be mixed up.
+- A script's `param` block is how it takes `-StorageAccount` and `-SourceFolder`. Stage 4 explains each line of the FreshMart script.
+- The year and month are read from the file name, so the SwiftShip names fit the same rule.
+- If Windows blocks the script, the Troubleshoot box after step 11 in Stage 1 has the safe fix.
+- A commit has two parts: `git add <file>` chooses what goes in, and `git commit -m "<why>"` saves it.
+- If you see AuthorizationPermissionMismatch, your role is still new. Wait two minutes, then run the script again.
+- In the portal, open the storage account, then **Storage browser**, then **Blob containers**, then `landing`, to look at the folders.
+
+</details>
+
+### How to submit
+
+Run this in `{{REPO}}`, your SwiftShip repo folder.
+
+```powershell
+python check.py M06-L03
+```
+
+The required check looks only at your laptop: whether `m06-landing-zone/land-files.ps1` exists. Before you save it, you should see this output. After you save it, the first line becomes `[PASS]` and the totals become `1 passed, 0 failed`.
+
+```text
+M06-L03 - SwiftShip landing script and landed files
+  [FAIL] land-files.ps1 exists - cannot find m06-landing-zone/land-files.ps1
+         Next step: Save your landing script as m06-landing-zone/land-files.ps1, following the brief.
+         Re-read: M06-L03 Stage 3, brief
+  [SKIPPED] online - three rate card files have landed - online check: run python check.py M06-L03 --online after az login
+  [SKIPPED] online - one fuel surcharge file has landed - online check: run python check.py M06-L03 --online after az login
+
+0 passed, 1 failed
+2 online checks skipped: run python check.py M06-L03 --online after az login.
+```
+
+The online checks are optional.
+
+**Optional step A: sign in to Azure.** Run `az login` and sign in with your work user in the browser window.
+
+You should now see: a JSON list that includes your subscription's `name` and `"state": "Enabled"`.
+
+**Optional step B: run the online check.** Run `python check.py M06-L03 --online`. It only reads from Azure: it counts the files under `rate_cards` and `fuel_surcharges` in your `landing` file system. It changes nothing.
+
+You should now see: three `[PASS]` lines and the summary, like this.
+
+```text
+M06-L03 - SwiftShip landing script and landed files
+  [PASS] land-files.ps1 exists - found m06-landing-zone/land-files.ps1
+  [PASS] online - three rate card files have landed - matches
+  [PASS] online - one fuel surcharge file has landed - matches
+
+3 passed, 0 failed
+```
+
+If you see [FAIL], read the Next step line. If it fails with a permission message, give your role a few minutes and run it again. If it says too few files, run your script again; files that already landed are skipped.
+
+Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The upload and list commands were read on [az storage fs file](https://learn.microsoft.com/en-us/cli/azure/storage/fs/file), the folder and file steps on [Use Azure CLI to manage data in Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-directory-file-acl-cli), and the script policy steps on [about_Execution_Policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies) (all checked 2026-11-25). Learn lists `--overwrite` as `true` or `false` without naming a default, so the script sets `--overwrite false` itself and the no-overwrite rule does not depend on one. The script's text output was produced by running it against a stand-in for `az`, so the Azure side is not yet seen on a real account. Screen labels can change, so match them by meaning.
+
+- **Steps 1 and 2.** What: a terminal in the repo, and a sign-in check. Why: the script runs as the person the CLI is signed in as, and the role from M06-L02 belongs to that person.
+- **Steps 3 to 5.** What: a local folder with the same sub-folders as the landing zone, and the four files in it, saved from the site's links. Why: the script walks that folder, so the local shape drives the Azure shape. Alternative: a download command, but the links need no site address typed in.
+- **Steps 6 to 10.** What: the script, saved in the repo. Why: code that lands raw data must be saved and reviewable, not typed from memory.
+- **Step 11, the first run.** What: four uploads. Why: it proves the role, the account and the folder rule all work together.
+- **Step 12, the list.** What: the paths in Azure. Why: you check the result from Azure's side, not from the script's own words. `--query "[?!isDirectory].name"` keeps files and drops the folders that Azure also lists, and `-o tsv` prints plain lines.
+- **Step 13, the second run.** What: four refusals. Why: you see the protection work instead of taking it on trust.
+- **The commit (your SwiftShip turn).** What: the script, and only the script, committed. Why: the data files are inputs, not part of the project's history.
+
+### The script, line by line
+
+| Lines | What they do |
+|---|---|
+| Lines starting with `#` | Comments. PowerShell ignores them. They say what the script is for. |
+| `param( ... )` | Declares the two things you give it: `-StorageAccount` and `-SourceFolder`. `Mandatory` means PowerShell asks if you forget one. |
+| `$landed`, `$skipped`, `$failed` | Three counters, all starting at 0, for the summary. |
+| `foreach ($folder in Get-ChildItem ... -Directory)` | Loops over each sub-folder of the source folder. Each is one source, like `promotions`. |
+| `foreach ($file in Get-ChildItem ... -File)` | Loops over the files in that sub-folder. |
+| `[regex]::Match($file.Name, '(\d{4})-(\d{2})')` | Looks in the file name for four digits, a dash, and two digits. This is a regular expression, a pattern for text. The two bracketed groups are the year and the month. |
+| `if (-not $part.Success) ... continue` | If no year and month are found, it reports `FAILED`, counts it, and moves to the next file. |
+| `$path = "..."` | Builds `<source>/<year>/<month>/<file name>`. Folders do not need creating first, because a data lake account creates them as it saves the file. |
+| `az storage fs file upload ...` | Uploads one file to the `landing` file system. `--auth-mode login` signs in as you, so your role decides what is allowed. There is no key anywhere. |
+| `--overwrite false` | Says out loud: never replace. If the path already exists, the command fails. That failure is the protection. The script says it explicitly because Learn gives no default for this flag, so the rule does not depend on one. |
+| `2>&1` and `ForEach-Object` | Catches the error text as well as the normal text, as plain strings, so the script can read it. |
+| `` $text = $lines -join "`n" `` | Joins all the output lines into one piece of text, with a new line between them, so one match can search all of it. |
+| `[Parameter(Mandatory = $true)]` | Marks a parameter as required: if you leave it out, PowerShell asks for it instead of running with a gap. |
+| `$($folder.Name)` | Puts the folder's name inside a string. The `$( )` wrapper makes PowerShell work out the property first, then paste the result. |
+| `Where-Object { $_.Trim() }` then `Select-Object -First 1` | Drops blank lines, then keeps only the first line left. That line is the first line of the error, which the script prints after `FAILED`. |
+| `$LASTEXITCODE -eq 0` | The upload's exit code. An [exit code](/glossary/#exit-code) of 0 means success, so the script prints `LANDED`. |
+| `elseif ($text -match ...)` | If it failed and the error says the path exists (ignoring capital letters; the `\|` in the script means or), it is a refusal, not a fault, so it prints `SKIPPED`. |
+| `else` | Any other failure prints `FAILED` with the first line of the error, for example a permission problem. |
+| `Write-Host "Landed ..."` | The summary line. |
+| `if ($failed -gt 0) { exit 1 }` | If anything truly failed, the script ends with exit code 1. Skips are not failures, so a second run ends with 0. |
+
+A small PowerShell detail: inside a string, `${path}:` has braces so PowerShell does not read the colon as part of a variable name.
+
+### Why no overwrite is the whole point
+
+FreshMart's raw copy must stay as received. On this kind of account there is no safety net for an overwrite. Blob versioning, which keeps old copies of a file, is not available on accounts with a [hierarchical namespace](/glossary/#hierarchical-namespace). Soft delete (M06-L02) brings back deleted files, and on these accounts it does not capture an overwrite. So the only protection is the one in the script: it passes `--overwrite false` on every upload, in plain words, instead of trusting a default. The [landing zone](/glossary/#landing-zone) stays honest because the upload command itself says no.
+
+The rule also makes the script safe to re-run. After a partial run, say a permission failure half way, you just run it again. Files already there are skipped, and only the missing ones land.
+
+The year and month come from the file name, not from today's date. So a re-run next week still aims at the same path, and a skip stays a skip.
+
+### Why the script is a file, not a pasted command
+
+A file in the repo can be read, reviewed, committed and run the same way next month. In M14 a pipeline will run steps like this with approvals. The habit starts here: raw data is landed by saved, readable code.
+
+### The same thing in the portal
+
+Open the storage account, then **Storage browser**, then **Blob containers**, then `landing`. The **Upload** button copies files by hand, with an option to overwrite. That is exactly the switch the script leaves off, so for raw files the script is the safer route.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on landing files.
+
+<QA q="SwiftShip's script uploaded a rate card, and a later run with a corrected file of the same name printed SKIPPED. How do you keep both the original and the correction?">
+
+Give the corrected file its own file name, for example with a version in the name, so it lands beside the original. The script never replaces an existing path, so the original stays untouched.
+
+</QA>
+
+<QA q="A pipeline step runs this script and must stop if any file could not be copied for a real reason. What makes that work?">
+
+The exit code. The script exits with 1 if any file failed, and with 0 when every file landed or was skipped, so the pipeline can tell the two apart.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Use Azure CLI to manage data in Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-directory-file-acl-cli) page explains the commands used here.
