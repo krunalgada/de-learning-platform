@@ -107,6 +107,27 @@ content that breaks any of them.
   Sonnet implementer per task, a task review after each, one Opus whole-branch
   review, one fix wave), one branch per plan, pushed and merged through a
   pull request ("Create a merge commit"), then `git switch main && git pull`.
+- **Checkpoint lesson batches** (from the 2026-11-30 usage review: a usage
+  limit stopped five M07 writers mid-lesson). Write lessons in batches of
+  two. Commit each lesson as soon as its review passes and update
+  `docs/status/progress-data.js`. Push the plan branch after every batch.
+  The progress page is the resume list; nothing else is needed.
+
+## Course Authoring
+
+Writers must get these right the first time; `lesson-author` and
+`lesson-reviewer` both list them.
+
+- Every lesson includes:
+  - a Stage 2 quiz of 5–8 questions with collapsed answers
+  - a definition of every new term on first use
+  - a `Troubleshoot` box after every step that commonly fails
+  - an explanation of what every command shown does and why (for example, why `git add`)
+- Stage 1 + Stage 2 honestly fit 25 minutes. If a lesson runs over, split
+  it rather than cramming.
+- Commit and push the plan branch at the end of each finished milestone.
+  Never leave finished work unpushed, but never push to `main`: it changes
+  only through a pull request the owner merges.
 
 ## Project conventions learned the hard way
 

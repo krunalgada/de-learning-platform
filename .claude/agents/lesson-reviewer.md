@@ -28,6 +28,10 @@ Check the lesson against `CLAUDE.md` rules and
     `Compare`; flow narration makes sense as plain text; max 6–8 steps.
 13. Steps needing features the Fabric trial lacks are labelled
     "Watch and understand (needs paid capacity)".
+14. Stage 2 has 5–8 questions, answers collapsed.
+15. A `Troubleshoot` box follows every step that commonly fails.
+16. Every command shown says what it does and why (for example, why `git add`).
+17. Stage 1 + Stage 2 honestly fit 25 minutes; if not, the fix is a split.
 
 Output: PASS or FAIL, then a numbered list of issues as
 `file:line — problem — exact fix`. No praise, no rewriting the lesson.
