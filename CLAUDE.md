@@ -17,7 +17,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
 - **Plan 7 (merged, PR #7, `2c38055`):** M06 ADLS Gen2
   landing zone ×4 (0 exam skills; an exam aside in L01 and L04 points at the
   M07 shortcut skills) and the optional read-only `python check.py Mxx --online`.
-- **Plan 8 (branch `feat/m07-fabric-lakehouse`, PR pending):** M07 Fabric
+- **Plan 8 (merged, PR #8, `613cbf4`):** M07 Fabric
   workspace, lakehouse and pipelines ×12. That covers the shortcut to the M06
   landing zone, the full and watermark loads from Azure SQL, a schedule, an
   event trigger, and mirroring. 39 exam skills are covered in total.
