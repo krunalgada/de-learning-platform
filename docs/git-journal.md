@@ -156,3 +156,4 @@ later on GitHub as a *pull request*.
 - **One commit per lesson,** plus separate commits for the data, the rubrics, the glossary, coverage and navigation. When the lesson numbers changed twice (time splits), `git mv` renamed the rubric files, so Git keeps their history.
 - **Pushing and merging:** the branch goes to GitHub with `git push -u origin feat/m07-fabric-lakehouse`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.
 - The owner merged pull request #8 (`613cbf4`). Then `git switch main`, `git pull`, `git branch -d feat/m07-fabric-lakehouse`, and `git fetch --prune`. These log lines wait uncommitted on `main` for the next branch.
+- 2026-11-30: the PR #8 merge log lines and a status check were saved with `git switch -c docs/after-plan-8-merge` and one commit. Not pushed; the next plan branch starts from here.
