@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-01 — Plan 9 (M08 notebooks and Dataflow Gen2) written on branch feat/m08-transform",
+  updated: "2026-12-01 — Plan 9 run: Tasks 1–2 done; Task 3 (rubrics, SwiftShip answers) running",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 written and pushed (feat/m08-transform). Next: a new Sonnet 5.5 / medium run session executes it from Task 1. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1 done (581a9bd), T2 done (31f601a), T3 rubrics and SwiftShip answers in progress. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -180,6 +180,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Plan 9 T2: notebook cells are tested code; 6 FreshMart reference notebooks (42 cells); M07-L03 step 11 fixed (31f601a, review clean)" },
+    { when: "2026-12-01", what: "Plan 9 T1: m08-expected.json, every number the M08 lessons quote, recomputed by a TypeScript test (581a9bd, review clean)" },
     { when: "2026-12-01", what: "Plan 9 written (plan session, Opus): M08 = 11 lessons, 17 exam skills + 3 Learn modules; notebook cells become tested code; no Azure SQL in M08; branch feat/m08-transform pushed" },
     { when: "2026-12-01", what: "PR #10 merged (dbcccd8): model, effort and session rules on main; local branch deleted" },
     { when: "2026-12-01", what: "Phase handoff: every phase end prints a NEXT SESSION block (model, effort, first message); Stop hook warns at 200k/350k context; branch-reviewer agent (Opus) for the final review; automation limits written up in model-routing.md" },
