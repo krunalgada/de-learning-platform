@@ -196,6 +196,11 @@ Writers must get these right the first time; `lesson-author` and
   - Fabric UI labels are verified on Learn and listed as unconfirmed in Stage 4.
   - Pipeline evidence is a Markdown note until M14's Git integration.
   - Writers fit 25 minutes with guide 9a's form-screen and navigation-sentence rules; otherwise the lesson is split.
+- **Notebook lessons (Plan 9):**
+  - Notebook cells are tested code: a titled `python`/`sql` block `m08-transform/<notebook>/<nn>-<name>.py|.sql` equals `evaluation/reference/freshmart/m08-transform/`, or its stage snapshot under `stages/<lessonId>/m08-transform/`.
+  - A `.sql` cell starts with `%%sql`; a `.py` cell has no `%` magics and parses.
+  - Cells name only the T5 tables (`bronze.`/`silver.`/`gold.` plus a listed name), never write to bronze, never append (`mode("append")`, `INSERT INTO`): overwrite or `MERGE`. Every `saveAsTable` names `silver.` or `gold.`, so nothing lands in `dbo`.
+  - Bronze columns may be strings: every silver cell casts explicitly, and two-format dates use `coalesce(to_date(col, 'yyyy-MM-dd'), to_date(col, 'dd/MM/yyyy'))` with a "0 NULL dates" check.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

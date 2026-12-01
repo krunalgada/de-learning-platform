@@ -108,8 +108,8 @@ def merge_counts(silver, bronze, key, ts_column, children=None, child_key=None, 
     the parents in the window, matching on child_key.
     """
     newest = max(datetime.fromisoformat(r[ts_column]) for r in silver)
-    start = (newest - timedelta(days=LOOKBACK_DAYS)).isoformat(timespec="seconds")
-    window = [r for r in bronze if r[ts_column] >= start]
+    start = newest - timedelta(days=LOOKBACK_DAYS)
+    window = [r for r in bronze if datetime.fromisoformat(r[ts_column]) >= start]
     by_key = {key(r): r for r in silver}
     inserted = sum(1 for r in window if key(r) not in by_key)
     updated = sum(1 for r in window if key(r) in by_key and by_key[key(r)] != r)
@@ -246,15 +246,14 @@ def swiftship():
 
     clean_cards = [c for c in distinct_rows(cards) if Decimal(c["price_gbp"]) > 0]
 
-    # silver.parcel_shipments: parcels join shipments, routes, depots (from depot), customers
+    # silver.parcel_shipments: parcels join shipments, routes, depots (from depot); left join customers
     shipment_by_id = {s["shipment_id"]: s for s in shipments}
     route_by_id = {r["route_id"]: r for r in routes}
     depot_ids = {d["depot_id"] for d in depots}
-    customer_ids = {c["customer_id"] for c in customers}
     parcel_shipments = []
     for p in parcels:
         s = shipment_by_id.get(p["shipment_id"])
-        if s is None or s["customer_id"] not in customer_ids:
+        if s is None:
             continue
         r = route_by_id.get(s["route_id"])
         if r is None or r["from_depot_id"] not in depot_ids:

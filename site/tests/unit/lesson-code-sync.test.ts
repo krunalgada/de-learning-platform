@@ -35,9 +35,17 @@ function titledBlocks(text: string, lang = 'sql', folder = 'm05-source-db'): [st
 
 /**
  * One problem string per sql block titled "m05-source-db/<path>" that does not match its reference file.
- * The reference is stages/<lessonId>/<path> when that exists (Ruling S9), otherwise the final file in refDir.
+ * The reference is stages/<lessonId>/<stageSub>/<path> when that exists (Ruling S9), otherwise the final
+ * file in refDir. stageSub is '' for M05 (stages/<id>/Tables/...) and 'm08-transform' for M08.
  */
-function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string, lang = 'sql', folder = 'm05-source-db'): { problems: string[]; checked: number } {
+function syncProblems(
+  mdxFiles: string[],
+  refDir: string,
+  stagesDir?: string,
+  lang = 'sql',
+  folder = 'm05-source-db',
+  stageSub = '',
+): { problems: string[]; checked: number } {
   const problems: string[] = [];
   let checked = 0;
   for (const f of mdxFiles) {
@@ -45,7 +53,7 @@ function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string, la
     const id = lessonIdOf(text);
     for (const [path, body] of titledBlocks(text, lang, folder)) {
       checked++;
-      const stageFile = stagesDir && id ? join(stagesDir, id, path) : undefined;
+      const stageFile = stagesDir && id ? join(stagesDir, id, stageSub, path) : undefined;
       const useStage = stageFile !== undefined && existsSync(stageFile);
       const refFile = useStage ? stageFile : join(refDir, path);
       if (!existsSync(refFile)) {
@@ -53,7 +61,7 @@ function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string, la
         continue;
       }
       if (norm(body) !== norm(readFileSync(refFile, 'utf8'))) {
-        problems.push(`${f}: block differs from ${useStage ? `stage file ${id}/` : ''}${path}`);
+        problems.push(`${f}: block differs from ${useStage ? `stage file ${id}/${stageSub ? stageSub + '/' : ''}` : ''}${path}`);
       }
     }
   }
@@ -61,24 +69,38 @@ function syncProblems(mdxFiles: string[], refDir: string, stagesDir?: string, la
 }
 
 /**
- * Every .sql file under stagesDir/<lessonId>/ must be quoted by a titled block in the .mdx whose lessonId
+ * Every stage file under stagesDir/<lessonId>/ must be quoted by a titled block in the .mdx whose lessonId
  * names its folder. Stage folders of lessons that do not exist yet (no .mdx with that lessonId) are skipped,
  * so a stage file can be added before the lesson that will quote it is written.
+ * Default (M05): .sql files at stages/<id>/<path>, quoted by sql blocks titled m05-source-db/<path>. Files in
+ * a module sub-folder such as stages/<id>/m08-transform/ belong to another module and are skipped.
+ * With stageSub (M08): files at stages/<id>/<stageSub>/<path>, quoted by `langs` blocks titled <folder>/<path>.
  */
-function orphanProblems(mdxFiles: string[], stagesDir: string): string[] {
+function orphanProblems(
+  mdxFiles: string[],
+  stagesDir: string,
+  folder = 'm05-source-db',
+  langs: string[] = ['sql'],
+  stageSub = '',
+): string[] {
+  const exts = langs.map((l) => (l === 'python' ? '.py' : '.' + l));
   const quoted = new Map<string, Set<string>>(); // lessonId -> quoted paths
   for (const f of mdxFiles) {
     const text = readFileSync(f, 'utf8');
     const id = lessonIdOf(text);
     if (!id) continue;
     const set = quoted.get(id) ?? new Set<string>();
-    for (const [path] of titledBlocks(text)) set.add(path);
+    for (const lang of langs) for (const [path] of titledBlocks(text, lang, folder)) set.add(path);
     quoted.set(id, set);
   }
   const problems: string[] = [];
-  for (const file of walk(stagesDir).filter((f) => f.endsWith('.sql'))) {
+  for (const file of walk(stagesDir).filter((f) => exts.some((e) => f.endsWith(e)))) {
     const rel = relative(stagesDir, file).replace(/\\/g, '/');
     const [id, ...rest] = rel.split('/');
+    if (stageSub) {
+      if (rest[0] !== stageSub) continue;
+      rest.shift();
+    } else if (/^m\d\d-/.test(rest[0] ?? '')) continue; // another module's stage files
     if (!quoted.has(id)) continue; // lesson not written yet
     if (!quoted.get(id)!.has(rest.join('/'))) problems.push(`stage file ${rel} is not quoted by any titled block in lesson ${id}`);
   }
@@ -220,5 +242,56 @@ describe('M06 lessons quote the FreshMart reference scripts exactly', () => {
       .filter((f) => f.endsWith('.mdx'));
   it('every titled powershell block matches its reference file (zero blocks passes)', () => {
     expect(syncProblems(mdx(), REF_FM, undefined, 'powershell', 'm06-landing-zone').problems).toEqual([]);
+  });
+});
+
+describe('python and sql notebook cells in M08 lessons (fixture)', () => {
+  const FIX = join(SITE, 'tests', 'fixtures', 'notebook-cells', 'sync');
+  const ref = join(FIX, 'ref');
+  const stages = join(FIX, 'stages');
+  const m08 = (files: string[]) => {
+    const py = syncProblems(files, ref, stages, 'python', 'm08-transform', 'm08-transform');
+    const sql = syncProblems(files, ref, stages, 'sql', 'm08-transform', 'm08-transform');
+    return { problems: [...py.problems, ...sql.problems], checked: py.checked + sql.checked };
+  };
+
+  it('passes python and sql blocks equal to their reference cells', () => {
+    expect(m08([join(FIX, 'lesson-good.mdx')])).toEqual({ problems: [], checked: 2 });
+  });
+  it('uses the stage cell under stages/<lessonId>/m08-transform/ for that lesson', () => {
+    expect(m08([join(FIX, 'lesson-stage.mdx')])).toEqual({ problems: [], checked: 1 });
+  });
+  it('fails a titled block that differs from its reference cell', () => {
+    const r = m08([join(FIX, 'lesson-differs.mdx')]);
+    expect(r.problems).toHaveLength(1);
+    expect(r.problems[0]).toContain('block differs from nb_good/01-imports.py');
+  });
+  it('orphan guard: fails an M08 stage cell its lesson does not quote, and the M05 guard skips it', () => {
+    const guard = (f: string) => orphanProblems([join(FIX, f)], stages, 'm08-transform', ['python', 'sql'], 'm08-transform');
+    const p = guard('lesson-orphan.mdx');
+    expect(p).toHaveLength(1);
+    expect(p[0]).toContain('M08-L04/m08-transform/nb_good/02-create.sql');
+    expect(guard('lesson-stage.mdx')).toEqual([]);
+    expect(orphanProblems([join(FIX, 'lesson-orphan.mdx')], stages)).toEqual([]);
+  });
+});
+
+describe('M08 lessons quote the FreshMart reference notebooks exactly', () => {
+  const REF_NB = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm08-transform');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m08-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference notebook folder exists', () => {
+    expect(existsSync(REF_NB)).toBe(true);
+  });
+  it('every titled python and sql block matches its reference cell (zero blocks passes)', () => {
+    for (const lang of ['python', 'sql']) {
+      expect(syncProblems(mdx(), REF_NB, STAGES, lang, 'm08-transform', 'm08-transform').problems).toEqual([]);
+    }
+  });
+  it('every M08 stage cell is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm08-transform', ['python', 'sql'], 'm08-transform')).toEqual([]);
   });
 });
