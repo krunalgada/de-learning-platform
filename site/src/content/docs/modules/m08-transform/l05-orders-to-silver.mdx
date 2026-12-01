@@ -1,0 +1,546 @@
+---
+title: Orders to silver with Spark SQL (types, nulls)
+description: Build FreshMart's silver.orders and silver.order_lines as they stood on 31 October, in a notebook of Spark SQL cells. Give every column a real type, label walk-in orders instead of dropping them, check the counts, run it again and stop the session.
+sidebar:
+  order: 5
+lessonId: M08-L05
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson writes two silver tables in your lakehouse; it never changes bronze. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.7" }
+  - { exam: DP-600, skill: "2.3.8" }
+  - { exam: DP-700, skill: "2.2.6" }
+prerequisites: [M08-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build `silver.orders` (2000 rows) and `silver.order_lines` (5269 rows) as FreshMart's orders stood on 31 October. You use a new notebook, `nb_silver_orders`, written only in Spark SQL.
+- Every column gets a real type, and the 638 walk-in orders are kept and labelled, not dropped.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+:::
+
+**Why this matters:** FreshMart's sales reports (R2, R9) must count every order, walk-ins included, with dates and prices that behave like dates and prices. Silver is where that is made true.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `bronze.orders` and `bronze.order_lines` (M07), and its empty `silver` schema (M07-L03). M08-L04 wrote your first silver table, so you have built a notebook before.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**The story:** FreshMart first built silver at the end of October. So this lesson builds silver **as at 31 October**: only orders paid before 1 November. The November orders already in bronze play the "late" rows of M08-L06.
+
+Four words first, one line each:
+
+- To [cast](/glossary/#cast) is to turn a value into another [data type](/glossary/#data-type), such as the text `'26'` into the whole number 26. SQL writes it `CAST(store_id AS INT)`.
+- `TIMESTAMP` is Spark SQL's type for a date with a time, and `DECIMAL(10,2)` is a number with up to 10 digits, 2 of them after the point (right for prices).
+- [CTAS](/glossary/#ctas) is short for `CREATE TABLE … AS SELECT`: make a table and fill it with a query's result in one statement. `CREATE OR REPLACE` throws the old table away first if one exists.
+- A [flag column](/glossary/#flag-column) is an extra column that explains another one. Here `customer_type` says `walk-in` when `customer_id` is [NULL](/glossary/#null), and `member` otherwise.
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of it for as long as it is on, even when idle, until it times out. Step 11 stops it. The two silver tables are tiny and stay in your lakehouse at no charge on the trial.
+
+</CostNote>
+
+### Part 1: a new notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `notebook` in the search box, and select **Notebook**.
+
+You should now see: a new notebook with one empty code cell and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If a dialog asks for a name first, type `nb_silver_orders` and select **Create**. Then skip step 2.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_silver_orders">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_silver_orders` and press **Enter**.
+
+You should now see: `nb_silver_orders` as the name at the top. The notebook saves by itself.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**). Choose the existing-lakehouse option, pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** icon, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+- The pin marks the [default lakehouse](/glossary/#default-lakehouse): the one your code means by `bronze.orders` or `silver.orders`. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`.
+- If there is no **silver** schema, go back to M07-L03, which creates it.
+
+</Troubleshoot>
+
+### Part 2: silver.orders
+
+Every cell in this notebook starts with `%%sql`, the magic command from M08-L01 that runs the cell as [Spark SQL](/glossary/#spark-sql). So the whole lesson is SQL you can read.
+
+<Step id="paste-orders" title="4. Paste the orders cell">
+
+Click in the empty cell and paste this.
+
+```sql title="m08-transform/nb_silver_orders/01-create-orders.sql"
+%%sql
+-- silver.orders as it stood on 31 October: real types and customer_type
+CREATE OR REPLACE TABLE silver.orders AS
+SELECT
+  order_id,
+  store_id,
+  customer_id,
+  CASE WHEN customer_id IS NULL THEN 'walk-in' ELSE 'member' END AS customer_type,
+  order_ts,
+  payment_method
+FROM (
+  SELECT
+    CAST(order_id AS INT) AS order_id,
+    CAST(store_id AS INT) AS store_id,
+    CAST(customer_id AS INT) AS customer_id,
+    CAST(order_ts AS TIMESTAMP) AS order_ts,
+    CAST(payment_method AS STRING) AS payment_method
+  FROM bronze.orders
+) AS typed
+WHERE order_ts < TIMESTAMP '2026-11-01 00:00:00';
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+Read it from the inside out:
+
+- The inner `SELECT`, named `typed`, reads `bronze.orders` and casts every column to the type FreshMart's [data dictionary](/use-cases/freshmart/data-dictionary/) gives it. Bronze may already hold these types, or may hold text. The cast makes silver right either way.
+- The outer `SELECT` keeps those columns and adds `customer_type`. An empty `customer_id` stays empty: it is a walk-in shopper, not a mistake (M08-L02).
+- `WHERE` keeps only orders paid before 1 November. It sits outside the inner query because a `WHERE` cannot use a name made in its own `SELECT`.
+- `CREATE OR REPLACE TABLE silver.orders AS` stores the result as a [Delta table](/glossary/#delta-table) in the `silver` schema, replacing any older version.
+
+<Step id="run-orders" title="5. Run the orders cell">
+
+Select the cell's **Run cell** button (the triangle), or press **Ctrl+Enter**. The first run starts the Spark session, which can take a minute or two.
+
+You should now see: a green tick and a time taken under the cell. A `CREATE` returns no rows, so there is no data table under it (an empty result is fine).
+
+</Step>
+
+<Troubleshoot>
+
+- **The table or view cannot be found:** check the pin is next to `{{LAKEHOUSE}}` (step 3) and that the code says `bronze.orders`.
+- **A cast went wrong but the cell still finished:** on Fabric's Runtime 2.0 a value that cannot be cast becomes NULL with no error. Step 9's `null_order_ts` check catches this.
+- **The schema `silver` cannot be found:** the schema is missing. Create it as in M07-L03, then run the cell again.
+
+</Troubleshoot>
+
+### Part 3: silver.order_lines
+
+The order lines have no date of their own. A line belongs to the 31 October silver when its order does.
+
+<Step id="paste-lines" title="6. Add the order lines cell">
+
+Hover below the first cell and select **+ Code** (it may read just **Code**). Paste this into the new cell.
+
+```sql title="m08-transform/nb_silver_orders/02-create-order-lines.sql"
+%%sql
+-- The lines of those orders only
+CREATE OR REPLACE TABLE silver.order_lines AS
+SELECT
+  CAST(order_id AS INT) AS order_id,
+  CAST(line_no AS INT) AS line_no,
+  CAST(product_id AS INT) AS product_id,
+  CAST(quantity AS INT) AS quantity,
+  CAST(unit_price AS DECIMAL(10,2)) AS unit_price
+FROM bronze.order_lines
+WHERE CAST(order_id AS INT) IN (SELECT order_id FROM silver.orders);
+```
+
+You should now see: a second cell holding the query.
+
+</Step>
+
+What it does: it casts each column, and keeps a line only when its `order_id` is in the `silver.orders` you just built. `unit_price` becomes `DECIMAL(10,2)`, so pounds and pence add up exactly.
+
+<Step id="run-lines" title="7. Run the order lines cell">
+
+Select **Run cell** on the second cell.
+
+You should now see: a green tick and a time taken under the cell, and again no data table.
+
+</Step>
+
+<Troubleshoot>
+
+If it says `silver.orders` cannot be found, cell 1 did not finish. Run cell 1, then this one. Order matters: the lines read the orders.
+
+</Troubleshoot>
+
+### Part 4: check the result
+
+Four numbers prove the cells did what you meant. The last one checks the cast itself: it counts bronze orders whose `order_ts` turns empty when cast. It looks in bronze because the `WHERE` in cell 1 would silently drop such rows from silver.
+
+<Step id="paste-check" title="8. Add the check cell">
+
+Add another code cell below and paste this.
+
+```sql title="m08-transform/nb_silver_orders/03-check-counts.sql"
+%%sql
+-- Check silver: row counts, walk-in orders, and bronze timestamps the cast turned empty
+SELECT
+  (SELECT COUNT(*) FROM silver.orders) AS orders,
+  (SELECT COUNT(*) FROM silver.order_lines) AS order_lines,
+  (SELECT COUNT(*) FROM silver.orders WHERE customer_type = 'walk-in') AS walk_in_orders,
+  (SELECT COUNT(*) FROM bronze.orders WHERE CAST(order_ts AS TIMESTAMP) IS NULL) AS null_order_ts;
+```
+
+You should now see: a third cell holding the query.
+
+</Step>
+
+<Step id="run-check" title="9. Run the check cell">
+
+Select **Run cell** on the third cell.
+
+You should now see: a small table with one row: `orders` **2000**, `order_lines` **5269**, `walk_in_orders` **638** and `null_order_ts` **0**. So 0 rows have a NULL in `order_ts` after the cast.
+
+</Step>
+
+<Troubleshoot>
+
+- **`orders` is below 2000:** bronze is missing some October orders. Check `bronze.orders` in `nb_explore_bronze` (M08-L01).
+- **`order_lines` is 5269 but your bronze has 5790:** that is right. The other 521 lines belong to November orders, which arrive in M08-L06.
+- **`walk_in_orders` is above 638:** some member IDs became empty in the cast. Check that cell 1 casts `customer_id` and not another column.
+- **`null_order_ts` is above 0:** some timestamps are in a shape `CAST` cannot read. Do not go on. Compare a few bronze values with the data dictionary's `2026-09-01T07:16:31` shape; if they differ, bronze was not copied as in M07-L07, so run that copy again.
+
+</Troubleshoot>
+
+### Part 5: run it again, then stop
+
+<Step id="run-all" title="10. Run every cell again">
+
+On the **Home** tab, select **Run all**. Wait for all three cells to finish.
+
+You should now see: the same row as before: **2000**, **5269**, **638** and **0**. `CREATE OR REPLACE` rebuilds each table from bronze, so a rerun never doubles the rows.
+
+</Step>
+
+<Step id="stop-session" title="11. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). Learn says it cancels running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session (the exact words were not confirmed on Learn). The cells and their results stay on the page.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (20 minutes by default, or what you set in M07-L02).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: a notebook `nb_silver_orders` with three Spark SQL cells and no running session. `silver.orders` holds 2000 typed orders with `customer_type`, and `silver.order_lines` holds their 5269 lines. Bronze is unchanged. Nothing is billed.
+
+## Stage 2 — Check yourself
+
+<QA q="Bronze may already have the right types. Why does every silver column still get a CAST?">
+
+Because you cannot be sure how the copy stored them, and text that only looks like a date sorts and adds up wrongly. The cast fixes the type in the query itself, so silver is right whatever bronze holds.
+
+</QA>
+
+<QA q="638 orders have no customer_id. Why does silver keep them instead of dropping them or putting 0 in the column?">
+
+They are real sales by walk-in shoppers. Dropping them would make every sales total too small (and N6 says never drop rows silently). Filling 0 would invent a customer that does not exist. Silver keeps the NULL and adds `customer_type` to say why it is empty.
+
+</QA>
+
+<QA q="Why does cell 1 keep only orders with order_ts before 1 November?">
+
+To build silver as it stood on 31 October, when FreshMart first built it. The November orders already in bronze then play the late arrivals that M08-L06 merges in.
+
+</QA>
+
+<QA q="The order lines have no date. How does cell 2 decide which lines belong to 31 October?">
+
+It keeps a line only when its `order_id` is in `silver.orders`, which already holds just the October orders. That is why cell 1 must run first.
+
+</QA>
+
+<QA q="You selected Run all a second time and still got 2000 orders, not 4000. Why?">
+
+`CREATE OR REPLACE TABLE` throws the old table away and builds it again from bronze. Nothing is appended, so a rerun gives the same rows.
+
+</QA>
+
+<QA q="Why does the null check count bronze rows with an empty order_ts after the cast, instead of counting silver rows?">
+
+The `WHERE order_ts < …` in cell 1 silently drops rows whose `order_ts` is NULL, so silver could never show them. Counting in bronze after the cast catches a failed cast: 0 means none.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start in SwiftShip's workspace, with no half-made notebook from an earlier try and no Spark session left on. You will not delete any table: `CREATE OR REPLACE` replaces old silver tables for you. Deleting a notebook removes only its code and results, never a table or a lakehouse.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_silver_shipments`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, go to item 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_silver_shipments`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+5. If any other SwiftShip notebook is open in a browser tab with a running session, select **Stop session** in it.
+
+   You should now see: no running session. If there was none, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip first built silver at the end of October too. Build `silver.shipments` and `silver.parcels` as they stood on 31 October, using `booked_ts` as the date.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_silver_shipments`, with `{{LAKEHOUSE}}` as its default lakehouse. Every cell starts with `%%sql`.
+- Cell 1: `CREATE OR REPLACE TABLE silver.shipments` from `bronze.shipments`, keeping only shipments booked before 1 November. Use exactly these columns and types, in this order, because M08-L06 adds to these tables and expects them:
+
+  | Column | Type |
+  |---|---|
+  | `shipment_id`, `customer_id`, `route_id` | `INT` |
+  | `booked_ts` | `TIMESTAMP` |
+  | `promised_date` | `DATE` |
+  | `delivered_ts` | `TIMESTAMP` |
+  | `is_delivered` | `BOOLEAN` (new: true when the shipment has arrived) |
+  | `status` | `STRING` |
+
+  An empty `delivered_ts` means "not delivered yet" (SwiftShip's [data dictionary](/use-cases/swiftship/data-dictionary/)). Keep it empty; `is_delivered` flags it.
+- Cell 2: `CREATE OR REPLACE TABLE silver.parcels` from `bronze.parcels`, only the parcels of those shipments, with `parcel_id`, `shipment_id`, `length_cm`, `width_cm`, `height_cm` as `INT` and `weight_kg` as `DECIMAL(6,1)`. Put the columns in this order: `parcel_id`, `shipment_id`, `weight_kg`, `length_cm`, `width_cm`, `height_cm`.
+- Cell 3: one check query that shows the shipments, the parcels, the shipments not delivered yet, and the bronze shipments whose `booked_ts` is empty after the cast.
+- Select **Run all** a second time and check the numbers do not change, then select **Stop session**.
+- Export the notebook as `.ipynb`, save it as `m08-transform/nb_silver_shipments.ipynb` in the SwiftShip repo `{{REPO}}`, and commit it.
+
+Done looks like: three cells, two silver tables, the same numbers on both runs, the session stopped, and the `.ipynb` file committed and pushed.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `silver.shipments`: 1500 rows.
+- `silver.parcels`: 2491 rows.
+- Bronze shipments with an empty `booked_ts` after the cast: 0.
+- Shipments not delivered yet: no fixed number is given. It can be no more than the 605 in your M08-L02 profile note, which counted November too.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern: cast inside an inner `SELECT`, add the new column and filter in the outer one.
+- `is_delivered` needs no `CASE`. A test such as `x IS NOT NULL` is already true or false, so it can be a column by itself.
+- The parcels have no date of their own. Keep a parcel when its `shipment_id` is in the silver shipments you just built, so run cell 1 first.
+- `BOOLEAN` is the type for true or false. `DECIMAL(6,1)` holds weights such as 14.3 kg.
+- If cell 3 reads `NOT is_delivered`, it counts the shipments still on their way.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder (made in M08-L01).
+
+   You should now see: `nb_explore_bronze.ipynb` and `profile-notes.md` in it.
+2. Move `nb_silver_shipments.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_silver_shipments (1).ipynb`, rename it to `nb_silver_shipments.ipynb`.
+
+   You should now see: `m08-transform\nb_silver_shipments.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these commands one at a time:
+
+   ```powershell
+   git switch -c m08-silver-shipments
+   git add m08-transform/nb_silver_shipments.ipynb
+   git commit -m "M08-L05: SwiftShip shipments and parcels to silver"
+   git switch main
+   git merge --no-ff --no-edit m08-silver-shipments
+   git branch -d m08-silver-shipments
+   git push
+   ```
+
+   - `git switch -c m08-silver-shipments` makes a new branch and moves onto it, so `main` stays untouched while you work.
+   - `git add` puts the new notebook file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in the history, with a message that says what changed.
+   - `git switch main` goes back to the main branch.
+   - `git merge --no-ff --no-edit m08-silver-shipments` brings the branch into `main` as one merge commit, so the history shows it was separate work.
+   - `git branch -d` deletes the finished branch label. The commit stays.
+   - `git push` sends `main` to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with `main -> main`.
+4. Run the check script. It reads files on your laptop and sends nothing anywhere.
+
+   ```powershell
+   python check.py M08-L05
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M08-L05` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L05 - SwiftShip shipments to silver with Spark SQL
+     [PASS] nb_silver_shipments.ipynb exists - found m08-transform/nb_silver_shipments.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If you see `[FAIL]`, read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your tables, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [How to use notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook), [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook), [Apache Spark runtime in Fabric](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime) and [Migrate from Fabric Runtime 1.3 to Runtime 2.0](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0-migration-guide) (all checked 2026-12-01).
+
+Not confirmed on a real screen:
+
+- Whether **New item** → **Notebook** asks for a name first.
+- The Explorer labels **Add data items** and the existing-lakehouse option. Learn names **Add lakehouse** and shows the pin.
+- The add-cell label **+ Code** (Learn says **Code**) and the cell language label **SparkSQL**.
+- What a `CREATE OR REPLACE TABLE … AS SELECT` cell shows under it when it succeeds.
+- The session status text after **Stop session**. Learn says the status sits at the bottom left but does not quote it.
+- The export menu path and format name.
+
+The steps:
+
+- **Steps 1 to 3, the notebook.** What: a new notebook with the fixed course name and `{{LAKEHOUSE}}` pinned. Why: M08-L06 changes this notebook, and the M08-L12 pipeline finds it by name. Alternative: add cells to `nb_explore_bronze`, but then exploring and building would live in one notebook that a pipeline cannot run safely.
+- **Steps 4 and 5, silver.orders.** What: a CTAS that casts every column, adds `customer_type` and keeps October. Why: silver promises real types and one row per real order. Alternative: the same in PySpark (below).
+- **Steps 6 and 7, silver.order_lines.** What: the lines whose order is in silver. Why: lines carry no date, so they follow their order. Alternative: join to `bronze.orders` and filter on its date. It gives the same lines, but repeats the date rule in two places.
+- **Steps 8 and 9, the check.** What: four counts in one row. Why: each number is a test from the profile (M08-L02): all orders, all their lines, every walk-in kept, and no timestamp lost in the cast. Alternative: four separate queries.
+- **Step 10, Run all.** What: the whole notebook again. Why: proof that it overwrites instead of appending, so it is safe to schedule. Alternative: none worth having; a notebook that doubles rows on a rerun is a bug.
+- **Step 11, Stop session.** What: Spark switched off. Why: an idle session holds shared trial capacity until it times out. Alternative: a shorter idle timeout in the workspace's Spark settings (M07-L02).
+
+### The same cell in PySpark
+
+<ConceptBridge lang="spark" title="when and otherwise, the PySpark CASE">
+
+`F.when(test, value).otherwise(other)` is PySpark's `CASE WHEN test THEN value ELSE other END`. `.withColumn("name", …)` adds a column, like `… AS name` in a `SELECT`. `.cast("int")` is `CAST(… AS INT)`. You met `import`, method chaining and named arguments in M08-L04.
+
+</ConceptBridge>
+
+This Python cell builds the same `silver.orders` as cell 1. It is for reading only; the course keeps the Spark SQL version.
+
+```python
+from pyspark.sql import functions as F
+
+typed = spark.read.table("bronze.orders").select(
+    F.col("order_id").cast("int").alias("order_id"),
+    F.col("store_id").cast("int").alias("store_id"),
+    F.col("customer_id").cast("int").alias("customer_id"),
+    F.col("order_ts").cast("timestamp").alias("order_ts"),
+    F.col("payment_method").cast("string").alias("payment_method"),
+)
+orders = (
+    typed.withColumn("customer_type", F.when(F.col("customer_id").isNull(), "walk-in").otherwise("member"))
+    .filter(F.col("order_ts") < F.lit("2026-11-01").cast("timestamp"))
+)
+orders.write.mode("overwrite").saveAsTable("silver.orders")
+```
+
+| | Spark SQL cell | PySpark cell |
+|---|---|---|
+| Reads like | The SQL you already know | Python, one method per step |
+| Good for | Fixed column lists, joins, filters | Steps repeated over many columns, two date formats (M08-L04) |
+| Replaces the table with | `CREATE OR REPLACE TABLE … AS SELECT` | `.write.mode("overwrite").saveAsTable(…)` |
+| Result | A Delta table in `silver` | The same Delta table |
+
+Both run on the same Spark engine with the same plan, so neither is faster here. Pick the one your team reads most easily, per cell.
+
+### Empty values: drop, fill or flag
+
+Each column with empty values gets its own decision. A blanket "fill every NULL" turns information into lies.
+
+| Choice | What it does | When it is right | FreshMart / SwiftShip |
+|---|---|---|---|
+| **Drop** | Remove the row (`WHERE col IS NOT NULL`) | Only when the row is useless, and never silently (N6) | Not used: a walk-in order is a real sale |
+| **Fill** | Put a value in (`COALESCE(col, value)`) | Only when the right value is known for sure | Not used: 0 would invent a customer |
+| **Flag** | Keep the NULL, add a column that explains it | When empty means something | `customer_type`; SwiftShip's `is_delivered` |
+
+M08-L11 meets a real missing value: SwiftShip parcels booked before the first fuel-surcharge week, where you decide again.
+
+### When a cast fails
+
+Fabric's default Runtime 2.0 (Spark 4.1) keeps Spark's ANSI mode off, so a value that cannot be cast quietly becomes NULL and the cell still finishes. That is why step 9 counts bronze rows whose `order_ts` is NULL after the cast: 0 proves no value was lost. With ANSI mode on, the same bad value would stop the cell with a `CAST_INVALID_INPUT` error instead. `TRY_CAST` always gives NULL, whatever the setting.
+
+### Why "as at 31 October"
+
+The filter `order_ts < TIMESTAMP '2026-11-01 00:00:00'` keeps everything up to the last second of 31 October. `<` with the next day's midnight is safer than `<= '2026-10-31 23:59:59'`, which misses fractions of a second.
+
+M08-L06 is "a week later": it adds the November orders to these tables with a `MERGE`, instead of rebuilding them. That is why the silver column types must not change between the two lessons.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's bronze.parcels holds weight_kg as text. In a Spark SQL cell, how do you store it in silver as a number with one decimal place?">
+
+`CAST(weight_kg AS DECIMAL(6,1)) AS weight_kg` in the `SELECT` that builds the silver table. In PySpark: `F.col("weight_kg").cast("decimal(6,1)")`. [DP-600 2.3.8](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's orders have an empty customer_id for walk-in shoppers. The report must count every order and show walk-ins separately. What do you do with the NULLs?">
+
+Keep them and add a column such as `customer_type` with `CASE WHEN customer_id IS NULL THEN 'walk-in' ELSE 'member' END`. Dropping loses sales; filling invents customers. [DP-600 2.3.7](/exam-map/).
+
+</QA>
+
+<QA q="A notebook must rebuild silver.orders from bronze on every run without doubling rows. Which Spark SQL statement fits?">
+
+`CREATE OR REPLACE TABLE silver.orders AS SELECT …`. It replaces the table each run. `INSERT INTO` would append and double the rows. [DP-700 2.2.6](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.7 (find and fix missing or null values: the walk-in flag), DP-600 2.3.8 (convert data types using SQL: every `CAST`) and DP-700 2.2.6 (transform data using SQL and PySpark: the Spark SQL cells and their PySpark twin). M08-L04 covered the PySpark side and the duplicates. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) page explains the `%%sql` magic command used here.
