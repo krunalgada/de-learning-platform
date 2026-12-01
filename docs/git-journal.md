@@ -231,3 +231,10 @@ later on GitHub as a *pull request*.
 - Same pattern: `git add <exact paths>` + `git commit` for each lesson (`f1bc873` L13, `9e2c134` L14, `3618610` L15), the navigation change (`d191ace`) and the plan rulings (`286828e`). Lessons L14/L15 came from a fourth split (ruling P13), recorded in `fca4aa2`.
 - The Opus branch review found no critical problems; its fix wave, the handoff note, the CLAUDE.md status and the execution record went into the final commits.
 - `git push` sends the branch; a pull request (`gh pr create`) asks GitHub to merge it into `main` after `verify` passes. You click Merge; `main` is never pushed to directly.
+
+## 2026-12-02 — Plan 9 merged; Plan 10 plan written (M09)
+
+- You merged PR #11 on GitHub (`9bd9073`), so `main` now has M08. This session started on an up-to-date, clean `main`.
+- `git switch -c feat/m09-warehouse` made a new branch for Plan 10 and moved onto it. A branch is a separate line of work, so `main` stays untouched until a pull request is merged.
+- `git add <exact paths>` staged the plan file, the progress page, `CLAUDE.md` and this journal; `git commit` saved them as the branch's first commit.
+- `git push -u origin feat/m09-warehouse` sent the branch to GitHub. `-u` remembers the link, so later pushes from this branch need only `git push`.

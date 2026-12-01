@@ -25,15 +25,19 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
   Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
   only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
-- **Plan 9 (PR open, owner merges):** M08 Transform ×15 (notebooks in
+- **Plan 9 (merged, PR #11, `9bd9073`):** M08 Transform ×15 (notebooks in
   PySpark and Spark SQL, Dataflow Gen2, `pl_bronze_to_gold`; four lessons were
   split for time, rulings P7, P9, P11, P13), each with a `lesson-reviewer`
   PASS and an Opus whole-branch review. 56 of 179 exam skills covered.
   See `docs/handoff/2026-12-02-after-plan-9.md`.
 - **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
   trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
-- **Next:** Plan 10 — M09 (warehouse and serving). A plan session (Opus,
-  high effort) writes it after Plan 9 is merged.
+- **Plan 10 (written, branch `feat/m09-warehouse`):** M09 Warehouse and
+  T-SQL serving ×17, 8 exam skills + 5 Learn modules, rulings W1–W12. Plan:
+  `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
+  Recursion is taught in Azure SQL because the Fabric warehouse can't run it
+  (W3). Real-run Part F is M09-L01–L17.
+- **Next:** a new run session (Sonnet, medium) executes Plan 10 from Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
