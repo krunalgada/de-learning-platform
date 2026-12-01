@@ -25,9 +25,9 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
   Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
   only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
-- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2 (plan not
-  written yet). It is the first plan under the new session rules: write it in
-  an Opus plan session, then run it in a new Sonnet run session.
+- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2, 11 lessons.
+  The plan is written (`docs/superpowers/plans/2026-12-01-plan-9-m08-transform.md`,
+  branch `feat/m08-transform`). Run it in a new Sonnet run session.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
