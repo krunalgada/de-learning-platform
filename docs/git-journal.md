@@ -219,3 +219,9 @@ later on GitHub as a *pull request*.
 
 - `git add <exact paths>` and `git commit` saved `1c30d5c` L09 (with two new expected numbers and their generator change) and `4134ce6` L10. Each commit carries its own exam-coverage lines, so the history shows which lesson covered which skill.
 - `verify` passed, then this journal was committed and `git push` sent the batch to `feat/m08-transform` on GitHub.
+
+## 2026-12-02 — Plan 9 lesson batch 6 (M08-L11–L12)
+
+- `git add <exact paths>` and `git commit` saved `0c9e7da` L11 and `0e4c579` L12, each with its own exam-coverage lines. L11 also carries the new expected-number keys and the glossary entries for both lessons, because they sit in the same files.
+- Git warned that two new files had Windows line endings (CRLF); it converts them to LF on commit, so nothing needed fixing.
+- `verify` passed, then `git push` sent the batch to `feat/m08-transform`.
