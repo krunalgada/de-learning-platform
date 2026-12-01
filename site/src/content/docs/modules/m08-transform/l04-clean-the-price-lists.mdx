@@ -1,0 +1,576 @@
+---
+title: Clean the price lists in PySpark
+description: Build the notebook nb_silver_supplier_prices. It reads FreshMart's bronze price lists, drops the duplicate rows, reads both date formats, gives every column its real type and keeps only real prices, then overwrites silver.supplier_prices and checks the result.
+sidebar:
+  order: 4
+lessonId: M08-L04
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson writes one small silver table and never changes bronze. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.1" }
+  - { exam: DP-600, skill: "2.3.7" }
+  - { exam: DP-600, skill: "2.3.8" }
+  - { exam: DP-600, skill: "2.3.9" }
+  - { exam: DP-700, skill: "2.2.6" }
+  - { exam: DP-700, skill: "2.2.9" }
+prerequisites: [M08-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the notebook `nb_silver_supplier_prices`. It [cleans](/glossary/#data-cleansing) FreshMart's bronze price lists and writes the first [silver](/glossary/#silver) table, `silver.supplier_prices`: 120 rows, every date read, each supplier and product once.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+:::
+
+**Why this matters:** FreshMart's margin report (R3) needs one trusted cost per supplier and product. In [M08-L03](/modules/m08-transform/l03-profile-the-price-lists/) you found 6 duplicate rows and 31 day-first dates in bronze. Now you fix both, in silver, and prove it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `bronze.supplier_price_lists` (126 rows, M07-L05). You also need M08-L01 to M08-L03 done: they taught notebooks, cells, sessions, DataFrames, variables and strings.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Three words first, one line each:
+
+- **[Data cleansing](/glossary/#data-cleansing)** means fixing raw data so it can be trusted: removing copies, fixing formats, giving each column its real type and dropping rows that make no sense.
+- To **[cast](/glossary/#data-type)** a value is to change its data type, such as the text `'4.70'` into the number `4.70`. SQL's `CAST(cost_price AS decimal(10,2))` does the same.
+- **decimal(10,2)** is an exact number with up to 10 digits, 2 of them after the point. It suits money, because it never rounds `4.70` to `4.6999…`.
+
+Here is the plan. Bronze stays exactly as it is (R7). The notebook reads it, cleans a copy in memory, and writes that copy to silver:
+
+```mermaid
+flowchart LR
+  B["bronze.supplier_price_lists<br/>126 rows, raw"] --> C["Clean in the notebook<br/>drop copies, read dates,<br/>cast types, keep prices above 0"]
+  C --> S["silver.supplier_prices<br/>120 rows"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity while it is on, even when idle, until it times out. Step 13 stops it. When the trial ends, your items and tables stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+### Part 1: a new notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `notebook` in the search box, and select **Notebook**.
+
+You should now see: a new notebook with one empty code cell, a language box that reads **PySpark (Python)**, and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If a dialog asks for a name first, type `nb_silver_supplier_prices` and select **Create**. Then skip step 2.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_silver_supplier_prices">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_silver_supplier_prices` and press **Enter**.
+
+You should now see: `nb_silver_supplier_prices` as the name at the top. The notebook saves by itself.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**). Choose the option for an existing lakehouse (it may read **From OneLake catalog** or **Existing lakehouse**), pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** icon next to it, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+The pin marks the [default lakehouse](/glossary/#default-lakehouse): the one your code reads and writes when it names only a schema and a table. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`. Without it, `silver.supplier_prices` would land in the wrong place, or the read fails.
+
+</Troubleshoot>
+
+### Part 2: load the tools and read bronze
+
+<ConceptBridge lang="python" title="import: borrowing a toolbox">
+
+Python itself knows nothing about Spark's column functions. An `import` line borrows a ready-made toolbox (a **module**) so your cells can use it. See the [glossary](/glossary/#import-python).
+
+`from pyspark.sql import functions as F` reads like this:
+
+- `from pyspark.sql`: look inside the PySpark library, in its `sql` part.
+- `import functions`: borrow the toolbox called `functions`.
+- `as F`: call it `F` from now on, like a table alias in `FROM bronze.orders AS o`.
+
+After that, `F.col`, `F.to_date` and `F.coalesce` mean "the `col`, `to_date` and `coalesce` tools from that box". An import lasts for the whole session, so it goes in the first cell.
+
+</ConceptBridge>
+
+<Step id="paste-imports" title="4. Paste the first cell">
+
+Select inside the empty cell and paste this.
+
+```python title="m08-transform/nb_silver_supplier_prices/01-imports.py"
+from pyspark.sql import functions as F
+```
+
+You should now see: the one line in cell 1.
+
+</Step>
+
+<Step id="paste-read" title="5. Add a cell that reads bronze">
+
+Hover below cell 1 and select **Code** (it may show as **+ Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_silver_supplier_prices/02-read.py"
+# Read the raw price lists from bronze (bronze is never changed)
+raw = spark.read.table("bronze.supplier_price_lists")
+raw.count()
+```
+
+You should now see: three lines in cell 2. The [DataFrame](/glossary/#dataframe) is called `raw`, so you never mix it up with the clean one.
+
+</Step>
+
+<Step id="run-read" title="6. Run both cells">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on both cells and the number **126** under cell 2.
+
+</Step>
+
+<Troubleshoot>
+
+- `Table or view not found`: the default lakehouse is missing or wrong. Go back to step 3.
+- A number above 126: the CSV header rows came in as data. Go back to M07-L05, tick **First row as header**, and run that pipeline again.
+
+</Troubleshoot>
+
+### Part 3: the cleaning cell
+
+<ConceptBridge lang="python" title="method chaining: one step after another">
+
+**[Method chaining](/glossary/#method-chaining)** means calling one method on the result of the one before, with dots: `raw.dropDuplicates().select(...).filter(...)`. Each step gets the table the previous step made, and returns a new one. Nothing changes `raw` itself.
+
+Read it top to bottom, like the clauses of a query: from `raw`, drop the copies, pick and convert the columns, keep the rows you want.
+
+The round brackets around the whole chain let Python spread it over several lines, one step per line. Without them, a new line would end the statement.
+
+</ConceptBridge>
+
+<Step id="paste-clean" title="7. Add the cleaning cell">
+
+Add a new code cell below cell 2, then paste this.
+
+```python title="m08-transform/nb_silver_supplier_prices/03-clean.py"
+# 1. Drop exact duplicate rows
+# 2. Read valid_from in either date format (yyyy-MM-dd or dd/MM/yyyy)
+# 3. Give every column its real type
+# 4. Keep only prices above zero
+valid_from = F.col("valid_from").cast("string")
+prices = (
+    raw.dropDuplicates()
+    .select(
+        F.col("supplier_code").cast("string").alias("supplier_code"),
+        F.col("product_id").cast("int").alias("product_id"),
+        F.col("cost_price").cast("decimal(10,2)").alias("cost_price"),
+        F.coalesce(
+            F.to_date(valid_from, "yyyy-MM-dd"),
+            F.to_date(valid_from, "dd/MM/yyyy"),
+        ).alias("valid_from"),
+    )
+    .filter(F.col("cost_price") > 0)
+)
+```
+
+You should now see: the cell with four comment lines at the top and the chain below them.
+
+</Step>
+
+What it does, part by part:
+
+- `valid_from = F.col("valid_from").cast("string")` stores a recipe, not data: "the `valid_from` column, read as text". The cell uses it twice below. Reading it as text first is a guard, in case bronze ever holds it as a date.
+- `raw.dropDuplicates()` keeps one copy of each exact row, like `SELECT DISTINCT *`. This removes the 6 copies from M08-L03.
+- `.select(...)` picks the columns, like SQL's `SELECT` list. Each `F.col("x").cast("type")` is `CAST(x AS type)`, and `.alias("x")` is `AS x`.
+- `F.to_date(valid_from, "yyyy-MM-dd")` turns text into a date using that pattern. If the text does not fit the pattern, it gives NULL instead.
+- [`F.coalesce(a, b)`](/glossary/#coalesce) gives the first value that is not NULL, like SQL's `COALESCE(a, b)`. So a year-first date is read by the first pattern, and a day-first date (`01/11/2026`) falls through to the second.
+- `.filter(F.col("cost_price") > 0)` keeps only rows with a real price, like `WHERE cost_price > 0`. Today every price is above 0. It guards against a bad supplier file later.
+
+In SQL you already know, the same cell reads roughly like this (you do not run it):
+
+```sql
+SELECT CAST(supplier_code AS varchar) AS supplier_code,
+       CAST(product_id AS int) AS product_id,
+       CAST(cost_price AS decimal(10,2)) AS cost_price,
+       COALESCE(<valid_from read as yyyy-MM-dd>, <valid_from read as dd/MM/yyyy>) AS valid_from
+FROM (SELECT DISTINCT * FROM bronze.supplier_price_lists) AS raw
+WHERE CAST(cost_price AS decimal(10,2)) > 0;
+```
+
+<ConceptBridge lang="python" title="named arguments">
+
+The inputs inside a call's brackets are its **arguments**. Python matches them by position: in `F.to_date(valid_from, "dd/MM/yyyy")`, the first is the column and the second is the date pattern.
+
+You can also give an argument by its name, a **[named argument](/glossary/#named-argument)**: `F.to_date(valid_from, format="dd/MM/yyyy")`. It does exactly the same, and says what the value is for. It is like naming the columns in `INSERT INTO t (a, b) VALUES (...)` instead of relying on their order.
+
+The pattern letters matter: `MM` is the month, while `mm` would mean minutes.
+
+</ConceptBridge>
+
+<Step id="paste-write" title="8. Add the cell that writes silver">
+
+Add a new code cell below cell 3, then paste this.
+
+```python title="m08-transform/nb_silver_supplier_prices/04-write.py"
+# Overwrite the silver table, so a rerun gives the same rows, then count them
+prices.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver.supplier_prices")
+display(spark.sql("SELECT COUNT(*) AS supplier_prices FROM silver.supplier_prices"))
+```
+
+You should now see: three lines in cell 4.
+
+</Step>
+
+What it does:
+
+- `prices.write ... .saveAsTable("silver.supplier_prices")` saves the clean DataFrame as a [Delta table](/glossary/#delta-table) in the `silver` schema of `{{LAKEHOUSE}}`.
+- `.mode("overwrite")` is **[overwrite mode](/glossary/#overwrite-mode)**: replace whatever the table held with these rows. A second run therefore gives the same table, not twice the rows.
+- `.option("overwriteSchema", "true")` lets the overwrite replace the column list and types too, in case an earlier try made the table with different ones.
+- `spark.sql("SELECT ...")` runs a SQL query from Python, and `display(...)` shows its result as a table.
+
+<Step id="run-write" title="9. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: 126 under cell 2, a green tick with no output under cell 3, and under cell 4 a small table with one column `supplier_prices` and one row, **120**.
+
+</Step>
+
+<Troubleshoot>
+
+- `NameError: name 'F' is not defined`: cell 1 is missing or empty. Paste the import line into cell 1 and select **Run all** again.
+- Cell 3 finished in a blink and showed nothing: that is right. Spark only writes a plan until something needs the rows (M08-L01 Stage 4). Cell 4 does the real work.
+- **126** instead of 120: `dropDuplicates()` is missing from cell 3. Compare your cell with the one above.
+- An error that names the `silver` schema: `{{LAKEHOUSE}}` was made without schemas, or another lakehouse has the pin. Check step 3.
+
+</Troubleshoot>
+
+### Part 4: prove it is clean
+
+<Step id="paste-null-check" title="10. Add the empty-date check">
+
+Add a new code cell below cell 4, then paste this.
+
+```sql title="m08-transform/nb_silver_supplier_prices/05-check-null-dates.sql"
+%%sql
+-- Every date was read: this must be 0
+SELECT COUNT(*) AS null_valid_from FROM silver.supplier_prices WHERE valid_from IS NULL;
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+Why this check: `to_date` gives NULL, with no error, when a date fits neither pattern. A typo such as `mm` for `MM` would quietly empty every day-first date. Counting the NULLs catches it.
+
+<Step id="paste-once-check" title="11. Add the each-supplier-and-product-once check">
+
+Add a new code cell below cell 5, then paste this.
+
+```sql title="m08-transform/nb_silver_supplier_prices/06-check-one-price.sql"
+%%sql
+-- Each supplier and product appears once: this must return no rows
+SELECT supplier_code, product_id, COUNT(*) AS copies
+FROM silver.supplier_prices
+GROUP BY supplier_code, product_id
+HAVING COUNT(*) > 1;
+```
+
+You should now see: six lines in cell 6, also labelled Spark SQL.
+
+</Step>
+
+This is the test written in FreshMart's [requirement R5](/use-cases/freshmart/requirements/): count rows per supplier and product; each appears once. Any row it returns is a supplier and product with more than one price.
+
+<Step id="run-again" title="12. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see: cell 4 still shows **120**, even though cell 4 has now written the table twice. Cell 5 shows `null_valid_from` **0**. Cell 6 shows the column names `supplier_code`, `product_id` and `copies` with no rows under them (the exact empty-result wording was not confirmed).
+
+</Step>
+
+<Troubleshoot>
+
+- **240** in cell 4: the write is adding rows instead of replacing them. Check that cell 4 says `mode("overwrite")`, then select **Run all** again. Overwrite puts the table right.
+- More than 0 in cell 5: check the date patterns in cell 3 letter by letter: `yyyy-MM-dd` and `dd/MM/yyyy`, with capital `MM`.
+- Rows in cell 6: cell 3 is missing `dropDuplicates()`.
+
+</Troubleshoot>
+
+<Step id="stop-session" title="13. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). Learn says it cancels any running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session, and the cells and their results stay on the page. Learn does not give the exact status words; match them by meaning.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the notebook `nb_silver_supplier_prices` with six cells and no running session, and the table `silver.supplier_prices` with 120 clean rows. `bronze.supplier_price_lists` still has its 126 raw rows. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="You ran the notebook twice and `silver.supplier_prices` still has 120 rows. Which part of cell 4 makes that true, and what would the other choice do?">
+
+`.mode("overwrite")` replaces the table on every run. Append mode would add the 120 rows again, giving 240 and putting the duplicates straight back.
+
+</QA>
+
+<QA q="What does `F.coalesce(F.to_date(valid_from, 'yyyy-MM-dd'), F.to_date(valid_from, 'dd/MM/yyyy'))` give for the text `01/11/2026`?">
+
+The first pattern does not fit, so it gives NULL. `coalesce` moves on to the second pattern, which reads it as 1 November 2026. The result is the date `2026-11-01`.
+
+</QA>
+
+<QA q="Why does the lesson count the NULLs in `valid_from` after the cleaning?">
+
+A date that fits neither pattern turns into NULL silently, with no error. The count proves every date was read: it must be 0.
+
+</QA>
+
+<QA q="Why cast `cost_price` to decimal(10,2) instead of keeping what bronze has?">
+
+The bronze copy of a CSV file may hold it as text, which cannot be added up or compared as money. decimal(10,2) is an exact number with 2 places, so pence never drift.
+
+</QA>
+
+<QA q="Cell 3 finished at once and showed nothing. Did it clean anything?">
+
+Not yet. It only built a plan for `prices`. Spark does the work when an action needs the rows, here the write in cell 4.
+
+</QA>
+
+<QA q="Which FreshMart requirement does cell 6 test, and what result passes?">
+
+R5: each supplier and product appears once. It passes when the query returns no rows.
+
+</QA>
+
+<QA q="After this lesson, how many rows does `bronze.supplier_price_lists` have, and why?">
+
+Still 126. The notebook only reads bronze and writes to silver. R7 says the raw data stays exactly as received.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you work in SwiftShip's own workspace, with no half-made cleaning notebook left from an earlier try. An old notebook could have the wrong default lakehouse pinned and write to the wrong place.
+
+Deleting a notebook removes only its code and results. It never deletes a table or a lakehouse. You do not need to delete `silver.rate_cards` if an earlier try made it: your notebook overwrites it. Skipping cleanup costs no money, but you may clean the wrong lakehouse.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_silver_rate_cards`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_silver_rate_cards`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+5. If `nb_explore_bronze` is open in another browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+In M08-L03 you found duplicate rows and day-first dates in SwiftShip's rate cards. Now clean them into silver, the way [SwiftShip's requirement R6](/use-cases/swiftship/requirements/) asks: no duplicate rows and one standard date format. R8 says bronze must keep its raw rows, so you only read it.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_silver_rate_cards`, with `{{LAKEHOUSE}}` as its default lakehouse.
+- Cell 1: load Spark's functions as `F`.
+- Cell 2: read `bronze.rate_cards` into a DataFrame and count it.
+- Cell 3: build a clean DataFrame from it that:
+  - drops exact duplicate rows
+  - reads `valid_from` in both formats, year-first and day-first, into one date column
+  - gives every column its real type: `carrier_code` text, `max_weight_kg` a whole number, `price_gbp` decimal(10,2) (see the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/))
+  - keeps only prices above 0
+- Cell 4: overwrite `silver.rate_cards` with it, then show its row count.
+- Cell 5: a Spark SQL check that counts the rows of `silver.rate_cards` with an empty `valid_from`.
+- Cell 6: R6's own test, a Spark SQL query that lists any carrier and weight band appearing more than once.
+- Select **Run all** a second time and check the count does not change. Then select **Stop session**.
+- Export the notebook as an `.ipynb` file and save it as `m08-transform/nb_silver_rate_cards.ipynb` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the row count the same after both runs, 0 empty dates, no rows from the R6 check, the session stopped, and the `.ipynb` file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `bronze.rate_cards`: 42 rows.
+- `silver.rate_cards`: 36 rows, after the first run and after the second.
+- Rows with an empty `valid_from` in `silver.rate_cards`: 0.
+- R6 check: no rows.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern. The table names, the column names and the count's alias change; the steps do not.
+- Always write the schema in front of the table name: `bronze.` to read, `silver.` to write.
+- The date patterns are case-sensitive: `MM` is the month, `mm` is minutes.
+- Keep the write in overwrite mode. If your count doubles on the second run, the write is adding rows.
+- R6's test groups by the two columns that should be unique together, and keeps the groups with a count above 1.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder (made in M08-L01).
+
+   You should now see: `nb_explore_bronze.ipynb` and `profile-notes.md` in it.
+2. Move `nb_silver_rate_cards.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_silver_rate_cards (1).ipynb`, rename it to `nb_silver_rate_cards.ipynb`. If an older copy is there, choose to replace it.
+
+   You should now see: `m08-transform\nb_silver_rate_cards.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/nb_silver_rate_cards.ipynb
+   git commit -m "M08-L04: SwiftShip rate cards to silver"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M08-L04
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L04` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L04 - SwiftShip rate cards to silver
+     [PASS] nb_silver_rate_cards.ipynb exists - found m08-transform/nb_silver_rate_cards.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/nb_silver_rate_cards.ipynb` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your counts, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook), [Apache Spark runtime in Fabric](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime) and [Migrate from Fabric Runtime 1.3 to Runtime 2.0](https://learn.microsoft.com/en-us/fabric/data-engineering/runtime-2-0-migration-guide) (all checked 2026-12-01). These could not be confirmed from Learn:
+
+- whether the add-cell button reads **Code** or **+ Code** (Learn says **Code**)
+- the menu that holds **Export** (**File** or **Edit**)
+- the session status text after **Stop session**
+- how an empty Spark SQL result looks in cell 6
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, a new notebook.** What: a notebook just for this job, with `{{LAKEHOUSE}}` pinned. Why: one notebook per silver table keeps each job small, and M08-L12's pipeline runs it on its own. Alternative: add the cells to `nb_explore_bronze`. But that notebook is for looking, and mixing writes into it makes reruns risky.
+- **Step 4, the import.** What: loads `F`. Why: every cleaning tool in cell 3 comes from it. Alternative: `from pyspark.sql.functions import col, to_date, coalesce` borrows only those three, without the `F.` in front. `F.` makes it obvious where each tool comes from.
+- **Steps 5 and 6, read and count bronze.** What: 126 raw rows. Why: you need the starting number to see what cleaning removed (126 to 120). Alternative: `spark.sql("SELECT * FROM bronze.supplier_price_lists")` gives the same DataFrame.
+- **Step 7, the cleaning chain.** What: drop copies, read dates, cast, filter. Why: these are exactly the R5 problems M08-L03 measured. Alternative: drop duplicates *after* reading the dates. That also catches two rows that are the same price written once year-first and once day-first. In FreshMart's files the copies are exact, so both orders give 120.
+- **Step 8, overwrite silver.** What: `saveAsTable` with `mode("overwrite")`. Why: a rerun replaces the table instead of adding to it. Alternative: `MERGE`, which updates and inserts only what changed. M08-L06 uses it for the orders, where history matters.
+- **Step 9, run all.** What: the first real write. Why: cell 4's count proves the six copies are gone (120).
+- **Steps 10 and 11, the checks.** What: 0 empty dates, and no supplier and product twice. Why: they turn R5's words into tests you can run any day. Alternative: put the checks in a later notebook in the pipeline, so a bad file stops the run.
+- **Step 12, run again.** What: every cell a second time, with the same 120. Why: a pipeline may retry a notebook. A job that gives the same result however often it runs is safe to retry.
+- **Step 13, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out.
+
+### Drop, fix or flag: what to do with bad values
+
+[DP-600 2.3.7](/exam-map/) asks you to find and fix duplicate, missing and empty values. There are three moves, and the choice depends on what the value means:
+
+<Compare id="m08-l04-drop-fix-flag" />
+
+Never blanket-fill every NULL with 0 or "unknown". A cost of 0 would make a product look free in the margin report.
+
+### Why Fabric gives NULL and not an error
+
+Fabric Runtime 2.0 (Spark 4.1) is the default for new workspaces. Plain Apache Spark 4 turns on **ANSI mode**, where a value that cannot be read stops the cell with an error. Fabric keeps ANSI mode off (`spark.sql.ansi.enabled` is `false`), so `to_date` gives NULL and `coalesce` can try the next pattern. That is why the NULL check in step 10 matters: a bad date never shouts. If a workspace ever turns ANSI mode on, cell 4 stops with a date-parsing error instead, and the cell would need Spark's "try" versions of the date functions, which give NULL in both modes.
+
+### Repeated, empty and out-of-order records
+
+DP-700 2.2.9 groups three problems. This lesson handled two of them on the price lists: repeated rows (dropped) and empty or unreadable values (counted and proved 0). The third, records that arrive late or out of order, comes in M08-L06, where a `MERGE` with a lookback window catches orders that reached bronze after silver was built.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip rate card file mixes `2026-11-01` and `01/11/2026` in one column. In PySpark, how do you get one date column without losing either kind?">
+
+`F.coalesce(F.to_date(col, "yyyy-MM-dd"), F.to_date(col, "dd/MM/yyyy"))`. Each `to_date` gives NULL when its pattern does not fit, and `coalesce` keeps the first value that worked. Then count the NULLs to prove none were lost. [DP-600 2.3.8](/exam-map/), [DP-700 2.2.6](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's cleaning notebook runs every night from a pipeline. Last night it ran twice by mistake and silver.supplier_prices doubled. What one change fixes it?">
+
+Write with `mode("overwrite")` (or a `MERGE`) instead of append, so each run replaces the table. [DP-600 2.3.1](/exam-map/), [DP-700 2.2.9](/exam-map/).
+
+</QA>
+
+<QA q="Which PySpark method removes rows that are exact copies, and which keeps only the rows with a price above zero?">
+
+`dropDuplicates()` removes exact copies (pass a list of columns to compare only those). `filter(F.col("cost_price") > 0)`, or its twin `where`, keeps the rows you need. [DP-600 2.3.7](/exam-map/), [DP-600 2.3.9](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.1 (run a data cleansing process), 2.3.7 (find and fix duplicate, missing or null values), 2.3.8 (convert data types with SQL or PySpark) and 2.3.9 (filter data), and DP-700 2.2.6 (transform data with PySpark and SQL) and 2.2.9 (handle repeated and empty records). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Transform data using notebooks in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-notebooks/) covers the same ground, including its unit on shaping and cleaning data.
