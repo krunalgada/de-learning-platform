@@ -286,7 +286,7 @@ Each lesson task follows the Plan 8 steps:
 1. `lesson-author` writes the lesson and runs its own fast checks.
 2. The run session adds the glossary entries.
 3. `lesson-reviewer` gives a PASS.
-4. Coverage moves `planned → covered` for the lesson's skills and Learn modules. For DP-600 2.1.1 and 2.2.2 (already covered by M07-L05), append M08-L08 and M08-L11 to their `lessons`.
+4. Coverage moves `planned → covered` for the lesson's skills and Learn modules. For DP-600 2.1.1 and 2.2.2 (already covered by M07-L05), append M08-L08 to their `lessons` (M08-L11 was dropped, ruling P12).
 5. Commit one lesson per commit, and update the progress page.
 6. After each batch of two: `site-tester` runs `E2E_PORT=4329 npm run verify`, then the run session pushes the branch.
 
@@ -335,9 +335,18 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 (Run session: add provisional rulings P1, P2, … here. The branch review marks each one confirmed or changed.)
 
+- **P1 (provisional)** `notebook-cells.test.ts` tolerates the SwiftShip answers folder being absent until Task 3 creates it (task order; no cost if wrong).
+- **P2 (provisional)** SwiftShip full silver shipments/parcels after the MERGE equal `bronze.shipments` / `bronze.parcels`; lessons quote the bronze keys instead of adding two JSON keys (cost if wrong: two extra keys).
+- **P3 (provisional)** `datasets.test.ts` excludes `m08-expected.json` from the determinism check because `m08_expected.py` generates it, not `generate_data.py` (one-line test change if wrong).
+- **P4 (provisional)** MERGE child rows (order_lines/parcels) are merged for parents inside the lookback window; an update counts only when a value differs; the cells match.
+- **P5 (provisional)** A SQL write cell may be followed by a separate check cell instead of ending with `COUNT(*)` (MERGE prints its own counts), so each cell stays one action.
+- **P6 (provisional)** The lookback window reaches the `%%sql` MERGE cells through a temp view `orders_window` created in Python cell 04; L06 teaches it.
 - **P7 (provisional) Split L02.** Review found 18 steps / ~28 min. L02 = Profile the orders; new L03 = Profile the price lists; later lessons +1; M08 = 12 lessons.
+- **P8 (provisional)** Fabric Runtime 2.0 (Spark 4.1) keeps `spark.sql.ansi.enabled=false`, so a failed cast or `to_date` gives NULL, not an error; lessons never claim `CAST_INVALID_INPUT` by default and every silver cell has a "0 NULL after the cast" check.
 - **P9 (provisional) Split L07.** The writer found ~22 steps / ~30 min. L07 = choose a tool + build the dataflow queries; new L08 = destinations to silver and run; later lessons +1; M08 = 13 lessons.
+- **P10 (provisional)** DP-600 2.3.1 is not tagged on L07 (it only changes types, 2.3.8); 2.3.1 stays with M08-L04.
 - **P11 (provisional) Split L09.** The writer found ~15 steps / ~29 min. L09 = promotions dataflow: merge, filter, destination and run; new L10 = schedule the dataflow, see a run, turn it off (DP-600 2.2.5, dataflow part; L14 keeps the notebook part); the schedule-off self-check moves to the new M08-L10 rubric, whose check is the Schedule section of `df_silver_fuel_surcharges.md`; later lessons +1; M08 = 14 lessons.
+- **P12 (provisional)** M08-L11 does not tag DP-600 2.1.1 / 2.2.2 (the notebook way is only a Stage 4 sentence there: an over-tag). The step "append M08-L11" in the Lesson-tasks section is not followed; coverage keeps M07-L05 + M08-L08. The branch review decides whether a notebook lesson (L04/L05) should carry the notebook way.
 - **P13 (provisional) Split L14.** The writer found ~30 steps / 35-45 min. L14 = Build the pipeline: create `pl_bronze_to_gold`, add the 7 activities (2 Dataflow + 5 Notebook), base parameter `lookback_days` = 7 on `nb_silver_orders`, chain with On success, save and validate (DP-600 2.2.3); new L15 = run it, read it in Monitor, check counts, schedule `nb_gold_daily_sales` (end date today) then turn it off with proof (DP-600 2.2.5, notebook half). The `pl_bronze_to_gold.md` file check and the schedule-off self-check move to the new M08-L15 rubric; L14 keeps self-checks only; batch 7 = L13 + L14, batch 8 = L15 with Task 10; M08 = 15 lessons.
 
 ## Execution record
