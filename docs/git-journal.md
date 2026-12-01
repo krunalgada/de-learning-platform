@@ -208,3 +208,9 @@ later on GitHub as a *pull request*.
 
 - **A second split (ruling P9).** The first Dataflow Gen2 lesson did not fit 25 minutes, so it became two lessons (L07 and L08) and the later ones moved up again: `009b31b`, saved with `git add -A <paths>` so the renamed rubric files are recorded as moves.
 - `git add <exact paths>` and `git commit` saved `5a2137b` L06 and `60fc918` L07, each with its exam-coverage lines. A small e2e test change, the progress page and this journal went into one more commit, then `git push` sent the batch to GitHub after `verify` passed.
+
+## 2026-12-02 — Plan 9 lesson batch 4 (M08-L08)
+
+- **A third split (ruling P11).** The promotions dataflow lesson did not fit 25 minutes, so it became two lessons (L09 merge and filter, L10 schedule then off) and the later lessons moved up by one: `826dc47`. `git add <paths>` included the renamed rubric files, which Git records as moves.
+- `git add <exact paths>` and `git commit` saved `2587eb9` L08 together with its glossary entries, its exam-coverage lines and the progress page, so one commit holds everything the lesson needs.
+- `verify` passed, then this journal was committed and `git push` sent the batch to the `feat/m08-transform` branch on GitHub (never `main`).
