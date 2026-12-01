@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-02 — Plan 9 run 2: M08-L11 and M08-L12 committed",
+  updated: "2026-12-02 — Plan 9 run 2: all 15 M08 lessons written and committed; Task 10 next",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session 2 (Sonnet 5.5) on feat/m08-transform: L01–L12 written and reviewed (M08 is 14 lessons, rulings P7, P9, P11); next L13–L14, then Task 10. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session 2 (Sonnet 5.5) on feat/m08-transform: all 15 M08 lessons written and reviewed (rulings P7, P9, P11, P13); next Task 10 (navigation, Opus branch review, fix wave, PR). Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -91,12 +91,12 @@ window.PROGRESS = {
       ["Lessons L01–L12 (three time splits ruled: L06, L09/L10, L11/L12)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["Opus whole-branch review + fix wave, verify, PR", "Opus 5.5"],
     ]},
-    { id: "Plan 9", name: "M08 Transform: notebooks (PySpark, Spark SQL) and Dataflow Gen2 (14 lessons; 17 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 9", name: "M08 Transform: notebooks (PySpark, Spark SQL) and Dataflow Gen2 (15 lessons; 17 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 expected numbers for every M08 check (m08-expected.json)", "implementer (Sonnet 5.5)"],
       ["T2 notebook cells are tested code; reference notebooks; M07-L03 fix", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
-      ["T4–T9 fourteen lessons in batches of two (L02, L07, L09 split, rulings P7, P9, P11)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T9 fifteen lessons in batches of two (L02, L07, L09, L14 split, rulings P7, P9, P11, P13)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -180,6 +180,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 9 batches 6–7: M08-L11 join and flatten, L12 daily sales, L13 promotion days, L14 build the pipeline (split for time, ruling P13), L15 run, read and schedule it; all 15 M08 lessons written" },
     { when: "2026-12-02", what: "Plan 9 batch 6: M08-L11 join and flatten (PySpark), M08-L12 daily sales (aggregate and partition); DP-600 2.1.3, 2.1.5, 2.3.4, 2.3.5 and DP-700 2.2.7, 2.2.8 covered" },
     { when: "2026-12-02", what: "Plan 9 batch 5: M08-L09 promotions dataflow (merge and filter), M08-L10 schedule a dataflow then turn it off; DP-600 2.3.6 and 2.2.5 covered" },
     { when: "2026-12-02", what: "Plan 9 batch 4: M08-L08 send the dataflow to silver (destinations, Replace, refresh); L09 split for time (ruling P11), M08 now 14 lessons" },

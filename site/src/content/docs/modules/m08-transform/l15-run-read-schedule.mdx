@@ -1,0 +1,472 @@
+---
+title: Run it, read it, schedule it
+description: Run the whole pl_bronze_to_gold pipeline, read the run in Monitor, check the silver and gold row counts, put a short schedule on the notebook nb_gold_daily_sales, then turn it off and prove it stays off.
+sidebar:
+  order: 15
+lessonId: M08-L15
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'The pipeline run starts two dataflow refreshes and five notebook runs on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Microsoft charges these runs only on paid capacities, not on the trial. The notebook schedule runs at most once or twice, ends today, and you turn it off in this lesson, so nothing keeps running. When the trial ends, your items and tables stay but runs and schedules fail until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-gold
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.2.5" }
+prerequisites: [M08-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run the whole pipeline `pl_bronze_to_gold` from M08-L14, read the run in Monitor, and check that silver and gold hold the right row counts. Then you put a short [schedule](/glossary/#schedule) on `nb_gold_daily_sales`, read its next run time, turn it off, and prove it stays off.
+- Time: about 25 minutes. The pipeline run takes about 10 minutes: Stage 2 fills about 5 of them, and you wait about 5 more. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. The runs use the free trial capacity, and the schedule is off before you finish.
+:::
+
+**Why this matters:** FreshMart's managers want yesterday's sales ready every morning. A pipeline you built but never ran, and never read, is a hope. Today you run it, find out exactly what each step did, and learn the one setting that keeps a forgotten schedule from running all week.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the pipeline `pl_bronze_to_gold` from M08-L14, saved, in the workspace `{{WORKSPACE}}` with the lakehouse `{{LAKEHOUSE}}`. Its seven [activities](/glossary/#activity) run in this order, each when the one before it succeeds: the dataflows `df_silver_reference` and `df_silver_promotions`, then the [notebooks](/glossary/#notebook) `nb_silver_supplier_prices`, `nb_silver_orders` (with the base parameter `lookback_days` = 7), `nb_silver_sales_lines`, `nb_gold_daily_sales` and `nb_gold_promotions`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- A **pipeline run** is one start of the pipeline, from its first activity to its last. Each activity inside it also has its own **activity run**, with its own status and time.
+- **Monitor** (Fabric's help pages also call it the **Monitoring hub**) is the page that lists every run in your workspace, with its status, start time and how long it took.
+- A **status** is the word that says how a run went: **In progress**, **Succeeded** or **Failed**.
+- A **schedule** (see M08-L10) is a saved timetable on an item: start, repeat, stop. Here you put one on a single notebook, not on the pipeline.
+
+<CostNote>
+
+**This lesson costs nothing.** The run uses the trial [capacity](/glossary/#capacity) for the dataflows and for a [Spark session](/glossary/#spark-session) per notebook. The trial charges nothing, and it lasts 60 days from the day you started it in M07-L01. When it ends, your pipeline and tables stay, but runs fail until you have a capacity.
+
+A schedule you forget keeps using capacity. That is why the notebook schedule ends today and you turn it off in step 8.
+
+</CostNote>
+
+Why is it safe to run the whole pipeline again, when silver and gold already hold data? Every step either **replaces** its table or **MERGEs** only new rows. Nothing appends. The counts at the end must be the same as before.
+
+### Part 1: start the run
+
+<Step id="open-pipeline" title="1. Open the pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. In the item list, select `pl_bronze_to_gold`.
+
+You should now see: the pipeline canvas (the drawing area) with its seven activities joined by lines, and a **Home** tab at the top.
+
+</Step>
+
+<Step id="run-pipeline" title="2. Run the pipeline">
+
+On the **Home** tab, select **Run**. If Fabric asks you to save first, select **Save and run**.
+
+You should now see: a pane at the bottom of the canvas with an **Output** tab, and the pipeline's **Status** reading **In progress** (or **Queued** for a moment).
+
+</Step>
+
+<Troubleshoot>
+
+- **A message about a missing item or connection:** an activity from M08-L14 points at an item that does not exist in `{{WORKSPACE}}`. Open that activity's **Settings** tab and pick the right dataflow or notebook from the list. Then select **Run** again.
+- **A notebook from an earlier lesson is still open in another browser tab with a running session:** switch to that tab and select **Stop session** on the **Home** tab, so it does not compete with the pipeline for capacity.
+- **The run fails at once and the validation message mentions an activity name:** the pipeline was saved with an activity not joined by an **On success** line. Go back to M08-L14's connecting step.
+
+</Troubleshoot>
+
+<Step id="open-monitor" title="3. Open Monitor">
+
+Select **Monitor** in the left bar (it may be called **Monitoring hub**). Find the newest row for `pl_bronze_to_gold`.
+
+You should now see: a list of runs, and a row `pl_bronze_to_gold` whose **Status** reads **In progress**. The run takes about 10 minutes, because every notebook starts its own Spark session. Use the time: do **Stage 2 — Check yourself** now (about 5 minutes), then come back to step 4 and wait for the rest.
+
+</Step>
+
+### Part 2: read the run
+
+<Step id="open-run" title="4. Open the run and read each activity">
+
+Back in Monitor, refresh the list until the row's **Status** reads **Succeeded**, then select the run's name. Read **Activity name**, **Status** and **Duration** for each row of the **Activity runs** list.
+
+You should now see: the run's detail view with a drawing of the pipeline, and seven activity rows, every **Status** **Succeeded**. The two dataflow rows start first; the five notebook rows follow one after the other. The notebook rows take the longest.
+
+</Step>
+
+<Troubleshoot>
+
+- **Still In progress after 25 minutes:** open the run's details and find the activity row that is **In progress** for the longest. A notebook waiting for a Spark session on a busy capacity is the usual cause. Wait; do not start a second run.
+- **The run Failed:** this is what Monitor is for. Open the run's details (step 4), find the row whose **Status** is **Failed**, and select its **Output** link to read the error message. The rows after it will say they did not run, because they need **On success**. Fix the cause, then select **Rerun** and choose to start from the failed activity.
+
+</Troubleshoot>
+
+### Part 3: schedule one notebook
+
+The real FreshMart timetable will be one schedule on the whole pipeline (see Stage 4). Here you schedule one notebook by itself, so you learn the notebook half of DP-600 skill 2.2.5, then switch it off.
+
+<Step id="open-schedule" title="5. Open the notebook's schedule">
+
+Go back to `{{WORKSPACE}}`. Hover over `nb_gold_daily_sales`, select its three dots (**...**) and choose **Schedule**.
+
+You should now see: the notebook's schedule page with an **On**/**Off** switch and a repeat setting. If you see an **Add schedule** button first, select it.
+
+</Step>
+
+<Step id="fill-schedule" title="6. Fill in the schedule and apply it">
+
+Look at your laptop's clock, then on the schedule form:
+
+- **Switch:** **On**.
+- **Repeat:** by the minute (minute-based).
+- **Every:** 5 minutes.
+- **Start date and time:** today, about 3 minutes from now.
+- **End date and time:** today, about 20 minutes from now.
+- **Time zone:** the zone you are in.
+- **Failure notifications:** leave it as it is.
+
+Then select **Apply** (some screens say **Save**).
+
+You should now see: the schedule listed with its switch **On**, and a start and end that match your clock.
+
+</Step>
+
+<Troubleshoot>
+
+- **Apply or Save is greyed out:** a field is empty, or the end is not after the start.
+- **The times look hours off:** the time zone is not yours. Change it and apply again.
+- **You cannot change the schedule:** a schedule needs at least the **Contributor** role in the workspace. In your own trial workspace you are its **Admin**, so check you are in `{{WORKSPACE}}`.
+
+</Troubleshoot>
+
+<Step id="next-run" title="7. Read the next run time">
+
+Go back to `{{WORKSPACE}}` and find `nb_gold_daily_sales` in the item list.
+
+You should now see: a **Next refresh** time for `nb_gold_daily_sales` that matches your start time. If your list has no such column, the start you saved in step 6 is the next run. That column's name could not be confirmed on Learn; match it by meaning.
+
+</Step>
+
+### Part 4: turn it off
+
+<Step id="switch-off" title="8. Turn the schedule off">
+
+Hover over `nb_gold_daily_sales`, select its three dots (**...**) and choose **Schedule**. On the schedule form:
+
+- **Switch:** **Off**.
+
+Then select **Apply** (or **Save**).
+
+You should now see: the schedule still listed, with its switch **Off**. Its settings are kept, so you could switch it on again later.
+
+</Step>
+
+<Step id="write-time" title="9. Write down the time">
+
+Look at your laptop's clock and write the time on paper or in a note, for example 10:42. Step 14 uses it.
+
+You should now see: a time written down, which is the moment the schedule went off.
+
+</Step>
+
+### Part 5: check the counts
+
+<Step id="open-endpoint" title="10. Switch to the SQL analytics endpoint">
+
+Open `{{LAKEHOUSE}}` from the workspace list, and switch to **SQL analytics endpoint** (it lets you read lakehouse tables with T-SQL).
+
+You should now see: an Explorer on the left with **silver** and **gold** under **Schemas**.
+
+</Step>
+
+<Step id="new-query" title="11. Open a new SQL query">
+
+Select **New SQL query**.
+
+You should now see: an empty query editor.
+
+</Step>
+
+<Step id="paste-counts" title="12. Paste the count query">
+
+Paste this into the editor. It counts the rows of each table the pipeline wrote. `UNION ALL` stacks the eight small results into one list, and naming `silver.` or `gold.` makes sure you count the real tables, not a copy in `dbo`.
+
+```sql
+SELECT 'silver.supplier_prices' AS table_name, COUNT(*) AS row_count FROM silver.supplier_prices
+UNION ALL SELECT 'silver.orders', COUNT(*) FROM silver.orders
+UNION ALL SELECT 'silver.order_lines', COUNT(*) FROM silver.order_lines
+UNION ALL SELECT 'silver.sales_lines', COUNT(*) FROM silver.sales_lines
+UNION ALL SELECT 'silver.promotions', COUNT(*) FROM silver.promotions
+UNION ALL SELECT 'silver.promotion_days', COUNT(*) FROM silver.promotion_days
+UNION ALL SELECT 'gold.daily_store_sales', COUNT(*) FROM gold.daily_store_sales
+UNION ALL SELECT 'gold.product_promo_sales', COUNT(*) FROM gold.product_promo_sales;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+<Step id="run-counts" title="13. Run the count query">
+
+Select **Run**.
+
+You should now see: eight rows. `silver.supplier_prices` 120, `silver.orders` 2200, `silver.order_lines` 5790, `silver.sales_lines` 5790, `silver.promotions` 30, `silver.promotion_days` 229, `gold.daily_store_sales` 1520 and `gold.product_promo_sales` 1023. These are the same numbers as at the end of each earlier lesson: the pipeline replaced or merged, and added nothing twice.
+
+</Step>
+
+<Troubleshoot>
+
+- **A count is double what it should be, or a table is missing:** a notebook cell from an earlier lesson appends or writes to `dbo`. Open that notebook and compare its write cell with its lesson. Do not run the pipeline again until it is fixed.
+- **The counts look old, or a table is not found, right after the run:** the SQL analytics endpoint can take a minute to see new data. Wait a minute and select **Run** again.
+- **`silver.orders` is below 2200:** `nb_silver_orders` ran with a small `lookback_days`. Open the run's details again, select the **Input** link of the `nb_silver_orders` row, and check it shows `lookback_days` 7.
+
+</Troubleshoot>
+
+<Step id="no-new-run" title="14. Check the schedule started nothing">
+
+At least 5 minutes must have passed since the time you wrote down in step 9. Check your clock; if not, wait. Then select **Monitor** in the left bar and look at the newest rows.
+
+You should now see: no run of `nb_gold_daily_sales` with a **Start time** after the time you wrote down in step 9. A switched-off schedule starts nothing.
+
+</Step>
+
+<Troubleshoot>
+
+**The schedule still looks on** (a run of `nb_gold_daily_sales` started after your written time, or the workspace list still shows a **Next refresh** time):
+
+- A run already going when you switched off still finishes; that is fine. Only runs that start after your written time matter.
+- Open **Schedule** again. An item can have more than one schedule: every one listed must read **Off**.
+- Check you selected **Apply** (or **Save**) after switching it off. Leaving the page without it keeps the old setting.
+- Reload the browser page; the list can lag behind.
+- Still on? Delete the schedule: open it for editing and choose its delete option. Your settings are lost, which is fine here.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the pipeline ran once and all seven activities succeeded. Silver and gold hold the right counts. `nb_gold_daily_sales` has a schedule that is switched **Off**, and nothing runs by itself, so nothing uses capacity.
+
+**Next:** M09 starts the warehouse. Gold tables like `gold.daily_store_sales` will be copied into it with SQL.
+
+## Stage 2 — Check yourself
+
+<QA q="One activity in the pipeline run shows Failed. Where do you look, and what do you find?">
+
+In Monitor, open the run, and look at its **Activity runs** list. Each activity has its own **Status** and **Duration**. The failed row has an **Output** link that shows the error message. Rows after it did not run.
+
+</QA>
+
+<QA q="You ran the whole pipeline a second time, but silver.orders still holds 2200 rows. Why not 4400?">
+
+Silver and gold only replace their table or MERGE new rows. A MERGE finds the orders it already has and adds nothing. Nothing appends, so a second run gives the same counts.
+
+</QA>
+
+<QA q="The notebook activity for nb_silver_orders has the base parameter lookback_days = 7. How does the notebook get that value, and where could you check it after a run?">
+
+From the base parameter you set on the notebook activity in M08-L14. The pipeline sends it to the notebook's parameter cell (M08-L06), which replaces the default written there. After a run you can check it in the **Input** link on that activity row.
+
+</QA>
+
+<QA q="How do you prove a notebook's schedule is really off?">
+
+The switch reads **Off** after you applied it, no next run time shows in the workspace list, and Monitor shows no run that started after the time you wrote down. Having the end time pass is only a safety net.
+
+</QA>
+
+<QA q="What does the pipeline run cost on the Fabric trial, and what changes when the trial ends?">
+
+Nothing is charged: it uses the free trial capacity. The trial lasts 60 days. After it ends, your items and tables stay, but runs and schedules fail until you have a capacity.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace, that no run from an earlier try is still going, and that no schedule is still on. A forgotten run or schedule keeps using capacity. You look first and change second; you delete nothing.
+
+If you skip this, an old schedule could start a notebook while you work, or you could run FreshMart's pipeline by mistake.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, with `pl_bronze_to_gold` and `nb_gold_daily_routes` in the item list. If `pl_bronze_to_gold` is missing, do the M08-L14 SwiftShip turn first.
+2. Select **Monitor** in the left bar and look at the top of the list.
+
+   You should now see: no row for `pl_bronze_to_gold` or a notebook whose **Status** is **In progress**. If one is, wait for it to finish; do not start another run.
+3. Go back to `{{WORKSPACE}}`. Hover over `nb_gold_daily_routes`, select its three dots (**...**) and choose **Schedule**.
+
+   You should now see: either no schedule, or a schedule from an earlier try with its **On**/**Off** switch.
+4. Only if a schedule is listed with its switch **On**: switch it **Off** and select **Apply** (or **Save**). Touch only this notebook's schedule.
+
+   You should now see: no schedule, or every listed schedule reading **Off**.
+5. If a notebook from an earlier lesson is open in a browser tab with a running session, select **Stop session** on its **Home** tab.
+
+   You should now see: the session stopped. If you have no notebook open, there is nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's pipeline `pl_bronze_to_gold` is built but never run. Run it, read it, and prove that one gold notebook can be scheduled and switched off.
+
+Do these things:
+
+- Run `pl_bronze_to_gold`. Read it in Monitor: every activity **Succeeded**, in order, with its duration.
+- In the run's details, open the **Input** of the `nb_silver_shipments` row and find `lookback_days` and its value.
+- In the SQL analytics endpoint of `{{LAKEHOUSE}}`, count the rows of: `silver.rate_cards`, `silver.shipments`, `silver.parcels`, `silver.fuel_surcharges`, `silver.parcel_shipments`, `silver.surcharge_days`, `gold.daily_route_shipments` and `gold.parcel_surcharges`.
+- Add a schedule to `nb_gold_daily_routes`: switched on, every 5 minutes, starting a few minutes from now, ending today about 20 minutes from now, in your own time zone. Read its next run time.
+- Switch it **Off**, apply it, and write down the time. After your schedule's start time has passed, check Monitor shows no run of that notebook after that time.
+- In VS Code, in the SwiftShip repo `{{REPO}}`, create `m08-transform/pl_bronze_to_gold.md` with these headings:
+  - `## Activities`: the seven activities in order, and the base parameter on `nb_silver_shipments`
+  - `## Run`: the run's status, how long each activity took, and what the Input showed
+  - `## Row counts after the run`: the eight counts
+  - `## Notebook schedule`: the schedule you set, the next run time you read, how you turned it off and how you checked it stayed off
+- Commit and push the note.
+
+Done looks like: a pipeline run where every activity succeeded, eight counts that match, a schedule that is now **Off**, and the note.
+
+<details>
+<summary>Numbers to check against (open after you have counted)</summary>
+
+- `silver.rate_cards`: 36; `silver.fuel_surcharges`: 9
+- `silver.shipments` and `silver.parcels`: the same as `bronze.shipments` and `bronze.parcels` (count those two in the endpoint too)
+- `silver.parcel_shipments`: 2746; `silver.surcharge_days`: 63
+- `gold.daily_route_shipments`: 1161; `gold.parcel_surcharges`: 2746, of which 250 are parcels without a surcharge
+- The pipeline replaces or merges, so these are the same numbers as at the end of each earlier lesson.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Run is on the **Home** tab of the pipeline canvas. Monitor is in the left bar.
+- Select the run's name in Monitor to see its activity list.
+- Input and Output links are on each row of the activity list.
+- Count with one `SELECT COUNT(*)` per table and write the schema before the table name. `UNION ALL` stacks several counts into one list.
+- The schedule is on the notebook's three dots (**...**) in the workspace list. The end must be later than the start.
+- Switching off is not finished until you apply it.
+- A failed activity: open its **Output** link, read the error, fix that notebook or dataflow, and rerun from the failed activity.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/pl_bronze_to_gold.md
+   git commit -m "M08-L15: run pl_bronze_to_gold, read it, schedule a notebook and turn it off"
+   git push
+   ```
+
+   - `git add` puts your new note on the list for the next commit. Git saves a file only after you add it.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M08-L15
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L15` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L15 - SwiftShip run it, read it, schedule it
+     [PASS] pl_bronze_to_gold.md exists - found m08-transform/pl_bronze_to_gold.md
+
+   1 passed, 0 failed
+   ```
+
+If the note is missing, you see `[FAIL]` with `cannot find m08-transform/pl_bronze_to_gold.md` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the note exists. What is in it is on your honour: it does not read the note, your pipeline, its run or its schedule. The `--online` checks do not cover Fabric; Git integration in M14 will let `check.py` read Fabric items. Tick each box below that is true for you, only after you have looked at your run and your schedule.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Monitor pipeline runs in the legacy Monitoring hub](https://learn.microsoft.com/en-us/fabric/data-factory/monitoring-hub-pipeline-runs), [Job scheduler in Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/fundamentals/job-scheduler) and [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) (all checked 2026-12-02). Learn describes a newer Monitoring hub as a preview; your screen may show either one. These could not be confirmed from Learn:
+
+- whether **Run** shows **Save and run** when the pipeline is already saved
+- the exact word on the left bar: **Monitor** or **Monitoring hub**
+- how the **Input** link looks on an activity row, and what its panel shows for a notebook activity (so it is used only in Stage 3 and this Deep dive)
+- the **Next refresh** column in the workspace item list, and whether it empties when the schedule is off
+- the **Add schedule** button, the form's field names, and **Apply** versus **Save**
+- the notebook's own **Run** tab may also offer **Schedule**; Learn confirms only the item's three-dots menu
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, start the run.** What: open the pipeline, run it, find it in Monitor. Why: a run you start is the only proof the chain works. Alternative: select the pipeline's three dots (**...**) and **View run history**, which Learn lists as another way in.
+- **Step 4, the activity list.** What: one row per activity with **Status** and **Duration**. Why: this is the first place you look when a run fails. Alternative: the **Gantt** view, a bar chart of the run with one bar per activity, so you can see which one is slow.
+- **Steps 5 to 7, the schedule.** What: on, every 5 minutes, start soon, end today. Why: Learn's job scheduler needs a valid start and an end after it. Alternative: **Daily** at a quiet hour, which is what a real load uses.
+- **Steps 8 and 9, off.** What: the switch, then the time written down. Why: an unused schedule keeps using capacity, and the end date is only a safety net. Alternative: delete the schedule, which also loses its settings.
+- **Steps 10 to 13, the counts.** What: one query for all eight tables. Why: a run that says **Succeeded** only means no error; a count tells you the data is right. Alternative: open each table in the lakehouse and look at its preview, which shows only some rows.
+- **Step 14, no new run.** What: Monitor at least 5 minutes after the time you wrote down. Why: your schedule runs every 5 minutes, so one slot must have passed since it went off; a switch you did not test is a hope. It also replaces looking for a next run time in the workspace list, a column whose name Learn does not confirm.
+- **Reading an activity's input.** What: on an activity row in the run's details, the **Input** link shows the values the pipeline sent, such as `lookback_days` 7 reaching the parameter cell from M08-L06. Why: it proves the base parameter arrives. It is not a Stage 1 step because its layout could not be confirmed on Learn; look for it by meaning.
+
+### Schedule the notebook, or the pipeline?
+
+<Compare id="m08-l15-where-to-schedule" />
+
+FreshMart's gold notebook needs fresh silver first. So the real timetable is one schedule on `pl_bronze_to_gold`, not a schedule on each notebook. Two separate schedules cannot wait for each other. A schedule on the pipeline also sends the base parameter, and gives you one run to read in Monitor.
+
+### Limits worth knowing
+
+- **Scheduled runs use saved defaults.** Learn says notebook scheduled runs do not support parameterized session configuration. A scheduled `nb_silver_orders` would use `lookback_days` = 7 from its own parameter cell; to change it you edit the cell or use the pipeline.
+- **A job lasts at most 24 days**, and Fabric allows up to 200 concurrent jobs per item. Your pipeline is far below both.
+- **Auto-disable:** after repeated failures, typically 10 in a row, Fabric switches a schedule off itself, and you must turn it on again.
+- **Failure notifications:** emails go to the people you pick when a scheduled run fails. Runs you start by hand send none.
+- **90 days:** a schedule expires if its owner does not sign in to Fabric for 90 days in a row.
+- **Schedules travel with the item:** deployment pipelines copy them and Git integration stores them (M14). So a dev schedule stays off until the team decides the real timetable.
+- **When the trial ends:** scheduled and manual runs fail for lack of a capacity.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's nb_gold_daily_sales can run alone at 06:00 every day. How do you set that up?">
+
+Open the notebook's schedule, turn it on, choose a daily repeat at 06:00 in the right time zone, and set a start and an end. A schedule on the item itself is enough because nothing must finish before it. [DP-600 2.2.5](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's gold notebook keeps starting before the silver notebook has finished. Each has its own schedule. What do you change?">
+
+Put both in one pipeline, joined by **On success**, and give the pipeline one schedule. Separate item schedules cannot wait for each other. [DP-600 2.2.5](/exam-map/).
+
+</QA>
+
+<QA q="A notebook's scheduled run failed ten times in a row and has now stopped running. What happened, and what must you do?">
+
+Fabric auto-disabled the schedule after repeated failures. Find the cause in Monitor, fix it, and turn the schedule on again yourself. [DP-600 2.2.5](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.2.5 (set schedules for dataflows and notebooks), the notebook part; M08-L10 covered the dataflow part. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Job scheduler in Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/fundamentals/job-scheduler) page explains every recurrence choice.
