@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-02 — Plan 9 run 2: all 15 M08 lessons written and committed; Task 10 next",
-  phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session 2 (Sonnet 5.5) on feat/m08-transform: all 15 M08 lessons written and reviewed (rulings P7, P9, P11, P13); next Task 10 (navigation, Opus branch review, fix wave, PR). Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  updated: "2026-12-02 — Plan 9 finished on feat/m08-transform: 15 M08 lessons, branch review and fix wave done, PR next",
+  phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 15 lessons) written on feat/m08-transform, branch review done, PR next (owner merges)",
+  now: "Plan 9 is built: 15 M08 lessons (56 of 179 exam skills), Opus branch review and fix wave done, verify and PR next. Waiting on you: merge the Plan 9 PR, the real run (Parts A–E) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -141,8 +141,8 @@ window.PROGRESS = {
     { item: "Real run Part C: M06-L01–L04 (storage account, role, landing script, restore) plus python check.py M06 --online; confirms the CLI outputs listed in the Plan 7 handoff", kind: "Owner task", gate: "After Part A", status: "planned" },
     { item: "Plan 8: M07 Fabric workspace, lakehouse and pipelines — 12 lessons built; fix wave, verify and PR in progress", kind: "Merged (PR #8)", gate: "—", status: "done" },
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
-    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 11 lessons, 17 exam skills, 3 Learn modules; plan in docs/superpowers/plans/2026-12-01-plan-9-m08-transform.md", kind: "Plan written", gate: "New Sonnet run session", status: "next" },
-    { item: "Real run Part E: M08-L01–L11 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
+    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons written on feat/m08-transform, branch review done; plan in docs/superpowers/plans/2026-12-01-plan-9-m08-transform.md", kind: "PR next", gate: "Owner merges", status: "next" },
+    { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },

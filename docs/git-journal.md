@@ -225,3 +225,9 @@ later on GitHub as a *pull request*.
 - `git add <exact paths>` and `git commit` saved `0c9e7da` L11 and `0e4c579` L12, each with its own exam-coverage lines. L11 also carries the new expected-number keys and the glossary entries for both lessons, because they sit in the same files.
 - Git warned that two new files had Windows line endings (CRLF); it converts them to LF on commit, so nothing needed fixing.
 - `verify` passed, then `git push` sent the batch to `feat/m08-transform`.
+
+## 2026-12-02 — Plan 9 finish (M08-L13–L15, review, PR)
+
+- Same pattern: `git add <exact paths>` + `git commit` for each lesson (`f1bc873` L13, `9e2c134` L14, `3618610` L15), the navigation change (`d191ace`) and the plan rulings (`286828e`). Lessons L14/L15 came from a fourth split (ruling P13), recorded in `fca4aa2`.
+- The Opus branch review found no critical problems; its fix wave, the handoff note, the CLAUDE.md status and the execution record went into the final commits.
+- `git push` sends the branch; a pull request (`gh pr create`) asks GitHub to merge it into `main` after `verify` passes. You click Merge; `main` is never pushed to directly.

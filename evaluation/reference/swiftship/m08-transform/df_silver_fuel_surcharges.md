@@ -15,4 +15,8 @@ fuel_surcharges: Get data, Lakehouse connector, the same lakehouse, table bronze
 - silver.fuel_surcharges: 9 (one row per week; the count stays 9, the step is a guard for later files).
 
 ## Schedule
-- Turned the scheduled refresh on with an end date of today, saw the next run time, then turned it off again.
+- Schedule set: repeat every 5 minutes, start 14:10, end today 14:30, time zone: my own (India Standard Time).
+- Next run time read: today 14:10.
+- Scheduled run seen: started 14:10, Type Scheduled, status Succeeded.
+- Row count after the scheduled run: silver.fuel_surcharges 9 (the same as before).
+- Turned it off: switched the schedule Off and applied it at 14:12; no next run time shows. Off; no run after 14:12 in Recent runs, checked at 14:20.

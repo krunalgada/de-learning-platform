@@ -223,9 +223,10 @@ describe('FreshMart M08 reference notebooks', () => {
   });
 });
 
-describe('SwiftShip M08 answer notebooks (Task 3; skipped until the folder exists)', () => {
+describe('SwiftShip M08 answer notebooks (Task 3)', () => {
   it('every .ipynb code cell follows the rules', () => {
     const nbs = cellFiles(SS_NB).filter((f) => f.endsWith('.ipynb'));
+    expect(nbs.length).toBeGreaterThanOrEqual(6);
     expect(nbs.flatMap((f) => fileProblems(f, ROOT))).toEqual([]);
   }, 30000);
 });
