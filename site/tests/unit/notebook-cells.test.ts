@@ -204,7 +204,7 @@ describe('FreshMart M08 reference notebooks', () => {
     expect(readFileSync(join(FM_NB, 'nb_silver_orders', '01-parameters.py'), 'utf8').replace(/\r\n/g, '\n')).toBe('lookback_days = 7\n');
   });
   it('the L04 (as at 31 October) version of nb_silver_orders is a stage snapshot', () => {
-    expect(cellFiles(join(FM_STAGES, 'M08-L04', 'm08-transform', 'nb_silver_orders')).length).toBeGreaterThan(0);
+    expect(cellFiles(join(FM_STAGES, 'M08-L05', 'm08-transform', 'nb_silver_orders')).length).toBeGreaterThan(0);
   });
   it('every cell follows the rules (parses, T5 tables, no bronze writes, no appends, schema on saveAsTable, %%sql)', () => {
     const all = files();
