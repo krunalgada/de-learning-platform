@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-01 — Plan 9 run: Tasks 1–3 done; lessons M08-L01–L05 committed",
+  updated: "2026-12-01 — Plan 9 run: Tasks 1–3 done; lessons M08-L01–L07 committed (M08 now 13 lessons)",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1–T3 done; M08 split to 12 lessons (ruling P7); L01–L05 written and reviewed; next batch L06–L07. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1–T3 done; M08 split to 12 lessons (ruling P7); M08 is now 13 lessons (L02 and L07 split for time, rulings P7, P9); L01–L07 written and reviewed; next batch L08–L09. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -96,7 +96,7 @@ window.PROGRESS = {
       ["T1 expected numbers for every M08 check (m08-expected.json)", "implementer (Sonnet 5.5)"],
       ["T2 notebook cells are tested code; reference notebooks; M07-L03 fix", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
-      ["T4–T9 twelve lessons in batches of two (L02 split, ruling P7)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T9 thirteen lessons in batches of two (L02 and L07 split, rulings P7, P9)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -180,6 +180,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Plan 9 batch 3: M08-L06 late orders (MERGE with a lookback window), M08-L07 choose a tool + first Dataflow Gen2 (split for time, ruling P9); DP-700 2.2.2 and 2 Learn modules covered" },
     { when: "2026-12-01", what: "Plan 9 batch 2: M08-L04 clean the price lists (PySpark), M08-L05 orders to silver (Spark SQL); 6 more exam skills + 1 Learn module covered; ruling P8 (Runtime 2.0 keeps ANSI off)" },
     { when: "2026-12-01", what: "Plan 9 batch 1: M08-L01 first notebook, M08-L02 profile the orders, M08-L03 profile the price lists (L02 split for time, ruling P7); DP-600 4.1.3 covered" },
     { when: "2026-12-01", what: "Plan 9 T3: 11 M08 rubrics, SwiftShip answer notebooks and notes, samples (2a254ae, review clean)" },

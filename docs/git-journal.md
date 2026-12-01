@@ -203,3 +203,8 @@ later on GitHub as a *pull request*.
 ## 2026-12-01 — Plan 9 lesson batch 2 (M08-L04–L05)
 
 - `git add <exact paths>` and `git commit` saved one lesson per commit, each with the exam-coverage lines it moves to `covered`: `78abd44` L04, `7facf9f` L05. `verify` passed (exit 0), then `git push` sent them to GitHub on `feat/m08-transform`.
+
+## 2026-12-01 — Plan 9 lesson batch 3 (M08-L06–L07)
+
+- **A second split (ruling P9).** The first Dataflow Gen2 lesson did not fit 25 minutes, so it became two lessons (L07 and L08) and the later ones moved up again: `009b31b`, saved with `git add -A <paths>` so the renamed rubric files are recorded as moves.
+- `git add <exact paths>` and `git commit` saved `5a2137b` L06 and `60fc918` L07, each with its exam-coverage lines. A small e2e test change, the progress page and this journal went into one more commit, then `git push` sent the batch to GitHub after `verify` passed.
