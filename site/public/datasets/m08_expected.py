@@ -154,6 +154,7 @@ def freshmart():
     order_by_id = {o["order_id"]: o for o in orders}
     product_ids = {p["product_id"] for p in products}
     store_ids = {s["store_id"] for s in stores}
+    customer_ids = {c["customer_id"] for c in customers}
     sales_lines = [l for l in lines
                    if l["order_id"] in order_by_id
                    and l["product_id"] in product_ids
@@ -207,6 +208,14 @@ def freshmart():
             "orders": len(orders),
             "order_lines": len(lines),
             "sales_lines": len(sales_lines),
+            # M08-L11 check cell: lines per customer_type, and how many of them got a first_name
+            "sales_lines_walk_in": sum(1 for l in sales_lines if order_by_id[l["order_id"]]["customer_id"] == ""),
+            "sales_lines_walk_in_with_name": sum(1 for l in sales_lines
+                                                 if order_by_id[l["order_id"]]["customer_id"] == ""
+                                                 and order_by_id[l["order_id"]]["customer_id"] in customer_ids),
+            "sales_lines_member": sum(1 for l in sales_lines if order_by_id[l["order_id"]]["customer_id"] != ""),
+            "sales_lines_member_with_name": sum(1 for l in sales_lines
+                                                if order_by_id[l["order_id"]]["customer_id"] in customer_ids),
             "promotions": len(promos),
             "promotions_with_product_name": sum(1 for p in promos if str(p["product_id"]) in {r["product_id"] for r in products}),
             "promotion_days": sum((date.fromisoformat(p["ends_on"]) - date.fromisoformat(p["starts_on"])).days + 1
@@ -251,6 +260,7 @@ def swiftship():
     shipment_by_id = {s["shipment_id"]: s for s in shipments}
     route_by_id = {r["route_id"]: r for r in routes}
     depot_ids = {d["depot_id"] for d in depots}
+    customer_ids = {c["customer_id"] for c in customers}
     parcel_shipments = []
     for p in parcels:
         s = shipment_by_id.get(p["shipment_id"])
@@ -290,6 +300,10 @@ def swiftship():
             "merge_shipments_updated": upd_ship,
             "merge_parcels_inserted": ins_parcels,
             "parcel_shipments": len(parcel_shipments),
+            # M08-L11 check cell: parcels whose customer is missing from customers (left join gives no name)
+            "parcel_shipments_without_name": sum(
+                1 for p in parcel_shipments
+                if shipment_by_id[p["shipment_id"]]["customer_id"] not in customer_ids),
             "fuel_surcharges": len(fuel),
             "fuel_surcharges_distinct_weeks": len({f["week_starting"] for f in fuel}),
             "surcharge_days": len(fuel) * 7,

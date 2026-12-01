@@ -1,0 +1,564 @@
+---
+title: Join and flatten - one wide sales table
+description: Build the notebook nb_silver_sales_lines. It joins FreshMart's silver order lines to their orders, products, stores and customers, keeps walk-in lines with a left join, adds the line amount and the order date, and overwrites silver.sales_lines with one flat row per order line.
+sidebar:
+  order: 11
+lessonId: M08-L11
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson reads five silver tables and writes one new silver table. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.4" }
+  - { exam: DP-600, skill: "2.3.6" }
+  - { exam: DP-600, skill: "2.1.5" }
+  - { exam: DP-700, skill: "2.2.7" }
+  - { exam: DP-700, skill: "2.2.6" }
+prerequisites: [M08-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the notebook `nb_silver_sales_lines`. It joins five silver tables into one wide table, `silver.sales_lines`: 5790 rows, one per order line, with the store, product and customer details on every row.
+- Walk-in lines stay in, thanks to a left join. Each row also gets its `line_amount` and `order_date`.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+:::
+
+**Why this matters:** FreshMart's report must show sales by store, product, category and day ([R2](/use-cases/freshmart/requirements/)). Today that answer is spread over five tables. One flat table makes the daily totals in M08-L12 a simple sum, and keeping every line keeps the totals equal to the till (R9).
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with these silver tables:
+
+- `silver.orders` and `silver.order_lines` from M08-L05 and M08-L06 (2200 orders and 5790 lines after the MERGE)
+- `silver.products`, `silver.stores` and `silver.customers` from the dataflow in M08-L08 (120, 40 and 500 rows)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- A **[join](/glossary/#inner-join)** puts columns from two tables side by side, matching rows on a shared column, just like `JOIN ... ON` in SQL.
+- An **[inner join](/glossary/#inner-join)** keeps only rows that find a match on both sides. A **[left outer join](/glossary/#left-outer-join)** (left join for short) keeps every row of the first table, and leaves the other table's columns empty (NULL) where there is no match.
+- To **[denormalize](/glossary/#denormalize)**, or **flatten**, is to copy the columns of related tables into one **wide table** (a table with many columns), so readers need no joins.
+- To **[enrich](/glossary/#data-enrichment)** data is to add new columns worked out from what is already there, such as the money for each line.
+
+Here is the plan. Order lines are the starting table; each join adds columns, never rows:
+
+```mermaid
+flowchart LR
+  L["silver.order_lines<br/>5790 rows"] --> J["Join in the notebook"]
+  O["silver.orders"] -->|inner| J
+  P["silver.products"] -->|inner| J
+  S["silver.stores"] -->|inner| J
+  C["silver.customers"] -->|left| J
+  J --> W["silver.sales_lines<br/>5790 rows, one per line"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity while it is on, even when idle, until it times out. Step 12 stops it. When the trial ends, your items and tables stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+### Part 1: a new notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `notebook` in the search box, and select **Notebook**.
+
+You should now see: a new notebook with one empty code cell, a language box that reads **PySpark (Python)**, and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If a dialog asks for a name first, type `nb_silver_sales_lines` and select **Create**. Then skip step 2.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_silver_sales_lines">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_silver_sales_lines` and press **Enter**.
+
+You should now see: `nb_silver_sales_lines` as the name at the top. The notebook saves by itself.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**). Choose the option for an existing lakehouse (it may read **From OneLake catalog** or **Existing lakehouse**), pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** icon next to it, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+The pin marks the [default lakehouse](/glossary/#default-lakehouse), the one your code reads and writes when it names only a schema and a table. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`.
+
+</Troubleshoot>
+
+### Part 2: read the five tables
+
+<Step id="paste-imports" title="4. Paste the first cell">
+
+Select inside the empty cell and paste this. It borrows Spark's column tools as `F`, as in M08-L04.
+
+```python title="m08-transform/nb_silver_sales_lines/01-imports.py"
+from pyspark.sql import functions as F
+```
+
+You should now see: the one line in cell 1.
+
+</Step>
+
+<Step id="paste-read" title="5. Add a cell that reads the silver tables">
+
+Hover below cell 1 and select **Code** (it may show as **+ Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_silver_sales_lines/02-read.py"
+# Read the five silver tables we join
+lines = spark.read.table("silver.order_lines")
+orders = spark.read.table("silver.orders")
+products = spark.read.table("silver.products")
+stores = spark.read.table("silver.stores")
+customers = spark.read.table("silver.customers")
+lines.count()
+```
+
+You should now see: seven lines in cell 2. Each line puts one table into a [DataFrame](/glossary/#dataframe) variable; the last one counts the order lines.
+
+</Step>
+
+<Step id="run-read" title="6. Run both cells">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on both cells and the number **5790** under cell 2.
+
+</Step>
+
+<Troubleshoot>
+
+- **5269** instead of 5790: `silver.order_lines` still stands as at 31 October. Run `nb_silver_orders` from M08-L06 first, so its MERGE adds the November lines.
+- `Table or view not found` naming `silver.products`, `silver.stores` or `silver.customers`: the dataflow from M08-L08 has not written them yet. Open `df_silver_reference` and run it, then select **Run all** here again.
+- Any other `Table or view not found`: the default lakehouse is missing or wrong. Go back to step 3.
+
+</Troubleshoot>
+
+### Part 3: the join cell
+
+<ConceptBridge lang="spark" title="join: SQL's JOIN, written as a method">
+
+You know this SQL:
+
+```sql
+FROM silver.order_lines AS l
+INNER JOIN silver.orders AS o ON l.order_id = o.order_id
+```
+
+In PySpark the same join reads:
+
+```python
+lines.alias("l").join(orders.alias("o"), F.col("l.order_id") == F.col("o.order_id"), "inner")
+```
+
+- `.alias("l")` gives a DataFrame a short name, like `AS l`. Then `F.col("l.order_id")` means "the `order_id` column of `l`", like `l.order_id`.
+- `.join(other, condition, kind)` takes three arguments: the table to join, the `ON` condition, and the join kind as a string, `"inner"` or `"left"`.
+- `==` (two equals signs) compares two values in Python. One `=` stores a value in a variable, so the condition must use two.
+
+Several `.join(...)` calls chained one after another work like several `JOIN` lines in one query.
+
+</ConceptBridge>
+
+<Step id="paste-join" title="7. Add the join cell">
+
+Add a new code cell below cell 2, then paste this.
+
+```python title="m08-transform/nb_silver_sales_lines/03-join.py"
+# Inner joins: every line has an order, a product and a store.
+# Left join for customers: walk-in orders have no customer, and we keep them.
+sales_lines = (
+    lines.alias("l")
+    .join(orders.alias("o"), F.col("l.order_id") == F.col("o.order_id"), "inner")
+    .join(products.alias("p"), F.col("l.product_id") == F.col("p.product_id"), "inner")
+    .join(stores.alias("s"), F.col("o.store_id") == F.col("s.store_id"), "inner")
+    .join(customers.alias("c"), F.col("o.customer_id") == F.col("c.customer_id"), "left")
+    .select(
+        F.col("l.order_id").cast("int").alias("order_id"),
+        F.col("l.line_no").cast("int").alias("line_no"),
+        F.col("o.order_ts").cast("timestamp").alias("order_ts"),
+        F.to_date(F.col("o.order_ts").cast("timestamp")).alias("order_date"),
+        F.col("o.store_id").cast("int").alias("store_id"),
+        F.col("s.store_name").cast("string").alias("store_name"),
+        F.col("s.region").cast("string").alias("region"),
+        F.col("o.customer_id").cast("int").alias("customer_id"),
+        F.col("o.customer_type").cast("string").alias("customer_type"),
+        F.col("c.first_name").cast("string").alias("first_name"),
+        F.col("c.loyalty_tier").cast("string").alias("loyalty_tier"),
+        F.col("l.product_id").cast("int").alias("product_id"),
+        F.col("p.product_name").cast("string").alias("product_name"),
+        F.col("p.category").cast("string").alias("category"),
+        F.col("l.quantity").cast("int").alias("quantity"),
+        F.col("l.unit_price").cast("decimal(10,2)").alias("unit_price"),
+    )
+    # Add the money for each line
+    .withColumn("line_amount", (F.col("quantity") * F.col("unit_price")).cast("decimal(10,2)"))
+)
+```
+
+You should now see: the cell with two comment lines at the top, four `.join` lines, a long `.select` list and one `.withColumn` line at the end.
+
+</Step>
+
+What it does, part by part:
+
+- **Three inner joins.** Every order line belongs to an order, every line names a product, and every order names a store. So an inner join loses nothing here, and it would show a broken link by dropping the row (step 9 would then show fewer than 5790).
+- **One left join, for customers.** A [walk-in shopper](/glossary/#walk-in-shopper) has no `customer_id`, so their order finds no customer. An inner join would quietly drop all 1810 walk-in lines, and FreshMart's sales would look too low. The left join keeps them, with `first_name` and `loyalty_tier` left empty (NULL).
+- **The stores join uses `o.store_id`.** Order lines do not know their store; their order does. So that join runs from the orders side.
+- **`.select(...)` is the flat column list.** Each line picks one column from one of the five tables, casts it to its real type, and names it with `.alias(...)`. Prefixes such as `o.` matter: `order_id` exists in two tables, and Spark needs to know which one you mean.
+- **`F.to_date(...)` makes `order_date`.** It keeps only the day part of the timestamp, so M08-L12 can add up sales per day.
+
+<ConceptBridge lang="spark" title="withColumn: add one column">
+
+`.withColumn("line_amount", <formula>)` returns the table with one more column, named `line_amount`, worked out for every row. In SQL it is one more line in the `SELECT` list: `CAST(quantity * unit_price AS decimal(10,2)) AS line_amount`.
+
+If a column with that name already exists, `withColumn` replaces it instead of adding a second one.
+
+</ConceptBridge>
+
+Adding `order_date` and `line_amount` is the enrich part: neither column exists in any source table, but both are worked out from what is there.
+
+<Step id="paste-write" title="8. Add the cell that writes silver">
+
+Add a new code cell below cell 3, then paste this.
+
+```python title="m08-transform/nb_silver_sales_lines/04-write.py"
+# Overwrite, so a rerun gives the same rows, then count them
+sales_lines.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver.sales_lines")
+display(spark.sql("SELECT COUNT(*) AS sales_lines FROM silver.sales_lines"))
+```
+
+You should now see: three lines in cell 4.
+
+</Step>
+
+What it does: the same write as M08-L04. `.option("overwriteSchema", "true")` lets the overwrite replace the column list too, not just the rows. `saveAsTable("silver.sales_lines")` saves the DataFrame as a [Delta table](/glossary/#delta-table) in the `silver` schema. `mode("overwrite")` is [overwrite mode](/glossary/#overwrite-mode): each run replaces the table, so a rerun never doubles it. `display(spark.sql(...))` runs a count and shows it as a small table.
+
+<Step id="run-write" title="9. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: 5790 under cell 2, a green tick with no output under cell 3, and under cell 4 a small table with one column `sales_lines` and one row, **5790**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Fewer than 5790** in cell 4: a join is inner where it should be left, or a silver reference table is missing rows. Check that the customers join ends with `"left"`, then check the M08-L08 counts (120, 40 and 500).
+- **More than 5790** in cell 4: a reference table has a product, store or customer twice, so a line matched two rows. Run `df_silver_reference` again; its **Replace** setting rewrites the tables without copies.
+- `AMBIGUOUS_REFERENCE` or a message saying a column name is ambiguous: a column in the `.select` list lost its prefix, such as `order_id` instead of `l.order_id`. Compare your cell with the one above.
+- An error that names the `silver` schema: another lakehouse has the pin. Check step 3.
+
+</Troubleshoot>
+
+### Part 4: prove the walk-ins are still there
+
+<Step id="paste-check" title="10. Add the walk-in check">
+
+Add a new code cell below cell 4, then paste this.
+
+```sql title="m08-transform/nb_silver_sales_lines/05-check-walk-ins.sql"
+%%sql
+-- Walk-in lines are kept, with no customer name
+SELECT customer_type, COUNT(*) AS lines, COUNT(first_name) AS lines_with_a_name
+FROM silver.sales_lines
+GROUP BY customer_type;
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+Why this check: `COUNT(*)` counts rows, but `COUNT(first_name)` counts only rows where `first_name` is not NULL. So the two numbers side by side show how many lines got a name from the left join.
+
+<Step id="run-again" title="11. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see:
+
+- cell 4 still shows **5790**, even though it has now written the table twice
+- cell 5 shows two rows: `walk-in` with `lines` **1810** and `lines_with_a_name` **0**, and `member` with `lines` **3980** and `lines_with_a_name` **3980** (the rows may come in either order)
+
+</Step>
+
+<Troubleshoot>
+
+- A count twice as big in cell 4: the write is adding rows instead of replacing them. Check that cell 4 says `mode("overwrite")`, then select **Run all** again.
+- No `walk-in` row in cell 5: the customers join is an inner join. Change `"inner"` to `"left"` on that line and select **Run all** again.
+
+</Troubleshoot>
+
+<Step id="stop-session" title="12. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). Learn says it cancels any running and waiting cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session, and the cells and their results stay on the page. Learn does not give the exact status words; match them by meaning.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the notebook `nb_silver_sales_lines` with five cells and no running session, and the table `silver.sales_lines` with 5790 rows, one per order line. The five tables it read are unchanged. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="Why is the customers join a left join, when the other three are inner joins?">
+
+Walk-in orders have no customer, so they find no match in `silver.customers`. An inner join would drop all 1810 walk-in lines and make sales too low. The left join keeps them, with empty customer columns.
+
+</QA>
+
+<QA q="How do you know the joins did not add or lose any rows?">
+
+`silver.sales_lines` has 5790 rows, exactly the same as `silver.order_lines`, the table it starts from. Each line found one order, one product and one store, and at most one customer.
+
+</QA>
+
+<QA q="In the check cell, why does `COUNT(first_name)` give 0 for walk-ins while `COUNT(*)` gives 1810?">
+
+`COUNT(*)` counts every row. `COUNT(first_name)` skips rows where `first_name` is NULL, and every walk-in line has a NULL name because the left join found no customer.
+
+</QA>
+
+<QA q="What does `F.col('o.store_id') == F.col('s.store_id')` mean, and why two equals signs?">
+
+It is the `ON` condition: match rows where the order's `store_id` equals the store's `store_id`. In Python `==` compares; a single `=` would try to store a value and is an error here.
+
+</QA>
+
+<QA q="Which two columns did the lesson add that no source table has, and what is that called?">
+
+`order_date` (the day part of `order_ts`) and `line_amount` (`quantity` times `unit_price`). Adding worked-out columns is enriching the data.
+
+</QA>
+
+<QA q="You ran the notebook twice. Why is it still 5790 rows and not twice as many?">
+
+Cell 4 writes with `mode("overwrite")`, which replaces the table on every run. Append mode would add the rows again.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you work in SwiftShip's own workspace, with no half-made join notebook left from an earlier try. An old notebook could have the wrong default lakehouse pinned and write to the wrong place.
+
+Deleting a notebook removes only its code and results. It never deletes a table or a lakehouse. You do not need to delete `silver.parcel_shipments` if an earlier try made it: your notebook overwrites it. Skipping cleanup costs no money, but you may write to the wrong lakehouse.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_silver_parcel_shipments`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_silver_parcel_shipments`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+5. If another SwiftShip notebook is open in another browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's report must show shipments by route, depot, customer account type and day ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)). Build one flat silver table with one row per parcel, carrying its shipment, route, starting depot and customer details. Check the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/) for the columns.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_silver_parcel_shipments`, with `{{LAKEHOUSE}}` as its default lakehouse.
+- Cell 1: load Spark's functions as `F`.
+- Cell 2: read `silver.parcels`, `silver.shipments`, `silver.routes`, `silver.depots` and `silver.customers` into DataFrames, and count the parcels.
+- Cell 3: start from the parcels and join:
+  - each parcel to its shipment
+  - each shipment to its route
+  - each route to the depot it starts from (`from_depot_id`)
+  - each shipment to its customer, keeping every parcel even if no customer matches
+
+  Then pick a flat column list with real types: the parcel's ids, weight and sizes, the shipment's booking time, promised date, `is_delivered` and status, the route's depots and distance, the starting depot's name, and the customer's first name and account type.
+- Still in cell 3, enrich it with two new columns: `booked_date`, the day part of `booked_ts`, and `volume_cm3`, length times width times height.
+- Cell 4: overwrite `silver.parcel_shipments` with it, then show its row count.
+- Cell 5: a Spark SQL check grouped by `is_delivered` that shows the number of parcels and the number with a customer name.
+- Select **Run all** a second time and check the count does not change. Then select **Stop session**.
+- Export the notebook as an `.ipynb` file and save it as `m08-transform/nb_silver_parcel_shipments.ipynb` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the same row count as `silver.parcels` after both runs, a name for every parcel in cell 5, the session stopped, and the `.ipynb` file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `silver.parcels`: 2746 rows.
+- `silver.parcel_shipments`: 2746 rows, after the first run and after the second.
+- Cell 5: in each row, the parcels with a name equal the parcels, so no parcel is without a name.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern. The table names, the join columns and the new columns change; the steps do not.
+- Ask of each join: can a row on the left have no match on purpose? If yes, it is a left join.
+- The depot join runs from the route side, the way FreshMart's store join ran from the order side.
+- Give each DataFrame a short alias and put it in front of every column name, so Spark knows which `shipment_id` or `customer_id` you mean.
+- 2491 parcels instead of 2746: `silver.parcels` still stands as at 31 October. Run `nb_silver_shipments` from M08-L06 first.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder (made in M08-L01).
+
+   You should now see: the files from earlier M08 lessons, such as `nb_explore_bronze.ipynb` and `profile-notes.md`.
+2. Move `nb_silver_parcel_shipments.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_silver_parcel_shipments (1).ipynb`, rename it to `nb_silver_parcel_shipments.ipynb`. If an older copy is there, choose to replace it.
+
+   You should now see: `m08-transform\nb_silver_parcel_shipments.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/nb_silver_parcel_shipments.ipynb
+   git commit -m "M08-L11: SwiftShip parcels joined into one flat silver table"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M08-L11
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L11` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L11 - SwiftShip join and flatten
+     [PASS] nb_silver_parcel_shipments.ipynb exists - found m08-transform/nb_silver_parcel_shipments.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/nb_silver_parcel_shipments.ipynb` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your counts, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) (checked 2026-12-02) and the PySpark [DataFrame join reference](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.join.html). These could not be confirmed from Learn:
+
+- whether the add-cell button reads **Code** or **+ Code** (Learn says **Code**)
+- the Explorer label for adding a lakehouse (**Add data items** or **Lakehouses**)
+- the menu that holds **Export** (**File** or **Edit**)
+- the session status text after **Stop session**
+- the exact wording of Spark's ambiguous-column error
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, a new notebook.** What: a notebook just for this table, with `{{LAKEHOUSE}}` pinned. Why: M08-L14's pipeline runs it as its own step, after the orders notebook and before the gold ones. Alternative: add the cells to `nb_silver_orders`, but then a join problem would stop the orders MERGE too.
+- **Steps 4 to 6, read and count.** What: five DataFrames, and 5790 order lines. Why: the starting count is the number the result must equal. Alternative: one `spark.sql("SELECT ... FROM silver.order_lines AS l JOIN ...")` cell does the whole join in SQL; M08-L05 showed that Spark SQL and PySpark give the same result.
+- **Step 7, the join cell.** What: three inner joins, one left join, a flat column list, two new columns. Why: this is exactly the table R2 asks about. Alternative: `select("*")` keeps every column of all five tables, but you get two `order_id` columns, two `store_id` columns and so on, and a Delta table cannot save duplicate names.
+- **Step 8, overwrite silver.** What: `saveAsTable` in overwrite mode. Why: the table is rebuilt from silver each time, so a full replace is simplest and safe to rerun. Alternative: a `MERGE` on `order_id` and `line_no`, worth it only when the table grows too big to rebuild.
+- **Steps 9 to 11, run, check, run again.** What: 5790 twice, and the walk-in split. Why: the count proves no row was lost or doubled, and the check proves the left join did its job. Alternative: compare `SUM(line_amount)` with the same sum worked out from `silver.order_lines`. M08-L12 does a check like that against bronze.
+- **Step 12, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out.
+
+### Left or inner: choosing the join kind
+
+Ask one question per join: can a row on the left have no match **on purpose**? Order lines without a product would be a bug, so inner is fine and a missing row is a warning sign. Orders without a customer are a real thing (walk-ins), so that join must be left.
+
+<Compare id="m08-l11-customer-join" />
+
+A join can also add rows. If `silver.customers` held customer 112 twice, each of their lines would match two rows and appear twice. That is why the row-count check matters both ways: fewer means a lost row, more means a doubled one.
+
+### Denormalize, or keep the tables separate?
+
+`silver.sales_lines` is denormalized: the store name and region sit on every line of that store. That is easy to read and quick to add up, but it repeats data. The other shapes are fine too, for other readers:
+
+<Compare id="m08-l11-denormalize" />
+
+FreshMart keeps both. The narrow silver tables stay as the clean source, and `silver.sales_lines` is a ready-made wide view of them for notebooks and the gold tables. In M09 you build a **star schema** in the warehouse, the shape Power BI likes best: one table of sales lines in the middle, with a table each for stores, products and customers around it.
+
+### What a join costs Spark
+
+In M08-L01 Stage 4 you met the **shuffle**: Spark moving rows between machines so matching keys meet. A join of two big tables needs one. Here the products, stores and customers tables are tiny, so Spark can copy each one whole to every machine instead (a **broadcast join**), and no shuffle is needed for them. You do not have to ask for it; Spark picks it for small tables by itself.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's analysts want one table with each parcel and its route, depot and customer details, so their queries need no joins. What is this called, and which exam skill is it?">
+
+Denormalizing, or flattening related tables into a wider reporting table. [DP-600 2.3.4](/exam-map/) (denormalize data) and [DP-700 2.2.7](/exam-map/) (flatten related tables). In a notebook it is a chain of `.join(...)` calls and a `.select(...)` of the columns you want.
+
+</QA>
+
+<QA q="A FreshMart notebook joins order lines to customers with an inner join. The sales total in the new table is lower than the till total. What happened, and what is the fix?">
+
+Walk-in orders have no customer, so the inner join dropped their lines. Use a left join (`"left"`) so every line stays, with NULL customer columns for walk-ins. [DP-600 2.3.6](/exam-map/).
+
+</QA>
+
+<QA q="In PySpark, how do you add a column `line_amount` equal to quantity times unit price to a DataFrame?">
+
+`df.withColumn("line_amount", F.col("quantity") * F.col("unit_price"))`. Adding worked-out columns like this enriches the data. [DP-600 2.1.5](/exam-map/), [DP-700 2.2.6](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.4 (denormalize data), 2.3.6 (merge or join datasets) and 2.1.5 (enrich data with new columns), DP-700 2.2.7 (flatten related tables into wider reporting tables) and 2.2.6 (transform data with PySpark). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Transform data using notebooks in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-notebooks/) covers the same ground in its unit "Combine and aggregate data".

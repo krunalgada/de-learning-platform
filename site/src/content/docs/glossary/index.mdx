@@ -31,6 +31,12 @@ A cloud storage area for files of any kind, built for large amounts of data. The
 
 **FreshMart example:** the copy of order 1042 and the supplier price lists are stored here before they are cleaned.
 
+## Aggregation
+
+Adding many rows up into fewer rows, one per group, with totals such as SUM or COUNT. In SQL it is GROUP BY; in PySpark `groupBy(...).agg(...)`.
+
+**FreshMart example:** 5790 rows of `silver.sales_lines` added up into one row per store per day in `gold.daily_store_sales`.
+
 ## Alert
 
 A message that Azure sends when something you set up has happened, for example an email when spending passes a limit you chose. An alert only tells you. It does not fix or stop anything. See [budget](/glossary/#budget).
@@ -311,6 +317,12 @@ A list of every table and column, with its type, meaning and an example value.
 
 **FreshMart example:** it says `is_active` is 1 for a product still sold and 0 for a retired one. See the [data dictionary](/use-cases/freshmart/data-dictionary/).
 
+## Data enrichment
+
+Adding new columns (or tables) worked out from data you already have, so the data answers more questions.
+
+**FreshMart example:** `silver.sales_lines` gets `line_amount` (quantity times unit price) and `order_date` (the day part of `order_ts`), which no source table has.
+
 ## Data flow diagram
 
 A picture that follows data step by step from where it starts to where it ends.
@@ -382,6 +394,12 @@ The format a Fabric lakehouse uses for tables: ordinary Parquet data files plus 
 The log a Delta table keeps of every change: version, time, operation and its metrics. `DESCRIBE HISTORY` shows it, newest first.
 
 **FreshMart example:** `DESCRIBE HISTORY silver.orders` shows a MERGE row whose operationMetrics include numTargetRowsInserted 200.
+
+## Denormalize
+
+Copying the columns of related tables into one wide table, so the people who read it need no joins. Also called flattening. The data is repeated on many rows, in exchange for simpler and faster reading.
+
+**FreshMart example:** `silver.sales_lines` carries the store name, region, product name and customer first name on every order line.
 
 ## DFS endpoint
 
@@ -593,6 +611,12 @@ The last [medallion](/glossary/#medallion-architecture) layer. Data is added up 
 
 **FreshMart example:** the total bananas sold per store per day.
 
+## Grain
+
+What one row of a table stands for: its level of detail.
+
+**FreshMart example:** `silver.sales_lines` has one row per order line; `gold.daily_store_sales` has one row per store per day.
+
 ## Graph table
 
 A node table (things) plus an edge table (links between them), searched with `MATCH`.
@@ -628,6 +652,12 @@ A load that copies only the rows that are new since the last run and adds them t
 A separate, sorted lookup list the database keeps next to a table, so it can jump to matching rows instead of reading every row. It speeds up reads and slows writes a little.
 
 **FreshMart example:** an index on `orders.store_id` lets "all orders from store 7" skip the other stores.
+
+## Inner join
+
+A join that keeps only the rows that find a match in both tables. A row with no match disappears without an error. In SQL it is `JOIN` or `INNER JOIN`; in PySpark `.join(other, condition, "inner")`.
+
+**FreshMart example:** order lines inner join products keeps every line, because every line names a real product; an inner join to customers would drop the walk-in lines.
 
 ## Inserted and deleted tables
 
@@ -929,6 +959,12 @@ The rule that says where to cut a table into slices, using boundary values.
 
 **FreshMart example:** `pf_orders_month` cuts `orders` at 1 September, 1 October and so on.
 
+## Partition pruning
+
+Reading only the partition folders a query needs, because its filter names the partition column. The other folders are skipped.
+
+**FreshMart example:** `WHERE order_month = '2026-10'` on `gold.daily_store_sales` reads only the `order_month=2026-10` folder.
+
 ## Partition scheme
 
 The rule that says where each slice is stored. On Azure SQL Database every slice goes on `[PRIMARY]`.
@@ -1198,6 +1234,12 @@ A Fabric item that points at files stored somewhere else, so Fabric reads them w
 The middle [medallion](/glossary/#medallion-architecture) layer. Data is cleaned: duplicates removed, dates made consistent.
 
 **FreshMart example:** supplier dates written as 01/11/2026 are changed to 2026-11-01.
+
+## Small-file problem
+
+A table split into many tiny files reads slowly, because opening each file costs time whatever its size. Too many partitions on a small table is a common cause; `OPTIMIZE` rewrites small files into bigger ones.
+
+**FreshMart example:** partitioning `gold.daily_store_sales` by day would make dozens of folders with one tiny file each.
 
 ## Soft delete
 
