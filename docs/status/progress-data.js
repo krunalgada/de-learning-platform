@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-01 — model, effort and session rules from the usage analysis (PR open)",
-  phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08) not written",
-  now: "Nothing running. Waiting on you: merge the docs/usage-routing PR (model, effort and session rules), lesson sign-off, the real run (Parts A–D), go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2). Start a new session from docs/handoff/2026-11-25-after-plan-8.md",
+  updated: "2026-12-02 — Plan 9 finished on feat/m08-transform: 15 M08 lessons, branch review and fix wave done, PR next",
+  phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 15 lessons) written on feat/m08-transform, branch review done, PR next (owner merges)",
+  now: "Plan 9 is built: 15 M08 lessons (56 of 179 exam skills), Opus branch review and fix wave done, verify and PR next. Waiting on you: merge the Plan 9 PR, the real run (Parts A–E) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -91,6 +91,14 @@ window.PROGRESS = {
       ["Lessons L01–L12 (three time splits ruled: L06, L09/L10, L11/L12)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["Opus whole-branch review + fix wave, verify, PR", "Opus 5.5"],
     ]},
+    { id: "Plan 9", name: "M08 Transform: notebooks (PySpark, Spark SQL) and Dataflow Gen2 (15 lessons; 17 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+      ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
+      ["T1 expected numbers for every M08 check (m08-expected.json)", "implementer (Sonnet 5.5)"],
+      ["T2 notebook cells are tested code; reference notebooks; M07-L03 fix", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T4–T9 fifteen lessons in batches of two (L02, L07, L09, L14 split, rulings P7, P9, P11, P13)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+    ]},
   ],
 
   // 3. What was achieved
@@ -133,7 +141,8 @@ window.PROGRESS = {
     { item: "Real run Part C: M06-L01–L04 (storage account, role, landing script, restore) plus python check.py M06 --online; confirms the CLI outputs listed in the Plan 7 handoff", kind: "Owner task", gate: "After Part A", status: "planned" },
     { item: "Plan 8: M07 Fabric workspace, lakehouse and pipelines — 12 lessons built; fix wave, verify and PR in progress", kind: "Merged (PR #8)", gate: "—", status: "done" },
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
-    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — includes DP-600 2.2.3 (moved from M07) and the bronze.order_lines 5790 check", kind: "Plan not written", gate: "Your go", status: "next" },
+    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons written on feat/m08-transform, branch review done; plan in docs/superpowers/plans/2026-12-01-plan-9-m08-transform.md", kind: "PR next", gate: "Owner merges", status: "next" },
+    { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
@@ -161,7 +170,7 @@ window.PROGRESS = {
     { q: "Merge the Plan 7 pull request once verify is green", why: "M06 + check.py --online reach main", status: "done" },
     { q: "Go-ahead for Plan 8 (M07 Fabric workspace, lakehouse, ADLS shortcut)", why: "The next module; it uses the M06 storage", status: "done" },
     { q: "Merge the Plan 8 pull request once verify is green", why: "M07 (12 lessons) reaches main", status: "done" },
-    { q: "Go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2)", why: "The next module; it starts from bronze", status: "open" },
+    { q: "Go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2) → You: write it (2026-12-01); plan written, rulings T1–T14 open to your override", why: "The next module; it starts from bronze", status: "done" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -171,6 +180,18 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 9 batches 6–7: M08-L11 join and flatten, L12 daily sales, L13 promotion days, L14 build the pipeline (split for time, ruling P13), L15 run, read and schedule it; all 15 M08 lessons written" },
+    { when: "2026-12-02", what: "Plan 9 batch 6: M08-L11 join and flatten (PySpark), M08-L12 daily sales (aggregate and partition); DP-600 2.1.3, 2.1.5, 2.3.4, 2.3.5 and DP-700 2.2.7, 2.2.8 covered" },
+    { when: "2026-12-02", what: "Plan 9 batch 5: M08-L09 promotions dataflow (merge and filter), M08-L10 schedule a dataflow then turn it off; DP-600 2.3.6 and 2.2.5 covered" },
+    { when: "2026-12-02", what: "Plan 9 batch 4: M08-L08 send the dataflow to silver (destinations, Replace, refresh); L09 split for time (ruling P11), M08 now 14 lessons" },
+    { when: "2026-12-01", what: "Plan 9 batch 3: M08-L06 late orders (MERGE with a lookback window), M08-L07 choose a tool + first Dataflow Gen2 (split for time, ruling P9); DP-700 2.2.2 and 2 Learn modules covered" },
+    { when: "2026-12-01", what: "Plan 9 batch 2: M08-L04 clean the price lists (PySpark), M08-L05 orders to silver (Spark SQL); 6 more exam skills + 1 Learn module covered; ruling P8 (Runtime 2.0 keeps ANSI off)" },
+    { when: "2026-12-01", what: "Plan 9 batch 1: M08-L01 first notebook, M08-L02 profile the orders, M08-L03 profile the price lists (L02 split for time, ruling P7); DP-600 4.1.3 covered" },
+    { when: "2026-12-01", what: "Plan 9 T3: 11 M08 rubrics, SwiftShip answer notebooks and notes, samples (2a254ae, review clean)" },
+    { when: "2026-12-01", what: "Plan 9 T2: notebook cells are tested code; 6 FreshMart reference notebooks (42 cells); M07-L03 step 11 fixed (31f601a, review clean)" },
+    { when: "2026-12-01", what: "Plan 9 T1: m08-expected.json, every number the M08 lessons quote, recomputed by a TypeScript test (581a9bd, review clean)" },
+    { when: "2026-12-01", what: "Plan 9 written (plan session, Opus): M08 = 11 lessons, 17 exam skills + 3 Learn modules; notebook cells become tested code; no Azure SQL in M08; branch feat/m08-transform pushed" },
+    { when: "2026-12-01", what: "PR #10 merged (dbcccd8): model, effort and session rules on main; local branch deleted" },
     { when: "2026-12-01", what: "Phase handoff: every phase end prints a NEXT SESSION block (model, effort, first message); Stop hook warns at 200k/350k context; branch-reviewer agent (Opus) for the final review; automation limits written up in model-routing.md" },
     { when: "2026-12-01", what: "Usage analysis: the main Opus session was 67% of usage (79% of it re-reading a ~450k-token context). New rules: Opus plan session, new Sonnet run session, ~200k context cap; effort set in every agent; new implementer and task-reviewer agents; shorter agent reports" },
     { when: "2026-12-01", what: "PR #9 merged (0f1310c): usage-review rules, lesson agent checklists and unpushed-commit hook are on main; local branch deleted" },

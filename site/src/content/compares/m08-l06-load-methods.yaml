@@ -1,0 +1,44 @@
+title: Writing FreshMart's silver tables - overwrite, append or upsert?
+options:
+  - id: overwrite
+    name: Overwrite the table
+    summary: "CREATE OR REPLACE or mode(\"overwrite\"): throw the table away and rebuild it whole from bronze."
+    goodFor:
+      - Small tables rebuilt from all of bronze, such as silver.supplier_prices (M08-L04)
+      - The first build of silver.orders as at 31 October (M08-L05)
+    watchOut:
+      - Every run rereads and rewrites everything
+      - Rows that exist only in silver are lost on each run
+  - id: append
+    name: Append the rows
+    summary: "INSERT INTO or mode(\"append\"): add the rows the query returns to what is already there."
+    goodFor:
+      - Nothing in this course's silver or gold
+    watchOut:
+      - A rerun adds the same orders again, so 2200 orders become 2400
+      - Late or corrected rows arrive as extra copies, not changes
+  - id: upsert
+    name: Upsert with MERGE
+    summary: Match on the key, update only rows whose values differ, insert the rest.
+    goodFor:
+      - Tables that keep growing, such as silver.orders and silver.order_lines
+      - Late orders and corrected orders read again through a lookback window
+    watchOut:
+      - The source must hold each key once, or the MERGE stops with an error
+      - Compare values with the null-safe test, or changes to NULL are missed
+picker:
+  questions:
+    - id: keep
+      text: Must the table keep rows from earlier runs?
+      answers:
+        - text: No, it can be rebuilt from bronze every time
+          points: { overwrite: 2 }
+        - text: Yes, and rows may arrive late or change
+          points: { upsert: 2 }
+    - id: rerun
+      text: What should a second run of the same notebook do?
+      answers:
+        - text: Give exactly the same table
+          points: { overwrite: 1, upsert: 1 }
+        - text: Add the same rows again
+          points: { append: 1 }

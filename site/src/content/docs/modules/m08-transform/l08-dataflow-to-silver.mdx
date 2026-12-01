@@ -1,0 +1,564 @@
+---
+title: Send the dataflow to silver
+description: Give each query in df_silver_reference a Lakehouse destination in the silver schema, run the dataflow for the first time, read its run history, count the three silver tables and refresh it again to prove the counts stay the same.
+sidebar:
+  order: 8
+lessonId: M08-L08
+module: M08
+useCase: both
+estMinutes: 24
+costNote: 'Dataflows run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson runs the dataflow twice and counts three small tables, which uses the trial capacity for a few minutes. Microsoft charges dataflow runs only on paid capacities, not on the trial. Nothing keeps running between runs, and you set no schedule. When the trial ends, your items and tables stay but nothing runs until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.1.1" }
+  - { exam: DP-600, skill: "2.2.2" }
+prerequisites: [M08-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give the three queries in `df_silver_reference` a [data destination](/glossary/#data-destination) each, so the dataflow writes `silver.products`, `silver.stores` and `silver.customers`. Then you run it, count the rows, run it again and see the same counts.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. Two short runs on the free trial capacity, and nothing keeps running afterwards.
+:::
+
+**Why this matters:** FreshMart's reports and the M09 warehouse read silver, not bronze. Until the dataflow writes its cleaned products, stores and customers into silver, the work from M08-L07 helps nobody.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the dataflow `df_silver_reference` from M08-L07, saved with three queries (`products`, `stores`, `customers`), in the workspace `{{WORKSPACE}}`, and the lakehouse `{{LAKEHOUSE}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** Each run of the dataflow uses the trial [capacity](/glossary/#capacity) for a minute or two while it reads bronze and writes silver. A dataflow has no session to stop: when a run ends, nothing is left running. You set no schedule, so nothing starts again by itself.
+
+</CostNote>
+
+Two words first, one line each:
+
+- A **[data destination](/glossary/#data-destination)** is where a dataflow query writes its result, such as a lakehouse table. Without one, a query only shows rows in the editor.
+- **[Replace](/glossary/#replace-update-method)** is the update method you will use: on every run, the old rows in the table are thrown away and the new result is written in their place. Its opposite, **Append**, adds the new rows under the old ones.
+
+### Part 1: a destination for products
+
+<Step id="open-dataflow" title="1. Open the dataflow">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, and select `df_silver_reference` in the item list.
+
+You should now see: the dataflow editor, with `products`, `stores` and `customers` in the **Queries** pane on the left.
+
+</Step>
+
+<Step id="add-destination" title="2. Add a Lakehouse destination to products">
+
+In the **Queries** pane select `products`. On the **Home** tab, select **Add data destination**, then **Lakehouse**.
+
+You should now see: a **Connect to data destination** screen for the Lakehouse.
+
+</Step>
+
+<Step id="destination-connection" title="3. Pick the connection with the full hierarchy">
+
+On **Connect to data destination**:
+
+- **Connection:** the Lakehouse connection you made in M08-L07 (if the list is empty, create a new one).
+- **Authentication kind:** **Organizational account**, signed in as you.
+- **Advanced options:** open it and tick **Navigate using full hierarchy**. Leave **Synchronize SQL Analytics Endpoint metadata** as it is (**True**).
+
+Then select **Next**.
+
+You should now see: a **Choose destination target** screen with **New table** selected and your workspaces in a list.
+
+</Step>
+
+<Troubleshoot>
+
+- **You can't see the `silver` schema on the next screen, or the table later lands in `dbo`:** the connection is missing **Navigate using full hierarchy**. Learn says that without it you can't select or view schemas. Select **Back**, open **Advanced options** and tick it. If you can't find it, create a new connection on this screen and tick it there.
+- **A sign-in window closes and nothing happens:** your browser blocked the pop-up. Allow pop-ups for `app.fabric.microsoft.com` and select **Sign in** again.
+- **Organizational account** means your own Microsoft Entra account. Never use keys or passwords here.
+
+</Troubleshoot>
+
+<Step id="destination-target" title="4. Choose a new table in silver">
+
+On **Choose destination target**:
+
+- Keep **New table** selected.
+- Open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then select the `silver` folder.
+- **Table name:** `products` (it is filled in from the query name).
+
+Then select **Next**.
+
+You should now see: a **Choose destination settings** screen with **Use automatic settings** switched on.
+
+</Step>
+
+<Troubleshoot>
+
+- **There is a switch between files and tables:** keep it on tables. A dataflow can also write files into the lakehouse **Files** area, but silver holds tables.
+- **The table name reads something other than `products`:** type `products`. The lesson's checks name `silver.products`.
+
+</Troubleshoot>
+
+<Step id="destination-settings" title="5. Keep the automatic settings">
+
+On **Choose destination settings**, leave **Use automatic settings** on. Then select **Save settings**.
+
+You should now see: the editor again. In the **Query settings** pane on the right, **Data destination** names a Lakehouse for `products`.
+
+</Step>
+
+**Use automatic settings** means Fabric decides three things for you: the update method is **Replace**, the columns are matched to the table by name (**managed mapping**), and the table is dropped and made again on each run, so a new column or type always fits. Stage 4 says more.
+
+### Part 2: the same for stores and customers
+
+Each query needs its own destination. The screens are the ones you just used, with a different table name, so these steps go quickly.
+
+<Step id="stores-add" title="6. Add a Lakehouse destination to stores">
+
+In the **Queries** pane select `stores`. On the **Home** tab, select **Add data destination**, then **Lakehouse**.
+
+You should now see: the **Connect to data destination** screen again.
+
+</Step>
+
+<Step id="stores-connection" title="7. Reuse the connection for stores">
+
+On **Connect to data destination**:
+
+- **Connection:** the same Lakehouse connection, with **Navigate using full hierarchy** ticked under **Advanced options**.
+
+Then select **Next**.
+
+You should now see: **Choose destination target**, with **New table** selected.
+
+</Step>
+
+<Step id="stores-target" title="8. Choose silver.stores">
+
+On **Choose destination target**:
+
+- Keep **New table** selected.
+- Open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then select the `silver` folder.
+- **Table name:** `stores`.
+
+Then select **Next**.
+
+You should now see: **Choose destination settings**, with **Use automatic settings** on.
+
+</Step>
+
+<Step id="stores-settings" title="9. Save the stores settings">
+
+Leave **Use automatic settings** on and select **Save settings**.
+
+You should now see: the editor, and **Data destination** in **Query settings** naming a Lakehouse for `stores`.
+
+</Step>
+
+<Step id="customers-add" title="10. Add a Lakehouse destination to customers">
+
+In the **Queries** pane select `customers`. On the **Home** tab, select **Add data destination**, then **Lakehouse**.
+
+You should now see: the **Connect to data destination** screen.
+
+</Step>
+
+<Step id="customers-connection" title="11. Reuse the connection for customers">
+
+On **Connect to data destination**:
+
+- **Connection:** the same Lakehouse connection, with **Navigate using full hierarchy** ticked under **Advanced options**.
+
+Then select **Next**.
+
+You should now see: **Choose destination target**, with **New table** selected.
+
+</Step>
+
+<Step id="customers-target" title="12. Choose silver.customers">
+
+On **Choose destination target**:
+
+- Keep **New table** selected.
+- Open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then select the `silver` folder.
+- **Table name:** `customers`.
+
+Then select **Next**.
+
+You should now see: **Choose destination settings**, with **Use automatic settings** on.
+
+</Step>
+
+<Step id="customers-settings" title="13. Save the customers settings">
+
+Leave **Use automatic settings** on and select **Save settings**.
+
+You should now see: **Data destination** naming a Lakehouse for `customers`. Select `products` and `stores` once each: they still show theirs.
+
+</Step>
+
+### Part 3: the first run
+
+A **[refresh](/glossary/#refresh-dataflow)** is one run of a dataflow: every query reads its source, applies its steps and writes to its destination.
+
+<Step id="save-and-run" title="14. Save and run">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: the dataflow saved, with a message that a refresh has started. You may stay in the editor or land back in the workspace; either is fine.
+
+</Step>
+
+<Troubleshoot>
+
+- **The save check fails:** select the query marked with a warning and read its message. If it names a destination, open that query's **Data destination** in **Query settings** and go through its screens again.
+- **Only Save is offered:** select **Save**, go back to the workspace, hover over `df_silver_reference`, select its three dots (**...**) and choose **Refresh now**.
+
+</Troubleshoot>
+
+<Step id="recent-runs" title="15. Watch the run in Recent runs">
+
+In `{{WORKSPACE}}`, hover over `df_silver_reference`, select its three dots (**...**) and choose **Recent runs**. Wait until the newest row's **Status** shows **Succeeded**. That can take a few minutes; the list may need its refresh button.
+
+You should now see: a list with the columns **Start time**, **Status**, **Duration** and **Type**, and one run with **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Status shows Failed:** select its **Start time**. The details screen lists **Tables** and **Activities**; the one with an error says why. A message about a schema or a table that can't be found usually means **Navigate using full hierarchy** is off (step 3).
+- **Want more proof?** On the same details screen, select an activity that writes to a destination. Its **Activity statistics** may show **Rows written**: 120 for products. Some screens show bytes instead of rows.
+
+</Troubleshoot>
+
+### Part 4: count the silver tables
+
+<Step id="open-endpoint" title="16. Open the lakehouse SQL analytics endpoint">
+
+Open `{{LAKEHOUSE}}` from the workspace list, and switch to **SQL analytics endpoint** (the [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) lets you read tables with T-SQL).
+
+You should now see: an Explorer on the left with **Schemas**, and the schema **silver** holding **customers**, **products** and **stores**.
+
+</Step>
+
+<Step id="new-query" title="17. Open a new SQL query">
+
+Select **New SQL query**.
+
+You should now see: an empty query editor.
+
+</Step>
+
+<Troubleshoot>
+
+- **The three tables are under `dbo`, not `silver`:** the destinations were made without **Navigate using full hierarchy**. In the dataflow, open each query's **Data destination**, go through the screens again with the box ticked, and run again. Then, in the lakehouse explorer, delete the three tables under `dbo` only: check the schema name before you confirm, and never delete anything under `bronze`.
+- **A table is missing:** select the refresh icon in the Explorer. If it is still missing, that query has no destination (steps 2 to 13).
+
+</Troubleshoot>
+
+<Step id="paste-count" title="18. Paste the count query">
+
+Paste this into the query editor. It counts the rows in each of the three silver tables and shows one row per table.
+
+```sql
+SELECT 'products' AS table_name, COUNT(*) AS row_count FROM silver.products
+UNION ALL
+SELECT 'stores', COUNT(*) FROM silver.stores
+UNION ALL
+SELECT 'customers', COUNT(*) FROM silver.customers;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+`UNION ALL` stacks the results of several `SELECT`s into one table, so you get all three counts at once. Every table name starts with `silver.`, so you are sure you count silver and not a stray copy in `dbo`.
+
+<Step id="run-count" title="19. Run the count">
+
+Select **Run**.
+
+You should now see: three rows. `products` 120, `stores` 40, `customers` 500. These are the same counts as bronze, because the dataflow changed types but removed no rows.
+
+</Step>
+
+<Troubleshoot>
+
+- **Invalid object name `silver.products`:** the table is not in `silver`. See the Troubleshoot box after step 17 (the tables under `dbo`).
+- **A count is double (twice 120, 40 or 500):** a destination uses **Append**, not Replace. Open that query's **Data destination**, switch **Use automatic settings** back on and save it. The next run replaces the rows.
+
+</Troubleshoot>
+
+### Part 5: run it again
+
+A good load gives the same result however many times it runs. You test that now.
+
+<Step id="refresh-now" title="20. Refresh the dataflow again">
+
+In `{{WORKSPACE}}`, hover over `df_silver_reference`, select its three dots (**...**) and choose **Refresh now**.
+
+You should now see: a message that a refresh has started for `df_silver_reference`.
+
+</Step>
+
+<Step id="second-run" title="21. Wait for the second run">
+
+From the same three dots (**...**), choose **Recent runs**. Wait until the newest row's **Status** shows **Succeeded**.
+
+You should now see: two runs in **Recent runs**, both **Succeeded**.
+
+</Step>
+
+<Step id="recount" title="22. Run the count again">
+
+Go back to the query tab from step 18 and select **Run** again.
+
+You should now see: the same three rows. `products` 120, `stores` 40, `customers` 500. **Replace** threw away the first run's rows and wrote them again, so nothing doubled.
+
+</Step>
+
+What is now in Fabric, and what it costs: `df_silver_reference` with a Lakehouse destination on each query, and three silver tables, `silver.products` (120 rows), `silver.stores` (40) and `silver.customers` (500). Bronze is unchanged. Nothing is running and nothing is scheduled, so nothing uses the capacity until you run it again. Nothing costs money.
+
+**Next lesson (M08-L09):** a second dataflow merges promotions with products and filters them. In M08-L10 you put a dataflow on a schedule and then turn it off.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a data destination in a Dataflow Gen2?">
+
+The place where one query writes its result, such as a lakehouse table. Each query has its own. Without one, a query shows rows in the editor but writes nothing.
+
+</QA>
+
+<QA q="You add a Lakehouse destination, but the target screen shows no `silver` schema. What do you change?">
+
+The connection: open **Advanced options** and tick **Navigate using full hierarchy**. Without it the destination can't see or choose schemas, and tables can end up in `dbo`.
+
+</QA>
+
+<QA q="What three things does Use automatic settings decide for a new table?">
+
+The update method is **Replace**, the columns are matched for you (managed mapping), and the table is dropped and made again on each run.
+
+</QA>
+
+<QA q="After Refresh now, `silver.stores` still has 40 rows, not twice that. Why?">
+
+Its update method is **Replace**. Each run throws away the old rows and writes the full result again. With **Append**, the second run would have added 40 more.
+
+</QA>
+
+<QA q="Where do you see whether a dataflow run worked, and how long it took?">
+
+In the workspace, the dataflow's three dots (**...**), **Recent runs**: one row per run with **Start time**, **Status**, **Duration** and **Type**. Select the start time for the details.
+
+</QA>
+
+<QA q="Why does the count query write `silver.products` and not just `products`?">
+
+A table name without a schema means `dbo`. Naming the schema makes sure you count the table the dataflow wrote in silver, not a copy somewhere else.
+
+</QA>
+
+<QA q="After this lesson, is anything still running on the trial capacity?">
+
+No. A dataflow uses the capacity only while a run is going. It has no session to stop, and there is no schedule.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start from a known state: the SwiftShip dataflow from M08-L07 is there, and no `routes`, `depots` or `customers` tables are left in `silver` or `dbo` from an earlier try. Old tables with those names can stop **New table** from working or leave a stray copy in the wrong schema.
+
+Deleting a silver or dbo table removes only that table; the dataflow makes the silver ones again on its next run, from bronze. You never delete anything under `bronze`. Skipping cleanup costs no money, but your counts may come from the wrong table.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, with `df_silver_reference` and the lakehouse `{{LAKEHOUSE}}` in the item list. If `df_silver_reference` is missing, do the M08-L07 SwiftShip turn first. Do not delete this dataflow: you build on it.
+2. Open `{{LAKEHOUSE}}`. In the explorer on the left, open **Tables**, then the `silver` folder, then the `dbo` folder.
+
+   You should now see: the tables in each schema. If neither has a table named `routes`, `depots` or `customers`, go to step 5.
+3. Only for such a table in `silver` or `dbo`: hover over it, select its three dots (**...**) and choose **Delete**.
+
+   You should now see: a confirm box that names the table.
+4. Read the confirm box. It must name `routes`, `depots` or `customers`, and the table must sit under `silver` or `dbo`, never `bronze`. Then confirm. Repeat steps 3 and 4 for each such table.
+
+   You should now see: the table gone, and `bronze` still holding `routes`, `depots` and `customers`.
+5. If a notebook from an earlier lesson is open in another browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dataflow `df_silver_reference` already reads and types bronze `routes`, `depots` and `customers` (M08-L07). Now it must write them to silver, and a second run must not change the counts.
+
+Do these things:
+
+- Give each of the three queries a Lakehouse data destination: a new table in the `silver` schema of `{{LAKEHOUSE}}`, named like the query, with **Use automatic settings** on.
+- **Save and run** the dataflow, and wait for **Succeeded** in **Recent runs**.
+- In the SQL analytics endpoint, count the rows of `silver.routes`, `silver.depots` and `silver.customers`.
+- Run the dataflow again with **Refresh now**, then count again.
+- In VS Code, in the SwiftShip repo `{{REPO}}`, create `m08-transform/df_silver_reference.md`, a note with four sections:
+  - **Queries**: each query and the bronze table it reads
+  - **Steps**: the type changes in each query, and what the profile showed
+  - **Data destination**: the destination, schema, table names and settings, and what the update method does on each run
+  - **Row counts**: the three silver counts after the first run, and after the second
+- Commit and push the note.
+
+Done looks like: three silver tables, two **Succeeded** runs, equal counts after both runs, and the note in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have counted)</summary>
+
+- `silver.routes`: 30
+- `silver.depots`: 12
+- `silver.customers`: 400
+- The same after the second run.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- No `silver` folder on the target screen? Look at the connection's **Advanced options**.
+- Each query needs its own destination. Select the query in the **Queries** pane before **Add data destination**.
+- The **Data destination** entry in **Query settings** shows whether a query already has one.
+- If **Recent runs** shows **Failed**, select the start time and read the activity with the error.
+- Count with one `SELECT ... COUNT(*)` per table, joined by `UNION ALL`, and always write the schema before the table name.
+- For the note, open each query's **Applied steps** and its **Data destination** and write down what you see.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/df_silver_reference.md
+   git commit -m "M08-L08: SwiftShip reference dataflow to silver"
+   git push
+   ```
+
+   - `git add` puts the new note on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M08-L08
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L08` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L08 - SwiftShip reference dataflow to silver
+     [PASS] df_silver_reference.md exists - found m08-transform/df_silver_reference.md
+
+   1 passed, 0 failed
+   ```
+
+If the note is missing, you see `[FAIL]` with `cannot find m08-transform/df_silver_reference.md` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the note exists. It does not read your dataflow or your tables, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your dataflow and your counts.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Dataflow Gen2 data destinations and managed settings](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-data-destinations-and-managed-settings), [View Dataflow Gen2 refresh history and monitoring](https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-monitor), [Dataflow Gen2 with CI/CD and Git integration](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-cicd-and-git-integration) and [Pricing for Dataflow Gen2](https://learn.microsoft.com/en-us/fabric/data-factory/pricing-dataflows-gen2) (all checked 2026-12-01). These could not be confirmed from Learn:
+
+- the name of the Lakehouse tile in the **Add data destination** list (Learn's list says **Fabric Lakehouse Tables**; the menu may just say **Lakehouse**)
+- whether the existing connection from M08-L07 already has **Navigate using full hierarchy** on, and where **Advanced options** sits on the connection screen
+- the exact message after **Save and run** and after **Refresh now**, and whether the editor stays open after **Save and run**
+- the status words in **Recent runs** while a run is going (the lesson waits for **Succeeded**)
+- the names of the activities on the run details screen, and whether they show rows or bytes
+- the **Delete** label on a table's menu in the lakehouse explorer (used in the SwiftShip cleanup)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the dataflow.** What: the editor with the three queries from M08-L07. Why: destinations are set per query, inside the dataflow. Alternative: open it from the **Monitoring hub** or the workspace search box.
+- **Step 2, Add data destination.** What: started a destination for `products`. Why: each query writes to its own place, and the ribbon acts on the selected query. Alternative: **Data destination** in **Query settings**, or the destination icon on the query in the diagram view; all three open the same screens.
+- **Step 3, the connection.** What: your Entra sign-in, with **Navigate using full hierarchy**. Why: Learn says schemas are hidden without it, and FreshMart's tables live in `bronze`, `silver` and `gold`, not `dbo`. **Synchronize SQL Analytics Endpoint metadata** (on by default) makes the SQL analytics endpoint see new rows right after a run, which is why step 19 needed no waiting. Alternative: none that keeps the schemas.
+- **Step 4, a new table in silver.** What: the target `silver.products`. Why: silver is the cleaned layer, and bronze stays an exact copy of the source. Learn says a new table is made again by the next run if someone deletes it. Alternative: **Existing table**, which writes into a table you made first and is never made again by the dataflow.
+- **Step 5, automatic settings.** What: Replace, managed mapping, drop and recreate. Why: reference tables are small, so writing them whole each time is simple and safe. Alternative: manual settings (below).
+- **Steps 6 to 13, the other two queries.** What: the same four screens and settings for `stores` and `customers`. Why: a query with no destination writes nothing. Alternative: none for now; one destination per query is how dataflows work.
+- **Step 14, Save and run.** What: saved the dataflow, which also publishes it (publishing makes the saved version the one that runs), and started the first refresh. Why: Save alone stores the dataflow but writes no rows. Alternative: **Save**, then **Refresh now** from the workspace.
+- **Step 15, Recent runs.** What: the run history. Why: a run can fail quietly while you look elsewhere; the history is the proof. Alternative: the **Monitoring hub** in the left bar, which lists runs from every workspace, or the workspace's **Status** column, which shows a red exclamation mark when a run or save fails.
+- **Steps 16 to 19, the counts.** What: a read-only T-SQL count of each silver table. Why: the table is the real result, so you count it yourself, and naming `silver.` proves where it landed. Alternative: a notebook with `spark.read.table("silver.products").count()`, as in M08-L01, which needs a Spark session.
+- **Steps 20 to 22, run it again.** What: a second refresh and the same counts. Why: a load that doubles rows on a second run would break every report after a retry. Alternative: rely on the setting alone, which is how stray **Append** settings go unnoticed.
+
+### Replace, Append and the schema options
+
+With **Use automatic settings** off, you choose the update method yourself: **Replace** or **Append**. Replace also has two schema options, where **schema** means the list of columns and their types: **dynamic** (the table is dropped and made again when the columns change) or **fixed** (only the rows are replaced; a query whose columns no longer match makes the save fail). Compare the three choices, then try the picker with FreshMart's `customers` in mind.
+
+<Compare id="m08-l08-update-method" />
+
+Automatic settings behave like Replace with a dynamic schema. Learn warns that dropping and recreating a table can remove relationships or measures that someone added to it later. FreshMart adds those in the M09 warehouse and the M10 semantic model, not on silver tables, so that is fine here. For a table that a report model is built on directly, fixed schema is safer.
+
+This is the same idea as the notebooks' rule: overwrite or `MERGE`, never append. A dataflow cannot `MERGE`, so for late-arriving orders a notebook stays the tool (M08-L06).
+
+### What runs, and what it costs
+
+A dataflow has no session like a notebook. The Power Query engine works only while a run, a save or the editor preview is going. On a paid capacity each run is charged by query time; the trial capacity is not charged. Between runs nothing is used, which is why this lesson ends without a stop step. The first schedule comes in M08-L10, and that lesson turns it off again.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's analyst cleaned depots in a Dataflow Gen2 and wants the result as a lakehouse table in the silver schema. What must the Lakehouse destination's connection have?">
+
+**Navigate using full hierarchy** turned on in its advanced options. Without it, schemas can't be seen or chosen. [DP-600 2.1.1](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's dataflow writes customers with the update method Append. It runs twice a day and the source always returns all 500 customers. What goes wrong, and what is the fix?">
+
+Every run adds another 500 rows, so the table grows with duplicates. Use **Replace** (or automatic settings), which writes the full result again each time. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+<QA q="Name three Fabric items that can copy FreshMart's bronze stores table into silver, and say which one this lesson used.">
+
+A pipeline with a Copy activity (M07-L05), a Dataflow Gen2 with a Lakehouse destination (this lesson) and a notebook that writes with `saveAsTable` (M08-L04). This lesson used the dataflow. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.1.1 (load data using a pipeline, dataflow or notebook) and DP-600 2.2.2 (copy data using a pipeline, dataflow or notebook), both for the dataflow way; M07-L05 taught the pipeline way. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Ingest Data with Dataflows Gen2 in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/use-dataflow-gen-2-fabric/) covers the same ground.

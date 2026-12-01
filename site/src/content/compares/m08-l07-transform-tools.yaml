@@ -1,0 +1,61 @@
+title: "Which tool should transform this FreshMart table?"
+options:
+  - id: notebook
+    name: "Notebook (PySpark or Spark SQL)"
+    summary: "Code in cells, run by Spark. You write every step, so you can test it, rerun it and keep it in Git."
+    goodFor:
+      - "Big tables and joins, such as FreshMart's 5790 order lines"
+      - "MERGE with a lookback window (M08-L06) and partitioned gold tables"
+      - "People who are happy to read and write code"
+    watchOut:
+      - "A Spark session must start first, and you stop it afterwards"
+      - "More code than a small table needs"
+  - id: dataflow
+    name: "Dataflow Gen2"
+    summary: "Power Query in Fabric. You click steps such as change type or remove columns, and each click is saved as a step you can read."
+    goodFor:
+      - "Small reference tables, such as FreshMart's products, stores and customers"
+      - "Column quality and column profile views with no code"
+      - "People who know Excel or Power BI better than code"
+    watchOut:
+      - "Long chains of steps on big tables get slow and hard to follow"
+      - "No MERGE: it replaces or appends the whole result"
+  - id: tsql
+    name: "T-SQL in a warehouse (M09)"
+    summary: "The SQL you know, run in a Fabric warehouse, with stored procedures and full INSERT, UPDATE and DELETE."
+    goodFor:
+      - "FreshMart's star schema of dimensions and facts in M09"
+      - "Teams who think in SQL"
+    watchOut:
+      - "It works on warehouse tables; the lakehouse SQL endpoint is read-only"
+      - "FreshMart has no warehouse until M09"
+  - id: kql
+    name: "KQL in an eventhouse (M11)"
+    summary: "Kusto Query Language, made for streams of events with a time stamp, such as till scans arriving every second."
+    goodFor:
+      - "Live events and time-series questions, such as scans in the last 5 minutes"
+    watchOut:
+      - "Not for FreshMart's daily reference tables"
+      - "A new language to learn, in M11"
+picker:
+  questions:
+    - id: size
+      text: "How big is the table, and how hard is the job?"
+      answers:
+        - text: "Small, and only types or columns change"
+          points: { dataflow: 2 }
+        - text: "Large, or it needs joins, MERGE or partitions"
+          points: { notebook: 2 }
+        - text: "It feeds a star schema in a warehouse"
+          points: { tsql: 2 }
+        - text: "It is a stream of events arriving all the time"
+          points: { kql: 2 }
+    - id: skills
+      text: "Who will look after it?"
+      answers:
+        - text: "Someone who prefers clicking to code"
+          points: { dataflow: 1 }
+        - text: "Someone who writes Python or Spark"
+          points: { notebook: 1 }
+        - text: "Someone who writes SQL"
+          points: { tsql: 1, notebook: 1 }

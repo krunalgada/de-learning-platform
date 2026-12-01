@@ -1,0 +1,46 @@
+title: "How should FreshMart chain its dataflows and notebooks into one run?"
+options:
+  - id: pipeline
+    name: "One pipeline (what this lesson builds)"
+    summary: "A pipeline with a Dataflow or Notebook activity for each item, linked with On success lines. You can see the order on a canvas."
+    goodFor:
+      - "A fixed order, such as dataflows first, then notebooks"
+      - "Reading each step's status and time in one run"
+      - "One schedule or trigger for the whole load (M08-L15)"
+    watchOut:
+      - "Each activity is set up by hand on the canvas"
+      - "A chain runs one step at a time, so the whole run takes as long as all the steps added together"
+  - id: own-schedules
+    name: "A schedule on each item"
+    summary: "Give every dataflow and notebook its own timetable and hope each one finishes before the next one starts."
+    goodFor:
+      - "A single item that has nothing before or after it"
+    watchOut:
+      - "Item schedules cannot wait for each other: a notebook can start before the dataflow it needs has finished"
+      - "Many schedules to keep track of, and to turn off"
+  - id: master-notebook
+    name: "One notebook that runs the others"
+    summary: "A notebook with code that calls the other notebooks in order."
+    goodFor:
+      - "Teams that prefer code, and notebooks that share one Spark session"
+    watchOut:
+      - "It cannot start a Dataflow Gen2 refresh as simply as a pipeline can"
+      - "The order is hidden in code, not drawn on a canvas"
+picker:
+  questions:
+    - id: kinds
+      text: "What must the run start?"
+      answers:
+        - text: "Dataflows and notebooks, in a fixed order"
+          points: { pipeline: 2 }
+        - text: "Only notebooks, and my team likes code"
+          points: { master-notebook: 2, pipeline: 1 }
+        - text: "One item with nothing before or after it"
+          points: { own-schedules: 2 }
+    - id: order
+      text: "Does one step need the result of an earlier step?"
+      answers:
+        - text: "Yes, silver tables must exist before gold"
+          points: { pipeline: 2, master-notebook: 1 }
+        - text: "No, each step stands alone"
+          points: { own-schedules: 2 }

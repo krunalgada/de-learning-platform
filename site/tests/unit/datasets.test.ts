@@ -22,7 +22,8 @@ function listFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) found.push(...listFiles(p));
-    else if (name !== 'generate_data.py' && /\.(csv|json|sql)$/.test(name)) found.push(p);
+    // m08-expected.json is made by m08_expected.py, not generate_data.py (its own test checks it)
+    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
   }
   return found.sort();
 }

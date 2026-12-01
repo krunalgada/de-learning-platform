@@ -85,6 +85,17 @@ describe('repo layout (one template, two repos)', () => {
     expect(rubrics['M07-L11'].checks).toEqual([]);
     expect(rubrics['M07-L12'].checks).toEqual([]);
   });
+  it('all fifteen M08 lessons have a rubric; L06 and L14 have no checks and the rest check one file', () => {
+    const ids = ['M08-L01', 'M08-L02', 'M08-L03', 'M08-L04', 'M08-L05', 'M08-L06', 'M08-L07', 'M08-L08', 'M08-L09', 'M08-L10', 'M08-L11', 'M08-L12', 'M08-L13', 'M08-L14', 'M08-L15'];
+    for (const l of ids) expect(rubrics[l], l).toBeDefined();
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    for (const l of ids.filter((x) => x !== 'M08-L06' && x !== 'M08-L14')) expect(types(l), l).toEqual(['file_exists']);
+    expect(rubrics['M08-L06'].checks).toEqual([]);
+    expect(rubrics['M08-L14'].checks).toEqual([]);
+    for (const l of ids) {
+      for (const c of rubrics[l].checks) expect(c.path, l).toMatch(/^m08-transform\//);
+    }
+  });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
       expect(rubrics[l], l).toBeDefined();
@@ -178,6 +189,19 @@ describe('good sample', () => {
     expect(names.length).toBe(8);
     for (const f of names) expect(readFileSync(join(good, 'm07-lakehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
+  it('check.py M08 passes everything', () => {
+    const r = py(['M08'], good);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+    expect(r.out).toContain('[PASS] ' + label('M08-L12', 'daily-routes-notebook-exists'));
+    expect(r.code).toBe(0);
+  }, 60_000);
+  it('good sample M08 files are the reference notebooks and notes', () => {
+    const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm08-transform');
+    const names = readdirSync(dir);
+    expect(names.length).toBe(11);
+    for (const f of names) expect(readFileSync(join(good, 'm08-transform', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+  });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
     expect(log).toContain('M04: write the SwiftShip naming plan');
@@ -254,6 +278,17 @@ describe('broken sample M07', () => {
     expect(r.out).toContain('[PASS] ' + label('M07-L05', 'pipeline-note-exists'));
     expect(failLine(r.out, 'M07-L07', 'sql-pipeline-note-exists'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L07 is the only M07 failure
+  }, 60_000);
+});
+
+describe('broken sample M08', () => {
+  it('M08 passes the files it has and fails only the missing daily routes notebook', () => {
+    const r = py(['M08'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M08-L01', 'explore-notebook-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M08-L15', 'bronze-to-gold-note-exists'));
+    expect(failLine(r.out, 'M08-L12', 'daily-routes-notebook-exists'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M08 failure
   }, 60_000);
 });
 

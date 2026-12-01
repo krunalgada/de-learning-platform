@@ -1,0 +1,50 @@
+title: "Where should FreshMart's nightly load get its schedule?"
+options:
+  - id: notebook
+    name: "A schedule on a notebook"
+    summary: "The notebook runs by itself at its own time, alone. Nothing before it and nothing after it waits for it."
+    goodFor:
+      - "One notebook that can run alone, such as a gold table that only needs yesterday's silver"
+      - "Trying a schedule while you learn (this lesson)"
+    watchOut:
+      - "Two schedules on two notebooks cannot wait for each other, so a gold notebook can start before its silver notebook ends"
+      - "The notebook runs with its saved defaults, such as lookback_days 7, and no pipeline parameters"
+  - id: pipeline
+    name: "One schedule on the pipeline (the real design)"
+    summary: "pl_bronze_to_gold has the schedule. It starts the dataflows and notebooks in order, each one after the one before it succeeded."
+    goodFor:
+      - "A load where order matters: reference data, then silver, then gold"
+      - "Passing a base parameter such as lookback_days to a notebook"
+      - "One place to read the run in Monitor"
+    watchOut:
+      - "One failed activity stops everything after it, so you read Monitor to find which one"
+  - id: event
+    name: "An event trigger on the pipeline"
+    summary: "The pipeline starts when something happens, such as a new file landing in the landing zone, not at a clock time."
+    goodFor:
+      - "Files that arrive at no fixed hour (M07-L10)"
+    watchOut:
+      - "If files land often, the pipeline runs often and uses capacity each time"
+picker:
+  questions:
+    - id: order
+      text: "Must this work wait for other steps to finish first?"
+      answers:
+        - text: "Yes, silver must be ready before gold"
+          points: { pipeline: 2, event: 1 }
+        - text: "No, it can run alone"
+          points: { notebook: 2 }
+    - id: when
+      text: "When should it start?"
+      answers:
+        - text: "At a fixed time, such as 06:00 every morning"
+          points: { notebook: 1, pipeline: 2 }
+        - text: "When a file lands, at no fixed hour"
+          points: { event: 2 }
+    - id: param
+      text: "Does a notebook need a value from outside, such as lookback_days?"
+      answers:
+        - text: "Yes, a pipeline sets it"
+          points: { pipeline: 2, event: 1 }
+        - text: "No, its saved default is fine"
+          points: { notebook: 1 }

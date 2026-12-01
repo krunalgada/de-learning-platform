@@ -25,9 +25,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
   Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
   only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
-- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2 (plan not
-  written yet). It is the first plan under the new session rules: write it in
-  an Opus plan session, then run it in a new Sonnet run session.
+- **Plan 9 (PR open, owner merges):** M08 Transform ×15 (notebooks in
+  PySpark and Spark SQL, Dataflow Gen2, `pl_bronze_to_gold`; four lessons were
+  split for time, rulings P7, P9, P11, P13), each with a `lesson-reviewer`
+  PASS and an Opus whole-branch review. 56 of 179 exam skills covered.
+  See `docs/handoff/2026-12-02-after-plan-9.md`.
+- **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
+  trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
+- **Next:** Plan 10 — M09 (warehouse and serving). A plan session (Opus,
+  high effort) writes it after Plan 9 is merged.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -196,6 +202,11 @@ Writers must get these right the first time; `lesson-author` and
   - Fabric UI labels are verified on Learn and listed as unconfirmed in Stage 4.
   - Pipeline evidence is a Markdown note until M14's Git integration.
   - Writers fit 25 minutes with guide 9a's form-screen and navigation-sentence rules; otherwise the lesson is split.
+- **Notebook lessons (Plan 9):**
+  - Notebook cells are tested code: a titled `python`/`sql` block `m08-transform/<notebook>/<nn>-<name>.py|.sql` equals `evaluation/reference/freshmart/m08-transform/`, or its stage snapshot under `stages/<lessonId>/m08-transform/`.
+  - A `.sql` cell starts with `%%sql`; a `.py` cell has no `%` magics and parses.
+  - Cells name only the T5 tables (`bronze.`/`silver.`/`gold.` plus a listed name), never write to bronze, never append (`mode("append")`, `INSERT INTO`): overwrite or `MERGE`. Every `saveAsTable` names `silver.` or `gold.`, so nothing lands in `dbo`.
+  - Bronze columns may be strings: every silver cell casts explicitly, and two-format dates use `coalesce(to_date(col, 'yyyy-MM-dd'), to_date(col, 'dd/MM/yyyy'))` with a "0 NULL dates" check.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

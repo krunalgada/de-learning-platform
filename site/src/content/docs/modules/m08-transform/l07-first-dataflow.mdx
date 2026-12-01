@@ -1,0 +1,460 @@
+---
+title: Choose a tool, then your first Dataflow Gen2
+description: Compare the four ways Fabric can transform data, then build the dataflow df_silver_reference. It reads FreshMart's bronze products, stores and customers through the Lakehouse connector, profiles every column with no code and gives the two date columns their real type.
+sidebar:
+  order: 7
+lessonId: M08-L07
+module: M08
+useCase: both
+estMinutes: 22
+costNote: 'Dataflows run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson only builds and saves the dataflow: the editor previews a few rows and Save checks the queries, which uses a little trial capacity for a few seconds. Nothing is written to silver yet and nothing keeps running afterwards. When the trial ends, your items stay but nothing runs until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.2.2" }
+  - { exam: DP-600, skill: "4.1.3" }
+  - { exam: DP-600, skill: "2.3.8" }
+prerequisites: [M08-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will pick the right transformation tool for each FreshMart table, then build your first [Dataflow Gen2](/glossary/#dataflow-gen2), `df_silver_reference`. It reads bronze `products`, `stores` and `customers`, profiles them with no code and fixes the two date columns.
+- Time: about 22 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It uses a few seconds of the free trial capacity, and nothing keeps running. The next lesson sends the result to silver.
+:::
+
+**Why this matters:** FreshMart's reference tables (products, stores, customers) are small and only need light fixing. A notebook would work, but a dataflow lets anyone on the team read every step by clicking through it. Picking the right tool for each job is also an exam skill.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `bronze.products` (120 rows), `bronze.stores` (40 rows) and `bronze.customers` (500 rows). M07-L07 copied them from FreshMart's Azure SQL database.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** A dataflow uses the trial [capacity](/glossary/#capacity) only while it works: when the editor shows you rows, and for a few seconds when you save. There is no session to stop, and you set no schedule, so nothing runs after you close it. Microsoft's dataflow prices apply to paid capacities, not to the trial.
+
+</CostNote>
+
+### Part 1: which tool for which job
+
+Fabric has four ways to transform data. Two are new words:
+
+- **[T-SQL](/glossary/#t-sql)** is Microsoft's version of the SQL you know, run in a [warehouse](/glossary/#warehouse) (M09).
+- **[KQL](/glossary/#kql)** (Kusto Query Language) is a query language for streams of timed events, run in an [eventhouse](/glossary/#eventhouse) (M11).
+
+Read the four cards, then try the picker with FreshMart's `stores` table in mind: 40 rows, and only its types need fixing.
+
+<Compare id="m08-l07-transform-tools" />
+
+For `stores`, the picker points at Dataflow Gen2. You already used notebooks for the big order tables, where you needed `MERGE`. Now you build the dataflow.
+
+Three words first, one line each:
+
+- **[Dataflow Gen2](/glossary/#dataflow-gen2)** is a Fabric item that gets data, changes it step by step with clicks, and writes the result somewhere. It uses **[Power Query](/glossary/#power-query)**, the same editor as in Excel and Power BI.
+- A **[query](/glossary/#query-power-query)** in Power Query is one table being prepared, such as `products`. One dataflow can hold several queries.
+- An **[applied step](/glossary/#applied-step)** is one change you made to a query, saved in a list you can read, undo or reorder. Behind the scenes each step is written in a language called **[M](/glossary/#m-power-query-formula-language)**. You don't need to read M in this course.
+
+### Part 2: create the dataflow and get the bronze tables
+
+<Step id="new-dataflow" title="1. Create the dataflow">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `dataflow` in the search box, and select **Dataflow Gen2**. In the name box:
+
+- **Name:** `df_silver_reference`
+
+Then select **Create**.
+
+You should now see: the dataflow editor, with a ribbon that has **Home**, **Transform**, **Add column** and **View** tabs, and an empty middle area that offers ways to get data.
+
+</Step>
+
+<Troubleshoot>
+
+- **The name dialog has a Git or CI/CD box:** leave it as it is. It is for saving the dataflow in Git (a history of changes), which you set up in M14.
+- **The first dataflow in a workspace takes longer to open:** Fabric is creating hidden helper items whose names start with `DataflowStaging`. Never delete them; every dataflow in the workspace needs them.
+
+</Troubleshoot>
+
+<Step id="get-data" title="2. Choose the Lakehouse connector">
+
+On the **Home** tab, select **Get data**, then **More**. In the window that opens, type `lakehouse` in the search box and select **Lakehouse**.
+
+You should now see: a **Connect to data source** screen for the Lakehouse.
+
+</Step>
+
+A **connector** is the part of Power Query that knows how to talk to one kind of source. The Lakehouse connector reads Fabric lakehouse tables.
+
+<Step id="connect" title="3. Sign in and turn on the full hierarchy">
+
+On **Connect to data source**:
+
+- **Connection:** create a new connection (if you already have a Lakehouse connection in the list, pick that one).
+- **Authentication kind:** **Organizational account**. Select **Sign in** and pick your Fabric account.
+- **Advanced options:** open it and tick **Navigate using full hierarchy**.
+
+Then select **Next**.
+
+You should now see: a **Choose data** screen with your workspaces on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- **Organizational account** means you sign in with your own Microsoft Entra account, as in M07-L04. Never use keys or passwords here.
+- **Navigate using full hierarchy** shows the [schemas](/glossary/#schema) (`bronze`, `dbo`, `gold`, `silver`) as folders. Without it you may not see the `bronze` tables. If you can't find **Advanced options** on this screen, go on: the next step says what to look for.
+- **A sign-in window closes and nothing happens:** your browser blocked the pop-up. Allow pop-ups for `app.fabric.microsoft.com` and select **Sign in** again.
+
+</Troubleshoot>
+
+<Step id="choose-tables" title="4. Pick the three bronze tables">
+
+In **Choose data**, open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then the `bronze` folder. Tick:
+
+- `products`
+- `stores`
+- `customers`
+
+Then select **Create**.
+
+You should now see: the editor with three queries listed in the **Queries** pane on the left, and the rows of the selected query in the middle.
+
+</Step>
+
+<Troubleshoot>
+
+- **No `bronze` folder, only a flat list of tables:** the full hierarchy is off. Pick the tables whose names show the `bronze` schema (they may read like `bronze.products`). If only `dbo` tables appear, go back (**Back**) and tick **Navigate using full hierarchy**.
+- **`products`, `stores` or `customers` is missing from bronze:** M07-L07 did not finish. Run its pipeline `pl_sql_full_to_bronze` again first. That wakes the Azure SQL database, so follow M07-L07's Paused check afterwards.
+
+</Troubleshoot>
+
+### Part 3: profile the columns
+
+[Data profiling](/glossary/#data-profiling) means measuring a table before you change it. In M08-L02 and M08-L03 you did it with code; here three checkboxes do it.
+
+<Step id="profiling-on" title="5. Turn on the profiling tools">
+
+On the **View** tab, select **Data view**. In its list, tick:
+
+- **Column quality**
+- **Column distribution**
+- **Column profile**
+
+Then, at the bottom left, select **Column profiling based on top 1000 rows** and choose **Column profiling based on entire data set**.
+
+You should now see: under each column name, a bar with **Valid**, **Error** and **Empty** percentages and a small bar chart of values. A **Column profile** area appears below the rows when you select a column, and the bottom left reads **Column profiling based on entire data set**.
+
+</Step>
+
+What each tool shows:
+
+- **Column quality**: how many values are valid, are errors, or are empty, as percentages.
+- **Column distribution**: how many different values there are (**distinct**) and how many appear only once (**unique**).
+- **Column profile**: for the selected column, statistics such as the count and empty values, plus a chart of how often each value appears.
+
+By default the profile looks only at the first 1000 rows. FreshMart's three tables have 500 rows or fewer, so here the first 1000 rows are already every row. On a big table, only the entire data set setting looks at every row.
+
+<Step id="read-products" title="6. Read is_active in products">
+
+In the **Queries** pane select `products`. Then select the `is_active` column's header.
+
+You should now see: a **True/False** type icon at the left of the `is_active` header, **Valid** 100% under it, and in **Column profile** a count of 120 with two values, `True` and `False`.
+
+</Step>
+
+Each column header starts with a small icon: its [data type](/glossary/#data-type). `is_active` is already **True/False** because Azure SQL's `bit` type was copied as a true/false value in M07-L07. So there is nothing to fix. Checking first is the point of profiling: you only change what is wrong.
+
+### Part 4: give the dates their real type
+
+<Step id="read-stores" title="7. Look at opened_on in stores">
+
+In the **Queries** pane select `stores`, then select the `opened_on` column's header.
+
+You should now see: a **Date/Time** type icon (a calendar with a clock) on `opened_on`, and every value ending in a midnight time, such as `2016-09-19` followed by `00:00:00`.
+
+</Step>
+
+Why a time? In Azure SQL, `opened_on` is a `date`. On its way to bronze, the M07-L07 copy passed it through a date-and-time type, so it arrived as a date and time with no real time in it. Silver should say what the value means: a day, with no time.
+
+<Step id="type-stores" title="8. Change opened_on to Date">
+
+Select the type icon at the left of the `opened_on` header, and choose **Date**.
+
+You should now see: a calendar icon with no clock, values such as `2016-09-19` with no time, and a new entry such as **Changed column type** at the bottom of **Applied steps** in the **Query settings** pane on the right.
+
+</Step>
+
+<Troubleshoot>
+
+- **The icon already showed Date in step 7:** then bronze already holds a date, and there is nothing to change. Leave it and go on.
+- **A box asks whether to replace the current step or add a new one:** choose **Replace current**. One type step per query is easier to read.
+- **Some values turned into Error:** a text value could not be read as a date. Undo it by selecting the **X** next to the step in **Applied steps**, and check the column's values in **Column profile**.
+
+</Troubleshoot>
+
+To [convert a data type](/glossary/#data-type) like this is the same idea as `CAST(opened_on AS date)` in SQL, done with a click.
+
+<Step id="type-customers" title="9. Change joined_on in customers to Date">
+
+In the **Queries** pane select `customers`. Select the type icon at the left of the `joined_on` header, and choose **Date**.
+
+You should now see: `joined_on` with a calendar icon and no times, and **Applied steps** ending with **Changed column type**. Above it are the steps the connector made when you picked the table, such as **Source** and the navigation steps.
+
+</Step>
+
+While you are in `customers`, look at `loyalty_tier` in **Column distribution**: three values, `None`, `Silver` and `Gold`, all **Valid**. `None` is a real tier name, written as text, not an empty value. Profiling tells you that before anyone "fixes" it.
+
+### Part 5: save
+
+<Step id="save" title="10. Save the dataflow">
+
+On the **Home** tab, select **Save** (it may also show as a disk icon at the top left). Do not choose **Save and run**: the queries have no destination yet.
+
+You should now see: the editor stay open with no error. Saving also publishes the dataflow, after a quick check of each query's columns that reads no rows.
+
+</Step>
+
+<Troubleshoot>
+
+- **A warning says a query has no data destination:** that is expected today. The next lesson adds the destinations.
+- **The save check fails:** select the query marked with a warning and read its message. Most often a step points at a column that was renamed. Remove that step in **Applied steps** and save again.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the dataflow `df_silver_reference`, saved, with three queries that read bronze and fix the date types. Nothing is in silver yet, and nothing is running. `bronze.products`, `bronze.stores` and `bronze.customers` are unchanged. Nothing costs money. You can close the editor.
+
+**Next lesson (M08-L08):** you give each query a silver destination and run the dataflow for the first time.
+
+## Stage 2 — Check yourself
+
+<QA q="FreshMart's `stores` table has 40 rows and only needs one type changed. Which tool fits, and why not a notebook?">
+
+Dataflow Gen2. The job is small and simple, and anyone can read the steps by clicking through them. A notebook would also work, but it needs code and a Spark session for no gain.
+
+</QA>
+
+<QA q="Which tool would you pick for orders that arrive late and must be merged into silver, and why?">
+
+A notebook. It needs a `MERGE` with a lookback window (M08-L06). A dataflow can only replace or append its whole result.
+
+</QA>
+
+<QA q="What is an applied step?">
+
+One change you made to a query, such as the type change on `opened_on`. Power Query keeps the steps in order, and you can read, undo or reorder them in **Applied steps**.
+
+</QA>
+
+<QA q="The editor says Column profiling based on top 1000 rows. When does that matter?">
+
+When a table has more than 1000 rows. The profile then looks only at the first 1000, and problems further down stay hidden. Switch to the entire data set. FreshMart's three tables are 500 rows or fewer, so here it makes no difference.
+
+</QA>
+
+<QA q="Why did `opened_on` show a time of midnight, and what did you do about it?">
+
+The M07-L07 copy passed Azure SQL's `date` through a date-and-time type, so bronze holds a date and time with no real time. You changed the type to **Date**, which says what the value means: a day.
+
+</QA>
+
+<QA q="You did not change `is_active`. Why not?">
+
+The profile showed it was already **True/False** and 100% valid. You change only what is wrong.
+
+</QA>
+
+<QA q="Why did you choose Save and not Save and run?">
+
+The queries have no destination yet, so a run would write nothing to silver. Save stores and checks the dataflow without running it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you build in SwiftShip's own workspace, with no half-made dataflow left from an earlier try. Two dataflows with the same name are confusing, and next lesson's run must pick the right one.
+
+Deleting a dataflow removes only its queries and steps. It never deletes a table or a lakehouse. Skipping cleanup costs no money, but you may change the wrong dataflow.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a dataflow named `df_silver_reference`.
+
+   You should now see: either no such dataflow, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the dataflow.
+4. Read the confirm box. It must name `df_silver_reference`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the dataflow gone, and `{{LAKEHOUSE}}` still there. If items whose names start with `DataflowStaging` appear, leave them alone. Fabric shows them when a workspace has no dataflow left, and the next dataflow uses them again.
+5. If a notebook from an earlier lesson is open in another browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's reference tables are `routes`, `depots` and `customers`, copied to bronze in M07-L07. First you decide which tool transforms each SwiftShip table. Then you build the dataflow for the reference tables.
+
+Do these things:
+
+- In VS Code, in the SwiftShip repo `{{REPO}}`, create `m08-transform/transform-tool-choice.md` with:
+  - a table with one row per tool from the comparison above (notebook, Dataflow Gen2, T-SQL in a warehouse, KQL), saying what it is good for and which SwiftShip tables, if any, you would use it for
+  - a short **My choice** section: which tool builds `routes`, `depots` and `customers`, which builds the shipments, parcels and rate cards, and one reason each
+- In `{{WORKSPACE}}`, create a Dataflow Gen2 named `df_silver_reference`.
+- With the Lakehouse connector (Organizational account, **Navigate using full hierarchy**), add the bronze tables `routes`, `depots` and `customers` from `{{LAKEHOUSE}}`.
+- Turn on **Column quality**, **Column distribution** and **Column profile**, and base the profile on the entire data set.
+- Check the type of every column. Change each date column that shows a time it does not need to **Date**. Change nothing the profile shows is already right.
+- **Save** the dataflow. Do not run it yet: the next lesson adds the destinations.
+- Commit and push `transform-tool-choice.md`.
+
+Done looks like: the dataflow saved with three queries and the right types, and the tool-choice file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have built your queries)</summary>
+
+- **Column profile** count for `routes`: 30. For `depots`: 12. For `customers`: 400.
+- Every column **Valid** 100%.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Use the picker in the comparison once for each SwiftShip table. Ask how big the table is and how hard its job is.
+- Ask whether the table needs rows updated in place, or a join across large tables. Then check which tool's card supports that.
+- Look at each date column's icon. A calendar with a clock means date and time.
+- Your SwiftShip routes hold only whole numbers. Not every query needs a step.
+- If you see only `dbo` tables, the connection is missing **Navigate using full hierarchy**.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/transform-tool-choice.md
+   git commit -m "M08-L07: SwiftShip transformation tool choice"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M08-L07
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L07` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L07 - SwiftShip tool choice and dataflow queries
+     [PASS] transform-tool-choice.md exists - found m08-transform/transform-tool-choice.md
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/transform-tool-choice.md` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your dataflow, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your dataflow.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Dataflow Gen2 with CI/CD and Git integration](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-cicd-and-git-integration), [Create your first dataflow](https://learn.microsoft.com/en-us/fabric/data-factory/create-first-dataflow-gen2), [Power Query Lakehouse connector](https://learn.microsoft.com/en-us/power-query/connectors/lakehouse), [Using the data profiling tools](https://learn.microsoft.com/en-us/power-query/data-profiling-tools), [Configure Azure SQL Database in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database-copy-activity) and [Pricing for Dataflow Gen2](https://learn.microsoft.com/en-us/fabric/data-factory/pricing-dataflows-gen2) (all checked 2026-12-01). These could not be confirmed from Learn:
+
+- whether the source sign-in screen shows **Advanced options** with **Navigate using full hierarchy** (Learn describes the option for destinations; the connector lists it as an option), and how bronze tables look without it
+- the exact type icons, and the step name **Changed column type**
+- whether `opened_on` and `joined_on` arrive in bronze as date and time or as date (Learn's copy mapping turns SQL `date` into a date-and-time type on the way; the lesson covers both)
+- whether **Save** sits on the **Home** tab or only as an icon, and the wording of a missing-destination warning
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, the dataflow.** What: a new Dataflow Gen2 with a fixed course name. Why: M08-L08 adds destinations to it, and the M08-L14 pipeline runs it by name. Alternative: start from the lakehouse (**Get data**, **New Dataflow Gen2**), which sets that lakehouse as the default destination for every query.
+- **Steps 2 to 4, the source.** What: the Lakehouse connector, signed in as you, reading three bronze tables. Why: bronze stays an exact copy of the source, so silver is built only from bronze, and Entra sign-in needs no secrets. Alternative: a notebook reading `bronze.stores` with `spark.read.table`, as in M08-L01, which needs code and a Spark session.
+- **Step 5, profiling.** What: three views of every column. Why: you fix only what the numbers show. Alternative: the notebook profiling of M08-L02, which scales to big tables but needs code.
+- **Step 6, is_active.** What: a column that was already right. Why: a profile that finds nothing is still a result. Alternative: setting the type anyway as a guard, which adds a step that changes nothing.
+- **Steps 7 to 9, the dates.** What: two date-and-time columns changed to **Date**. Why: a day with a fake midnight time can make a later join on dates or a report filter go wrong. Alternative: fix it in the copy itself (M07-L07's mapping), but bronze stays an exact copy, so silver is the place.
+- **Step 10, Save.** What: stores and publishes the dataflow, after a zero-row check of each query. Why: you don't run it before it has somewhere to write. Alternative: **Save and run**, which you use in M08-L08.
+
+### What runs, and what it costs
+
+A dataflow has no session like a notebook. Power Query's engine (the **mashup engine**) works only while the editor shows rows, while a save checks the queries, or while a run writes the results. On a paid capacity, each run is charged per second of query time; the trial capacity doesn't charge. When nothing is running, nothing is used, which is why this lesson has no stop step. Schedules come in M08-L10, and that lesson turns its schedule off again.
+
+### Choosing a tool, a little deeper
+
+[DP-700 2.2.2](/exam-map/) asks you to choose the transformation tool for each job. Four questions decide most cases:
+
+| Question | Points towards |
+|---|---|
+| Is the data a live stream of events? | KQL in an eventhouse |
+| Does the result feed a warehouse star schema, built by SQL people? | T-SQL in a warehouse |
+| Is it big, or does it need joins, `MERGE`, or partitions? | A notebook |
+| Is it small, with simple steps that non-coders must read? | Dataflow Gen2 |
+
+The answer can differ per table in one project. FreshMart uses notebooks for orders and price lists, a dataflow for the reference tables, a warehouse from M09, and KQL for live till events in M11.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip wants a business analyst who knows Excel, not Python, to look after the cleaning of the depots table (12 rows). Which Fabric tool fits best?">
+
+Dataflow Gen2. It uses Power Query, which the analyst knows from Excel, and every step is visible. [DP-700 2.2.2](/exam-map/).
+
+</QA>
+
+<QA q="In a Dataflow Gen2, how do you see what share of a column's values are empty or errors, and how many different values it has?">
+
+Turn on **Column quality** (valid, error, empty percentages) and **Column distribution** (distinct and unique counts) on the **View** tab, and base the profile on the entire data set for big tables. [DP-600 4.1.3](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's joined_on shows 2025-09-26 00:00:00 in a dataflow. How do you make it a plain date before it reaches silver?">
+
+Change the column's type to **Date** from its header's type icon (or **Transform**, **Data type**). That adds a type-change applied step, the dataflow version of `CAST(joined_on AS date)`. [DP-600 2.3.8](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.2.2 (choose the transformation tool that fits each job), DP-600 4.1.3 (profile data to understand its shape and quality) and DP-600 2.3.8 (convert data types). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn modules [Transform data using Dataflows Gen2 in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-dataflows/) and [Ingest Data with Dataflows Gen2 in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/use-dataflow-gen-2-fabric/) cover the same ground.

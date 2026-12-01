@@ -1,0 +1,501 @@
+---
+title: "Your first notebook: check bronze"
+description: Create the Fabric notebook nb_explore_bronze, attach FreshMart's lakehouse, read bronze.orders into a DataFrame, count it in Python and in Spark SQL, and stop the Spark session at the end.
+sidebar:
+  order: 1
+lessonId: M08-L01
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it in M07-L01. Nothing is billed. A Spark session uses that capacity while it runs, so the lesson ends by stopping it. When the trial ends, your items stay but you cannot run them until you have a capacity. This lesson only reads bronze and never wakes the Azure SQL database. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams: []
+prerequisites: [M07-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create your first Fabric notebook, `nb_explore_bronze`, and use it to count FreshMart's bronze tables: 2200 orders and 5790 order lines. You count once in Python and once in Spark SQL, then stop the session.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and it only reads.
+:::
+
+**Why this matters:** before FreshMart cleans anything in M08, you need a place to write cleaning code and proof that bronze holds every order. A notebook gives you both.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` from M07. Its `bronze` schema must hold `orders` (2200 rows after M07-L08) and `order_lines`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Five words first, one line each:
+
+- [Apache Spark](/glossary/#apache-spark) is an engine that splits data work across several computers working at the same time. Fabric runs it for you.
+- A [notebook](/glossary/#notebook) is a Fabric item where you write code in small boxes, run each box, and see its result right under it.
+- A [cell](/glossary/#cell) is one of those boxes. A code cell holds code; its result appears below it.
+- A [Spark session](/glossary/#spark-session) is Spark switched on for your notebook. The first cell you run starts one, and it keeps running until you stop it or it times out.
+- The [starter pool](/glossary/#spark-pool) is the ready-made set of Spark machines every workspace has, so a session usually starts in seconds.
+
+<CostNote>
+
+**Free, if you stop the session.** A running Spark session uses the trial [capacity](/glossary/#capacity). Nothing is billed, but the capacity is shared by everything in your workspace, so the last step stops the session. If you forget, Fabric stops it by itself after 20 idle minutes (the default).
+
+The trial lasts 60 days from the day you started it in M07-L01. When it ends, your notebook stays, but you cannot run it until you have a capacity. This lesson never touches the Azure SQL database. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+### Part 1: create the notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Go to `https://app.fabric.microsoft.com` and open `{{WORKSPACE}}`. Select **New item**, type `notebook` in the search box, and select **Notebook**.
+
+You should now see: a new notebook with one empty code cell, a language box that reads **PySpark (Python)**, and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- If a dialog asks for a name first, type `nb_explore_bronze` and select **Create**. Then skip step 2.
+- The first notebook you ever create can show a warning about running code you have not reviewed. Read it and close it. All code in this lesson is shown on this page.
+- If the language box reads something else, open it and choose **PySpark (Python)**.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_explore_bronze">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_explore_bronze` and press **Enter**.
+
+You should now see: `nb_explore_bronze` as the name at the top. The notebook saves by itself; there is no Save button to press.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**). Choose the option for an existing lakehouse (it may read **From OneLake catalog** or **Existing lakehouse**), pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` in the Explorer with a **pin** icon next to it, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+- The pin means `{{LAKEHOUSE}}` is the notebook's [default lakehouse](/glossary/#default-lakehouse): the lakehouse your code reads from when it names only a schema and a table. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`.
+- If you see tables straight under **Tables** with no schemas, you picked a lakehouse made without schemas. Remove it with the **X** next to its name and add `{{LAKEHOUSE}}`.
+
+</Troubleshoot>
+
+### Part 2: count the orders in Python
+
+<ConceptBridge lang="python" title="a variable, a string and a function call">
+
+You know SQL. Python reads differently, but the first cell uses only four ideas:
+
+- A **string** is text in quotes. `"bronze.orders"` is a string, like `'North'` in a SQL `WHERE`.
+- A **function call** is a name followed by brackets with its inputs inside. `display(df)` calls `display` with the input `df`.
+- A **method** is a function that belongs to the thing before the dot. `df.count()` asks `df` to count itself. Empty brackets mean no inputs.
+- A **variable** is a name that holds a value. `df = ...` stores whatever the right side gives back under the name `df`, so later cells can use it. Think of a SQL alias that lasts.
+
+Two more things in the cell: a line starting with `#` is a comment (like `--` in SQL), and `import` brings in a toolbox. `from pyspark.sql import functions as F` loads Spark's ready-made functions under the short name `F`. You use them from M08-L02 on.
+
+`spark` itself is a variable Fabric creates for you when the session starts. It is your door into Spark.
+
+</ConceptBridge>
+
+<ConceptBridge lang="spark" title="a DataFrame is a table you hold in code">
+
+A [DataFrame](/glossary/#dataframe) is Spark's table: rows and named columns, like the result of a `SELECT`. `spark.read.table("bronze.orders")` gives you `bronze.orders` as a DataFrame, and `df` is the name you hold it by.
+
+Code that uses Spark from Python is called [PySpark](/glossary/#pyspark). Making the DataFrame does not copy FreshMart's orders anywhere; Spark reads them only when you ask a question such as `count()`. Stage 4 shows why.
+
+</ConceptBridge>
+
+<Step id="paste-read" title="4. Paste the first cell">
+
+Click in the empty code cell and paste this.
+
+```python title="m08-transform/nb_explore_bronze/01-read-orders.py"
+from pyspark.sql import functions as F
+
+# Read the bronze orders table into a DataFrame, then count its rows
+df = spark.read.table("bronze.orders")
+df.count()
+```
+
+You should now see: the five lines in the cell, with the comment in a different colour.
+
+</Step>
+
+<Step id="run-read" title="5. Run it">
+
+Select the **Run cell** button (the play arrow on the left of the cell), or press **Ctrl+Enter**. The first run starts the Spark session, which usually takes 5 to 10 seconds and sometimes a few minutes.
+
+You should now see: a status line under the cell that ends with a time taken, and the result **2200**.
+
+</Step>
+
+<Troubleshoot>
+
+- **The result is 2000:** the November orders are missing. Finish M07-L08 Stage 1 first.
+- **The result is more than 2200:** the November orders were appended twice. Follow the "Rows copied is 200 again" box in M07-L08 step 20: it runs `pl_sql_full_to_bronze` to put bronze back to the source.
+- **An error that says the table or view cannot be found:** check the pin in step 3 is next to `{{LAKEHOUSE}}`, and that the code says `bronze.orders`, not `orders`. A name with no schema in front looks in the `dbo` schema, which is empty.
+- **The session takes more than five minutes to start:** Learn says starter pools are best effort, and on a busy day Fabric builds a new cluster, which takes 2 to 5 minutes. Wait, then run the cell again if it failed.
+
+</Troubleshoot>
+
+### Part 3: count the order lines
+
+<Step id="paste-lines" title="6. Add a cell for the order lines">
+
+Hover just below the first cell's result and select **+ Code** (it may read just **Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_explore_bronze/02-count-order-lines.py"
+# Count the order lines the same way
+spark.read.table("bronze.order_lines").count()
+```
+
+You should now see: a second cell holding the two lines.
+
+</Step>
+
+<Step id="run-lines" title="7. Run it">
+
+Select **Run cell** on the second cell. The session is already running, so this is quick.
+
+You should now see: the result **5790**.
+
+</Step>
+
+<Troubleshoot>
+
+**The result is 5269:** `bronze.order_lines` is missing the 521 lines of the November orders. M07-L08 made the lines optional, so this is common. Finish this lesson first, including step 13 (Stop session). Then follow M07-L08 Stage 4, "Add the order lines (about 15 minutes, optional now)". That section wakes the free Azure SQL database, so do its last step too: after 15 minutes, check the database's **Status** reads **Paused**. Then come back, open `nb_explore_bronze`, select **Run all**, and check you get 5790. Stop the session again.
+
+</Troubleshoot>
+
+### Part 4: look at the rows
+
+<Step id="paste-display" title="8. Add a cell that shows the orders">
+
+Add another code cell under the last result and paste this.
+
+```python title="m08-transform/nb_explore_bronze/03-show-orders.py"
+# Show the orders as a table you can scroll and sort
+display(df)
+```
+
+You should now see: a third cell with the two lines. It reuses `df` from the first cell; the session still remembers it.
+
+</Step>
+
+<Step id="run-display" title="9. Run it">
+
+Select **Run cell** on the third cell.
+
+You should now see: a table with the columns `order_id`, `store_id`, `customer_id`, `order_ts` and `payment_method`. Some `customer_id` cells are empty: those are walk-in shoppers. M08-L02 counts them.
+
+</Step>
+
+<Troubleshoot>
+
+If the error says `df` is not defined, the session restarted since step 5, so it forgot the variable. Run the first cell again, then this one.
+
+</Troubleshoot>
+
+### Part 5: the same count in Spark SQL
+
+[Spark SQL](/glossary/#spark-sql) is SQL that Spark runs. A cell whose first line is `%%sql` is read as Spark SQL instead of Python. `%%sql` is called a **magic command**: an instruction to the notebook, not part of the query.
+
+<Step id="paste-sql" title="10. Add a Spark SQL cell">
+
+Add another code cell and paste this.
+
+```sql title="m08-transform/nb_explore_bronze/04-count-orders.sql"
+%%sql
+-- The same count in Spark SQL
+SELECT COUNT(*) AS orders FROM bronze.orders;
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+<Step id="run-sql" title="11. Run it">
+
+Select **Run cell** on the fourth cell.
+
+You should now see: a small table with one column `orders` and one row, **2200**. The same number as step 5, from the same table, in a language you already know.
+
+</Step>
+
+### Part 6: run it again, then stop
+
+<Step id="run-all" title="12. Run every cell again">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: every cell run again from the top, with the same results: **2200**, **5790**, the orders table, and **2200**. Reading never changes bronze, so a rerun always gives the same counts.
+
+</Step>
+
+<Step id="stop-session" title="13. Stop the session">
+
+On the **Home** tab, select **Stop session**. Learn says it cancels any running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session (it reads as stopped or not connected; the exact words were not confirmed). The cells and their results stay on the page.
+
+</Step>
+
+<Troubleshoot>
+
+- If you cannot find **Stop session**, look next to **Run all** and **Cancel all**, or under a **...** menu on the **Home** tab. Your screen may differ; pick the option with the same meaning.
+- Closing the browser tab does not stop the session at once. It ends by itself only after the idle timeout (20 minutes by default). Stop it here instead.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one notebook `nb_explore_bronze` in `{{WORKSPACE}}`, with `{{LAKEHOUSE}}` as its default lakehouse and four cells. No session is running. Bronze is unchanged. Nothing is billed.
+
+## Stage 2 — Check yourself
+
+<QA q="What starts a Spark session, and what ends it?">
+
+Running the first cell starts it, using the workspace's starter pool. **Stop session** ends it. If you forget, it ends by itself after the idle timeout, 20 minutes by default.
+
+</QA>
+
+<QA q="Why does the code say `bronze.orders` and not just `orders`?">
+
+A table name with no schema in front looks in the `dbo` schema of the default lakehouse. FreshMart's orders live in the `bronze` schema, and `dbo` is empty, so `orders` alone fails with a "cannot be found" error.
+
+</QA>
+
+<QA q="The first cell reads bronze.orders and stores the result as `df`. What is `df`?">
+
+A variable holding a DataFrame: Spark's table of FreshMart's orders, with rows and named columns. Later cells use `df` without reading the table again by name.
+
+</QA>
+
+<QA q="Your order lines count is 5269 instead of 5790. What does it mean, and what do you do?">
+
+The 521 lines of the November orders never reached bronze. Finish this lesson and stop the session, then follow M07-L08 Stage 4, "Add the order lines", including its Paused check on the database. Then run the notebook again.
+
+</QA>
+
+<QA q="What tells the notebook that a cell is Spark SQL and not Python?">
+
+The first line `%%sql`, a magic command. Without it, the cell runs as PySpark, the notebook's main language.
+
+</QA>
+
+<QA q="You selected Run all a second time. Why did every count stay the same?">
+
+The notebook only reads bronze. Nothing in it writes or appends, so running it again cannot change any table.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start in SwiftShip's own workspace and that no half-made notebook from an earlier try is left. An old notebook could have the wrong default lakehouse pinned, and its counts would then mislead you.
+
+Deleting a notebook removes only its code and results. It never deletes a table or a lakehouse. If you skip this, nothing costs money, but you may count the wrong lakehouse.
+
+1. In Fabric, open the workspace list in the left menu and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_explore_bronze`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, cleanup is done.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_explore_bronze`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's bronze tables were loaded in M07. Before anyone cleans them, the team wants a notebook that proves every shipment and parcel arrived.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_explore_bronze`, with `{{LAKEHOUSE}}` as its default lakehouse.
+- Cell 1: read `bronze.shipments` into a DataFrame named `df` and count it. It must show **1650**.
+- Cell 2: count `bronze.parcels` the same way. It must show **2746**.
+- Cell 3: show the shipments as a table.
+- Cell 4: a Spark SQL cell that counts `bronze.shipments`. It must show **1650** again.
+- Select **Run all** once more and check the counts do not change.
+- Export the notebook as an `.ipynb` file and save it as `m08-transform/nb_explore_bronze.ipynb` in the SwiftShip repo `{{REPO}}`.
+- Select **Stop session**.
+
+Done looks like: four cells with 1650, 2746, the shipments table and 1650, the session stopped, and the `.ipynb` file in your repo.
+
+<Troubleshoot>
+
+- **Parcels show 2491, not 2746:** the November parcels never reached bronze. Finish and stop the session, then go back to M07-L08 Stage 3 and do branch two of its brief (the parcels Lookup and Copy). It wakes the SwiftShip database, so finish with its check that the database reads **Paused**. Then run this notebook again.
+- **Shipments show 1500:** the November week is missing. Do M07-L08 Stage 3 from the start, including its Paused check.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Create the notebook with **New item**, then **Notebook**, inside the SwiftShip workspace, not the FreshMart one.
+- In the Explorer pane, **Add data items** adds the lakehouse. Check the pin is next to the SwiftShip lakehouse before you run anything.
+- Your FreshMart cells are the pattern. Only the table names and the column alias change.
+- Always write the schema in front of the table name. A bare table name looks in `dbo`, which is empty.
+- The Spark SQL cell needs `%%sql` as its very first line.
+- `display` shows a DataFrame as a table. It needs the variable from cell 1, so run cell 1 first.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`. If there is no folder named `m08-transform`, create it (right-click, **New**, **Folder**).
+
+   You should now see: an `m08-transform` folder in the repo.
+2. Move `nb_explore_bronze.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_explore_bronze (1).ipynb`, rename it to `nb_explore_bronze.ipynb`. If an older copy is there, choose to replace it.
+
+   You should now see: `m08-transform\nb_explore_bronze.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/nb_explore_bronze.ipynb
+   git commit -m "M08-L01: SwiftShip explore bronze notebook"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M08-L01
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each.
+
+   You should now see: this.
+
+   ```text
+   M08-L01 - SwiftShip first notebook
+     [PASS] nb_explore_bronze.ipynb exists - found m08-transform/nb_explore_bronze.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/nb_explore_bronze.ipynb` and the line `0 passed, 1 failed`.
+
+The check only tests that the file exists. It does not read your counts, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now. Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [How to use notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook), [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook), [Explore the lakehouse data with a notebook](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-explore), [Lakehouse schemas](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-schemas), [Apache Spark compute](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-compute) and [Workspace administration settings](https://learn.microsoft.com/en-us/fabric/data-engineering/workspace-admin-settings) (all checked 2026-12-01). Screen labels can change, so match them by meaning.
+
+Not confirmed on a real screen:
+
+- Whether **New item** → **Notebook** asks for a name or opens **Notebook 1** straight away, and where the name box sits.
+- The Explorer labels for adding a lakehouse: **Add data items**, **From OneLake catalog**, **Existing lakehouse**. Learn's text says **Add lakehouse** and shows the pin icon for the default.
+- Whether a first-notebook warning about unreviewed code appears.
+- The language box label **PySpark (Python)**.
+- The labels **+ Code**, **Run cell** and the cell language label **SparkSQL**. Learn names **Code**, **Run cell**, **Run all**, **Cancel all** and **Stop session**.
+- The exact session status text after **Stop session**. Learn says the status sits in the bottom left, but does not quote it.
+- The export menu path and format name. Learn says a notebook can be exported to standard formats, and shows them only in a picture.
+
+- **Steps 1 and 2, the notebook.** What: a new notebook item with a fixed course name. Why: every later M08 lesson and the M08-L14 pipeline find notebooks by name. Alternative: create the notebook from inside the lakehouse (**Open notebook**, **New notebook**), which adds that lakehouse for you.
+- **Step 3, the default lakehouse.** What: `{{LAKEHOUSE}}` pinned as the default. Why: Learn says a name that leaves out parts is filled in from the default lakehouse, and that schema names work only when the default lakehouse has schemas on. Alternative: the four-part name `workspace.lakehouse.schema.table`, which works with any default, even across workspaces.
+- **Steps 4 and 5, read and count.** What: a DataFrame from `bronze.orders` and its row count. Why: the count proves bronze holds every order from M07 before you build silver on it. Alternative: the lakehouse's SQL analytics endpoint, with T-SQL and no Spark at all.
+- **Steps 6 and 7, the order lines.** What: a one-line count with no variable. Why: you need the number, not the DataFrame, so there is nothing to keep. It is also the check that catches the optional M07-L08 lines.
+- **Steps 8 and 9, display.** What: `display(df)`, the Fabric function that draws a DataFrame as a table you can sort, with a chart view. Why: counts prove the size, but only looking at rows shows problems such as empty `customer_id` cells. Alternative: `df.show()`, plain Spark, which prints the first 20 rows as text.
+- **Steps 10 and 11, Spark SQL.** What: the same count with `%%sql`. Why: it shows Python and SQL read the same table in the same session, so you can choose per cell. Alternative: `spark.sql("SELECT COUNT(*) FROM bronze.orders")` inside a Python cell, which gives back a DataFrame.
+- **Step 12, Run all.** What: the whole notebook again. Why: a notebook that gives different answers on a rerun is unsafe to schedule. From M08-L04 on, the rerun proves the writes overwrite and never double rows.
+- **Step 13, Stop session.** What: you switched Spark off. Why: a running session holds part of the shared trial capacity. Alternative: lower the idle timeout in the workspace's Spark settings (M07-L02); the default is 20 minutes.
+
+### How Spark runs your count
+
+Spark is built for tables far bigger than FreshMart's, so it never does work it does not have to. Six words explain how:
+
+- The **driver** is the one process that receives your cell, makes the plan and collects the answer.
+- An **executor** is a worker process that does part of the work. A pool can have several. Learn says that in Fabric each executor gets its own machine (node), and one more node runs the driver.
+- A **partition** is a chunk of a table's rows. Each executor works on its own partitions at the same time as the others.
+- A **transformation** describes a new DataFrame, such as "read this table" or "keep only card payments". Spark's transformations are **lazy**: they are written into the plan and nothing runs yet.
+- An **action** asks for a real answer, such as `count()`, `display()` or writing a table. Only an action makes the executors do work.
+- A **shuffle** moves rows between executors, because a question needs rows that sit in different partitions to meet. It is the slowest part of most Spark jobs.
+
+<Flow id="m08-l01-spark-basics" />
+
+That is why, in step 5, the read line only made a plan, and the real work happened at `df.count()`. FreshMart's 2200 orders are tiny for Spark, so here the session start-up takes far longer than the count itself. Shuffles come back in M08-L11 (joins) and M08-L12 (totals per store).
+
+### Python cells and Spark SQL cells
+
+Both kinds of cell talk to the same session and read the same tables. Pick per job:
+
+- **Spark SQL** for questions you could write in SQL already: counts, filters, joins, totals.
+- **PySpark** when you need steps SQL is clumsy at, such as a check repeated over every column (M08-L02) or two date formats in one column (M08-L04).
+
+You can move between them. `spark.sql("...")` runs SQL from Python and gives back a DataFrame, and M08-L05 writes a whole notebook in `%%sql` cells.
+
+### What the session costs on the trial
+
+Learn says Spark use is charged against the capacity only while a session runs, not while the pool waits. On the trial no money is involved, but the capacity is shared by your pipelines, dataflows and notebooks. One idle session can slow everything else. That is why every M08 notebook lesson ends with **Stop session**.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip. This lesson has no exam skills of its own, so each answer names the skill a later or earlier lesson teaches.
+
+<QA q="A FreshMart notebook reads the table by the bare name `orders` on a lakehouse with schemas, and it fails. The table is in the bronze schema. Why?">
+
+A table name without a schema is resolved to the `dbo` schema of the default lakehouse. Use `bronze.orders`, or the full `workspace.lakehouse.schema.table` name. Groundwork for [DP-700 2.2.6](/exam-map/), taught in M08-L04.
+
+</QA>
+
+<QA q="A SwiftShip engineer says the line that reads bronze.shipments took no time, but `count()` took several seconds. Explain.">
+
+Reading the table is a lazy transformation: Spark only adds it to the plan. `count()` is an action, so that is when the driver sends tasks to the executors and the rows are read. Groundwork for [DP-700 3.3.5](/exam-map/), taught in a later module.
+
+</QA>
+
+<QA q="FreshMart's notebooks start slowly after the workspace was switched from the starter pool to a custom Spark pool. Is that expected?">
+
+Yes. Learn says starter pool sessions usually start in 5 to 10 seconds, and custom pools take about three minutes because the nodes must be fetched first. Workspace Spark settings are [DP-700 1.1.1](/exam-map/), covered in M07-L02.
+
+</QA>
+
+## Exam links
+
+This lesson has no exam skills of its own. It is the base for the PySpark and Spark SQL skills in M08-L04 to M08-L13, such as DP-700 2.2.6 (transform data using PySpark and SQL). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) page explains the notebook features used here.

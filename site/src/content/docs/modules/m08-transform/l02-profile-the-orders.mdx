@@ -1,0 +1,443 @@
+---
+title: Profile the orders
+description: Profile FreshMart's bronze orders in the notebook nb_explore_bronze. Read the Inspect pane and the summary statistics, count the empty values in every column with a short Python loop, and start a profile note that maps each finding to a requirement.
+sidebar:
+  order: 2
+lessonId: M08-L02
+module: M08
+useCase: both
+estMinutes: 22
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson only reads a bronze table and writes nothing in Fabric. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items stay but you cannot run them until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "4.1.3" }
+prerequisites: [M08-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will [profile](/glossary/#data-profiling) `bronze.orders` in the notebook `nb_explore_bronze`: read its column statistics, then count the empty values in every column with a short Python loop. You write what you find in a note, next to the requirement it affects.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+- You only read bronze. Nothing is changed or fixed yet. M08-L03 profiles the supplier price lists the same way.
+:::
+
+**Why this matters:** before FreshMart cleans anything, it needs a list of what is actually in the data, with numbers. A fix you cannot count is a fix you cannot check.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}`, the lakehouse `{{LAKEHOUSE}}` with its bronze tables (M07), and the notebook `nb_explore_bronze` from M08-L01, with its four cells.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Two words first, one line each:
+
+- **[Data profiling](/glossary/#data-profiling)** means measuring a table before you trust it: how many rows, how many empty values, which values repeat, what shapes the values take.
+- **Summary statistics** are a few numbers that describe a whole column at once, such as its count, smallest value and largest value.
+
+`bronze.orders` came from the shop database, which is clean (see the [FreshMart data dictionary](/use-cases/freshmart/data-dictionary/)). Profiling it shows what "normal" looks like before you meet messy data in M08-L03.
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity for as long as it is on, even when idle, until it times out. Step 10 stops it. When the trial ends, your items stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+<Step id="open-notebook" title="1. Open the notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. In the item list, select `nb_explore_bronze`.
+
+You should now see: the notebook with the four cells from M08-L01, and `{{LAKEHOUSE}}` with a pin in the **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- If the notebook is missing, do M08-L01 first.
+- If the **Explorer** pane shows no lakehouse, select **Add data items** and add `{{LAKEHOUSE}}` as in M08-L01. A notebook without a [default lakehouse](/glossary/#default-lakehouse) cannot find `bronze.orders`.
+
+</Troubleshoot>
+
+Your session from M08-L01 is gone, so the variable `df` (the [DataFrame](/glossary/#dataframe) of orders) no longer exists. Running every cell again rebuilds it.
+
+<Step id="run-all" title="2. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on each cell. Cell 1 shows 2200, the number of rows in `bronze.orders`. Cell 3 shows the orders as a table.
+
+</Step>
+
+<Troubleshoot>
+
+- `NameError: name 'df' is not defined` in a later cell: cell 1 did not run. Select **Run all** again and wait for cell 1 to finish.
+- `Table or view not found`: the default lakehouse is missing (see the box after step 1), or the name lacks `bronze.` in front.
+- Cell 1 shows 2000, not 2200: you skipped the November orders. Finish M07-L08 Stage 1 first. Until then your counts in this lesson will be lower.
+
+</Troubleshoot>
+
+The table under cell 3 has its own profiling tool. Fabric calls it **Inspect**.
+
+<Step id="inspect-pane" title="3. Open the Inspect pane">
+
+In the output table under cell 3, select **Inspect** in the output's toolbar.
+
+You should now see: a side pane titled **Inspect** with one card per column of `bronze.orders`: `order_id`, `store_id`, `customer_id`, `order_ts` and `payment_method`.
+
+</Step>
+
+<Troubleshoot>
+
+If you see no **Inspect** button, check that the output is in table view (not a chart), and widen the browser window. The button can hide under **...** on a narrow screen.
+
+</Troubleshoot>
+
+<Step id="customer-card" title="4. Open the customer_id card">
+
+In the **Inspect** pane, select the card for `customer_id`.
+
+You should now see: more detail for that one column: how its values are spread, and its statistics, including that some values are missing. The exact words on the card may differ; look for a missing or empty count.
+
+</Step>
+
+The Inspect pane profiles only the rows the table shows (up to 1,000 by default). Code profiles every row. The next cell asks Spark for summary statistics over the whole table.
+
+<Step id="paste-summary" title="5. Add the summary cell">
+
+Hover below the last cell and select **+ Code** (it may read just **Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_explore_bronze/05-summary.py"
+# count, mean, min and max for every column
+display(df.summary())
+```
+
+You should now see: the two lines in a new fifth cell.
+
+</Step>
+
+What it does: `df.summary()` makes a small new table of statistics about `df`, and `display` shows it. It is like one `SELECT COUNT(col), AVG(col), MIN(col), MAX(col)` per column, all at once.
+
+<Step id="run-summary" title="6. Run the summary cell">
+
+Select the cell's **Run cell** button (the triangle), or press **Ctrl+Enter**.
+
+You should now see: a table whose first column is `summary`, with the rows `count`, `mean`, `stddev`, `min`, `25%`, `50%`, `75%` and `max`, and one column per orders column. In the `count` row, `customer_id` is lower than 2200.
+
+</Step>
+
+Read that last point again: `count` counts only values that are not empty. So `customer_id` has empty values. Here is the meaning of the other rows:
+
+- **mean** is the average. **stddev** (standard deviation) says how spread out the values are.
+- **25%, 50%, 75%** are the values a quarter, a half and three quarters of the way up the sorted column. 50% is the middle value (the median).
+- For text columns such as `payment_method`, only `count`, `min` and `max` make sense. The others stay empty.
+- A date-and-time column such as `order_ts` may be left out: `summary()` covers only number and text columns.
+
+Now count the empty values in every column. That needs a list and a loop.
+
+<ConceptBridge lang="python" title="a list and a loop">
+
+A **list** is several values in one variable, in order, inside square brackets. `df.columns` is a list of the orders column names:
+
+```python
+["order_id", "store_id", "customer_id", "order_ts", "payment_method"]
+```
+
+A **loop** repeats the same work once for each item in a list. Python's `for c in df.columns` means: take each column name in turn, and call it `c` for now.
+
+A [list comprehension](/glossary/#list-comprehension) is a loop that builds a new list in one line: `[ <what to make> for c in df.columns ]`. It reads like SQL: the part before `for` is the `SELECT`, the part after `for` is the `FROM`.
+
+So `[c.upper() for c in df.columns]` gives `["ORDER_ID", "STORE_ID", ...]`: one new item per column.
+
+</ConceptBridge>
+
+In the next cell, the "what to make" part is a column count. `F` is the box of Spark functions that cell 1 loaded with its first line.
+
+- `F.col(c).isNull()` is true when column `c` is empty in a row. It is SQL's `c IS NULL`.
+- `F.when(…, c)` gives a value only on those rows, like `CASE WHEN c IS NULL THEN 'x' END`.
+- `F.count(…)` counts the rows that got a value, and `.alias(c)` names the result after the column, like `AS customer_id`.
+
+<Step id="paste-null-counts" title="7. Add the empty-value cell">
+
+Add a new code cell below the summary cell, then paste this.
+
+```python title="m08-transform/nb_explore_bronze/06-null-counts.py"
+# For each column name in df.columns, count the rows where that column is empty (NULL)
+null_counts = [F.count(F.when(F.col(c).isNull(), c)).alias(c) for c in df.columns]
+display(df.select(null_counts))
+```
+
+You should now see: three lines in a new sixth cell.
+
+</Step>
+
+The list comprehension builds five counting columns, one per orders column. `df.select(null_counts)` runs all five in one pass over the table, the way one `SELECT` can hold five `COUNT(CASE WHEN …)` expressions.
+
+<Step id="run-null-counts" title="8. Run the empty-value cell">
+
+Run the cell with **Ctrl+Enter**.
+
+You should now see: one row with one column per orders column. Every column shows 0 except `customer_id`, which shows 694.
+
+</Step>
+
+<Troubleshoot>
+
+- `NameError: name 'F' is not defined`: cell 1 did not run in this session. Select **Run all**.
+- `customer_id` shows 638: your bronze orders stop at 31 October. See the box after step 2.
+- A red error pointing at a bracket: the paste lost a character. Delete the cell's text and paste it again.
+
+</Troubleshoot>
+
+694 orders have no customer. These are [walk-in shoppers](/glossary/#walk-in-shopper): people who paid without a loyalty card. That is normal, not a mistake. Profiling must never change the data, so prove it.
+
+<Step id="run-again" title="9. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see: the same numbers as before: 2200 in cell 1 and 694 for `customer_id` in cell 6. Every cell only reads bronze, so a second run changes nothing.
+
+</Step>
+
+<Step id="stop-session" title="10. Stop the session">
+
+On the **Home** tab, select **Stop session** (it sits near **Run all** and **Cancel all**).
+
+You should now see: the session status at the bottom left no longer shows a running session, and the cells and their results stay on the page. Learn does not give the exact status words; match them by meaning.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab without stopping is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+Now write down what you found. Every finding gets a requirement it breaks, or "none" with a reason. FreshMart's [requirements](/use-cases/freshmart/requirements/) include N6: bad rows are fixed or set aside, never silently dropped.
+
+<Step id="create-notes" title="11. Create the notes file">
+
+In VS Code, open the FreshMart repo folder `{{REPO}}`. Use **New File** and type the path `m08-transform/profile-notes.md`. VS Code makes the folder too, if it is not there yet.
+
+You should now see: `profile-notes.md` inside the folder `m08-transform` in the Explorer, open and empty.
+
+</Step>
+
+<Step id="paste-notes" title="12. Paste the finding">
+
+Paste this into the file.
+
+```markdown
+# Profile of the FreshMart bronze tables (nb_explore_bronze)
+
+## Problems found
+
+| Table | Column | Problem | Count | Requirement it breaks | What silver does |
+|---|---|---|---|---|---|
+| bronze.orders | customer_id | Empty (NULL): a walk-in shopper | 694 | None. It is normal, and N6 says never drop rows silently | Keep it empty and add customer_type (walk-in / member) |
+```
+
+You should now see: the heading and a table with one finding. M08-L03 adds two more rows to this table.
+
+</Step>
+
+<Step id="save-notes" title="13. Save the notes">
+
+Press **Ctrl+S**.
+
+You should now see: the tab name `profile-notes.md` with no white dot beside it (the dot means unsaved).
+
+</Step>
+
+What is now in Fabric, and what it costs: `nb_explore_bronze` has six cells and no running session. Bronze is unchanged. Your FreshMart repo has `m08-transform/profile-notes.md`, saved but not committed. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did you select Run all before adding new cells?">
+
+Variables such as `df` live only inside a session. The session from M08-L01 had ended, so cell 1 had to run again to rebuild `df` and load `F`.
+
+</QA>
+
+<QA q="Why is the count row for customer_id in the summary lower than 2200?">
+
+`count` counts only values that are not empty. 694 orders have no `customer_id`, so its count is 2200 minus 694.
+
+</QA>
+
+<QA q="In the list comprehension, what is c, and how many counting columns does it build for bronze.orders?">
+
+`c` is each column name in turn, taken from the list `df.columns`. Orders has five columns, so it builds five counting columns, one per column.
+
+</QA>
+
+<QA q="694 orders have no customer_id. Should silver drop or fill them?">
+
+Neither. They are walk-in shoppers, which is normal. Dropping them would lose real sales (N6), and filling them would invent customers. Silver keeps them empty and adds a column that says walk-in (M08-L05).
+
+</QA>
+
+<QA q="When does the Inspect pane give a less complete answer than a code cell?">
+
+When the table has more rows than the output shows. Inspect profiles the rows on display (1,000 by default), while `df.summary()` and the empty-value cell read every row.
+
+</QA>
+
+<QA q="The second Run all gave the same numbers. What does that prove?">
+
+That profiling only reads. Nothing in bronze changed, which is what R7 asks: the raw data stays exactly as received.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start in SwiftShip's workspace, with no Spark session left on and no old notes in the way. You delete nothing here. If you skip it, you could profile FreshMart's orders by mistake, or leave a session using trial capacity.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and not FreshMart's workspace.
+2. Open the notebook `nb_explore_bronze` in this workspace.
+
+   You should now see: SwiftShip's notebook from M08-L01, with `{{LAKEHOUSE}}` in the **Explorer** pane and `bronze.shipments` in its first cell.
+3. Look at the session status at the bottom left. If it shows a running session from an earlier try, select **Stop session** on the **Home** tab.
+
+   You should now see: no running session. If there was none, there was nothing to stop.
+4. In VS Code, open the SwiftShip repo folder `{{REPO}}` and expand the folder `m08-transform`.
+
+   You should now see: `nb_explore_bronze.ipynb` from M08-L01. If `profile-notes.md` is already there from an earlier try, open it and replace its text later. Do not make a second file.
+
+</Cleanup>
+
+### The brief
+
+Profile SwiftShip's `bronze.shipments` in its `nb_explore_bronze`, and start SwiftShip's profile note.
+
+Do these things:
+
+- In `nb_explore_bronze`, run every cell, then:
+  - look at the **Inspect** pane of the shipments table
+  - add a cell that shows the summary statistics of `bronze.shipments`
+  - add a cell that counts the empty values in every column of `bronze.shipments`, with a list comprehension
+- Run everything a second time and check the numbers do not change, then select **Stop session**.
+- Write `m08-transform/profile-notes.md` in `{{REPO}}`. For each column with empty values, give the table, the column, what the empty value means, the count, the [SwiftShip requirement](/use-cases/swiftship/requirements/) it affects (or "none" and why), and what silver should do about it.
+- Commit the note on a branch, merge it into `main` and delete the branch.
+
+Done looks like: the finding in the note with its count, no running session, and `git status` saying "nothing to commit, working tree clean".
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `bronze.shipments`: 1650 rows.
+- Only `delivered_ts` has empty values: 605 shipments are not delivered yet.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your first cell already reads `bronze.shipments` into `df`, so FreshMart's two new cells work unchanged.
+- Read the `delivered_ts` row of the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/). Is an empty value there a mistake, or information?
+- Look at R3 and R4: which of them needs to know whether a shipment has arrived?
+- The Git commands, in order, and why:
+  - `git switch -c m08-profile-shipments` makes a new branch and moves onto it, so `main` stays untouched while you work.
+  - `git add m08-transform/profile-notes.md` puts the note on the list of changes for the next commit.
+  - `git commit -m "Add SwiftShip shipments profile"` saves that change in the history, with a message that says what and why.
+  - `git switch main` goes back to the main branch.
+  - `git merge --no-ff --no-edit m08-profile-shipments` brings the branch into `main` as one merge commit, so the history shows it was separate work.
+  - `git branch -d m08-profile-shipments` deletes the finished branch label. The commit stays.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists.
+
+In VS Code, open a terminal in the SwiftShip folder (**Terminal** > **New Terminal**) and run this. It reads files on your laptop and sends nothing anywhere.
+
+```powershell
+python check.py M08-L02
+```
+
+If `python` opens the Microsoft Store, type `py check.py M08-L02` instead.
+
+You should now see: this output, with `1 passed, 0 failed` at the end.
+
+```text
+M08-L02 - SwiftShip shipments profile
+  [PASS] profile-notes.md exists - found m08-transform/profile-notes.md
+
+1 passed, 0 failed
+```
+
+If you see `[FAIL]`, read the `Next step` line, fix it and run it again. Then tick each box below that is true, only after you have looked at your notebook and your note.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Notebook visualization](https://learn.microsoft.com/en-us/fabric/data-engineering/notebook-visualization) and [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) (both checked 2026-12-01). These could not be confirmed from Learn: the exact words on an Inspect card (such as how it names missing values), the exact label of the add-cell button, and the session status text after **Stop session**.
+
+- **Steps 1 and 2, open and run all.** What: you reopened the notebook and ran every cell. Why: variables such as `df` live only inside a session, and a new session starts empty. Alternative: run only cell 1, which is enough to rebuild `df` and `F`.
+- **Steps 3 and 4, the Inspect pane.** What: Fabric's built-in profile of a displayed table, one card per column. Why: it is the quickest look, with no code. Alternative: `display(df, summary=True)`, which shows each column's type, unique values and missing values.
+- **Steps 5 and 6, `df.summary()`.** What: count, mean, standard deviation, quartiles, min and max per column. Why: it covers every row, not just the 1,000 on display. Alternative: `df.describe()`, which gives fewer rows (count, mean, stddev, min, max).
+- **Steps 7 and 8, empty values per column.** What: one count per column, built by a list comprehension. Why: you would otherwise write one `COUNT(CASE WHEN …)` per column by hand, and might forget one. The loop adapts if a column is added. Alternative: a Spark SQL cross-check of one column, in a `%%sql` cell: `SELECT COUNT(*) AS walk_in_orders FROM bronze.orders WHERE customer_id IS NULL`. It also gives 694.
+- **Step 9, run again.** What: every cell a second time. Why: profiling only reads. The same numbers twice prove nothing in bronze moved (R7: raw stays raw).
+- **Step 10, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out.
+- **Steps 11 to 13, the note.** What: the finding with its column, count and requirement. Why: later lessons act on it, and the count becomes their test. M08-L05 must keep all walk-ins.
+
+### Problem, or just how the data is?
+
+Profiling finds two kinds of finding, and you tell them apart before fixing anything. An empty `customer_id` is information (a walk-in), not a mistake. Blank-filling every empty value would turn walk-ins into fake customers.
+
+For each column with empty values there are three choices:
+
+- **Drop** the row: only when the row is useless, and N6 says set it aside, never lose it silently.
+- **Fill** the value: only when the right value is known for sure.
+- **Flag** it: keep the empty value and add a column that explains it. FreshMart flags walk-ins.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip analyst wants missing values and unique values for every column of a Spark DataFrame, with no code beyond one display call. What do you suggest?">
+
+`display(df, summary=True)`, or the **Inspect** pane on the table view. Both profile the columns without writing per-column code. [DP-600 4.1.3](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart wants the number of empty values in every column of bronze.orders, over all rows, in one query. What do you write?">
+
+One `select` with a `count(when(col IS NULL))` per column, built by looping over `df.columns`. It reads the table once and covers every row. [DP-600 4.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 4.1.3 (profile data to understand its shape and quality) on the orders. M08-L03 covers it on the supplier price lists, and M08-L07 in Dataflow Gen2. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Notebook visualization](https://learn.microsoft.com/en-us/fabric/data-engineering/notebook-visualization) page describes the table view, the Inspect pane and the summary view used here.

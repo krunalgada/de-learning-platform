@@ -1,0 +1,232 @@
+import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+
+/**
+ * Notebook cells are tested code (Plan 9 Task 2).
+ * FreshMart reference cells: evaluation/reference/freshmart/m08-transform/<notebook>/<nn>-<name>.py|.sql
+ * (and stage snapshots under evaluation/reference/freshmart/stages/<lessonId>/m08-transform/).
+ * SwiftShip answers (Task 3): evaluation/reference/swiftship/m08-transform/**.ipynb, checked when present.
+ */
+
+const SITE = join(__dirname, '..', '..');
+const ROOT = join(SITE, '..');
+const REF = join(ROOT, 'evaluation', 'reference');
+const FM_NB = join(REF, 'freshmart', 'm08-transform');
+const FM_STAGES = join(REF, 'freshmart', 'stages');
+const SS_NB = join(REF, 'swiftship', 'm08-transform');
+const FIX = join(SITE, 'tests', 'fixtures', 'notebook-cells');
+
+type Company = 'freshmart' | 'swiftship';
+
+/** Plan 9 ruling T5: the only lakehouse tables a cell may name. */
+const TABLES: Record<Company, Record<'bronze' | 'silver' | 'gold', string[]>> = {
+  freshmart: {
+    bronze: ['orders', 'order_lines', 'products', 'stores', 'customers', 'supplier_price_lists', 'promotions'],
+    silver: ['supplier_prices', 'orders', 'order_lines', 'products', 'stores', 'customers', 'promotions', 'sales_lines', 'promotion_days'],
+    gold: ['daily_store_sales', 'product_promo_sales'],
+  },
+  swiftship: {
+    bronze: ['shipments', 'parcels', 'routes', 'depots', 'customers', 'rate_cards', 'fuel_surcharges'],
+    silver: ['rate_cards', 'shipments', 'parcels', 'routes', 'depots', 'customers', 'fuel_surcharges', 'parcel_shipments', 'surcharge_days'],
+    gold: ['daily_route_shipments', 'parcel_surcharges'],
+  },
+};
+
+function walk(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+}
+
+const isSqlCell = (text: string) => text.replace(/^﻿/, '').startsWith('%%sql');
+
+/**
+ * Problems in one cell's text (no parsing). `kind` is 'py' or 'sql' for a reference file,
+ * 'nb' for an .ipynb code cell (either language; the file-type rules do not apply).
+ */
+function cellProblems(text: string, company: Company, kind: 'py' | 'sql' | 'nb'): string[] {
+  const problems: string[] = [];
+  if (kind === 'sql' && !isSqlCell(text)) problems.push('a .sql cell must start with %%sql');
+  if (kind === 'py' && /^\s*%/m.test(text)) problems.push('a .py cell must not use % magics');
+
+  for (const m of text.matchAll(/\b(bronze|silver|gold)\.([A-Za-z_]\w*)/g)) {
+    const layer = m[1] as 'bronze' | 'silver' | 'gold';
+    if (!TABLES[company][layer].includes(m[2])) problems.push(`unknown table ${m[1]}.${m[2]}`);
+  }
+
+  const bronzeWrites = [/saveAsTable\(\s*["']bronze\./, /\bINTO\s+bronze\./i, /\bTABLE\s+bronze\./i, /\bMERGE\s+INTO\s+bronze\./i];
+  if (bronzeWrites.some((r) => r.test(text))) problems.push('writes to bronze');
+
+  const appends = [/\.mode\(\s*["']append["']\s*\)/i, /\bmode\s*=\s*["']append["']/i, /\bINSERT\s+INTO\b/i];
+  if (appends.some((r) => r.test(text))) problems.push('appends (use overwrite or MERGE)');
+
+  for (const m of text.matchAll(/saveAsTable\(([^)]*)\)/g)) {
+    if (!/^\s*["'](silver|gold)\.\w+["']/.test(m[1])) problems.push(`saveAsTable(${m[1].trim()}) must name silver. or gold.`);
+  }
+  return problems;
+}
+
+let pythonExe: string | undefined;
+function python(): string {
+  if (pythonExe) return pythonExe;
+  for (const exe of ['python', 'python3']) {
+    const r = spawnSync(exe, ['--version'], { encoding: 'utf8' });
+    if (r.status === 0) return (pythonExe = exe);
+  }
+  throw new Error('python not found');
+}
+
+/**
+ * Parse error by file ('' = parses). The brief's per-file check
+ * `python -I -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())"`, run as one loop over
+ * every file, because one python start per cell is too slow on Windows.
+ */
+const PARSE = [
+  'import ast, sys',
+  'for f in sys.argv[1:]:',
+  '    try:',
+  "        ast.parse(open(f, encoding='utf-8').read())",
+  '    except SyntaxError as e:',
+  "        print(f + '\\t' + str(e))",
+].join('\n');
+function pythonParseErrors(files: string[]): Map<string, string> {
+  const out = new Map<string, string>(files.map((f) => [f, '']));
+  if (files.length === 0) return out;
+  const r = spawnSync(python(), ['-I', '-c', PARSE, ...files], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`python failed: ${r.stderr}`);
+  for (const line of r.stdout.split(/\r?\n/).filter(Boolean)) {
+    const [f, err] = line.split('\t');
+    out.set(f, err);
+  }
+  return out;
+}
+
+/** The code cells of an .ipynb as text. */
+function notebookCodeCells(file: string): string[] {
+  const nb = JSON.parse(readFileSync(file, 'utf8')) as { cells: { cell_type: string; source: string | string[] }[] };
+  return nb.cells.filter((c) => c.cell_type === 'code').map((c) => (Array.isArray(c.source) ? c.source.join('') : c.source));
+}
+
+const companyOf = (file: string): Company => (/[\\/]swiftship[\\/]/.test(file) ? 'swiftship' : 'freshmart');
+
+/** Every problem in a reference cell file (.py / .sql) or notebook (.ipynb), as "<file>: <problem>". */
+function fileProblems(file: string, base: string, parsed?: Map<string, string>): string[] {
+  const name = relative(base, file).replace(/\\/g, '/');
+  const company = companyOf(file);
+  if (file.endsWith('.ipynb')) {
+    // Python cells (first line not a %% magic) go to temp .py files, parsed in one batch
+    const tmp = mkdtempSync(join(tmpdir(), 'nbcell-'));
+    try {
+      const cells = notebookCodeCells(file);
+      const pyFiles = new Map<number, string>();
+      cells.forEach((src, i) => {
+        if (/^\s*%%/.test(src.split(/\r?\n/)[0])) return;
+        const cellFile = join(tmp, `cell-${i + 1}.py`);
+        writeFileSync(cellFile, src, 'utf8');
+        pyFiles.set(i, cellFile);
+      });
+      const errors = pythonParseErrors([...pyFiles.values()]);
+      return cells.flatMap((src, i) => {
+        const out = cellProblems(src, company, 'nb').map((p) => `${name} cell ${i + 1}: ${p}`);
+        const err = pyFiles.has(i) ? errors.get(pyFiles.get(i)!) : '';
+        if (err) out.push(`${name} cell ${i + 1}: python does not parse: ${err}`);
+        return out;
+      });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  const kind = file.endsWith('.sql') ? 'sql' : 'py';
+  const out = cellProblems(readFileSync(file, 'utf8'), company, kind).map((p) => `${name}: ${p}`);
+  if (kind === 'py') {
+    const err = (parsed ?? pythonParseErrors([file])).get(file);
+    if (err) out.push(`${name}: python does not parse: ${err}`);
+  }
+  return out;
+}
+
+const cellFiles = (dir: string) => walk(dir).filter((f) => /\.(py|sql|ipynb)$/.test(f));
+
+describe('notebook cell rules (fixtures)', () => {
+  const fm = (name: string) => fileProblems(join(FIX, 'freshmart', name), FIX);
+
+  it('passes good cells', () => {
+    expect(fm('nb_good/01-clean.py')).toEqual([]);
+    expect(fm('nb_good/02-check.sql')).toEqual([]);
+  });
+  it('rejects a bronze write (saveAsTable and MERGE INTO)', () => {
+    expect(fm('nb_bad/bronze-write.py').join()).toContain('writes to bronze');
+    expect(fm('nb_bad/bronze-write.sql').join()).toContain('writes to bronze');
+  });
+  it('rejects an append (mode append and INSERT INTO)', () => {
+    expect(fm('nb_bad/append.py').join()).toContain('appends');
+    expect(fm('nb_bad/insert-into.sql').join()).toContain('appends');
+  });
+  it('rejects an unknown table silver.order', () => {
+    expect(fm('nb_bad/unknown-table.sql')).toEqual(['freshmart/nb_bad/unknown-table.sql: unknown table silver.order']);
+  });
+  it('rejects a bare saveAsTable("orders")', () => {
+    expect(fm('nb_bad/bare-save.py').join()).toContain('must name silver. or gold.');
+  });
+  it('rejects a Python syntax error', () => {
+    expect(fm('nb_bad/syntax-error.py').join()).toContain('python does not parse');
+  });
+  it('rejects a .sql cell without %%sql and a .py cell with a magic', () => {
+    expect(fm('nb_bad/no-magic.sql').join()).toContain('must start with %%sql');
+    expect(fm('nb_bad/magic.py').join()).toContain('must not use % magics');
+  });
+  it('checks .ipynb code cells: skips %%sql cells for parsing, uses the SwiftShip table list', () => {
+    expect(fileProblems(join(FIX, 'swiftship', 'nb_good.ipynb'), FIX)).toEqual([]);
+    const bad = fileProblems(join(FIX, 'swiftship', 'nb_bad.ipynb'), FIX);
+    expect(bad).toHaveLength(2);
+    expect(bad[0]).toContain('cell 1: unknown table silver.orders');
+    expect(bad[1]).toContain('cell 2: python does not parse');
+  });
+});
+
+describe('FreshMart M08 reference notebooks', () => {
+  const NOTEBOOKS = ['nb_explore_bronze', 'nb_silver_supplier_prices', 'nb_silver_orders', 'nb_silver_sales_lines', 'nb_gold_daily_sales', 'nb_gold_promotions'];
+  const files = () => [...cellFiles(FM_NB), ...cellFiles(FM_STAGES).filter((f) => /[\\/]m08-transform[\\/]/.test(f))];
+
+  it('has every notebook from ruling T4, with numbered cells', () => {
+    for (const nb of NOTEBOOKS) {
+      const cells = readdirSync(join(FM_NB, nb));
+      expect(cells.length, nb).toBeGreaterThan(0);
+      for (const c of cells) expect(c, `${nb}/${c}`).toMatch(/^\d\d-[a-z0-9-]+\.(py|sql)$/);
+    }
+    for (const f of walk(join(FM_STAGES)).filter((f) => /[\\/]m08-transform[\\/]/.test(f))) {
+      expect(f.split(/[\\/]/).pop()).toMatch(/^\d\d-[a-z0-9-]+\.(py|sql)$/);
+    }
+  });
+  it('nb_silver_orders/01-parameters.py holds exactly lookback_days = 7', () => {
+    expect(readFileSync(join(FM_NB, 'nb_silver_orders', '01-parameters.py'), 'utf8').replace(/\r\n/g, '\n')).toBe('lookback_days = 7\n');
+  });
+  it('the L04 (as at 31 October) version of nb_silver_orders is a stage snapshot', () => {
+    expect(cellFiles(join(FM_STAGES, 'M08-L05', 'm08-transform', 'nb_silver_orders')).length).toBeGreaterThan(0);
+  });
+  it('every cell follows the rules (parses, T5 tables, no bronze writes, no appends, schema on saveAsTable, %%sql)', () => {
+    const all = files();
+    expect(all.length).toBeGreaterThan(20);
+    const parsed = pythonParseErrors(all.filter((f) => f.endsWith('.py')));
+    expect(all.flatMap((f) => fileProblems(f, ROOT, parsed))).toEqual([]);
+  }, 30000);
+  it('every Python cell that writes a table ends with a count check', () => {
+    const bad = files()
+      .filter((f) => f.endsWith('.py'))
+      .filter((f) => {
+        const t = readFileSync(f, 'utf8');
+        return /saveAsTable\(/.test(t) && !/COUNT\(\*\)|\.count\(\)/.test(t);
+      });
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('SwiftShip M08 answer notebooks (Task 3)', () => {
+  it('every .ipynb code cell follows the rules', () => {
+    const nbs = cellFiles(SS_NB).filter((f) => f.endsWith('.ipynb'));
+    expect(nbs.length).toBeGreaterThanOrEqual(6);
+    expect(nbs.flatMap((f) => fileProblems(f, ROOT))).toEqual([]);
+  }, 30000);
+});

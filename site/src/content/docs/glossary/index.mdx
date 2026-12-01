@@ -31,6 +31,12 @@ A cloud storage area for files of any kind, built for large amounts of data. The
 
 **FreshMart example:** the copy of order 1042 and the supplier price lists are stored here before they are cleaned.
 
+## Aggregation
+
+Adding many rows up into fewer rows, one per group, with totals such as SUM or COUNT. In SQL it is GROUP BY; in PySpark `groupBy(...).agg(...)`.
+
+**FreshMart example:** 5790 rows of `silver.sales_lines` added up into one row per store per day in `gold.daily_store_sales`.
+
 ## Alert
 
 A message that Azure sends when something you set up has happened, for example an email when spending passes a limit you chose. An alert only tells you. It does not fix or stop anything. See [budget](/glossary/#budget).
@@ -42,6 +48,18 @@ A message that Azure sends when something you set up has happened, for example a
 A Fabric item that runs task schedules written in Python (also called data workflows). Pipelines are the no-code alternative.
 
 **FreshMart example:** FreshMart does not use one; its schedules are pipelines.
+
+## Apache Spark
+
+An engine that splits data work across several computers working at the same time. Fabric runs it for you behind notebooks.
+
+**FreshMart example:** Spark counts FreshMart's bronze.orders when you run a notebook cell.
+
+## Applied step
+
+One change made to a Power Query query, such as removing a column or changing a type. The steps are listed in order under Applied steps, and selecting one shows the data as it was at that point.
+
+**FreshMart example:** the `customers` query ends with a Changed column type step that makes `joined_on` a date.
 
 ## Architecture diagram
 
@@ -97,6 +115,12 @@ The agreement under which Azure bills you. Every Azure resource you create sits 
 
 **FreshMart example:** the FreshMart database, storage and later resources are all created in your one free subscription.
 
+## Base parameter
+
+A value a pipeline passes to a Notebook activity before it runs. It replaces the default in the notebook's parameter cell for that run only.
+
+**FreshMart example:** `pl_bronze_to_gold` sets `lookback_days` = 7 on the `nb_silver_orders` activity.
+
 ## Branch
 
 One line of history inside a [repository](/glossary/#repository). A new repository starts with one branch, usually called `main`.
@@ -145,6 +169,18 @@ A transport company that moves parcels on behalf of another company, and charges
 
 **SwiftShip example:** CAR-A, CAR-B and CAR-C each send SwiftShip a monthly price list.
 
+## Cast
+
+Turning a value into another data type, such as the text '26' into the whole number 26 or a text date into a real date. In SQL it is `CAST(value AS type)`; in PySpark `.cast("type")`. On Fabric's default Runtime 2.0 (ANSI mode off), a value that cannot be turned into that type quietly becomes NULL, so check for NULLs after a cast.
+
+**FreshMart example:** `CAST(unit_price AS DECIMAL(10,2))` makes order line prices exact pounds and pence in `silver.order_lines`.
+
+## Cell
+
+One box in a notebook. A code cell holds code; when you run it, its result appears right under it.
+
+**FreshMart example:** the first cell of nb_explore_bronze counts bronze.orders and shows 2200.
+
 ## Check constraint
 
 A rule on a table that allows only values passing a test, written with the word `CHECK`. The database refuses any row that fails it.
@@ -156,6 +192,12 @@ A rule on a table that allows only values passing a test, written with the word 
 A small free program, `check.py`, that runs on your laptop with no internet. It reads your repo and prints a [PASS] or [FAIL] line for each check in a lesson.
 
 **SwiftShip example:** `python check.py M03` tells you whether your diagram file exists and links the right entities.
+
+## COALESCE
+
+A function that returns the first of its inputs that is not NULL. SQL and Spark both have it.
+
+**FreshMart example:** `coalesce(to_date(valid_from, 'yyyy-MM-dd'), to_date(valid_from, 'dd/MM/yyyy'))` reads a supplier date in whichever format it was written.
 
 ## Columnstore index
 
@@ -251,17 +293,41 @@ A plain text file where each line is a row and commas separate the columns. The 
 
 **FreshMart example:** `stores.csv` has a header line, then one line per store.
 
+## CTAS
+
+Short for CREATE TABLE AS SELECT: one statement that makes a table and fills it with the result of a query. `CREATE OR REPLACE TABLE ... AS SELECT` throws away any older table of that name first, so running it again never doubles the rows.
+
+**FreshMart example:** `CREATE OR REPLACE TABLE silver.orders AS SELECT ...` builds the 2000 October orders from `bronze.orders` in `nb_silver_orders`.
+
 ## Dacpac
 
 A single file, ending in `.dacpac`, that a build of a [SQL database project](/glossary/#sql-database-project) produces. It holds the compiled description of the database. [Publish](/glossary/#publish) uses it to change a database to match.
 
 **FreshMart example:** building FreshMart's SQL project writes `fm_source.dacpac`, which describes the `stores` and `products` tables.
 
+## Data cleansing
+
+Fixing raw data so it can be trusted: removing duplicate rows, fixing formats, giving each column its real data type and dropping rows that make no sense. It happens on the way from bronze to silver, and bronze keeps the raw copy.
+
+**FreshMart example:** the price lists lose their 6 duplicate rows and every DD/MM date becomes a real date in silver.supplier_prices.
+
+## Data destination
+
+Where a Dataflow Gen2 query writes its result, such as a table in a lakehouse. Each query has its own destination; a query without one only shows rows in the editor and writes nothing.
+
+**FreshMart example:** the `stores` query in `df_silver_reference` has a Lakehouse destination, the new table `silver.stores`.
+
 ## Data dictionary
 
 A list of every table and column, with its type, meaning and an example value.
 
 **FreshMart example:** it says `is_active` is 1 for a product still sold and 0 for a retired one. See the [data dictionary](/use-cases/freshmart/data-dictionary/).
+
+## Data enrichment
+
+Adding new columns (or tables) worked out from data you already have, so the data answers more questions.
+
+**FreshMart example:** `silver.sales_lines` gets `line_amount` (quantity times unit price) and `order_date` (the day part of `order_ts`), which no source table has.
 
 ## Data flow diagram
 
@@ -281,17 +347,47 @@ The part of Azure where you work with what is inside a resource, such as the fil
 
 **FreshMart example:** listing and uploading FreshMart's supplier price lists is a data plane action.
 
+## Data profiling
+
+Measuring a table before you trust or change it: row counts, empty values per column, distinct and duplicate values, and the shapes values take (such as two date formats). It finds the problems that cleaning must fix, with numbers you can test later.
+
+**FreshMart example:** profiling `bronze.supplier_price_lists` finds 6 duplicate rows and 31 dates written DD/MM/YYYY, both against requirement R5.
+
 ## Data type
 
 The kind of value a column holds, such as a whole number, text, a decimal number, or a date and time. The database refuses values of the wrong kind.
 
 **FreshMart example:** `quantity` is a whole number; `store_name` is text.
 
+## Dataflow Gen2
+
+A Fabric item that gets data from a source, changes it step by step with clicks in the Power Query editor, and writes the result to a destination such as a lakehouse table. Every step is saved and can be read, undone or reordered, so no code is needed.
+
+**FreshMart example:** the dataflow `df_silver_reference` reads bronze `products`, `stores` and `customers` and changes `opened_on` and `joined_on` to dates.
+
+## DataFrame
+
+Spark's table held in code: rows and named columns, like the result of a SELECT, kept under a variable name so later cells can use it.
+
+**FreshMart example:** df holds bronze.orders as a DataFrame in nb_explore_bronze.
+
+## De-aggregate
+
+Turning one row into many rows, the opposite of aggregating; the grain gets finer.
+
+**FreshMart example:** each promotion row becomes one row per day it runs (30 promotions into 229 promotion days).
+
 ## Default constraint
 
 A rule that fills in a value when a new row leaves a column out, written with the word `DEFAULT`.
 
 **FreshMart example:** a new product gets `is_active` = 1 unless someone says otherwise.
+
+## Default lakehouse
+
+The lakehouse a notebook reads from when code names only a schema and a table. It is shown with a pin icon in the notebook's Explorer.
+
+**FreshMart example:** nb_explore_bronze has FreshMart's lakehouse pinned, so bronze.orders means that lakehouse's bronze schema.
 
 ## Delegated access
 
@@ -304,6 +400,18 @@ Access where a shortcut reads files with the sign-in of the person who made it, 
 The format a Fabric lakehouse uses for tables: ordinary Parquet data files plus a log of every change, so Spark and SQL can read the same copy.
 
 **FreshMart example:** bronze.orders is stored as a Delta table.
+
+## Delta table history
+
+The log a Delta table keeps of every change: version, time, operation and its metrics. `DESCRIBE HISTORY` shows it, newest first.
+
+**FreshMart example:** `DESCRIBE HISTORY silver.orders` shows a MERGE row whose operationMetrics include numTargetRowsInserted 200.
+
+## Denormalize
+
+Copying the columns of related tables into one wide table, so the people who read it need no joins. Also called flattening. The data is repeated on many rows, in exchange for simpler and faster reading.
+
+**FreshMart example:** `silver.sales_lines` carries the store name, region, product name and customer first name on every order line.
 
 ## DFS endpoint
 
@@ -389,6 +497,12 @@ A number a program gives back when it finishes. 0 means it worked; any other num
 
 **FreshMart example:** `land-files.ps1` ends with exit code 1 if any file really failed to land, and 0 when every file landed or was skipped.
 
+## Explode
+
+A Spark function that turns a column holding a list into one row per item, copying the other columns onto each new row.
+
+**FreshMart example:** F.explode(F.sequence(starts_on, ends_on)) makes one row per promotion day.
+
 ## Extension
 
 An add-on that gives a program a new ability. VS Code has extensions for Python and SQL, for example.
@@ -424,6 +538,12 @@ In ADLS Gen2, the top-level box in a storage account that holds folders and file
 An entry on an Azure SQL server that says which internet addresses may reach it. One address (the same start and end) lets in one computer. A rule that covers every address lets in the whole internet.
 
 **FreshMart example:** one rule holds your laptop's public address, so only your laptop can reach the FreshMart server.
+
+## Flag column
+
+An extra column that explains another column's value, often its empty value, so the row can be kept instead of dropped or filled with a made-up value.
+
+**FreshMart example:** `customer_type` says walk-in when `customer_id` is NULL and member otherwise; 638 October orders are walk-ins.
 
 ## Focus mode
 
@@ -509,6 +629,12 @@ The last [medallion](/glossary/#medallion-architecture) layer. Data is added up 
 
 **FreshMart example:** the total bananas sold per store per day.
 
+## Grain
+
+What one row of a table stands for: its level of detail.
+
+**FreshMart example:** `silver.sales_lines` has one row per order line; `gold.daily_store_sales` has one row per store per day.
+
 ## Graph table
 
 A node table (things) plus an edge table (links between them), searched with `MATCH`.
@@ -527,6 +653,12 @@ A storage account setting that gives real folders instead of just long file name
 
 **FreshMart example:** because it is on, `supplier_price_lists/2026/11` is a real folder that can be renamed or secured in one step.
 
+## Import (Python)
+
+A Python line that borrows a ready-made toolbox (a module) so your code can use it. `from pyspark.sql import functions as F` borrows Spark's column functions and gives them the short name `F`, like a table alias.
+
+**FreshMart example:** after the import, the cleaning cell uses `F.to_date` and `F.coalesce` to read the price lists' dates.
+
 ## Incremental load
 
 A load that copies only the rows that are new since the last run and adds them to the destination, instead of copying everything again.
@@ -538,6 +670,12 @@ A load that copies only the rows that are new since the last run and adds them t
 A separate, sorted lookup list the database keeps next to a table, so it can jump to matching rows instead of reading every row. It speeds up reads and slows writes a little.
 
 **FreshMart example:** an index on `orders.store_id` lets "all orders from store 7" skip the other stores.
+
+## Inner join
+
+A join that keeps only the rows that find a match in both tables. A row with no match disappears without an error. In SQL it is `JOIN` or `INNER JOIN`; in PySpark `.join(other, condition, "inner")`.
+
+**FreshMart example:** order lines inner join products keeps every line, because every line names a real product; an inner join to customers would drop the walk-in lines.
 
 ## Inserted and deleted tables
 
@@ -557,6 +695,12 @@ A text format that stores data as named values inside curly braces. Programs and
 
 **FreshMart example:** each promotion in `promotions_2026-11.json` has keys such as `product_id` and `discount_pct`.
 
+## KQL
+
+Kusto Query Language, a read-only query language for large streams of timed events. A query starts from a table and passes it through steps joined by the pipe sign, such as filter, then count.
+
+**FreshMart example:** in M11, KQL counts FreshMart's till scans per store in the last five minutes.
+
 ## Lakehouse
 
 A Microsoft Fabric item that holds files and tables together in one place. It suits large data and is where the medallion layers live in this course.
@@ -575,6 +719,12 @@ The first place files from outside land in your storage, kept exactly as receive
 
 **FreshMart example:** the supplier price lists are kept in the landing zone with their original mistakes, so any report can be traced back to them (R7).
 
+## Late-arriving data
+
+Rows that reach the lakehouse after the load that should have picked them up, often carrying a date older than rows already loaded. A strict "newer than" load skips them.
+
+**FreshMart example:** the November orders in bronze are late for the silver tables first built on 31 October.
+
 ## Least privilege
 
 Giving each person or tool the smallest role, at the smallest place, that still lets it do its job. If a job only reads, it gets a read-only role.
@@ -587,11 +737,23 @@ A table whose changes are fingerprinted into a chain, so tampering can be detect
 
 **FreshMart example:** the till refund rows an auditor wants proof about.
 
+## Left outer join
+
+A join that keeps every row of the first (left) table and adds the second table's columns where a match exists. Where there is no match, those columns are empty (null). In SQL it is `LEFT JOIN`.
+
+**FreshMart example:** promotions left outer join products keeps all 30 promotions, even if a product were missing from `products`.
+
 ## Life cycle
 
 The list of phases a piece of work passes through, from start to finish. This course shows four: project, software development, data engineering and reporting.
 
 **FreshMart example:** the project life cycle starts at "initiate" and ends at "handover".
+
+## List comprehension
+
+A one-line Python loop that builds a new list: `[<what to make> for c in <list>]`. The part before `for` is like SQL's `SELECT`, and the part after it is like `FROM`.
+
+**FreshMart example:** `[F.count(F.when(F.col(c).isNull(), c)).alias(c) for c in df.columns]` builds one empty-value count for each column of `bronze.orders`.
 
 ## Logical diagram
 
@@ -605,11 +767,23 @@ The Azure object that holds your Azure SQL databases and decides who may connect
 
 **FreshMart example:** one logical server holds the FreshMart source database.
 
+## Lookback window
+
+The slice of source rows a load reads again on every run: from a set time before the newest row already loaded, onwards. It catches rows that arrive late, at the cost of rereading a few days.
+
+**FreshMart example:** with lookback_days = 7, the window starts at 2026-10-24 21:53:37, a week before the newest order in silver on 31 October.
+
 ## Lookup activity
 
 A pipeline activity that reads a small result, such as one value, and hands it to later activities.
 
 **FreshMart example:** it reads the newest order time from bronze.orders so the Copy knows where to start.
+
+## M (Power Query formula language)
+
+The language Power Query writes behind the scenes for every applied step. You can read or edit it in the advanced editor, but clicking in the editor writes it for you.
+
+**FreshMart example:** changing `opened_on` to Date in FreshMart's `stores` query writes one line of M that does the same as `CAST(opened_on AS date)`.
 
 ## Managed identity
 
@@ -653,6 +827,12 @@ What happens when two branches changed the same line and [Git](/glossary/#git) c
 
 **FreshMart example:** one branch says Leeds Central opens at 6:30am and another says 9am on Sunday, both on line 1 of the same note.
 
+## Merge queries (Power Query)
+
+A Power Query action that adds columns from a second query to the rows of the first. Rows are matched on a column both queries share. It is Power Query's version of a SQL join. **Merge queries** changes the selected query. **Merge queries as new** makes a third query instead.
+
+**FreshMart example:** in `df_silver_promotions`, the `promotions` query is merged with `products` on `product_id`, so each promotion gets its `product_name`.
+
 ## MERGE statement
 
 One SQL statement that updates rows that match, inserts rows that are missing, and so is safe to run twice. It is not the Git merge.
@@ -664,6 +844,12 @@ One SQL statement that updates rows that match, inserts rows that are missing, a
 A way to draw diagrams by typing text. The site turns the text into a picture.
 
 **FreshMart example:** the FreshMart ER diagram is a few lines of Mermaid text.
+
+## Method chaining
+
+Calling one method on the result of the one before, joined by dots, so each step works on the table the previous step made. It reads top to bottom like the clauses of a query.
+
+**FreshMart example:** `raw.dropDuplicates().select(...).filter(...)` drops the copies, then picks and casts the columns, then keeps prices above 0.
 
 ## MFA
 
@@ -695,11 +881,23 @@ Fabric keeps a read-only copy of chosen database tables inside OneLake and updat
 
 **FreshMart example:** the five FreshMart tables mirrored from Azure SQL, with a test order showing up in the SQL analytics endpoint a minute after it was placed.
 
+## Monitor (Monitoring hub)
+
+Fabric's page that lists every run in your workspace (pipelines, notebooks, dataflows) with its status, start time and duration. Open a run to see one row per activity, and each row's input and output.
+
+**FreshMart example:** after you run `pl_bronze_to_gold`, Monitor shows which of its seven activities succeeded and, for a failed one, the error message.
+
 ## Name token
 
 A placeholder in a lesson, written in double curly braces, that the site replaces with your own name for a resource. You set the values once on the My Names page.
 
 **FreshMart example:** the project token shows as `fm` unless you chose another code.
+
+## Named argument
+
+An input to a function call given by its name instead of its position, such as `format="dd/MM/yyyy"`. It does the same as the positional form but says what the value is for.
+
+**FreshMart example:** `F.to_date(valid_from, format="dd/MM/yyyy")` reads FreshMart's day-first supplier dates.
 
 ## Naming pattern
 
@@ -725,17 +923,35 @@ The plain kind of index: sorted values of one or a few columns, each pointing ba
 
 **FreshMart example:** `ix_order_lines_product_id` finds the order lines for one product.
 
+## Notebook
+
+A Fabric item where you write code in cells, run each cell, and see its result under it. It can mix Python and SQL cells.
+
+**FreshMart example:** nb_explore_bronze is FreshMart's first notebook; it checks the bronze row counts.
+
 ## NULL
 
 The database's way of saying a column has no value. It is not zero and not an empty text. A column marked `NOT NULL` can never be empty.
 
 **FreshMart example:** `orders.customer_id` is NULL when a walk-in shopper pays without a loyalty card.
 
+## Null-safe equality
+
+The Spark SQL operator `<=>`. Unlike `=`, it says two NULLs are equal and a NULL against a value is not equal, so it always gives true or false.
+
+**FreshMart example:** `NOT (t.customer_id <=> s.customer_id)` spots an order that changed from a member to a walk-in, where `<>` would give NULL and miss it.
+
 ## Object ID
 
 The unique ID Microsoft Entra gives a person, group or app. Azure role commands use it to name who gets the role.
 
 **FreshMart example:** `az ad signed-in-user show --query id` prints your own object ID, used when you give yourself a role.
+
+## On success
+
+A link between two pipeline activities that starts the next one only if the earlier one succeeded. It is also called a dependency; the other links are On fail, On completion and On skip.
+
+**FreshMart example:** `nb_silver_orders` starts only after `nb_silver_supplier_prices` succeeded.
 
 ## On-premises
 
@@ -749,17 +965,35 @@ Fabric's single storage place for all the data in an organisation. Every Fabric 
 
 **FreshMart example:** the FreshMart lakehouse tables are stored in OneLake.
 
+## Overwrite mode
+
+A way of writing a table that replaces everything it held with the new rows, instead of adding them (append). Running the same job twice then gives the same table.
+
+**FreshMart example:** the notebook writes silver.supplier_prices with `mode("overwrite")`, so a rerun still gives 120 rows, not 240.
+
 ## Parameter
 
 A named value a caller hands to a procedure or function, or an `OUTPUT` value the procedure hands back.
 
 **FreshMart example:** `@product_id` goes in and `@order_id` comes back out.
 
+## Parameter cell
+
+The notebook cell marked with **Toggle parameter cell**. When a pipeline runs the notebook, it puts its own values in a new cell right after this one, so they replace the defaults.
+
+**FreshMart example:** the first cell of nb_silver_orders holds `lookback_days = 7`; the M08-L14 pipeline passes lookback_days as a base parameter.
+
 ## Partition function
 
 The rule that says where to cut a table into slices, using boundary values.
 
 **FreshMart example:** `pf_orders_month` cuts `orders` at 1 September, 1 October and so on.
+
+## Partition pruning
+
+Reading only the partition folders a query needs, because its filter names the partition column. The other folders are skipped.
+
+**FreshMart example:** `WHERE order_month = '2026-10'` on `gold.daily_store_sales` reads only the `order_month=2026-10` folder.
 
 ## Partition scheme
 
@@ -809,6 +1043,12 @@ A saved list of jobs that run in order by themselves, such as copy the data, the
 
 **FreshMart example:** a nightly pipeline copies the day's orders from Azure SQL into the lakehouse.
 
+## Pipeline run
+
+One start of a pipeline from its first activity to its last. Each activity inside it has its own activity run with its own status and duration.
+
+**FreshMart example:** one run of `pl_bronze_to_gold` holds seven activity runs.
+
 ## Post-deployment script
 
 A SQL file in a database project that runs by itself after every publish. A project can name only one.
@@ -820,6 +1060,12 @@ A SQL file in a database project that runs by itself after every publish. A proj
 Microsoft's tool for building charts and reports on top of data.
 
 **FreshMart example:** the store manager's morning sales report.
+
+## Power Query
+
+Microsoft's tool for getting and shaping data with clicks, used in Excel, Power BI and Fabric's Dataflow Gen2. Each change becomes a step in a list that runs in order every time the data is refreshed.
+
+**FreshMart example:** in Power Query, FreshMart's `stores` table gets one step that changes `opened_on` from a date and time to a date.
 
 ## PowerShell
 
@@ -863,11 +1109,23 @@ Sending your local commits up to the [remote](/glossary/#remote), with `git push
 
 **FreshMart example:** `git push` uploads your FreshMart commits to GitHub.
 
+## PySpark
+
+Python code that drives Spark. It is the main language of a Fabric notebook.
+
+**FreshMart example:** spark.read.table("bronze.orders").count() is one line of PySpark.
+
 ## Python
 
 A popular programming language. In this course it runs `check.py` and does the data work in later lessons.
 
 **FreshMart example:** later, a short Python program will clean FreshMart's supplier price lists.
+
+## Query (Power Query)
+
+One table being prepared in Power Query, with its source and its list of steps. One dataflow can hold several queries, and each can be written to its own destination.
+
+**FreshMart example:** `df_silver_reference` holds three queries: `products`, `stores` and `customers`.
 
 ## RANGE RIGHT
 
@@ -887,6 +1145,12 @@ Short lists that rarely change and that other tables point at. They are kept as 
 
 **FreshMart example:** the 40 stores and 120 products.
 
+## Refresh (dataflow)
+
+One run of a dataflow: every query reads its source, applies its steps and writes to its destination. You start one with Save and run or Refresh now, or a schedule starts it, and Recent runs lists each one.
+
+**FreshMart example:** the first refresh of `df_silver_reference` wrote 120 products, 40 stores and 500 customers into silver.
+
 ## Region
 
 A place in the world where Microsoft runs Azure data centres, such as UK South. When you create a resource you choose its region, and that is where its data is stored.
@@ -904,6 +1168,12 @@ A link between two [entities](/glossary/#entity).
 A copy of your [repository](/glossary/#repository) that lives somewhere else, usually on [GitHub](/glossary/#github). Git gives each remote a short name. By convention the first one is called `origin`.
 
 **FreshMart example:** `origin` is the name your laptop uses for FreshMart's online copy on GitHub.
+
+## Replace (update method)
+
+A dataflow update method: on every run the rows already in the destination table are thrown away and the full result is written again. Its opposite, Append, adds the new rows under the old ones. Use automatic settings always uses Replace.
+
+**FreshMart example:** because `silver.customers` uses Replace, refreshing `df_silver_reference` twice still leaves 500 customers, not 1000.
 
 ## Repository
 
@@ -937,7 +1207,7 @@ A function that returns exactly one value. It runs once for each row it is used 
 
 ## Schedule
 
-A saved timetable that starts a pipeline at set times, with a start and an end.
+A saved timetable that starts a pipeline, dataflow or notebook at set times, with a start and an end.
 
 **FreshMart example:** run the FreshMart order load every night at 02:00.
 
@@ -1001,6 +1271,12 @@ The middle [medallion](/glossary/#medallion-architecture) layer. Data is cleaned
 
 **FreshMart example:** supplier dates written as 01/11/2026 are changed to 2026-11-01.
 
+## Small-file problem
+
+A table split into many tiny files reads slowly, because opening each file costs time whatever its size. Too many partitions on a small table is a common cause; `OPTIMIZE` rewrites small files into bigger ones.
+
+**FreshMart example:** partitioning `gold.daily_store_sales` by day would make dozens of folders with one tiny file each.
+
 ## Soft delete
 
 A setting that keeps a deleted file (or file system) for a set number of days so it can be restored. It costs the storage of the kept data until the days pass.
@@ -1024,6 +1300,18 @@ A saved set of Spark choices, such as the runtime and libraries, that a notebook
 The group of machines Spark runs your work on. Fabric gives each workspace a ready-made starter pool that starts in seconds.
 
 **FreshMart example:** FreshMart's workspace uses the starter pool, because its data is small.
+
+## Spark session
+
+Spark switched on for one notebook. Running the first cell starts it; Stop session ends it, or it times out after 20 idle minutes by default.
+
+**FreshMart example:** the session for nb_explore_bronze is stopped at the end of M08-L01.
+
+## Spark SQL
+
+SQL that Spark runs. In a notebook, a cell whose first line is %%sql is Spark SQL.
+
+**FreshMart example:** a %%sql cell runs SELECT COUNT(*) FROM bronze.orders and shows 2200.
 
 ## SQL analytics endpoint
 
@@ -1085,6 +1373,12 @@ Another name for [seed data](/glossary/#seed-data): invented by a script, not re
 
 **FreshMart example:** the FreshMart orders you download.
 
+## T-SQL
+
+Transact-SQL, Microsoft's version of SQL. It adds things like variables, stored procedures and full INSERT, UPDATE and DELETE to the SQL you know, and it runs in Azure SQL and Fabric warehouses.
+
+**FreshMart example:** in M09, T-SQL in a Fabric warehouse builds FreshMart's star schema from the silver tables.
+
 ## Table-valued function
 
 A function that returns rows, so you use it in a FROM clause like a table.
@@ -1108,6 +1402,12 @@ The place a shortcut points at. The shortcut path is where it appears in the lak
 A table that keeps every old version of a row in a history table, so you can ask what it held on a past date.
 
 **FreshMart example:** what product 12's shelf price was last March.
+
+## Temporary view
+
+A name for a DataFrame or query result that SQL can read like a table. It stores nothing and disappears when the Spark session stops.
+
+**FreshMart example:** cell 4 of nb_silver_orders saves the window's bronze orders as orders_window, and the %%sql MERGE cells read FROM orders_window.
 
 ## Tenant
 
@@ -1162,6 +1462,12 @@ Signing in with two proofs: something you know (your password) and something you
 A rule, written with the word `UNIQUE`, that no two rows may share a value in a column that is not the [primary key](/glossary/#primary-key). Unlike a primary key it allows one empty value.
 
 **FreshMart example:** a UNIQUE rule on `store_name` would stop two stores having the same name.
+
+## Upsert
+
+Update a row if its key is already in the table, insert it if not. In Spark SQL it is a MERGE with WHEN MATCHED THEN UPDATE and WHEN NOT MATCHED THEN INSERT, so a rerun never doubles rows.
+
+**FreshMart example:** nb_silver_orders upserts the window's orders into silver.orders on order_id: 200 inserted, 0 updated.
 
 ## vCore second
 

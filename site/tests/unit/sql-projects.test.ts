@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, existsSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const SITE = join(__dirname, '..', '..');
@@ -68,10 +68,15 @@ describe('reference SQL projects build', () => {
 });
 
 // Ruling S9: stages/<lessonId>/<path> holds the earlier version of a file a lesson shows. Each stage, laid over
-// the final project, must still build.
+// the final project, must still build. Sub-folders named after another module (stages/<id>/m08-transform/,
+// notebook cells) are not part of the database project and are skipped.
 const STAGES = join(ROOT, 'evaluation', 'reference', 'freshmart', 'stages');
+const OTHER_MODULE = /^m\d\d-/;
 const stageIds = existsSync(STAGES)
-  ? readdirSync(STAGES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
+  ? readdirSync(STAGES, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .filter((id) => readdirSync(join(STAGES, id)).some((n) => !OTHER_MODULE.test(n)))
   : [];
 
 describe('FreshMart lesson stages build', () => {
@@ -83,7 +88,10 @@ describe('FreshMart lesson stages build', () => {
           recursive: true,
           filter: (src) => !/[\\/](bin|obj)$/.test(src),
         });
-        cpSync(join(STAGES, id), tmp, { recursive: true });
+        cpSync(join(STAGES, id), tmp, {
+          recursive: true,
+          filter: (src) => !OTHER_MODULE.test(relative(join(STAGES, id), src).split(/[\\/]/)[0]),
+        });
         const r = dotnetBuild(tmp, 'fm_source.sqlproj');
         expect(r.status, (r.stdout ?? '') + (r.stderr ?? '')).toBe(0);
         expect(findDacpacs(tmp).length).toBeGreaterThan(0);

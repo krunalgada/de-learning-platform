@@ -1,0 +1,42 @@
+title: "What should happen to a FreshMart sale on a day with no promotion?"
+options:
+  - id: drop
+    name: "Drop it (inner join)"
+    summary: "Keep only the product-days that match a promotion day. Everything else disappears from the table."
+    goodFor:
+      - "A table that must hold only promoted days"
+    watchOut:
+      - "R6 needs days that did not run next to days that did, so the comparison would have nothing to compare with"
+      - "The row count no longer matches the daily sales you started from"
+  - id: flag
+    name: "Keep it and mark it false (what this lesson uses)"
+    summary: "A left join keeps every product-day. A sale with no matching promotion day gets on_promotion = false."
+    goodFor:
+      - "Showing promoted and normal days side by side, as R6 asks"
+      - "A yes/no column that is never empty, so filters and sums are simple"
+    watchOut:
+      - "You must replace the empty result of the join with false yourself (coalesce)"
+  - id: empty
+    name: "Keep it and leave it empty (NULL)"
+    summary: "A left join keeps every product-day. The column stays empty when there is no match."
+    goodFor:
+      - "When empty really means we do not know, such as a missing surcharge rate"
+    watchOut:
+      - "For a yes/no fact, empty is confusing: is it no, or unknown? FreshMart knows the answer is no"
+      - "A filter like on_promotion = false skips the empty rows"
+picker:
+  questions:
+    - id: need
+      text: "Does the report need the days with no match?"
+      answers:
+        - text: "Yes, next to the matching days (R6)"
+          points: { flag: 2, empty: 1 }
+        - text: "No, only the matching days"
+          points: { drop: 2 }
+    - id: know
+      text: "For a day with no match, do you know the right answer?"
+      answers:
+        - text: "Yes, it is simply false"
+          points: { flag: 2 }
+        - text: "No, the value is genuinely unknown"
+          points: { empty: 2 }

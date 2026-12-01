@@ -181,3 +181,53 @@ later on GitHub as a *pull request*.
 - **What changed:** `docs/context/model-routing.md` (measured usage, session rules, an effort column), `CLAUDE.md` (work process, session rules, routing table), an `effort:` line in every `.claude/agents/*.md`, two new agents (`implementer`, `task-reviewer`), and shorter report rules for `lesson-author` and `lesson-reviewer`.
 - **Saving it:** `git add <paths>` picks exactly these files for the next snapshot, and `git commit` saves that snapshot on the branch. `git push -u origin docs/usage-routing` copies the branch to GitHub, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.
 - **Second commit on the same branch (phase handoff).** It adds the NEXT SESSION reminder rule in `CLAUDE.md`, the phase table and "why not one automated chain" in `model-routing.md`, the `branch-reviewer` agent, and a second Stop hook, `.claude/hooks/context-size.mjs`. The hook reads only the session transcript and shows a warning when the context passes 200k tokens. Pushing again with `git push` adds the commit to the open pull request #10; no new PR is needed.
+- The owner merged pull request #10 (`dbcccd8`) on 2026-12-01. `git switch main` and `git pull` downloaded it, and `git branch -d docs/usage-routing` deleted the local branch (`-d` refuses to delete work that is not merged, so it is safe).
+
+## 2026-12-01 — Plan 9 written (M08 notebooks and Dataflow Gen2)
+
+- **New branch:** `git switch -c feat/m08-transform` made the Plan 9 branch from `main` and moved onto it. This is the first plan written in an Opus *plan session*; a new Sonnet *run session* builds it on the same branch.
+- **Saving it:** `git add` picked the plan file, this journal and the progress page, and `git commit` saved them as the branch's first commit. `git push -u origin feat/m08-transform` copied the branch to GitHub so the run session (and you) can see it; `-u` links the two copies. No pull request yet: that comes when the plan is built.
+
+## 2026-12-01 — Plan 9 run session (Sonnet): Tasks 1–3
+
+- **Each task is one commit.** The `implementer` helper saves its own work with `git add <its files>` (choose exactly those files for the snapshot) and `git commit` (save the snapshot on `feat/m08-transform`): `581a9bd` expected numbers, `31f601a` tested notebook cells, `2a254ae` rubrics and SwiftShip answers.
+- **Progress page:** `git add docs/status/progress-data.js` and `git commit` saved the page's update as its own small commit (`6f6a6e4`), so the page's history travels with the work.
+- Nothing is pushed yet. The branch goes to GitHub (`git push`) after the first lesson batch passes `verify`.
+
+## 2026-12-01 — Plan 9 lesson batch 1 (M08-L01–L03)
+
+- **One lesson per commit.** `git add <exact paths>` picks only that lesson's files (plus the glossary or coverage line it needs), and `git commit` saves them: `27e3caf` L01, `7a9c692` L02, `997dbba` L03. Naming exact paths keeps half-finished work by other helpers out of the snapshot.
+- **The split (ruling P7).** L02 was too long for 25 minutes, so it became two lessons and every later lesson moved up one number. `git add -A <paths>` was used for that commit (`26d4eda`): `-A` also records files that were renamed or deleted inside those paths, so Git sees the stage folder move from `M08-L04` to `M08-L05`.
+- **Push.** After `verify` passed, `git push` copied the new commits on `feat/m08-transform` to GitHub. It never touches `main`; that changes only when you merge the pull request.
+
+## 2026-12-01 — Plan 9 lesson batch 2 (M08-L04–L05)
+
+- `git add <exact paths>` and `git commit` saved one lesson per commit, each with the exam-coverage lines it moves to `covered`: `78abd44` L04, `7facf9f` L05. `verify` passed (exit 0), then `git push` sent them to GitHub on `feat/m08-transform`.
+
+## 2026-12-01 — Plan 9 lesson batch 3 (M08-L06–L07)
+
+- **A second split (ruling P9).** The first Dataflow Gen2 lesson did not fit 25 minutes, so it became two lessons (L07 and L08) and the later ones moved up again: `009b31b`, saved with `git add -A <paths>` so the renamed rubric files are recorded as moves.
+- `git add <exact paths>` and `git commit` saved `5a2137b` L06 and `60fc918` L07, each with its exam-coverage lines. A small e2e test change, the progress page and this journal went into one more commit, then `git push` sent the batch to GitHub after `verify` passed.
+
+## 2026-12-02 — Plan 9 lesson batch 4 (M08-L08)
+
+- **A third split (ruling P11).** The promotions dataflow lesson did not fit 25 minutes, so it became two lessons (L09 merge and filter, L10 schedule then off) and the later lessons moved up by one: `826dc47`. `git add <paths>` included the renamed rubric files, which Git records as moves.
+- `git add <exact paths>` and `git commit` saved `2587eb9` L08 together with its glossary entries, its exam-coverage lines and the progress page, so one commit holds everything the lesson needs.
+- `verify` passed, then this journal was committed and `git push` sent the batch to the `feat/m08-transform` branch on GitHub (never `main`).
+
+## 2026-12-02 — Plan 9 lesson batch 5 (M08-L09–L10)
+
+- `git add <exact paths>` and `git commit` saved `1c30d5c` L09 (with two new expected numbers and their generator change) and `4134ce6` L10. Each commit carries its own exam-coverage lines, so the history shows which lesson covered which skill.
+- `verify` passed, then this journal was committed and `git push` sent the batch to `feat/m08-transform` on GitHub.
+
+## 2026-12-02 — Plan 9 lesson batch 6 (M08-L11–L12)
+
+- `git add <exact paths>` and `git commit` saved `0c9e7da` L11 and `0e4c579` L12, each with its own exam-coverage lines. L11 also carries the new expected-number keys and the glossary entries for both lessons, because they sit in the same files.
+- Git warned that two new files had Windows line endings (CRLF); it converts them to LF on commit, so nothing needed fixing.
+- `verify` passed, then `git push` sent the batch to `feat/m08-transform`.
+
+## 2026-12-02 — Plan 9 finish (M08-L13–L15, review, PR)
+
+- Same pattern: `git add <exact paths>` + `git commit` for each lesson (`f1bc873` L13, `9e2c134` L14, `3618610` L15), the navigation change (`d191ace`) and the plan rulings (`286828e`). Lessons L14/L15 came from a fourth split (ruling P13), recorded in `fca4aa2`.
+- The Opus branch review found no critical problems; its fix wave, the handoff note, the CLAUDE.md status and the execution record went into the final commits.
+- `git push` sends the branch; a pull request (`gh pr create`) asks GitHub to merge it into `main` after `verify` passes. You click Merge; `main` is never pushed to directly.

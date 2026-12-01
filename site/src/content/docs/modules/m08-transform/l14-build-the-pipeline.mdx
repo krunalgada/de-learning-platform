@@ -1,0 +1,551 @@
+---
+title: Build the pipeline
+description: Build the pipeline pl_bronze_to_gold in Fabric. Add a Dataflow activity for each FreshMart dataflow and a Notebook activity for each notebook, pass lookback_days as a base parameter, and link them in order with On success. You save it here; M08-L15 runs it.
+sidebar:
+  order: 14
+lessonId: M08-L14
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Building a pipeline costs nothing and uses almost no capacity: you only draw and save it, and you do not run it in this lesson. M08-L15 runs it on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). When the trial ends, your items stay but runs fail until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-gold
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.2.3" }
+prerequisites: [M08-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build one [pipeline](/glossary/#pipeline), `pl_bronze_to_gold`, that runs FreshMart's two dataflows and five notebooks in the right order. You pass the 7-day lookback to one notebook, link every step to the one before it, and save. You do not run it yet.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. Drawing a pipeline uses almost no capacity, and nothing runs in this lesson.
+:::
+
+**Why this matters:** until now you started each dataflow and each notebook by hand, in the right order, from memory. A pipeline writes the order down once, so one press of **Run** (M08-L15) does the whole load, and a failed step stops the steps after it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the notebooks and dataflows from M08-L04 to M08-L13 in the workspace `{{WORKSPACE}}`: `df_silver_reference`, `df_silver_promotions`, `nb_silver_supplier_prices`, `nb_silver_orders`, `nb_silver_sales_lines`, `nb_gold_daily_sales` and `nb_gold_promotions`. You build the pipeline in the same workspace.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Five words first, one line each:
+
+- A [pipeline](/glossary/#pipeline) is a saved list of steps that Fabric runs in an order you choose. You built one in M07-L05.
+- An [activity](/glossary/#activity) is one step in a pipeline, drawn as a box on the canvas. A **Dataflow activity** refreshes one dataflow. A **Notebook activity** runs one notebook.
+- A **[base parameter](/glossary/#base-parameter)** is a value the pipeline hands to a notebook activity before it runs. The notebook's [parameter cell](/glossary/#parameter-cell) (M08-L06) holds the default, and the base parameter replaces it for that run.
+- **[On success](/glossary/#on-success)** is a link from one activity to the next that says: start the next one only if this one succeeded. Learn calls such a link a dependency: the later activity depends on the earlier one.
+- The **canvas** is the grid in the middle of the pipeline editor where the boxes sit.
+
+<CostNote>
+
+**This lesson costs nothing.** You only draw and save a pipeline. No dataflow refreshes and no Spark session starts, so almost no [capacity](/glossary/#capacity) is used. The trial lasts 60 days from the day you started it in M07-L01. When it ends, your items stay, but you cannot run them until you have a capacity.
+
+Remember for M08-L15: a full run starts a Spark session and refreshes two dataflows, so it uses much more capacity than a single notebook. Nothing in M08 wakes the Azure SQL database.
+
+</CostNote>
+
+Which order? Dataflows first, because the notebooks read the tables they write: `nb_silver_sales_lines` joins `silver.products`, `silver.stores` and `silver.customers`, and `nb_gold_promotions` reads `silver.promotions`. After the dataflows, the notebooks follow the order you built them in: silver, then silver sales lines, then gold.
+
+### Part 1: start the pipeline
+
+<Step id="new-pipeline" title="1. Start a new pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **+ New item**, search for **Data pipeline**, and select it.
+
+You should now see: a **New pipeline** window asking for a name.
+
+</Step>
+
+<Troubleshoot>
+
+If **Data pipeline** is missing, check that you are in `{{WORKSPACE}}` on the trial capacity (M07-L01).
+
+</Troubleshoot>
+
+<Step id="name-pipeline" title="2. Name the pipeline">
+
+In the **New pipeline** window:
+
+- **Name:** `pl_bronze_to_gold`
+
+Select **Create**.
+
+You should now see: an empty pipeline canvas named `pl_bronze_to_gold`, with **Home** and **Activities** tabs on the ribbon.
+
+</Step>
+
+### Part 2: the two dataflow activities
+
+<Step id="add-df-reference" title="3. Add the first Dataflow activity">
+
+On the **Activities** tab, select **Dataflow** (scroll the ribbon to the right if you do not see it). Then, on the **General** tab at the bottom:
+
+- **Name:** `df_silver_reference`
+
+You should now see: one box on the canvas with that name, and the tabs **General** and **Settings** at the bottom.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Dataflow** on the ribbon, use the search box of the **Activities** tab and type `Dataflow`. Do not pick **Copy data**: it only copies and cannot run a dataflow.
+
+</Troubleshoot>
+
+<Step id="settings-df-reference" title="4. Point it at the dataflow">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Dataflow:** `df_silver_reference`
+
+You should now see: both fields filled in. The activity runs the dataflow you built in M08-L08.
+
+</Step>
+
+<Troubleshoot>
+
+- **The dataflow is not in the list:** open the **Dataflow** list again after a few seconds, or check you are in the workspace that holds it (M08-L08).
+- **You see a list with two dataflows of the same name:** pick the one you built in M08-L08 (the newer Dataflow Gen2 kind, with CI/CD support, which Learn describes for activities).
+
+</Troubleshoot>
+
+<Step id="add-df-promotions" title="5. Add the second Dataflow activity">
+
+On the **Activities** tab, select **Dataflow** again. Then, on the **General** tab:
+
+- **Name:** `df_silver_promotions`
+
+You should now see: a second box on the canvas, selected, with that name.
+
+</Step>
+
+<Step id="settings-df-promotions" title="6. Point it at the promotions dataflow">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Dataflow:** `df_silver_promotions`
+
+You should now see: both fields filled in.
+
+</Step>
+
+### Part 3: the five notebook activities
+
+<Step id="add-nb-prices" title="7. Add the first Notebook activity">
+
+On the **Activities** tab, select **Notebook** (use the search box if you do not see it). Then, on the **General** tab:
+
+- **Name:** `nb_silver_supplier_prices`
+
+You should now see: a new box with that name, and its **General** and **Settings** tabs.
+
+</Step>
+
+<Step id="settings-nb-prices" title="8. Point it at the price-list notebook">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Notebook:** `nb_silver_supplier_prices`
+
+You should now see: both fields filled in. Leave **Base parameters** alone: this notebook has no parameter cell.
+
+</Step>
+
+<Troubleshoot>
+
+- **The Notebook list is empty:** a notebook activity can only call notebooks in a workspace you can open, and in the same region (the same Azure location, which your own workspace is). Check **Workspace** first.
+- **A Connection setting is there:** it chooses how the notebook run signs in. Leave the default, which runs it as you. Do not use keys or passwords; this course uses Microsoft Entra sign-in only. The exact wording of this field could not be confirmed.
+- **Why the notebook finds its tables:** each notebook has the lakehouse `{{LAKEHOUSE}}` pinned as its default (M08-L01), and the pipeline runs the notebook as saved, so nothing more is needed here.
+
+</Troubleshoot>
+
+<Step id="add-nb-orders" title="9. Add the orders Notebook activity">
+
+On the **Activities** tab, select **Notebook**. Then, on the **General** tab:
+
+- **Name:** `nb_silver_orders`
+
+You should now see: a fourth box on the canvas, selected, with that name.
+
+</Step>
+
+<Step id="settings-nb-orders" title="10. Point it at the orders notebook">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Notebook:** `nb_silver_orders`
+
+You should now see: both fields filled in, and a **Base parameters** area below them. It may already list `lookback_days`, because Fabric reads the notebook's parameter cell when you pick the notebook.
+
+</Step>
+
+<Step id="base-parameter" title="11. Pass lookback_days as a base parameter">
+
+In **Base parameters**, set one row:
+
+- **Name:** `lookback_days`
+- **Type:** **Int**
+- **Value:** `7`
+
+You should now see: one row `lookback_days`, **Int**, `7`. When the pipeline runs this activity, `lookback_days = 7` in the notebook's parameter cell is replaced by this value. Both say 7 today, so the result matches M08-L06. The pipeline is now where you change the window, without editing the notebook.
+
+</Step>
+
+<Troubleshoot>
+
+- **The list is empty or you need another row:** select the add button (**+ New**) under **Base parameters** to add a row, then fill in the three fields. If your screen shows the row already, edit it instead of adding a second one.
+- **The name must match exactly:** `lookback_days` in the pipeline and in the notebook's parameter cell, letter for letter. Learn says a name that does not match is ignored, so the notebook would quietly use its own 7. Names start with a letter or underscore and use only letters, digits and underscores.
+- **No row can be added:** the notebook has no parameter cell. Open `nb_silver_orders`, check the first cell is toggled as the parameter cell (M08-L06 step 3), and select the refresh icon here if your screen has one.
+- **There is no Int in the type list:** pick the type with the same meaning, a whole number.
+
+</Troubleshoot>
+
+<Step id="add-nb-sales-lines" title="12. Add the sales lines Notebook activity">
+
+On the **Activities** tab, select **Notebook**. Then, on the **General** tab:
+
+- **Name:** `nb_silver_sales_lines`
+
+You should now see: a fifth box on the canvas, selected, with that name.
+
+</Step>
+
+<Step id="settings-nb-sales-lines" title="13. Point it at the sales lines notebook">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Notebook:** `nb_silver_sales_lines`
+
+You should now see: both fields filled in. Leave **Base parameters** empty.
+
+</Step>
+
+<Step id="add-nb-daily" title="14. Add the daily sales Notebook activity">
+
+On the **Activities** tab, select **Notebook**. Then, on the **General** tab:
+
+- **Name:** `nb_gold_daily_sales`
+
+You should now see: a sixth box on the canvas, selected, with that name.
+
+</Step>
+
+<Step id="settings-nb-daily" title="15. Point it at the daily sales notebook">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Notebook:** `nb_gold_daily_sales`
+
+You should now see: both fields filled in.
+
+</Step>
+
+<Step id="add-nb-promotions" title="16. Add the promotions Notebook activity">
+
+On the **Activities** tab, select **Notebook**. Then, on the **General** tab:
+
+- **Name:** `nb_gold_promotions`
+
+You should now see: a seventh box on the canvas, selected, with that name.
+
+</Step>
+
+<Step id="settings-nb-promotions" title="17. Point it at the promotions notebook">
+
+Select the **Settings** tab and set:
+
+- **Workspace:** `{{WORKSPACE}}`
+- **Notebook:** `nb_gold_promotions`
+
+You should now see: both fields filled in.
+
+</Step>
+
+### Part 4: link them in order
+
+Right now the boxes are not linked, so Fabric would start all of them at once. Each box has small connectors on its edge, one for each way of continuing: **On success**, **On fail**, **On skip** and **On completion**. You use only **On success**, the green check one.
+
+<Step id="link-1" title="18. Link df_silver_reference to df_silver_promotions">
+
+On the canvas, drag the green **On success** connector of `df_silver_reference` onto `df_silver_promotions`.
+
+You should now see: a green arrow from `df_silver_reference` to `df_silver_promotions`.
+
+</Step>
+
+<Troubleshoot>
+
+- **You cannot see the connectors:** hover over the box, or select it. They show on its right edge. The exact look of the handles could not be confirmed on Learn, so match them by meaning.
+- **You linked the wrong two boxes:** select the arrow and press **Delete**, then drag again.
+- **You picked a different colour of connector:** a red **On fail** link would run the next box only when the earlier one fails. Delete it and use the green one.
+- **Boxes sit on top of each other:** drag a box by its body to move it. Position does not change the order, only the arrows do.
+
+</Troubleshoot>
+
+<Step id="link-2" title="19. Link df_silver_promotions to nb_silver_supplier_prices">
+
+On the canvas, drag the green **On success** connector of `df_silver_promotions` onto `nb_silver_supplier_prices`.
+
+You should now see: a second green arrow, to `nb_silver_supplier_prices`. The notebooks cannot start until both dataflows have succeeded.
+
+</Step>
+
+<Step id="link-3" title="20. Link nb_silver_supplier_prices to nb_silver_orders">
+
+On the canvas, drag the green **On success** connector of `nb_silver_supplier_prices` onto `nb_silver_orders`.
+
+You should now see: a third green arrow, to `nb_silver_orders`.
+
+</Step>
+
+<Step id="link-4" title="21. Link nb_silver_orders to nb_silver_sales_lines">
+
+On the canvas, drag the green **On success** connector of `nb_silver_orders` onto `nb_silver_sales_lines`.
+
+You should now see: a fourth green arrow, to `nb_silver_sales_lines`.
+
+</Step>
+
+<Step id="link-5" title="22. Link nb_silver_sales_lines to nb_gold_daily_sales">
+
+On the canvas, drag the green **On success** connector of `nb_silver_sales_lines` onto `nb_gold_daily_sales`.
+
+You should now see: a fifth green arrow, to `nb_gold_daily_sales`.
+
+</Step>
+
+<Step id="link-6" title="23. Link nb_gold_daily_sales to nb_gold_promotions">
+
+On the canvas, drag the green **On success** connector of `nb_gold_daily_sales` onto `nb_gold_promotions`.
+
+You should now see: a sixth green arrow, to `nb_gold_promotions`: one unbroken line of arrows from `df_silver_reference` to `nb_gold_promotions`.
+
+</Step>
+
+### Part 5: save it
+
+<Step id="save" title="24. Save the pipeline">
+
+On the **Home** tab, select **Save**. Do not select **Run**: M08-L15 runs it.
+
+You should now see: no error banner, and the pipeline `pl_bronze_to_gold` in your workspace item list. If Fabric reports a problem with an activity, such as an empty **Notebook** field, it names that box: fix it and save again.
+
+</Step>
+
+<Troubleshoot>
+
+- **A box has a red mark or Save complains:** select that box and read its **Settings** tab. An empty **Workspace** or **Notebook** field is the usual cause.
+- **You pressed Run by mistake:** nothing breaks. Every notebook and dataflow can run again safely (M08-L05, M08-L06, M08-L08 and M08-L09 showed why). Let it finish, then read it in M08-L15, or select **Cancel**.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one saved pipeline `pl_bronze_to_gold` with two Dataflow activities and five Notebook activities linked by **On success**, and `lookback_days` set to 7 on `nb_silver_orders`. It has never run, so nothing is using capacity and nothing costs money.
+
+**Next lesson (M08-L15):** you run the pipeline, read the run in Monitor, and put a short schedule on `nb_gold_daily_sales`.
+
+## Stage 2 — Check yourself
+
+<QA q="Why do the two dataflow activities come before the notebook activities?">
+
+The notebooks read tables the dataflows write. `nb_silver_sales_lines` joins `silver.products`, `silver.stores` and `silver.customers`, and `nb_gold_promotions` reads `silver.promotions`. If a notebook ran first, it would read missing or old tables.
+
+</QA>
+
+<QA q="What does an On success link do, and what happens to the activities after it if the earlier one fails?">
+
+It starts the next activity only when the earlier one succeeded. If the earlier one fails, the later ones are not started (they are skipped), so a bad dataflow cannot feed bad data into the notebooks.
+
+</QA>
+
+<QA q="How does the pipeline give nb_silver_orders its lookback value, and where does the notebook receive it?">
+
+You set a base parameter named `lookback_days` (type Int, value 7) on the notebook activity. When the pipeline runs, it replaces the value in the notebook's parameter cell, `lookback_days = 7`.
+
+</QA>
+
+<QA q="You rename the base parameter to lookback in the pipeline but leave the notebook's variable as lookback_days. What happens when the pipeline runs?">
+
+Learn says names must match exactly, so the pipeline's value is ignored and the notebook uses the default in its parameter cell. The run still succeeds, which is why a mismatch is easy to miss.
+
+</QA>
+
+<QA q="Does saving the pipeline run the notebooks or refresh the dataflows?">
+
+No. Save only stores the pipeline. Nothing runs until you press **Run** or a schedule or trigger fires, which is M08-L15.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you are about to build in SwiftShip's workspace, and that a pipeline from an earlier try does not get in the way. You look first and change second. You only ever delete the one pipeline named exactly `pl_bronze_to_gold`, and only if it is in the SwiftShip workspace.
+
+If you skip this, you could build a second pipeline with the same name, or add activities to FreshMart's pipeline by mistake.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, with `df_silver_reference`, `df_silver_fuel_surcharges` and the SwiftShip notebooks in the item list. If an item is missing, finish the earlier M08 SwiftShip turn that builds it first.
+2. Look in the item list for `pl_bronze_to_gold`.
+
+   You should now see: either no such pipeline (most likely), or one from an earlier try.
+3. Only if it is there and you want to start from nothing: hover over it, select its three dots (**...**) and choose **Delete**. Confirm.
+
+   You should now see: the pipeline gone from the list. Its notebooks and dataflows are not deleted; only the pipeline is. If there was none, skip this step.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's silver and gold items should load by one pipeline, in the right order. Build `pl_bronze_to_gold` for SwiftShip and save it. Do not run it.
+
+Do these things:
+
+- Create the pipeline `pl_bronze_to_gold` in `{{WORKSPACE}}`.
+- Add these activities, with the activity named the same as the item it runs:
+  - Dataflow: `df_silver_reference`
+  - Dataflow: `df_silver_fuel_surcharges`
+  - Notebook: `nb_silver_rate_cards`
+  - Notebook: `nb_silver_shipments`
+  - Notebook: `nb_silver_parcel_shipments`
+  - Notebook: `nb_gold_daily_routes`
+  - Notebook: `nb_gold_parcel_surcharges`
+- Give `nb_silver_shipments` the base parameter `lookback_days`, type Int, value 7.
+- Link the activities with **On success**, in the order listed.
+- Save the pipeline.
+- Answer the three self-check questions below in your own words.
+
+Done looks like: a saved `pl_bronze_to_gold` in the SwiftShip workspace, seven activities in one unbroken line of green arrows, and a base parameter on `nb_silver_shipments`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start the same way as FreshMart: **+ New item**, **Data pipeline**, then the **Activities** tab.
+- Name each activity on its **General** tab, and choose the item on its **Settings** tab.
+- The base parameter's name must match the variable in the notebook's parameter cell exactly. Open `nb_silver_shipments` and read its first cell if you are unsure.
+- The dataflows go first because the notebooks read the tables they write.
+- Drag from the green connector of one box onto the next box. A red connector means **On fail**.
+- Save is not Run. Do not run it in this lesson.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. There is no `check.py` file check for this lesson, because the pipeline lives in Fabric, and the `--online` checks do not cover Fabric. M08-L15 asks you to write a note about this pipeline in `{{REPO}}`, and Git integration in M14 will let `check.py` read the real pipeline. Tick each box below that is true for you, only after you have looked at the canvas.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Notebook activity](https://learn.microsoft.com/en-us/fabric/data-factory/notebook-activity), [Dataflow activity](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-activity) and [Activity overview](https://learn.microsoft.com/en-us/fabric/data-factory/activity-overview) (all checked 2026-12-02). Screen labels can change, so match them by meaning. These could not be confirmed from Learn:
+
+- the exact name of the **Workspace** field on both activities' **Settings** tabs (Learn names the **Notebook** and **Connection** fields and the **Base parameters** area, but shows the rest only in screenshots)
+- the exact look and place of the connector handles, and whether dragging from one is the only way to link two boxes
+- the **Int** label in the base parameter's type list
+- whether **Save** itself checks the pipeline or there is a separate **Validate** button
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 and 2, the empty pipeline.** What: a named canvas. Why: a pipeline is its own item in the workspace. Alternative: start from the **Pipeline** template gallery, which this lesson skips so you set every box yourself.
+- **Steps 3 to 6, the dataflow activities.** What: one box for each dataflow, named after the dataflow. Why: a Dataflow activity refreshes the dataflow you pick; it is the same refresh you pressed by hand in M08-L08 and M08-L09. Naming the box after the item keeps the run readable. Alternative: give a box any name; the name does not have to match the item.
+- **Steps 7 to 17, the notebook activities.** What: a box for each notebook that runs it with the settings you saved in it. Why: the notebook's code, default lakehouse and parameter cell travel with the notebook, so the activity only says which one to run. Alternative: a notebook activity can also set a **session tag**, which asks Fabric to reuse a Spark session instead of starting a new one for every notebook. Learn says it needs the workspace setting **High concurrency mode for pipeline running multiple notebooks**. Your workspace may already have it from M07-L02; you leave it off here, so each notebook starts its own session.
+- **Step 11, the base parameter.** What: a name, a type and a value. Why: it overrides the parameter cell for this run only. The notebook file is unchanged. Alternative: leave the row out and the notebook uses its own default of 7.
+- **Steps 18 to 23, the On success links.** What: arrows that make a chain. Why: without an arrow, Fabric starts the boxes with no dependency at the same time. Alternative: **On completion** (run the next box whatever happened), covered below.
+- **Step 24, Save.** What: stores the pipeline. Why: M08-L15 runs it from the saved copy. Alternative: the run in M08-L15 will also offer to save.
+
+### The four link types
+
+Learn's activity pages mention four ways to continue from an activity. You used one.
+
+| Link | The next activity starts when | Use it for |
+|---|---|---|
+| **On success** | the earlier one succeeded | the normal chain: this lesson |
+| **On fail** | the earlier one failed | send a message or run a clean-up |
+| **On completion** | the earlier one finished, either way | a step that must always run, such as a final check |
+| **On skip** | the earlier one was skipped | a rare special case |
+
+### How to chain the steps
+
+<Compare id="m08-l14-chain-the-steps" />
+
+### What a base parameter can and cannot do
+
+- It can replace a value in the notebook's parameter cell for one run. The pipeline can also take its own parameters and pass them down, so one setting could drive many activities. This lesson sets a plain value on the activity.
+- It cannot change a variable that is not in the parameter cell. Learn says that only variables defined in the parameter cell are picked up.
+- A **Dataflow activity** can pass values too, but only to a Dataflow Gen2 with CI/CD support (the newer kind) that has public parameters turned on. Yours has none, so the **Settings** tab shows only the workspace and the dataflow.
+- Learn also says session settings can be passed as parameters if the notebook has a `%%configure` cell. You do not use that here.
+
+### What a failed step does to the line
+
+Because each link is **On success**, a failed `df_silver_promotions` stops everything after it: the notebooks are skipped. That is good: a gold table built on yesterday's promotions would be wrong without anyone noticing. A failed activity can also **retry** (a General tab setting, 1 retry after 30 seconds if you switch it on). M08-L15 shows how to read a failed run.
+
+### M09 adds one more step
+
+FreshMart's warehouse arrives in M09. A **Stored procedure** activity will join this same chain, after the gold notebooks, to load the warehouse. DP-600 2.2.3 covers dataflow, notebook and stored procedure steps; this lesson taught the first two.
+
+### Limits worth knowing
+
+- **Activities per pipeline:** up to 120 by default, so a chain of seven is nowhere near the limit.
+- **Timeout:** an activity may run up to 12 hours by default before it is timed out. A real notebook should have a shorter one.
+- **Same region:** Learn says a Notebook activity cannot call a notebook in another region.
+- **Who can run it:** Learn says running a Dataflow Gen2 with CI/CD in a pipeline needs at least the **Member** role in the workspace and access to every connection the dataflow uses. In your own trial workspace you are its **Admin**.
+- **Dev only:** deployment to test and prod comes in M14, through deployment pipelines with approvals. The workspace in each stage then picks its own items.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's pipeline must refresh a Dataflow Gen2 and then run a notebook that reads the dataflow's table. Which activities and links do you use?">
+
+A Dataflow activity, then a Notebook activity, linked with **On success** so the notebook starts only after the refresh succeeded. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's notebook has a parameter cell with lookback_days = 7. How does a pipeline run it with 14 instead, without editing the notebook?">
+
+Set a base parameter named `lookback_days` with the value 14 on the Notebook activity. The name must match the notebook's variable exactly. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="You want a pipeline step to run even when the step before it failed, for example to write a failure note. Which link do you use?">
+
+**On completion** runs the next step whether the earlier one succeeded or failed. **On fail** runs only after a failure. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.2.3 (create data pipelines with dataflow and notebook activities); the stored procedure step comes in M09. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Notebook activity](https://learn.microsoft.com/en-us/fabric/data-factory/notebook-activity) and [Dataflow activity](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-activity) pages explain every setting.

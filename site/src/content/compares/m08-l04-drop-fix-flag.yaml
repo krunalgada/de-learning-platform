@@ -1,0 +1,39 @@
+title: A bad or empty value in FreshMart's data - drop, fix or flag?
+options:
+  - id: drop
+    name: Drop the row
+    summary: Remove the row from silver. Bronze still keeps it (R7).
+    goodFor:
+      - The 6 exact copies in the supplier price lists
+      - A price of 0 or less from a bad supplier file
+    watchOut:
+      - Only drop rows that add nothing; a dropped row is gone from every report
+      - Count before and after, so you know how many went
+  - id: fix
+    name: Fix the value
+    summary: Keep the row and correct its form, when the meaning is clear.
+    goodFor:
+      - The 31 day-first dates, read into real dates
+      - Text numbers cast to their real type
+    watchOut:
+      - A failed fix can turn into NULL silently, so count the NULLs afterwards
+      - Never guess a value whose meaning is not clear
+  - id: flag
+    name: Flag it, keep the NULL
+    summary: Keep the empty value and add a column that says what it means.
+    goodFor:
+      - Walk-in orders with no customer (M08-L05)
+    watchOut:
+      - Reports must handle the NULL, for example with a left join
+      - Never fill it with 0 or unknown just to hide it
+picker:
+  questions:
+    - id: mistake
+      text: Is the value a mistake?
+      answers:
+        - text: Yes, the whole row is an extra copy or nonsense
+          points: { drop: 2 }
+        - text: Yes, but only its format is wrong
+          points: { fix: 2 }
+        - text: No, empty is a real answer
+          points: { flag: 2 }

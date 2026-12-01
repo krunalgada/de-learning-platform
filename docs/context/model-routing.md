@@ -159,3 +159,8 @@ first message, so the owner only clicks or pastes.
   issue, rerun that one task at high effort and note it here.
 - Re-measure after Plan 9: same transcript count, compare the main-session
   share and median context with the numbers above.
+  **Plan 9 note (2026-12-02, not yet measured):** the run was two Sonnet run
+  sessions (session 1 stopped at ~286k context; session 2 kept the main
+  context small by passing reports as files and one-line verdicts). The Opus
+  branch review ran as a `branch-reviewer` subagent from the Sonnet session (model
+  override worked). Measure the real shares from the transcripts before Plan 10.

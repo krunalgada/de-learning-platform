@@ -1,0 +1,33 @@
+title: How the lookback window brings FreshMart's late orders into silver
+nodes:
+  - { id: silver, label: "silver.orders", x: 60, y: 100 }
+  - { id: cell4, label: "Cell 4 (Python)", x: 220, y: 100 }
+  - { id: bronze, label: "bronze.orders", x: 220, y: 230 }
+  - { id: view, label: "orders_window", x: 380, y: 100 }
+  - { id: merge, label: "Cell 5 MERGE", x: 540, y: 100 }
+edges:
+  - { from: silver, to: cell4 }
+  - { from: bronze, to: cell4 }
+  - { from: cell4, to: view }
+  - { from: view, to: merge }
+  - { from: merge, to: silver }
+steps:
+  - narration: "Cell 4 asks silver.orders for its newest order_ts. As at 31 October that is 2026-10-31 21:53:37. If silver were empty, COALESCE would give 1900-01-01 instead, so every bronze order would be read."
+    highlight: [silver, cell4]
+    token: { from: silver, to: cell4 }
+  - narration: "It takes away lookback_days, which is 7. So the window starts at 2026-10-24 21:53:37: a whole week before the newest order silver already holds."
+    highlight: [cell4]
+  - narration: "Cell 4 reads bronze.orders and keeps only the orders on or after the window start: the last week of October, already in silver, plus the November orders that are not."
+    highlight: [bronze, cell4]
+    token: { from: bronze, to: cell4 }
+  - narration: "It saves those rows as the temporary view orders_window. A %%sql cell cannot read a Python variable, but it can read a view by its name."
+    highlight: [cell4, view]
+    token: { from: cell4, to: view }
+  - narration: "The MERGE matches each order in the window to silver on order_id. The October week is already there with the same values, so those rows are left alone: 0 updated."
+    highlight: [view, merge]
+    token: { from: view, to: merge }
+  - narration: "The 200 November orders find no match, so WHEN NOT MATCHED inserts them. silver.orders now holds 2200 orders, the same as bronze."
+    highlight: [merge, silver]
+    token: { from: merge, to: silver }
+  - narration: "Run it again. The newest order is now a November one, the window moves forward, every order in it matches with equal values, and the MERGE changes 0 rows."
+    highlight: [silver, cell4, view, merge]

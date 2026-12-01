@@ -1,0 +1,43 @@
+title: "How should the dataflow write FreshMart's reference tables?"
+options:
+  - id: replace-dynamic
+    name: "Replace, dynamic schema (what automatic settings do)"
+    summary: "Each run throws away the old rows and writes the full result. If the query's columns change, the table is dropped and made again to match."
+    goodFor:
+      - "Small tables where every run returns every row, such as FreshMart's 120 products, 40 stores and 500 customers"
+      - "Queries you still change, for example adding a column next month"
+    watchOut:
+      - "Dropping the table can remove relationships or measures someone added to it"
+      - "Every run rewrites the whole table, which is slow on big tables"
+  - id: replace-fixed
+    name: "Replace, fixed schema"
+    summary: "Each run throws away the old rows and writes the full result, but the table itself stays. A query whose columns no longer match makes the save fail."
+    goodFor:
+      - "A FreshMart table that a report model is built on directly"
+      - "Columns that have settled and should not change by accident"
+    watchOut:
+      - "Adding or retyping a column needs the destination set up again"
+  - id: append
+    name: "Append"
+    summary: "Each run adds its rows under the rows already in the table. Nothing is ever replaced."
+    goodFor:
+      - "A source that gives only new rows each time and never corrects old ones"
+    watchOut:
+      - "A source that returns all rows, like FreshMart's customers, doubles on every run: 500, then 1000"
+      - "No MERGE: late corrections to old rows need a notebook (M08-L06)"
+picker:
+  questions:
+    - id: rows
+      text: "What does each run of the source give you?"
+      answers:
+        - text: "Every row, every time"
+          points: { replace-dynamic: 2, replace-fixed: 2 }
+        - text: "Only new rows, and old rows never change"
+          points: { append: 2 }
+    - id: columns
+      text: "Will the table's columns still change, or does a report model sit on it?"
+      answers:
+        - text: "The columns may still change"
+          points: { replace-dynamic: 1 }
+        - text: "A report model is built on the table"
+          points: { replace-fixed: 1 }
