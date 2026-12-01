@@ -359,6 +359,12 @@ The format a Fabric lakehouse uses for tables: ordinary Parquet data files plus 
 
 **FreshMart example:** bronze.orders is stored as a Delta table.
 
+## Delta table history
+
+The log a Delta table keeps of every change: version, time, operation and its metrics. `DESCRIBE HISTORY` shows it, newest first.
+
+**FreshMart example:** `DESCRIBE HISTORY silver.orders` shows a MERGE row whose operationMetrics include numTargetRowsInserted 200.
+
 ## DFS endpoint
 
 The data lake address of a storage account, ending in dfs.core.windows.net. Shortcuts to ADLS Gen2 must use it.
@@ -641,6 +647,12 @@ The first place files from outside land in your storage, kept exactly as receive
 
 **FreshMart example:** the supplier price lists are kept in the landing zone with their original mistakes, so any report can be traced back to them (R7).
 
+## Late-arriving data
+
+Rows that reach the lakehouse after the load that should have picked them up, often carrying a date older than rows already loaded. A strict "newer than" load skips them.
+
+**FreshMart example:** the November orders in bronze are late for the silver tables first built on 31 October.
+
 ## Least privilege
 
 Giving each person or tool the smallest role, at the smallest place, that still lets it do its job. If a job only reads, it gets a read-only role.
@@ -676,6 +688,12 @@ The conceptual diagram plus the [attributes](/glossary/#attribute) of each entit
 The Azure object that holds your Azure SQL databases and decides who may connect: sign-in settings and [firewall rules](/glossary/#firewall-rule) live here. It is not a machine you log in to. Its address looks like `name.database.windows.net`. In the portal it is called a SQL server.
 
 **FreshMart example:** one logical server holds the FreshMart source database.
+
+## Lookback window
+
+The slice of source rows a load reads again on every run: from a set time before the newest row already loaded, onwards. It catches rows that arrive late, at the cost of rereading a few days.
+
+**FreshMart example:** with lookback_days = 7, the window starts at 2026-10-24 21:53:37, a week before the newest order in silver on 31 October.
 
 ## Lookup activity
 
@@ -821,6 +839,12 @@ The database's way of saying a column has no value. It is not zero and not an em
 
 **FreshMart example:** `orders.customer_id` is NULL when a walk-in shopper pays without a loyalty card.
 
+## Null-safe equality
+
+The Spark SQL operator `<=>`. Unlike `=`, it says two NULLs are equal and a NULL against a value is not equal, so it always gives true or false.
+
+**FreshMart example:** `NOT (t.customer_id <=> s.customer_id)` spots an order that changed from a member to a walk-in, where `<>` would give NULL and miss it.
+
 ## Object ID
 
 The unique ID Microsoft Entra gives a person, group or app. Azure role commands use it to name who gets the role.
@@ -850,6 +874,12 @@ A way of writing a table that replaces everything it held with the new rows, ins
 A named value a caller hands to a procedure or function, or an `OUTPUT` value the procedure hands back.
 
 **FreshMart example:** `@product_id` goes in and `@order_id` comes back out.
+
+## Parameter cell
+
+The notebook cell marked with **Toggle parameter cell**. When a pipeline runs the notebook, it puts its own values in a new cell right after this one, so they replace the defaults.
+
+**FreshMart example:** the first cell of nb_silver_orders holds `lookback_days = 7`; the M08-L12 pipeline passes lookback_days as a base parameter.
 
 ## Partition function
 
@@ -1223,6 +1253,12 @@ A table that keeps every old version of a row in a history table, so you can ask
 
 **FreshMart example:** what product 12's shelf price was last March.
 
+## Temporary view
+
+A name for a DataFrame or query result that SQL can read like a table. It stores nothing and disappears when the Spark session stops.
+
+**FreshMart example:** cell 4 of nb_silver_orders saves the window's bronze orders as orders_window, and the %%sql MERGE cells read FROM orders_window.
+
 ## Tenant
 
 Your own private space in [Microsoft Entra ID](/glossary/#microsoft-entra-id): the list of users and the settings of one organisation. A new Azure free account creates one for you.
@@ -1276,6 +1312,12 @@ Signing in with two proofs: something you know (your password) and something you
 A rule, written with the word `UNIQUE`, that no two rows may share a value in a column that is not the [primary key](/glossary/#primary-key). Unlike a primary key it allows one empty value.
 
 **FreshMart example:** a UNIQUE rule on `store_name` would stop two stores having the same name.
+
+## Upsert
+
+Update a row if its key is already in the table, insert it if not. In Spark SQL it is a MERGE with WHEN MATCHED THEN UPDATE and WHEN NOT MATCHED THEN INSERT, so a rerun never doubles rows.
+
+**FreshMart example:** nb_silver_orders upserts the window's orders into silver.orders on order_id: 200 inserted, 0 updated.
 
 ## vCore second
 

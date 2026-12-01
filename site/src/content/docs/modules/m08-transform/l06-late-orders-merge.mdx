@@ -1,0 +1,647 @@
+---
+title: 'Late orders: MERGE with a lookback window'
+description: A week after silver was first built, FreshMart's November orders arrive late. Turn nb_silver_orders into a rerunnable notebook with a parameter cell, a 7-day lookback window and two MERGE statements that insert new rows and update only rows that really changed.
+sidebar:
+  order: 6
+lessonId: M08-L06
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson adds rows to two silver tables in your lakehouse; it never changes bronze. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.2.9" }
+  - { exam: DP-600, skill: "2.3.7" }
+prerequisites: [M08-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will change `nb_silver_orders` so it adds FreshMart's late November orders to silver with a `MERGE`, instead of rebuilding the tables. The first run inserts 200 orders and 521 lines; a second run changes nothing.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+:::
+
+**Why this matters:** FreshMart's reports (R2, R9) must include every order, even one that reaches the lakehouse days after it was paid, and a rerun must never count an order twice.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}`, the lakehouse `{{LAKEHOUSE}}`, and the notebook `nb_silver_orders` from M08-L05, which built `silver.orders` (2000 rows) and `silver.order_lines` (5269 rows) as at 31 October.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**The story:** it is a week later. The November orders in bronze are [late-arriving data](/glossary/#late-arriving-data): rows that reach the lakehouse after the load that should have picked them up. Silver must take them in without being rebuilt.
+
+Four ideas first, one line each:
+
+- An [upsert](/glossary/#upsert) is "update the row if it is already there, insert it if not". Spark SQL does it with a [MERGE statement](/glossary/#merge-statement).
+- A [lookback window](/glossary/#lookback-window) is the slice of bronze the `MERGE` reads: every order from 7 days before the newest order in silver onwards. Looking back a week catches late rows a strict "newer than" rule would miss.
+- A [parameter cell](/glossary/#parameter-cell) is the notebook cell whose values a pipeline may replace when it runs the notebook. Yours holds `lookback_days = 7`.
+- A [temporary view](/glossary/#temporary-view) is a name for a query result that lives only while the Spark session is on. A Python cell makes one so the `%%sql` cells can read it.
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of it while it is on, even when idle, until it times out. Step 13 stops it. The silver tables stay in your lakehouse at no charge on the trial.
+
+</CostNote>
+
+### How the notebook changes
+
+Your M08-L05 notebook has three cells. When you finish, it has seven. Three of them replace your old cells, four are new:
+
+| Cell now | What it does | Where it came from |
+|---|---|---|
+| 1 | `lookback_days = 7`, the parameter | New |
+| 2 | Makes `silver.orders` only if it is missing | Replaces your old cell 1 |
+| 3 | Makes `silver.order_lines` only if it is missing | Replaces your old cell 2 |
+| 4 | Works out the window, makes the view `orders_window` | New |
+| 5 | `MERGE` into `silver.orders` | New |
+| 6 | `MERGE` into `silver.order_lines` | New |
+| 7 | The check counts | Replaces your old cell 3 |
+
+### Part 1: the parameter cell
+
+<Step id="open-notebook" title="1. Open nb_silver_orders">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com` and select the notebook `nb_silver_orders` in the item list.
+
+You should now see: the notebook with its three Spark SQL cells from M08-L05, and `{{LAKEHOUSE}}` with a **pin** icon in the **Explorer** pane.
+
+</Step>
+
+<Troubleshoot>
+
+If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`. The pin marks the [default lakehouse](/glossary/#default-lakehouse), the one `silver.orders` means.
+
+</Troubleshoot>
+
+<Step id="add-parameter" title="2. Add a cell above the first one">
+
+Hover just above the first cell and select **+ Code** (it may read just **Code**). Type this into the new cell.
+
+```python title="m08-transform/nb_silver_orders/01-parameters.py"
+lookback_days = 7
+```
+
+You should now see: a new first cell holding `lookback_days = 7`, above the cell that starts `%%sql`.
+
+</Step>
+
+<Troubleshoot>
+
+If the new cell landed below the first cell, select it and select **Move up** on the ribbon (or drag it by its empty edge). Another way: click beside the first cell so no cursor blinks in it, then press **A** to insert a cell above.
+
+</Troubleshoot>
+
+The cell has no `%%sql`, so it is Python: a variable named `lookback_days` that holds the whole number 7 (M08-L01 met variables).
+
+<Step id="toggle-parameter" title="3. Make it the parameter cell">
+
+On the new cell's toolbar, select the three dots (**More commands**), then select **Toggle parameter cell**.
+
+You should now see: the cell marked as the parameters cell (a **Parameters** tag on the cell; the exact look was not confirmed on Learn).
+
+</Step>
+
+Nothing changes when you run the notebook yourself. In M08-L12 a pipeline runs it and can pass a different `lookback_days`; Fabric puts the pipeline's value in a new cell right after this one.
+
+### Part 2: keep the tables, do not rebuild them
+
+Your old cells 1 and 2 start with `CREATE OR REPLACE`, which throws silver away on every run. Now silver must keep its rows, so they become `CREATE TABLE IF NOT EXISTS`: make the table only when it is missing, with the same columns and types M08-L05 built.
+
+<Step id="replace-orders" title="4. Replace the text of cell 2">
+
+Click inside cell 2 (it starts `-- silver.orders as it stood on 31 October`), press **Ctrl+A** to select all its text, and paste this over it.
+
+```sql title="m08-transform/nb_silver_orders/02-create-orders.sql"
+%%sql
+-- Make the table once; later runs keep what is already there
+CREATE TABLE IF NOT EXISTS silver.orders (
+  order_id INT,
+  store_id INT,
+  customer_id INT,
+  customer_type STRING,
+  order_ts TIMESTAMP,
+  payment_method STRING
+);
+```
+
+You should now see: cell 2 starting `%%sql` and then `-- Make the table once`. The old `CREATE OR REPLACE` text is gone.
+
+</Step>
+
+<Troubleshoot>
+
+If **Ctrl+A** selected the whole page, the cursor was not inside the cell. Click on a line of code in cell 2 first, then press **Ctrl+A** again.
+
+</Troubleshoot>
+
+<Step id="replace-lines" title="5. Replace the text of cell 3">
+
+Click inside cell 3 (it starts `-- The lines of those orders only`), press **Ctrl+A**, and paste this over it.
+
+```sql title="m08-transform/nb_silver_orders/03-create-order-lines.sql"
+%%sql
+CREATE TABLE IF NOT EXISTS silver.order_lines (
+  order_id INT,
+  line_no INT,
+  product_id INT,
+  quantity INT,
+  unit_price DECIMAL(10,2)
+);
+```
+
+You should now see: cell 3 starting `CREATE TABLE IF NOT EXISTS silver.order_lines`.
+
+</Step>
+
+### Part 3: the window and the MERGE
+
+<ConceptBridge lang="python" title="a length of time, the first row, and a temporary view">
+
+- `from datetime import timedelta` borrows Python's tool for a length of time (you met `import` in M08-L04). `timedelta(days=lookback_days)` is "7 days". Taking it away from a timestamp gives a timestamp a week earlier, like `DATEADD(day, -7, …)` in SQL.
+- `spark.sql("SELECT …")` runs a SQL query from Python and gives back a [DataFrame](/glossary/#dataframe). `.first()` takes its first row, and `["newest"]` takes the column named `newest` from that row.
+- `print(…)` writes a line of text under the cell.
+- `.createOrReplaceTempView("orders_window")` gives the filtered DataFrame a name that SQL can use like a table. `lookback_days` and `window_start` are Python variables, and a `%%sql` cell cannot see them. It can read a view by name.
+
+</ConceptBridge>
+
+<Step id="add-window" title="6. Add the window cell below cell 3">
+
+Hover below cell 3, select **+ Code**, and paste this into the new cell.
+
+```python title="m08-transform/nb_silver_orders/04-lookback-window.py"
+from datetime import timedelta
+
+from pyspark.sql import functions as F
+
+# Newest order already in silver (1900-01-01 when silver is still empty)
+newest = spark.sql(
+    "SELECT COALESCE(MAX(order_ts), TIMESTAMP '1900-01-01') AS newest FROM silver.orders"
+).first()["newest"]
+
+# The window starts lookback_days before it
+window_start = newest - timedelta(days=lookback_days)
+print("Window starts at", window_start)
+
+# Bronze orders inside the window, as a view the next %%sql cells can read
+orders_window = spark.read.table("bronze.orders").filter(
+    F.col("order_ts").cast("timestamp") >= F.lit(window_start)
+)
+orders_window.createOrReplaceTempView("orders_window")
+orders_window.count()
+```
+
+You should now see: a new cell 4 between the `CREATE TABLE IF NOT EXISTS silver.order_lines` cell and the check cell.
+
+</Step>
+
+What it does: it finds the newest `order_ts` in silver, steps back `lookback_days`, and keeps the bronze orders from that moment on. `COALESCE(…, '1900-01-01')` means an empty silver gives a window that holds every order, so the same notebook also works on day one. `F.lit(window_start)` turns the Python value into a Spark value the filter can compare with.
+
+<Step id="add-merge-orders" title="7. Add the MERGE cell for the orders">
+
+Hover below cell 4, select **+ Code**, and paste this.
+
+```sql title="m08-transform/nb_silver_orders/05-merge-orders.sql"
+%%sql
+-- Update orders whose values changed, insert the new ones
+MERGE INTO silver.orders AS t
+USING (
+  SELECT
+    order_id,
+    store_id,
+    customer_id,
+    CASE WHEN customer_id IS NULL THEN 'walk-in' ELSE 'member' END AS customer_type,
+    order_ts,
+    payment_method
+  FROM (
+    SELECT
+      CAST(order_id AS INT) AS order_id,
+      CAST(store_id AS INT) AS store_id,
+      CAST(customer_id AS INT) AS customer_id,
+      CAST(order_ts AS TIMESTAMP) AS order_ts,
+      CAST(payment_method AS STRING) AS payment_method
+    FROM orders_window
+  ) AS typed
+) AS s
+ON t.order_id = s.order_id
+WHEN MATCHED AND (
+     NOT (t.store_id <=> s.store_id)
+  OR NOT (t.customer_id <=> s.customer_id)
+  OR NOT (t.customer_type <=> s.customer_type)
+  OR NOT (t.order_ts <=> s.order_ts)
+  OR NOT (t.payment_method <=> s.payment_method)
+) THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;
+```
+
+You should now see: a new cell 5 holding the `MERGE`.
+
+</Step>
+
+Read it in four parts:
+
+- `MERGE INTO silver.orders AS t` names the **target**, the table that changes.
+- `USING (…) AS s` is the **source**: the window's orders, cast and labelled exactly like M08-L05's cell, so the two sides have the same columns.
+- `ON t.order_id = s.order_id` pairs each source order with the silver order that has the same key.
+- `WHEN MATCHED AND (…) THEN UPDATE SET *` copies every column across, but only when at least one value differs. `WHEN NOT MATCHED THEN INSERT *` adds orders silver has never seen.
+
+`<=>` is [null-safe equality](/glossary/#null-safe-equality). A plain `=` with a NULL on either side gives NULL, not true or false, so a walk-in order (NULL `customer_id`) would never count as "the same". `<=>` says two NULLs are equal and a NULL against a number is not. `NOT (a <=> b)` therefore means "these really differ".
+
+<Step id="add-merge-lines" title="8. Add the MERGE cell for the order lines">
+
+Hover below cell 5, select **+ Code**, and paste this.
+
+```sql title="m08-transform/nb_silver_orders/06-merge-order-lines.sql"
+%%sql
+-- The same for the lines of the orders inside the window
+MERGE INTO silver.order_lines AS t
+USING (
+  SELECT
+    CAST(l.order_id AS INT) AS order_id,
+    CAST(l.line_no AS INT) AS line_no,
+    CAST(l.product_id AS INT) AS product_id,
+    CAST(l.quantity AS INT) AS quantity,
+    CAST(l.unit_price AS DECIMAL(10,2)) AS unit_price
+  FROM bronze.order_lines AS l
+  JOIN orders_window AS w ON CAST(l.order_id AS INT) = CAST(w.order_id AS INT)
+) AS s
+ON t.order_id = s.order_id AND t.line_no = s.line_no
+WHEN MATCHED AND (
+     NOT (t.product_id <=> s.product_id)
+  OR NOT (t.quantity <=> s.quantity)
+  OR NOT (t.unit_price <=> s.unit_price)
+) THEN UPDATE SET *
+WHEN NOT MATCHED THEN INSERT *;
+```
+
+You should now see: a new cell 6 holding the second `MERGE`, above the old check cell.
+
+</Step>
+
+Lines have no date, so they follow their order: the `JOIN` keeps the lines of the orders in the window. A line's key is two columns, `order_id` and `line_no`, so the `ON` tests both.
+
+<Step id="replace-check" title="9. Replace the text of the last cell">
+
+Click inside the last cell, cell 7 (it starts `-- Check silver`), press **Ctrl+A**, and paste this over it.
+
+```sql title="m08-transform/nb_silver_orders/07-check-counts.sql"
+%%sql
+-- Check silver: row counts, walk-in orders and empty timestamps
+SELECT
+  (SELECT COUNT(*) FROM silver.orders) AS orders,
+  (SELECT COUNT(*) FROM silver.order_lines) AS order_lines,
+  (SELECT COUNT(*) FROM silver.orders WHERE customer_type = 'walk-in') AS walk_in_orders,
+  (SELECT COUNT(*) FROM silver.orders WHERE order_ts IS NULL) AS null_order_ts;
+```
+
+You should now see: seven cells in this order: the parameter, two `CREATE TABLE IF NOT EXISTS`, the Python window, two `MERGE`, and the check.
+
+</Step>
+
+The check now counts empty `order_ts` in silver itself: the `MERGE` has no date filter of its own that could hide them.
+
+### Part 4: run it, then run it again
+
+<Step id="run-all" title="10. Run all seven cells">
+
+On the **Home** tab, select **Run all**. The first cell starts the Spark session, which can take a minute or two.
+
+You should now see: a green tick under every cell. Under cell 4 the line `Window starts at 2026-10-24 21:53:37` and a number: the orders in the window (the last week of October plus the November orders).
+
+</Step>
+
+<Troubleshoot>
+
+- **`orders_window` cannot be found:** cell 4 did not run in this session. A temporary view disappears when the session stops. Select **Run all** again, not one cell on its own.
+- **`lookback_days` is not defined:** cell 1 is missing or did not run. Check it holds `lookback_days = 7`, then **Run all**.
+- **The window starts at 1899-12-25:** `silver.orders` was empty, so the window holds every order. That is safe: the `MERGE` still gives the right silver, but step 11 shows 2200 inserted instead of 200.
+- **`UPDATE SET *` or `INSERT *` cannot resolve a column:** silver's columns differ from the source. Cells 2 and 3 do not change a table that already exists, so check M08-L05 built `silver.orders` with exactly these six columns.
+- **A `MERGE` stops because several source rows match one target row:** bronze holds the same `order_id` twice. Do not go on; check bronze in `nb_explore_bronze` (M08-L01) and reload it as in M07.
+
+</Troubleshoot>
+
+<Step id="read-results" title="11. Read the results of cells 5 to 7">
+
+Scroll down to cell 5, then cell 6, then cell 7.
+
+You should now see:
+
+- Cell 5: a one-row table of counts (names such as `num_inserted_rows` and `num_updated_rows`) with **200** inserted and **0** updated.
+- Cell 6: **521** inserted and 0 updated.
+- Cell 7: `orders` **2200**, `order_lines` **5790**, `walk_in_orders` **694** and `null_order_ts` **0**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Cell 6 inserted 0 and `order_lines` is 5269:** bronze has no November lines. Add them with M07-L08 Stage 4, "Add the order lines", then **Run all** again.
+- **Cell 5 updated more than 0:** some October orders in bronze differ from silver, so bronze changed since M08-L05. The `MERGE` brought silver up to date, which is its job. Note which orders in `profile-notes.md`.
+- **The counts table is missing but the tick is green:** the screen may show it differently. Cell 7 is the real test.
+
+</Troubleshoot>
+
+<Step id="run-again" title="12. Run all again">
+
+Select **Run all** on the **Home** tab once more.
+
+You should now see: cells 5 and 6 with **0** inserted and **0** updated, and cell 7 with the same **2200**, **5790**, **694** and **0**.
+
+</Step>
+
+<Troubleshoot>
+
+If cell 5 inserted 200 again, cell 2 still says `CREATE OR REPLACE`, which threw silver back to 31 October before the `MERGE`. Redo step 4, then **Run all** twice.
+
+</Troubleshoot>
+
+### Part 5: stop the session
+
+<Step id="stop-session" title="13. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). Learn says it cancels running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session (the exact words were not confirmed on Learn). The cells and their results stay on the page.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (20 minutes by default, or what you set in M07-L02).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `nb_silver_orders` has seven cells, a parameter cell first, and no running session. `silver.orders` holds 2200 orders and `silver.order_lines` 5790 lines, the same as bronze. Bronze is unchanged. Nothing is billed.
+
+## Stage 2 — Check yourself
+
+<QA q="Why do cells 2 and 3 now say CREATE TABLE IF NOT EXISTS instead of CREATE OR REPLACE?">
+
+`CREATE OR REPLACE` throws silver away on every run, so the late orders would be lost again. `IF NOT EXISTS` makes the table only when it is missing and otherwise leaves its rows alone, so the `MERGE` can add to it. It still works on an empty lakehouse.
+
+</QA>
+
+<QA q="The window starts 7 days before the newest order in silver. Why not start exactly at the newest order?">
+
+A late order can carry an `order_ts` older than the newest order silver already holds. A strict "newer than" rule would skip it forever. Looking back a week catches any order up to 7 days late.
+
+</QA>
+
+<QA q="The first MERGE read the last week of October too, which was already in silver. Why did it update 0 rows?">
+
+Those orders matched on `order_id`, but `WHEN MATCHED AND (…)` only updates when at least one value differs. Their values were the same, so they were left alone.
+
+</QA>
+
+<QA q="Why does cell 4 save the window as a temporary view instead of the MERGE cells reading lookback_days themselves?">
+
+`lookback_days` and `window_start` are Python variables, and a `%%sql` cell cannot see Python variables. A temporary view gives the filtered rows a name that SQL can read like a table.
+
+</QA>
+
+<QA q="A walk-in order has a NULL customer_id. Why does the update test use the null-safe operator instead of a plain equals?">
+
+`NULL = NULL` gives NULL, not true, so with `=` (or `<>`) a NULL on either side never counts as equal or as different, and a real change from a member to a walk-in would be missed. `<=>` treats two NULLs as equal and a NULL against a number as different.
+
+</QA>
+
+<QA q="The second Run all inserted 0 and updated 0. Why is that the result you want?">
+
+It proves the notebook is safe to run again: every order in the window is already in silver with the same values, so nothing doubles. A pipeline can now run it on a schedule.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you change SwiftShip's notebook, not FreshMart's, and that no Spark session is left on. You will not delete any table or notebook: the `MERGE` adds to the silver tables M08-L05 built.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, with `{{LAKEHOUSE}}` and `nb_silver_shipments` in the item list.
+2. If a FreshMart notebook is still open in another browser tab with a running session, select **Stop session** in it.
+
+   You should now see: no running session in that tab. If there was none, there was nothing to stop.
+3. Open `nb_silver_shipments`.
+
+   You should now see: its three Spark SQL cells from M08-L05, and `{{LAKEHOUSE}}` pinned in **Explorer**. If you see seven cells, an earlier try already changed it; check each cell against the brief instead of adding new ones.
+
+</Cleanup>
+
+### The brief
+
+It is a week later at SwiftShip too: the November shipments and parcels in bronze arrived late. Change `nb_silver_shipments` so it adds them to `silver.shipments` and `silver.parcels` with a `MERGE`, using `booked_ts` as the date.
+
+Do these things:
+
+- Make the notebook seven cells, in this order:
+  1. A Python cell `lookback_days = 7`, set as the parameter cell with **Toggle parameter cell**.
+  2. Your old cell 1 replaced by `CREATE TABLE IF NOT EXISTS silver.shipments` with M08-L05's columns and types: `shipment_id`, `customer_id`, `route_id` `INT`; `booked_ts` `TIMESTAMP`; `promised_date` `DATE`; `delivered_ts` `TIMESTAMP`; `is_delivered` `BOOLEAN`; `status` `STRING`.
+  3. Your old cell 2 replaced by `CREATE TABLE IF NOT EXISTS silver.parcels`: `parcel_id`, `shipment_id` `INT`; `weight_kg` `DECIMAL(6,1)`; `length_cm`, `width_cm`, `height_cm` `INT`.
+  4. A Python cell: the newest `booked_ts` in `silver.shipments` (1900-01-01 if empty), minus `lookback_days`, and the bronze shipments from then on as a temporary view named `shipments_window`.
+  5. A `MERGE INTO silver.shipments` on `shipment_id`. Cast and add `is_delivered` exactly as M08-L05 did. Update only when a value differs, compared null-safely: many shipments have an empty `delivered_ts`. Insert the new ones.
+  6. A `MERGE INTO silver.parcels` for the parcels of the shipments in the window, on `parcel_id`, with the same update rule.
+  7. Your old cell 3 replaced by one check query on silver: the shipments, the parcels, the shipments not delivered yet, and the shipments with an empty `booked_ts`.
+- Select **Run all** and note what each `MERGE` inserted and updated. Select **Run all** again and check both now change 0 rows.
+- Optional: if you did the history section in Stage 4, add a temporary `DESCRIBE HISTORY silver.shipments` cell, find the **MERGE** row, then delete that cell.
+- Select **Stop session**.
+- Export the notebook as `.ipynb` again and replace `m08-transform/nb_silver_shipments.ipynb` in the SwiftShip repo `{{REPO}}` with it, then commit and push.
+
+Done looks like: seven cells with a parameter cell first, the late rows in silver, 0 changes on the second run, the session stopped, and the new `.ipynb` pushed.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- First run: `silver.shipments` **150** inserted, **0** updated; `silver.parcels` **255** inserted.
+- After it: `silver.shipments` 1650 rows and `silver.parcels` 2746 rows, the same as `bronze.shipments` and `bronze.parcels`.
+- Shipments with an empty `booked_ts`: 0.
+- Second run: 0 inserted and 0 updated in both.
+- If your first run showed 0 inserted but the totals match, an earlier try already merged the rows. That is fine.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart notebook is the pattern. Change the names, the key columns and the date column, not the shape.
+- In the window cell, the view name is a string: `.createOrReplaceTempView("shipments_window")`. The `MERGE` cells read it with `FROM shipments_window`.
+- The source of each `MERGE` must have the target's columns in the same names, because `UPDATE SET *` and `INSERT *` copy them by name.
+- `is_delivered` is the test `delivered_ts IS NOT NULL`, after the cast.
+- Write one `NOT (t.col <=> s.col)` line per column that is not the key, joined with `OR`.
+- Parcels have no date. Join `bronze.parcels` to `shipments_window` on `shipment_id`, casting both sides to `INT`.
+- If the second run inserts 150 again, an old `CREATE OR REPLACE` cell is still there.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder.
+
+   You should now see: `nb_silver_shipments.ipynb` from M08-L05 among the files.
+2. Move the new `nb_silver_shipments.ipynb` from **Downloads** into `m08-transform`. When Windows asks, choose **Replace the file in the destination**. If Windows named the download `nb_silver_shipments (1).ipynb`, delete the old file first, then rename the new one to `nb_silver_shipments.ipynb`.
+
+   You should now see: one `nb_silver_shipments.ipynb` in `m08-transform`, with today's date as its modified date.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these commands one at a time:
+
+   ```powershell
+   git switch -c m08-late-shipments
+   git add m08-transform/nb_silver_shipments.ipynb
+   git commit -m "M08-L06: SwiftShip late shipments with MERGE"
+   git switch main
+   git merge --no-ff --no-edit m08-late-shipments
+   git branch -d m08-late-shipments
+   git push
+   ```
+
+   - `git switch -c m08-late-shipments` makes a new branch and moves onto it, so `main` stays untouched while you work.
+   - `git add` puts the changed notebook file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in the history, with a message that says what changed. The M08-L05 version stays in the history.
+   - `git switch main` goes back to the main branch.
+   - `git merge --no-ff --no-edit m08-late-shipments` brings the branch into `main` as one merge commit, so the history shows it was separate work.
+   - `git branch -d` deletes the finished branch label. The commit stays.
+   - `git push` sends `main` to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with `main -> main`.
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. This lesson also has no new file for `check.py` to look for, so `python check.py M08-L06` has nothing to check.
+
+Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) (parameter cell, adding and deleting cells, **Run all**, **Stop session**), the Delta Lake pages on [table utility commands](https://docs.delta.io/latest/delta-utility.html) (`DESCRIBE HISTORY` columns and `MERGE` metrics) and [upserts with merge](https://docs.delta.io/latest/delta-update.html), and Azure Databricks' [MERGE INTO reference](https://learn.microsoft.com/en-us/azure/databricks/sql/language-manual/delta-merge-into) (all checked 2026-12-01).
+
+Not confirmed on a real screen:
+
+- How a cell looks after **Toggle parameter cell** (Learn shows a picture but no label text).
+- The add-cell label **+ Code** (Learn says **Code**) and the **Delete** button's name on the cell toolbar.
+- The column names of the one-row result a Spark SQL `MERGE` shows in a Fabric notebook (`num_inserted_rows` and friends). The `DESCRIBE HISTORY` metrics are confirmed in the Delta docs.
+- Whether a `MERGE` that changes 0 rows adds a history row of its own, so the optional history section does not count the **MERGE** rows.
+- The session status text after **Stop session**.
+- The export menu path and format name.
+
+The steps:
+
+- **Step 1, open the notebook.** What: the M08-L05 notebook with `{{LAKEHOUSE}}` pinned. Why: one notebook per silver job, and the M08-L12 pipeline finds it by name. Alternative: a new notebook, but then two notebooks would claim to build the same tables.
+- **Steps 2 and 3, the parameter cell.** What: `lookback_days = 7`, marked as parameters. Why: the window size becomes a setting a pipeline can change without editing code. Alternative: hard-code 7 in cell 4, which a pipeline cannot change.
+- **Steps 4 and 5, `IF NOT EXISTS`.** What: the tables are made only when missing. Why: silver must keep its rows for the `MERGE` to add to, and an empty lakehouse still works. Alternative: a separate set-up notebook run once; it is one more thing to remember in a new environment.
+- **Step 6, the window.** What: bronze rows from 7 days before silver's newest order, as `orders_window`. Why: reading only a slice keeps each run small, and the extra week catches late rows. Alternative: read all of bronze every time (below).
+- **Steps 7 and 8, the two `MERGE` cells.** What: upserts on the order key and the line key. Why: new rows are added, changed rows corrected, unchanged rows left alone, and nothing doubles. Alternative: delete the window's rows from silver and insert them again; it also works, but rewrites rows that did not change.
+- **Step 9, the check.** What: four counts on silver. Why: silver now equals bronze, all walk-ins are kept, no timestamp is empty. Alternative: compare with bronze in the same query.
+- **Steps 10 to 12, run twice.** What: the first run inserts the late rows, the second changes nothing. Why: proof that a schedule can rerun it safely. Alternative: none worth having.
+- **Optional history section.** What: the table's own log of changes. Why: proof of what the `MERGE` did, kept by the table and not by your screen. Alternative: Delta time travel, `SELECT … FROM silver.orders VERSION AS OF n`, reads the table as it was at an older version.
+- **Step 13, Stop session.** What: Spark switched off. Why: an idle session holds shared trial capacity until it times out. Alternative: a shorter idle timeout (M07-L02).
+
+### The window, step by step
+
+<Flow id="m08-l06-lookback-merge" />
+
+### Optional: see the MERGE in the table's history (about 3 minutes)
+
+A [Delta table](/glossary/#delta-table) keeps a log of every change. `DESCRIBE HISTORY` shows that log, the [Delta table history](/glossary/#delta-table-history), newest change first. This starts a Spark session again, so it ends with **Stop session**.
+
+1. Open `nb_silver_orders`, hover below cell 7, select **+ Code**, and paste this.
+
+   ```sql
+   %%sql
+   DESCRIBE HISTORY silver.orders;
+   ```
+
+   You should now see: an eighth cell holding `DESCRIBE HISTORY silver.orders;`.
+2. Select **Run cell** on cell 8, or press **Ctrl+Enter**. The session takes a minute or two to start.
+
+   You should now see: a table with columns such as `version`, `timestamp`, `operation` and `operationMetrics`. Near the top, `operation` reads **MERGE**; lower down are the rows from M08-L05, which start `CREATE OR REPLACE TABLE`. In the oldest **MERGE** row, `operationMetrics` includes `numTargetRowsInserted` with 200.
+3. On cell 8's toolbar, select the **Delete** button (a bin icon at the right of the cell).
+
+   You should now see: seven cells again, the last one the check. The notebook keeps only the cells a pipeline should run.
+4. On the **Home** tab, select **Stop session**.
+
+   You should now see: no running session at the bottom left.
+
+### Why a window and not a watermark
+
+M07-L08 loaded bronze with a [watermark](/glossary/#watermark): copy only rows newer than the newest one already loaded. Its Stage 4 section [What a watermark cannot see](/modules/m07-fabric-lakehouse/l08-incremental-load/#what-a-watermark-cannot-see) lists the gaps. Two of them are what this lesson fixes in silver:
+
+- **Late rows.** An order stamped 10 November that arrives after silver already holds 12 November is below a watermark and skipped forever. A 7-day window reads it again and inserts it.
+- **Updated rows.** If bronze is reloaded and an order's `payment_method` was corrected, the window sees the new value and `WHEN MATCHED AND (…)` updates it.
+
+The window still cannot see an order deleted from bronze, or a change older than the window. `WHEN NOT MATCHED BY SOURCE THEN DELETE` would remove silver rows missing from the source, but with a window as the source it would delete every older order. It needs a full source or a change feed (M07-L08 names change data capture).
+
+### How much lookback?
+
+| Lookback | Reads per run | Catches |
+|---|---|---|
+| 0 days (a plain watermark) | Only new rows | Nothing late |
+| 7 days (this lesson) | About one extra week | Rows up to a week late |
+| All of bronze | Everything, every run | Everything, at the highest cost |
+
+Pick the smallest window longer than the latest arrival you have actually seen. FreshMart's tills upload within a few days, so a week is safe. Measure it: compare when an order was paid with when it landed, and keep a margin. A longer window costs more reading and more comparing on every run, which matters once the tables are big (M15 looks at cost). Because the window is a parameter, the pipeline can run a wide catch-up once and the normal size every day.
+
+### Upsert, overwrite or append
+
+<Compare id="m08-l06-load-methods" />
+
+M08-L04 and M08-L05 overwrite, because their tables are rebuilt whole from bronze. This lesson upserts, because `silver.orders` must keep what it has and take in late rows. Append never appears in this course's silver or gold.
+
+### Two more traps
+
+- **Duplicate keys in the source.** If bronze holds the same `order_id` twice, `MERGE` stops with an error, because it cannot tell which row should win. Remove duplicates in the source query first, as M08-L04 did with `dropDuplicates()`.
+- **Time zones.** `order_ts` has no time zone, and the window compares it with itself, so the window is consistent. M07-L08's Stage 4 explains why mixing local time and UTC moves a watermark.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's depot scanners sometimes upload a shipment up to 5 days after it was booked. A nightly notebook loads only shipments newer than the newest booked_ts in silver. What goes wrong, and what do you change?">
+
+Late shipments are older than the newest one already loaded, so they are skipped forever. Read a lookback window (for example `booked_ts` from 7 days before the newest) and `MERGE` on `shipment_id`, so late rows are inserted and rows already there are not duplicated. [DP-700 2.2.9](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart MERGE updates when t.customer_id is not equal to s.customer_id. An order corrected from a member to a walk-in is never updated. Why, and what is the fix?">
+
+The new `customer_id` is NULL, and comparing anything with NULL using `<>` gives NULL, which is not true, so the row is not updated. Use the null-safe `NOT (t.customer_id <=> s.customer_id)`. [DP-600 2.3.7](/exam-map/).
+
+</QA>
+
+<QA q="You rerun a FreshMart notebook that loads late orders, and silver.orders grows from 2200 to 2400. Which statement in the notebook is most likely wrong, and what should replace it?">
+
+An `INSERT INTO` (or an append) adds the window's rows again. Replace it with a `MERGE` on `order_id` that inserts only unmatched rows, so a rerun changes nothing. [DP-700 2.2.9](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.2.9 (handle repeated, empty and out-of-order records: the lookback window catches late orders, and the `MERGE` on the key stops a rerun from repeating them) and DP-600 2.3.7 (find and fix duplicate, missing or null values: matching on the key prevents duplicate orders, and `<=>` compares NULLs correctly). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) page explains the parameter cell used here.
