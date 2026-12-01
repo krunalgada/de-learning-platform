@@ -85,12 +85,11 @@ describe('repo layout (one template, two repos)', () => {
     expect(rubrics['M07-L11'].checks).toEqual([]);
     expect(rubrics['M07-L12'].checks).toEqual([]);
   });
-  it('all twelve M08 lessons have a rubric; L06 has no checks, L07 checks two files and the rest check one', () => {
-    const ids = ['M08-L01', 'M08-L02', 'M08-L03', 'M08-L04', 'M08-L05', 'M08-L06', 'M08-L07', 'M08-L08', 'M08-L09', 'M08-L10', 'M08-L11', 'M08-L12'];
+  it('all thirteen M08 lessons have a rubric; L06 has no checks and the rest check one file', () => {
+    const ids = ['M08-L01', 'M08-L02', 'M08-L03', 'M08-L04', 'M08-L05', 'M08-L06', 'M08-L07', 'M08-L08', 'M08-L09', 'M08-L10', 'M08-L11', 'M08-L12', 'M08-L13'];
     for (const l of ids) expect(rubrics[l], l).toBeDefined();
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
-    for (const l of ids.filter((x) => !['M08-L06', 'M08-L07'].includes(x))) expect(types(l), l).toEqual(['file_exists']);
-    expect(types('M08-L07')).toEqual(['file_exists', 'file_exists']);
+    for (const l of ids.filter((x) => x !== 'M08-L06')) expect(types(l), l).toEqual(['file_exists']);
     expect(rubrics['M08-L06'].checks).toEqual([]);
     for (const l of ids) {
       for (const c of rubrics[l].checks) expect(c.path, l).toMatch(/^m08-transform\//);
@@ -193,7 +192,7 @@ describe('good sample', () => {
     const r = py(['M08'], good);
     expect(r.out).not.toContain('[FAIL]');
     expect(r.out).not.toContain('[SKIP]');
-    expect(r.out).toContain('[PASS] ' + label('M08-L10', 'daily-routes-notebook-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M08-L11', 'daily-routes-notebook-exists'));
     expect(r.code).toBe(0);
   }, 60_000);
   it('good sample M08 files are the reference notebooks and notes', () => {
@@ -286,9 +285,9 @@ describe('broken sample M08', () => {
     const r = py(['M08'], broken);
     expect(r.code).toBe(1);
     expect(r.out).toContain('[PASS] ' + label('M08-L01', 'explore-notebook-exists'));
-    expect(r.out).toContain('[PASS] ' + label('M08-L12', 'bronze-to-gold-note-exists'));
-    expect(failLine(r.out, 'M08-L10', 'daily-routes-notebook-exists'), r.out).toBe(true);
-    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L10 is the only M08 failure
+    expect(r.out).toContain('[PASS] ' + label('M08-L13', 'bronze-to-gold-note-exists'));
+    expect(failLine(r.out, 'M08-L11', 'daily-routes-notebook-exists'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L11 is the only M08 failure
   }, 60_000);
 });
 
