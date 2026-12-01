@@ -171,6 +171,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Phase handoff: every phase end prints a NEXT SESSION block (model, effort, first message); Stop hook warns at 200k/350k context; branch-reviewer agent (Opus) for the final review; automation limits written up in model-routing.md" },
     { when: "2026-12-01", what: "Usage analysis: the main Opus session was 67% of usage (79% of it re-reading a ~450k-token context). New rules: Opus plan session, new Sonnet run session, ~200k context cap; effort set in every agent; new implementer and task-reviewer agents; shorter agent reports" },
     { when: "2026-12-01", what: "PR #9 merged (0f1310c): usage-review rules, lesson agent checklists and unpushed-commit hook are on main; local branch deleted" },
     { when: "2026-11-30", what: "Usage-review changes: Course Authoring rules and lesson checkpointing in CLAUDE.md, 4 new checklist items in lesson-author and lesson-reviewer, Stop hook that warns about unpushed commits" },

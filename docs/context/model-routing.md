@@ -61,6 +61,55 @@ Opus price. That, not effort, is what hit the 5-hour limit.
    `general-purpose` without a `model` override inherits the main session's
    model and effort; use it only for one-off jobs, and always pass `model`.
 
+## Phases of one plan, and who starts the next one
+
+| # | Phase | Session | Ends when | Next phase | Who starts it |
+|---|---|---|---|---|---|
+| P1 | Plan | Opus 5.5, high | Plan file committed and pushed | P2 | Plan session offers a card (Opus → Sonnet is allowed); one click |
+| P2 | Run | Sonnet 5.5, medium | A batch is pushed and context > ~200k, or the plan is done | P2 again (fresh) or P3 | Run session offers a card for a fresh Sonnet run session; one click |
+| P3 | Branch review + fix wave | Same run session: `branch-reviewer` subagent (Opus, high), then `implementer` for the fix wave | Fixes committed, PR open, `verify` green | P4 | — |
+| P4 | Merge | Owner | Owner clicks Merge | P1 of the next plan | **Owner** opens a new Opus + high session from the NEXT SESSION block |
+
+Every phase end prints the NEXT SESSION block from `CLAUDE.md`, and the Stop
+hook `.claude/hooks/context-size.mjs` warns at 200k and 350k tokens. The block
+and the warning are reminders only; nothing switches by itself.
+
+## Why not one automated agent chain for the whole plan?
+
+The owner asked (2026-12-01) why every step can't be an automatic subagent
+workflow. Some of it already is, and the limits are these:
+
+1. **Subagents cannot start subagents.** Only a main session can dispatch
+   `implementer`, `lesson-author` and the reviewers. So something has to sit
+   in a main session and orchestrate, and every report it reads stays in its
+   context. That is the cost we measured. The fix is to keep that session
+   cheap (Sonnet) and short (fresh at ~200k), not to remove it.
+2. **A session cannot change its own model or effort.** The app refuses it,
+   so a session can't quietly re-price itself. A session *can* start a new
+   session or a subagent with a model of the same family or cheaper. Opus can
+   start Sonnet. Sonnet cannot start an Opus session. Sonnet can dispatch the
+   Opus `branch-reviewer` subagent, because the agent file sets the model.
+   That is unconfirmed until its first use in Plan 9. If it fails, switch the
+   run session to Opus in the picker for the review only.
+3. **Starting a session needs the owner's click.** A session proposed on the
+   agent's own initiative shows up as a card; nothing runs until the owner
+   starts it. That click is also the checkpoint where the owner sees the
+   phase change.
+4. **Pushes, merges and real-Azure steps stay with the owner** (CLAUDE.md:
+   PR-only, owner merges, owner-paced real run). No chain may skip them.
+5. **All sessions and subagents share one 5-hour limit.** Automation doesn't
+   add budget; it only stops waste. A long unattended chain can burn the whole
+   window, so batches of two lessons with a push after each stay the rule.
+   If a limit stops a session, the progress page is the resume list.
+6. **A fresh session costs about 60–80k tokens to load** (CLAUDE.md, plan,
+   progress page). That's cheap next to re-reading 450k on every call, but it
+   is why we don't start a new session for every single task.
+
+What *is* automated: inside a run session, every task, review, fix wave and
+the Opus branch review are subagents, dispatched without asking. Between
+sessions, a card or the NEXT SESSION block carries the model, effort and
+first message, so the owner only clicks or pastes.
+
 ## Task → agent → model → effort
 
 | # | Task | Who does it | Model | Effort | Why |
@@ -80,7 +129,7 @@ Opus price. That, not effort, is what hit the 5-hour limit.
 | 13 | Fix wave after the whole-branch review, and its re-check | `implementer`, then `task-reviewer` | Sonnet 5.5 | medium | The review already decided what to fix |
 | 14 | Run build, tests, link check; summarise failures | `site-tester` | Haiku 5.5 | low | Run-and-report |
 | 15 | Debug a failure that resists one fix | `general-purpose`, `model: opus` (systematic-debugging) | Opus 5.5 | high | Hard reasoning |
-| 16 | Final review of a finished branch; confirm provisional rulings | `general-purpose`, `model: opus` | Opus 5.5 | high | Last gate before merge |
+| 16 | Final review of a finished branch; confirm provisional rulings | `branch-reviewer` | Opus 5.5 | high | Last gate before merge |
 | 17 | Search the repo | `Explore` | Haiku 5.5 | (default) | Fast, cheap lookups |
 | 18 | Explain Git steps to owner, write `git-journal.md`, edit the progress page | Current session | current model | — | Short explanations |
 | 19 | (v2) AI evaluation of a learner repo | `learner-evaluator` (parked) | Sonnet 5.5 | medium | Reads SQL/notebooks and explains kindly |

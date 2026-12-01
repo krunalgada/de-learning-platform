@@ -107,7 +107,7 @@ content that breaks any of them.
   irreversible steps, pushes/publishing, or real ambiguity.
 - Work process: superpowers writing-plans → subagent-driven-development (one
   `implementer` per task, a `task-reviewer` after each, lessons through
-  `lesson-author` + `lesson-reviewer`, one Opus whole-branch review, one fix
+  `lesson-author` + `lesson-reviewer`, one `branch-reviewer` (Opus) review, one fix
   wave by `implementer`), one branch per plan, pushed and merged through a
   pull request ("Create a merge commit"), then `git switch main && git pull`.
 - **Session rules** (from the 2026-12-01 usage analysis; the main session's
@@ -121,6 +121,27 @@ content that breaks any of them.
     whole-branch review confirms them.
   - Never dispatch `general-purpose` without a `model`. Details are in
     `docs/context/model-routing.md`.
+- **Phase handoff — remind the owner every time.** A phase ends when:
+  - a plan is committed and pushed;
+  - a lesson batch or task is pushed and the context is over ~200k (the Stop
+    hook `.claude/hooks/context-size.mjs` warns when it is);
+  - a PR is open for the owner to merge.
+
+  Every such turn ends with this block, filled in. The phase table in
+  `docs/context/model-routing.md` says which phase comes next:
+
+  ```
+  NEXT SESSION — <phase name>
+  Model: <Opus 5.5 | Sonnet 5.5>   Effort: <high | medium>
+  First message to paste:
+  "<one or two lines: the plan file, the next task or batch, and
+  'read docs/status/progress-data.js first'>"
+  ```
+
+  If the next session uses the same or a cheaper model, also offer it as a
+  new-session card with that model, effort and first message (one click). A
+  Sonnet session cannot start an Opus session, so for an Opus phase the owner
+  starts it from the block.
 - **Checkpoint lesson batches** (from the 2026-11-30 usage review: a usage
   limit stopped five M07 writers mid-lesson). Write lessons in batches of
   two. Commit each lesson as soon as its review passes and update
