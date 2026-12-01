@@ -187,3 +187,15 @@ later on GitHub as a *pull request*.
 
 - **New branch:** `git switch -c feat/m08-transform` made the Plan 9 branch from `main` and moved onto it. This is the first plan written in an Opus *plan session*; a new Sonnet *run session* builds it on the same branch.
 - **Saving it:** `git add` picked the plan file, this journal and the progress page, and `git commit` saved them as the branch's first commit. `git push -u origin feat/m08-transform` copied the branch to GitHub so the run session (and you) can see it; `-u` links the two copies. No pull request yet: that comes when the plan is built.
+
+## 2026-12-01 — Plan 9 run session (Sonnet): Tasks 1–3
+
+- **Each task is one commit.** The `implementer` helper saves its own work with `git add <its files>` (choose exactly those files for the snapshot) and `git commit` (save the snapshot on `feat/m08-transform`): `581a9bd` expected numbers, `31f601a` tested notebook cells, `2a254ae` rubrics and SwiftShip answers.
+- **Progress page:** `git add docs/status/progress-data.js` and `git commit` saved the page's update as its own small commit (`6f6a6e4`), so the page's history travels with the work.
+- Nothing is pushed yet. The branch goes to GitHub (`git push`) after the first lesson batch passes `verify`.
+
+## 2026-12-01 — Plan 9 lesson batch 1 (M08-L01–L03)
+
+- **One lesson per commit.** `git add <exact paths>` picks only that lesson's files (plus the glossary or coverage line it needs), and `git commit` saves them: `27e3caf` L01, `7a9c692` L02, `997dbba` L03. Naming exact paths keeps half-finished work by other helpers out of the snapshot.
+- **The split (ruling P7).** L02 was too long for 25 minutes, so it became two lessons and every later lesson moved up one number. `git add -A <paths>` was used for that commit (`26d4eda`): `-A` also records files that were renamed or deleted inside those paths, so Git sees the stage folder move from `M08-L04` to `M08-L05`.
+- **Push.** After `verify` passed, `git push` copied the new commits on `feat/m08-transform` to GitHub. It never touches `main`; that changes only when you merge the pull request.

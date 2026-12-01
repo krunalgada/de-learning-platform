@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-01 — Plan 9 run: Tasks 1–2 done; Task 3 (rubrics, SwiftShip answers) running",
+  updated: "2026-12-01 — Plan 9 run: Tasks 1–3 done; lesson batch 1 (M08-L01–L03) committed",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1 done (581a9bd), T2 done (31f601a), T3 rubrics and SwiftShip answers in progress. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1–T3 done; M08 split to 12 lessons (ruling P7); L01–L03 written and reviewed; next batch L04–L05. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -96,7 +96,7 @@ window.PROGRESS = {
       ["T1 expected numbers for every M08 check (m08-expected.json)", "implementer (Sonnet 5.5)"],
       ["T2 notebook cells are tested code; reference notebooks; M07-L03 fix", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
-      ["T4–T9 eleven lessons in six batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T9 twelve lessons in batches of two (L02 split, ruling P7)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -180,6 +180,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Plan 9 batch 1: M08-L01 first notebook, M08-L02 profile the orders, M08-L03 profile the price lists (L02 split for time, ruling P7); DP-600 4.1.3 covered" },
+    { when: "2026-12-01", what: "Plan 9 T3: 11 M08 rubrics, SwiftShip answer notebooks and notes, samples (2a254ae, review clean)" },
     { when: "2026-12-01", what: "Plan 9 T2: notebook cells are tested code; 6 FreshMart reference notebooks (42 cells); M07-L03 step 11 fixed (31f601a, review clean)" },
     { when: "2026-12-01", what: "Plan 9 T1: m08-expected.json, every number the M08 lessons quote, recomputed by a TypeScript test (581a9bd, review clean)" },
     { when: "2026-12-01", what: "Plan 9 written (plan session, Opus): M08 = 11 lessons, 17 exam skills + 3 Learn modules; notebook cells become tested code; no Azure SQL in M08; branch feat/m08-transform pushed" },
