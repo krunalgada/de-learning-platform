@@ -1,0 +1,608 @@
+---
+title: 'Promotions in a dataflow: merge and filter'
+description: Build the dataflow df_silver_promotions. It reads FreshMart's bronze promotions, gives the dates their real type, merges in each product's name from products with a left outer join, keeps only promotions with a real discount, and writes the result to silver.promotions.
+sidebar:
+  order: 9
+lessonId: M08-L09
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Dataflows run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson builds one small dataflow and runs it once, which uses the trial capacity for a minute or two. Microsoft charges dataflow runs only on paid capacities, not on the trial. Nothing keeps running after the run, and you set no schedule (that is M08-L10). When the trial ends, your items and tables stay but nothing runs until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.6" }
+  - { exam: DP-600, skill: "2.3.9" }
+prerequisites: [M08-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build a second dataflow, `df_silver_promotions`. It adds each product's name to FreshMart's 30 promotions with a [merge](/glossary/#merge-queries-power-query), keeps only promotions with a real discount, and writes `silver.promotions`.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. One short run on the free trial capacity, and nothing keeps running afterwards.
+:::
+
+**Why this matters:** FreshMart's marketing lead asks which promotions lifted sales (requirement R6). A promotion row says only `product_id` 106. Nobody reading a report knows what that is. Silver should say `Kitchen Roll Large`, and it should never hold a "promotion" with no discount.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `bronze.promotions` (30 rows, copied from the promotions file in M07-L05) and `bronze.products` (120 rows). You also need the Lakehouse connection you made in M08-L07 and M08-L08.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The dataflow uses the trial [capacity](/glossary/#capacity) only while the editor shows rows, while you save, and for a minute or two while it runs. A dataflow has no session to stop. You set no schedule, so nothing starts again by itself.
+
+</CostNote>
+
+Three words first, one line each:
+
+- **[Merge queries](/glossary/#merge-queries-power-query)** is Power Query's name for a join: it adds columns from a second query to the rows of the first, matched on a column both share. It is the same idea as `JOIN` in SQL.
+- A **[left outer join](/glossary/#left-outer-join)** keeps every row of the first (left) table, and fills in the second table's columns where a match exists. Where none exists, those columns are empty (`null`). In SQL it is `LEFT JOIN`.
+- A **filter** keeps only the rows that pass a rule, like `WHERE` in SQL.
+
+### Part 1: create the dataflow and get the two tables
+
+<Step id="new-dataflow" title="1. Create the dataflow">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `dataflow` in the search box, and select **Dataflow Gen2**. In the name box:
+
+- **Name:** `df_silver_promotions`
+
+Then select **Create**.
+
+You should now see: the dataflow editor, with the **Home**, **Transform**, **Add column** and **View** tabs, and an empty middle area that offers ways to get data.
+
+</Step>
+
+<Troubleshoot>
+
+- **The name dialog has a Git or CI/CD box:** leave it as it is. Git is set up in M14.
+- **A dataflow with this name already exists:** you started this lesson before. Open that one instead, and check its queries against the steps below.
+
+</Troubleshoot>
+
+<Step id="get-data" title="2. Choose the Lakehouse connector">
+
+On the **Home** tab, select **Get data**, then **More**. Type `lakehouse` in the search box and select **Lakehouse**.
+
+You should now see: a **Connect to data source** screen for the Lakehouse.
+
+</Step>
+
+<Step id="connect" title="3. Reuse your Lakehouse connection">
+
+On **Connect to data source**:
+
+- **Connection:** the Lakehouse connection from M08-L07.
+- **Advanced options:** check that **Navigate using full hierarchy** is ticked.
+
+Then select **Next**.
+
+You should now see: a **Choose data** screen with your workspaces on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- **The connection list is empty:** create a new connection. **Authentication kind:** **Organizational account**, select **Sign in** and pick your Fabric account, as in M08-L07. Never use keys or passwords.
+- **You can't find Advanced options:** go on. If the next screen shows no `bronze` folder, the Troubleshoot box after step 4 helps.
+
+</Troubleshoot>
+
+<Step id="choose-tables" title="4. Pick promotions and products">
+
+In **Choose data**, open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then the `bronze` folder. Tick:
+
+- `promotions`
+- `products`
+
+Then select **Create**.
+
+You should now see: two queries, `promotions` and `products`, in the **Queries** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- **No `bronze` folder, only a flat list:** pick the tables whose names show the `bronze` schema (they may read like `bronze.promotions`). If only `dbo` tables appear, select **Back** and tick **Navigate using full hierarchy**.
+- **`promotions` is missing:** M07-L05 did not finish. Run its pipeline `pl_land_to_bronze` again; it reads the landing zone and does not wake the Azure SQL database.
+
+</Troubleshoot>
+
+You need `products` only so the merge can read product names from it. It gets no destination, so the dataflow writes nothing for it.
+
+### Part 2: fix the dates
+
+<Step id="read-dates" title="5. Look at the two date columns">
+
+In the **Queries** pane select `promotions`. Look at the icons at the left of the `starts_on` and `ends_on` headers.
+
+You should now see: five columns, `promotion_id`, `product_id`, `discount_pct`, `starts_on` and `ends_on`, and an **ABC** (text) icon on the two date columns, with values such as `2026-11-03`.
+
+</Step>
+
+Why text? The promotions came from a JSON file (M07-L05). **JSON** is a text format for data that has numbers and text, but no date type, so the copy kept the dates as text. The numbers arrived as whole numbers.
+
+<Step id="type-dates" title="6. Change both dates to Date">
+
+Select the `starts_on` header, hold **Ctrl** and select the `ends_on` header. Then select the **ABC** icon on one of them and choose **Date**.
+
+You should now see: a calendar icon on both columns, and a new **Changed column type** entry at the bottom of **Applied steps** in the **Query settings** pane on the right.
+
+</Step>
+
+<Troubleshoot>
+
+- **The icon shows a calendar with a clock (Date/Time):** change it to **Date** as above. **A plain calendar:** it is already a date; leave it.
+- **Some values turned into Error:** undo the step with the **X** next to it in **Applied steps**, and look at the column's values. FreshMart's promotion dates are all year-month-day, so this should not happen.
+
+</Troubleshoot>
+
+### Part 3: merge in the product name
+
+<Step id="open-merge" title="7. Open Merge queries">
+
+Keep `promotions` selected in the **Queries** pane. On the **Home** tab, select **Merge queries** (if it opens a small menu, choose **Merge queries**, not **Merge queries as new**).
+
+You should now see: a **Merge** window with the `promotions` rows at the top, and an empty choice under **Right table for merge**.
+
+</Step>
+
+**Merge queries** adds the result to the `promotions` query itself. **Merge queries as new** would make a third query instead. You want one query with one destination.
+
+<Step id="fill-merge" title="8. Join promotions to products">
+
+In the **Merge** window:
+
+- **Right table for merge:** `products`
+- In the `promotions` rows at the top, select the `product_id` column header.
+- In the `products` rows below, select the `product_id` column header.
+- **Join kind:** **Left outer**
+
+Then select **OK**.
+
+You should now see: `promotions` with a new last column named `products`, whose cells each hold a **Table** (a small table with the matching product row).
+
+</Step>
+
+<Troubleshoot>
+
+- **OK stays greyed out:** a matching column is not selected in one of the two tables. Select `product_id` in both; each turns highlighted.
+- **A message says the column types don't match:** look at the `product_id` icons in both queries. Both should be whole numbers (**123**). If one shows **ABC**, change it to **Whole number** in that query first, then merge again.
+
+</Troubleshoot>
+
+Why left outer? It keeps every promotion, even one whose product is missing from `products`. That row would get an empty `product_name` that you can see and question. An **inner** join (SQL's plain `JOIN`) would drop that promotion silently.
+
+<Step id="expand" title="9. Keep only product_name">
+
+Select the expand icon (two arrows pointing apart) on the `products` column header. In the list:
+
+- Untick **(Select all columns)**, then tick only `product_name`.
+- Untick **Use original column name as prefix**.
+
+Then select **OK**.
+
+You should now see: a column `product_name` at the end of `promotions`, in place of `products`. Promotion 1 (`product_id` 106) reads `Kitchen Roll Large`.
+
+</Step>
+
+<Troubleshoot>
+
+- **The new column is called `products.product_name`:** the prefix box was ticked. Double-click the header and type `product_name`.
+- **Every `product_name` is `null`:** the merge matched on the wrong columns. Remove the last two steps in **Applied steps** (the **X**) and do steps 7 to 9 again.
+
+</Troubleshoot>
+
+In SQL, steps 7 to 9 are one statement: `SELECT p.*, pr.product_name FROM promotions p LEFT JOIN products pr ON p.product_id = pr.product_id`.
+
+### Part 4: keep only real discounts
+
+A promotion with a `discount_pct` of 0, or with no discount at all, is not a promotion. Today's file has none of those. But the next file the marketing team sends might, so you add the rule now. A step like this, which removes nothing today but protects you later, is called a **guard**.
+
+<Step id="open-filter" title="10. Open a number filter on discount_pct">
+
+Select the small arrow on the `discount_pct` column header. Choose **Number filters**, then **Greater than...**.
+
+You should now see: a **Filter rows** window that says **Keep rows where** `discount_pct`, with **is greater than** already chosen.
+
+</Step>
+
+<Step id="fill-filter" title="11. Keep discounts greater than 0">
+
+In **Filter rows**, keep **Basic** selected and type `0` in the value box next to **is greater than**. Then select **OK**.
+
+You should now see: a filter icon on the `discount_pct` header, a new **Filtered rows** step in **Applied steps**, and the row count at the bottom of the editor still saying 30 rows.
+
+</Step>
+
+<Troubleshoot>
+
+- **There is no Number filters, only Text filters:** `discount_pct` is text. Change its type to **Whole number** first (the **ABC** icon), then filter.
+- **Fewer than 30 rows:** you typed a number other than `0`. Select the gear icon next to **Filtered rows** in **Applied steps** and fix it.
+
+</Troubleshoot>
+
+The filter is SQL's `WHERE discount_pct > 0`. A row with an empty `discount_pct` is dropped too, because an empty value is not greater than 0. Still 30 rows means the guard removed nothing today, which is the right result.
+
+### Part 5: write to silver and run
+
+Now the destination, exactly as in M08-L08: four screens, one step each.
+
+<Step id="add-destination" title="12. Add a Lakehouse destination">
+
+With `promotions` selected in the **Queries** pane, on the **Home** tab select **Add data destination**, then **Lakehouse**.
+
+You should now see: a **Connect to data destination** screen.
+
+</Step>
+
+<Step id="destination-connection" title="13. Pick the connection with the full hierarchy">
+
+On **Connect to data destination**:
+
+- **Connection:** your Lakehouse connection, with **Navigate using full hierarchy** ticked under **Advanced options**.
+
+Then select **Next**.
+
+You should now see: a **Choose destination target** screen with **New table** selected.
+
+</Step>
+
+<Troubleshoot>
+
+**No `silver` folder on the next screen, or the table later lands in `dbo`:** the connection is missing **Navigate using full hierarchy**. Select **Back**, open **Advanced options** and tick it, as in M08-L08 step 3.
+
+</Troubleshoot>
+
+<Step id="destination-target" title="14. Choose a new table in silver">
+
+On **Choose destination target**:
+
+- Keep **New table** selected.
+- Open `{{WORKSPACE}}`, then `{{LAKEHOUSE}}`, then select the `silver` folder.
+- **Table name:** `promotions`
+
+Then select **Next**.
+
+You should now see: a **Choose destination settings** screen with **Use automatic settings** on.
+
+</Step>
+
+<Step id="destination-settings" title="15. Keep the automatic settings">
+
+Leave **Use automatic settings** on, so the update method is [Replace](/glossary/#replace-update-method). Select **Save settings**.
+
+You should now see: the editor again, and **Data destination** in **Query settings** naming a Lakehouse for `promotions`. Select `products`: it has no destination, which is right.
+
+</Step>
+
+<Step id="save-and-run" title="16. Save and run">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: the dataflow saved, with a message that a [refresh](/glossary/#refresh-dataflow) has started.
+
+</Step>
+
+<Troubleshoot>
+
+- **The save check fails:** select the query marked with a warning and read its message. Most often a step names a column that was renamed; remove that step and save again.
+- **Only Save is offered:** select **Save**, go back to the workspace, select the three dots (**...**) of `df_silver_promotions` and choose **Refresh now**.
+
+</Troubleshoot>
+
+<Step id="recent-runs" title="17. Wait for Succeeded in Recent runs">
+
+In `{{WORKSPACE}}`, hover over `df_silver_promotions`, select its three dots (**...**) and choose **Recent runs**. Wait until the newest row's **Status** shows **Succeeded**; that can take a few minutes, and the list may need its refresh button.
+
+You should now see: one run with **Status** **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status shows Failed:** select its **Start time** and read the activity with the error. A message about a schema or a table that can't be found usually means **Navigate using full hierarchy** is off (step 13).
+
+</Troubleshoot>
+
+### Part 6: check silver
+
+<Step id="open-endpoint" title="18. Open the SQL analytics endpoint">
+
+Open `{{LAKEHOUSE}}` from the workspace list and switch to **SQL analytics endpoint**.
+
+You should now see: an Explorer on the left, with the schema **silver** holding **promotions**.
+
+</Step>
+
+<Step id="new-query" title="19. Open a new SQL query">
+
+Select **New SQL query**.
+
+You should now see: an empty query editor.
+
+</Step>
+
+<Step id="paste-count" title="20. Paste the check query">
+
+Paste this. It counts the rows of `silver.promotions`, and separately counts the rows that have a product name.
+
+```sql
+SELECT COUNT(*)            AS promotions,
+       COUNT(product_name) AS with_product_name
+FROM silver.promotions;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+`COUNT(*)` counts every row. `COUNT(product_name)` counts only rows where `product_name` is not empty (not `NULL`). If the two numbers are the same, every promotion found its product.
+
+<Step id="run-count" title="21. Run the check">
+
+Select **Run**.
+
+You should now see: one row, `promotions` 30 and `with_product_name` 30.
+
+</Step>
+
+<Troubleshoot>
+
+- **Invalid object name `silver.promotions`:** the table landed in `dbo`. Fix the destination (step 13) and run again, then delete `promotions` under `dbo` only: read the schema name in the confirm box first, and never delete anything under `bronze`.
+- **`with_product_name` is lower than 30:** some promotions found no product. Check that step 8 matched `product_id` to `product_id`, not to another column.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the dataflow `df_silver_promotions` with two queries, one of which (`promotions`) writes `silver.promotions`: 30 rows, with typed dates and a `product_name`. Bronze is unchanged. Nothing is running and nothing is scheduled. Nothing costs money.
+
+**Next lesson (M08-L10):** you put `df_silver_promotions` on a schedule, watch it run by itself, and turn the schedule off again.
+
+## Stage 2 — Check yourself
+
+<QA q="In Power Query, what does Merge queries do, and what is it called in SQL?">
+
+It adds columns from a second query to the rows of the first, matched on a shared column. In SQL it is a `JOIN`. Here it added `product_name` from `products` to each promotion.
+
+</QA>
+
+<QA q="Why a left outer join and not an inner join for promotions?">
+
+A left outer join keeps every promotion, even one whose product is missing; that row shows an empty `product_name` you can spot. An inner join would drop it without telling you.
+
+</QA>
+
+<QA q="What is the difference between Merge queries and Merge queries as new?">
+
+**Merge queries** changes the selected query. **Merge queries as new** leaves both queries as they are and makes a third one with the result.
+
+</QA>
+
+<QA q="The filter on discount_pct removed no rows. Why keep it?">
+
+It is a guard. Today's file has no promotion without a discount, but a later file might. The rule then keeps that bad row out of silver without anyone having to notice it.
+
+</QA>
+
+<QA q="Why does the query products have no data destination?">
+
+It is only there so the merge can read product names. FreshMart's `silver.products` is written by `df_silver_reference` (M08-L08). Writing it twice from two dataflows would be confusing.
+
+</QA>
+
+<QA q="The check query shows promotions 30 and with_product_name 30. What does that tell you?">
+
+`COUNT(product_name)` skips empty values, so equal numbers mean every promotion matched a product. That `promotions` is still 30, the same as bronze, shows the filter removed nothing.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start from a known state: no half-made `df_silver_fuel_surcharges` dataflow from an earlier try, and no `fuel_surcharges` table already in `silver` or `dbo`. An old dataflow with the same name is confusing, and an old table can leave a stray copy in the wrong schema.
+
+Deleting a dataflow removes only its queries and steps. Deleting a silver or dbo table removes only that table; your dataflow makes it again from bronze. You never delete anything under `bronze`. Skipping cleanup costs no money, but you may check the wrong table.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a dataflow named `df_silver_fuel_surcharges`.
+
+   You should now see: either no such dataflow, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the dataflow.
+4. Read the confirm box. It must name `df_silver_fuel_surcharges`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the dataflow gone. Leave `df_silver_reference` and any items whose names start with `DataflowStaging` alone (hidden helper items Fabric makes for the first dataflow in a workspace; every dataflow uses them).
+5. Open `{{LAKEHOUSE}}`. In the explorer on the left, open **Tables**, then the `silver` folder, then the `dbo` folder.
+
+   You should now see: the tables in each schema. If neither has a table named `fuel_surcharges`, go to step 8.
+6. Only for a `fuel_surcharges` table under `silver` or `dbo`: hover over it, select its three dots (**...**) and choose **Delete**.
+
+   You should now see: a confirm box that names the table.
+7. Read the confirm box. It must name `fuel_surcharges` under `silver` or `dbo`, never `bronze`. Then confirm.
+
+   You should now see: the table gone, and `bronze` still holding `fuel_surcharges`.
+8. If a notebook from an earlier lesson is open in another browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's fuel supplier sends a weekly [fuel surcharge](/glossary/#fuel-surcharge): a percent added to prices for one week. Requirement R7 says silver must keep **one value per week**. Bronze `fuel_surcharges` came from a JSON file in M07-L05.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a Dataflow Gen2 named `df_silver_fuel_surcharges`.
+- With the Lakehouse connector (your connection, **Navigate using full hierarchy**), add bronze `fuel_surcharges` from `{{LAKEHOUSE}}`.
+- Give `week_starting` its real type, and check `surcharge_pct` is a decimal number.
+- Add a step that keeps only one row per `week_starting`. Decide whether you need a merge with another query; write down why.
+- Give the query a Lakehouse destination: a new table `fuel_surcharges` in the `silver` schema, with **Use automatic settings** on.
+- **Save and run**, and wait for **Succeeded** in **Recent runs**.
+- In the SQL analytics endpoint, count the rows of `silver.fuel_surcharges`, and count the distinct `week_starting` values.
+- In VS Code, in the SwiftShip repo `{{REPO}}`, create `m08-transform/df_silver_fuel_surcharges.md`, a note with four sections:
+  - **Query**: the bronze table it reads, and whether you merged anything (and why or why not)
+  - **Steps**: each applied step and why it is there, including any step that removes nothing today
+  - **Data destination**: schema, table name, settings, and what the update method does on each run
+  - **Row count**: the silver row count and the distinct week count
+- Commit and push the note. M08-L10 adds a Schedule section to it.
+
+Done looks like: `silver.fuel_surcharges` with one row per week, one **Succeeded** run, and the note in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have counted)</summary>
+
+- `silver.fuel_surcharges`: 9 rows.
+- Distinct `week_starting` values: 9.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- A JSON file has no date type. Look at the icon on `week_starting`.
+- "One row per week" is a job for the row-removing commands on the **Home** tab. Select the column that should be unique first.
+- Ask whether the surcharge rows need any column from another table to be useful in silver.
+- If the duplicate step removes nothing, compare that with FreshMart's discount filter.
+- No `silver` folder on the destination target screen? Look at the connection's **Advanced options**.
+- `COUNT(DISTINCT week_starting)` counts the different weeks.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/df_silver_fuel_surcharges.md
+   git commit -m "M08-L09: SwiftShip fuel surcharges dataflow"
+   git push
+   ```
+
+   - `git add` puts the new note on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M08-L09
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L09` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L09 - SwiftShip fuel surcharges in a dataflow
+     [PASS] df_silver_fuel_surcharges.md exists - found m08-transform/df_silver_fuel_surcharges.md
+
+   1 passed, 0 failed
+   ```
+
+If the note is missing, you see `[FAIL]` with `cannot find m08-transform/df_silver_fuel_surcharges.md` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the note exists. It does not read your dataflow or your table, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your dataflow and your counts.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Dataflow Gen2 with CI/CD and Git integration](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-cicd-and-git-integration), [Power Query Lakehouse connector](https://learn.microsoft.com/en-us/power-query/connectors/lakehouse), [Merge queries overview](https://learn.microsoft.com/en-us/power-query/merge-queries-overview), [Left outer join](https://learn.microsoft.com/en-us/power-query/merge-queries-left-outer), [Filter by values in a column](https://learn.microsoft.com/en-us/power-query/filter-values), [Dataflow Gen2 data destinations and managed settings](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-data-destinations-and-managed-settings) and [Dataflow Gen2 refresh](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-refresh) (checked 2026-12-01 and 2026-12-02). These could not be confirmed from Learn:
+
+- the bronze types of `promotions` after the JSON copy (the lesson expects text dates and whole numbers, and covers the other cases)
+- whether **Merge queries** on the **Home** tab opens a small menu with **Merge queries as new**, and the exact expand icon and **(Select all columns)** wording
+- the **Number filters** and **Greater than...** menu labels (Learn shows type-specific filter menus as pictures only)
+- whether a query with no destination (`products`) is staged at refresh (copied into Fabric's hidden `DataflowStaging` helper items to speed up later steps); it writes no table either way
+- the exact message after **Save and run**
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 4, the dataflow and its source.** What: a new dataflow reading bronze `promotions` and `products`. Why: silver is built only from bronze, and a merge needs both tables as queries. Alternative: add the promotions query to `df_silver_reference`, which works but mixes a file-based table into the reference dataflow and makes them run together.
+- **Steps 5 and 6, the dates.** What: two text columns changed to **Date**. Why: M08-L13 turns each promotion into one row per day, which needs real dates. Alternative: `CAST(starts_on AS date)` in a notebook.
+- **Steps 7 to 9, the merge.** What: a left outer join to `products`, then only `product_name` kept. Why: a report needs names, and left outer never loses a promotion. Alternative: leave `product_id` only and join in the M09 star schema, which keeps silver smaller but every reader must join.
+- **Steps 10 and 11, the filter.** What: keep `discount_pct > 0`. Why: a guard against a bad row in a later file. Alternative: keep the bad row and flag it with a new column, the "flag" choice from M08-L04.
+- **Steps 12 to 15, the destination.** What: `silver.promotions`, Replace. Why: 30 rows are cheap to write whole each time, and Replace never doubles them. Alternative: Append, which would add 30 more rows on every run.
+- **Steps 16 and 17, the run.** What: save, publish (make the saved version the one that runs) and one refresh, read in **Recent runs**. Why: the table is only written by a run. Alternative: **Save**, then **Refresh now** from the workspace.
+- **Steps 18 to 21, the check.** What: the row count and the count of rows with a name. Why: the counts prove the filter and the join lost nothing. Alternative: a notebook with `spark.read.table("silver.promotions")`.
+
+### Join kinds in Power Query
+
+Compare three join kinds on FreshMart's promotions, then try the picker.
+
+<Compare id="m08-l09-join-kind" />
+
+The **Join kind** list offers six kinds. Four you know from SQL:
+
+| Power Query | SQL | Keeps |
+|---|---|---|
+| Left outer | `LEFT JOIN` | every left row, matched right columns or empty |
+| Right outer | `RIGHT JOIN` | every right row |
+| Full outer | `FULL OUTER JOIN` | every row of both |
+| Inner | `JOIN` | only rows that match |
+
+The other two have no plain SQL keyword. **Left anti** keeps the left rows with *no* match, so it answers "which promotions have no product?". **Right anti** does the same from the right side. Power Query also offers **fuzzy matching**, which matches values that are only nearly the same, such as `Kitchen roll large` and `Kitchen Roll Large`. FreshMart's ids are exact numbers, so it isn't needed.
+
+### Filters fold back to the source
+
+Power Query tries to turn steps like the filter into a query the source runs itself. This is called **query folding**. For a lakehouse source, the filter can run where the data sits, so fewer rows travel. It matters for big tables, not for 30 promotions. You meet it again when tuning dataflows in M15.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's parcels query holds route_id. The analyst must add route_name from the routes query and must not lose any parcel. Which Power Query action and join kind?">
+
+**Merge queries** on `route_id`, with **Left outer** (parcels on the left), then expand only `route_name`. An inner join would drop any parcel whose route is missing. [DP-600 2.3.6](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart wants to find the promotions whose product_id is not in products. Which join kind returns exactly those rows?">
+
+**Left anti**: it keeps the left rows that have no match in the right table. [DP-600 2.3.6](/exam-map/).
+
+</QA>
+
+<QA q="A Dataflow Gen2 must keep only FreshMart promotions with a discount above 0 before writing to silver. Where do you add the rule, and what is the SQL equivalent?">
+
+On the `discount_pct` column: **Number filters**, **Greater than**, value 0. That adds a **Filtered rows** step, the same as `WHERE discount_pct > 0`. [DP-600 2.3.9](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.6 (merge or join datasets) and DP-600 2.3.9 (filter data down to the rows needed), both in a Dataflow Gen2. Notebooks join in M08-L11. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Ingest Data with Dataflows Gen2 in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/use-dataflow-gen-2-fabric/) covers the same ground.

@@ -208,6 +208,7 @@ def freshmart():
             "order_lines": len(lines),
             "sales_lines": len(sales_lines),
             "promotions": len(promos),
+            "promotions_with_product_name": sum(1 for p in promos if str(p["product_id"]) in {r["product_id"] for r in products}),
             "promotion_days": sum((date.fromisoformat(p["ends_on"]) - date.fromisoformat(p["starts_on"])).days + 1
                                   for p in promos),
         },
@@ -290,6 +291,7 @@ def swiftship():
             "merge_parcels_inserted": ins_parcels,
             "parcel_shipments": len(parcel_shipments),
             "fuel_surcharges": len(fuel),
+            "fuel_surcharges_distinct_weeks": len({f["week_starting"] for f in fuel}),
             "surcharge_days": len(fuel) * 7,
         },
         "gold": {
