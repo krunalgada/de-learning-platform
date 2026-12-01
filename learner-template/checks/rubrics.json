@@ -1802,6 +1802,291 @@
       }
     ]
   },
+  "M08-L01": {
+    "lessonId": "M08-L01",
+    "title": "SwiftShip first notebook",
+    "checks": [
+      {
+        "id": "explore-notebook-exists",
+        "label": "nb_explore_bronze.ipynb exists",
+        "hint": "Export your SwiftShip notebook nb_explore_bronze as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L01 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_explore_bronze.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "schema-prefix",
+        "question": "Why do you read the table with its schema name in front, and what happens if you leave the schema name out?",
+        "goodExample": "I read bronze.orders for FreshMart because a bare name like orders looks in the dbo schema, where the table is not, so the read fails"
+      },
+      {
+        "id": "stop-session",
+        "question": "Why do you stop the Spark session at the end of the lesson, and what would happen if you left it running?",
+        "goodExample": "Stopping the FreshMart notebook session gives the capacity back; a session left running keeps using compute until it times out"
+      }
+    ]
+  },
+  "M08-L02": {
+    "lessonId": "M08-L02",
+    "title": "SwiftShip bronze profile",
+    "checks": [
+      {
+        "id": "profile-notes-exist",
+        "label": "profile-notes.md exists",
+        "hint": "Write each problem you found in m08-transform/profile-notes.md, with its column, its count and the requirement it breaks.",
+        "section": "M08-L02 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/profile-notes.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "duplicate-count-method",
+        "question": "How did you count the duplicate rows, and why does that subtraction give the number of extra copies?",
+        "goodExample": "For FreshMart's price lists I took the row count minus the count after dropDuplicates, because the difference is the rows that are exact copies of another row"
+      },
+      {
+        "id": "problem-to-requirement",
+        "question": "For one problem you found, which requirement does it break, and what will silver do about it?",
+        "goodExample": "FreshMart price lists with DD/MM dates break the one-date-format requirement, so silver will read both formats into one date column"
+      }
+    ]
+  },
+  "M08-L03": {
+    "lessonId": "M08-L03",
+    "title": "SwiftShip rate cards to silver",
+    "checks": [
+      {
+        "id": "rate-cards-notebook-exists",
+        "label": "nb_silver_rate_cards.ipynb exists",
+        "hint": "Export your SwiftShip cleaning notebook nb_silver_rate_cards as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L03 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_silver_rate_cards.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "rerun-same-rows",
+        "question": "What happened to the row count when you ran the notebook a second time, and which setting makes that true?",
+        "goodExample": "silver.supplier_prices for FreshMart still had the same count after a rerun, because the write uses overwrite mode instead of adding rows"
+      },
+      {
+        "id": "two-date-formats",
+        "question": "How does the notebook read dates that arrive in two different formats, and how did you prove no date was lost?",
+        "goodExample": "For FreshMart it tries yyyy-MM-dd first and dd/MM/yyyy second with coalesce, then a query counts rows with an empty valid_from and gets 0"
+      }
+    ]
+  },
+  "M08-L04": {
+    "lessonId": "M08-L04",
+    "title": "SwiftShip shipments to silver with Spark SQL",
+    "checks": [
+      {
+        "id": "shipments-notebook-exists",
+        "label": "nb_silver_shipments.ipynb exists",
+        "hint": "Export your SwiftShip notebook nb_silver_shipments as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L04 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_silver_shipments.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "empty-value-decision",
+        "question": "What did you decide to do with an empty value in one column, and why not drop the row or fill in a made-up value?",
+        "goodExample": "A FreshMart order with no customer_id is a walk-in, so silver keeps the empty value and adds customer_type, because dropping or filling it would lose real sales"
+      },
+      {
+        "id": "as-at-filter",
+        "question": "Why does this version of the notebook build silver only up to the end of October?",
+        "goodExample": "FreshMart silver is built as it stood on 31 October, so the November orders already in bronze can arrive later as the late rows of the next lesson"
+      }
+    ]
+  },
+  "M08-L05": {
+    "lessonId": "M08-L05",
+    "title": "SwiftShip late shipments with MERGE",
+    "checks": [],
+    "selfCheck": [
+      {
+        "id": "merge-counts",
+        "question": "How many rows did your first MERGE insert and update, how many did the second run change, and why the difference?",
+        "goodExample": "The first FreshMart MERGE inserted the November orders and updated none; the second run changed nothing, because every row in the window was already in silver with the same values"
+      },
+      {
+        "id": "lookback-window",
+        "question": "Why does the MERGE read a window that starts a few days before the newest row in silver, instead of only rows newer than it?",
+        "goodExample": "For FreshMart a late order can carry a timestamp a little older than the newest order in silver, so a 7-day lookback catches it where a strict watermark would miss it"
+      }
+    ]
+  },
+  "M08-L06": {
+    "lessonId": "M08-L06",
+    "title": "SwiftShip tool choice and reference dataflow",
+    "checks": [
+      {
+        "id": "tool-choice-exists",
+        "label": "transform-tool-choice.md exists",
+        "hint": "Write your SwiftShip choice of transformation tool for each table in m08-transform/transform-tool-choice.md, following the brief.",
+        "section": "M08-L06 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/transform-tool-choice.md"
+      },
+      {
+        "id": "reference-dataflow-note-exists",
+        "label": "df_silver_reference.md exists",
+        "hint": "Write a note in m08-transform/df_silver_reference.md with the queries, the steps, the destination settings and the row counts.",
+        "section": "M08-L06 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/df_silver_reference.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "tool-fit",
+        "question": "For one SwiftShip table, why did you pick a dataflow or a notebook, and why does another tool fit less well?",
+        "goodExample": "FreshMart's stores table only needs types changed, so a dataflow is quick to read, while a notebook would be more code for no gain"
+      },
+      {
+        "id": "full-hierarchy",
+        "question": "Which destination setting did you need to see the silver schema, and what does the Replace setting do on each run?",
+        "goodExample": "For FreshMart I turned on Navigate using full hierarchy to see silver, and Replace drops the table and writes it again on every run"
+      }
+    ]
+  },
+  "M08-L07": {
+    "lessonId": "M08-L07",
+    "title": "SwiftShip fuel surcharges in a dataflow",
+    "checks": [
+      {
+        "id": "fuel-dataflow-note-exists",
+        "label": "df_silver_fuel_surcharges.md exists",
+        "hint": "Write a note in m08-transform/df_silver_fuel_surcharges.md with the query, the steps, the destination, the row count and the schedule you turned off.",
+        "section": "M08-L07 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/df_silver_fuel_surcharges.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "guard-step",
+        "question": "Why keep a step that removes nothing from the data you have today?",
+        "goodExample": "FreshMart's filter on discount_pct removes no promotion today, but it guards against a bad row in a later file"
+      },
+      {
+        "id": "schedule-off",
+        "question": "How did you check the scheduled refresh was set, and how did you make sure it stops running?",
+        "goodExample": "For FreshMart I saw the next run time on the schedule, then turned the schedule off so the dataflow does not keep using capacity"
+      }
+    ]
+  },
+  "M08-L08": {
+    "lessonId": "M08-L08",
+    "title": "SwiftShip join and flatten",
+    "checks": [
+      {
+        "id": "parcel-shipments-notebook-exists",
+        "label": "nb_silver_parcel_shipments.ipynb exists",
+        "hint": "Export your SwiftShip join notebook nb_silver_parcel_shipments as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L08 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_silver_parcel_shipments.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "left-join-reason",
+        "question": "Which join in your notebook is a left join, and what rows would you lose with an inner join there?",
+        "goodExample": "In FreshMart the customers join is a left join, because walk-in orders have no customer and an inner join would drop their lines"
+      },
+      {
+        "id": "row-count-proof",
+        "question": "How did you prove the joins did not add or lose rows?",
+        "goodExample": "The FreshMart sales_lines table has the same number of rows as the order lines it starts from"
+      }
+    ]
+  },
+  "M08-L09": {
+    "lessonId": "M08-L09",
+    "title": "SwiftShip daily routes, aggregate and partition",
+    "checks": [
+      {
+        "id": "daily-routes-notebook-exists",
+        "label": "nb_gold_daily_routes.ipynb exists",
+        "hint": "Export your SwiftShip gold notebook nb_gold_daily_routes as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L09 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_gold_daily_routes.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "match-the-source",
+        "question": "How did you prove that one day in your gold table matches the source system?",
+        "goodExample": "For FreshMart I added up gold sales for all stores on 2026-10-15 and compared it with the same day's total from bronze, and the two numbers were equal"
+      },
+      {
+        "id": "partition-choice",
+        "question": "Why partition by month and not by day for this small table?",
+        "goodExample": "FreshMart's daily sales table is small, so a folder per day would make many tiny files that slow reads down; a folder per month keeps a few bigger files"
+      }
+    ]
+  },
+  "M08-L10": {
+    "lessonId": "M08-L10",
+    "title": "SwiftShip parcel surcharges",
+    "checks": [
+      {
+        "id": "parcel-surcharges-notebook-exists",
+        "label": "nb_gold_parcel_surcharges.ipynb exists",
+        "hint": "Export your SwiftShip gold notebook nb_gold_parcel_surcharges as an .ipynb file into m08-transform/, following the brief.",
+        "section": "M08-L10 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/nb_gold_parcel_surcharges.ipynb"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "one-row-per-day",
+        "question": "Why did you turn each range of dates into one row per day before joining?",
+        "goodExample": "A FreshMart promotion runs from a start date to an end date, so one row per day lets each sale join on its own date"
+      },
+      {
+        "id": "missing-match",
+        "question": "What did you decide for rows that found no match in the left join, and why?",
+        "goodExample": "FreshMart sales on days with no promotion keep on_promotion false instead of being dropped, so the report still shows every day's sales"
+      }
+    ]
+  },
+  "M08-L11": {
+    "lessonId": "M08-L11",
+    "title": "SwiftShip one pipeline for it all",
+    "checks": [
+      {
+        "id": "bronze-to-gold-note-exists",
+        "label": "pl_bronze_to_gold.md exists",
+        "hint": "Write a note in m08-transform/pl_bronze_to_gold.md with the activities in order, the base parameter, the run result and the row counts.",
+        "section": "M08-L11 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m08-transform/pl_bronze_to_gold.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "activity-order",
+        "question": "Why do the dataflows run before the notebooks in your pipeline?",
+        "goodExample": "In FreshMart nb_silver_sales_lines joins silver.products and silver.stores, which the dataflow writes, so the dataflow must finish first"
+      },
+      {
+        "id": "base-parameter",
+        "question": "How does the pipeline give the notebook its lookback value, and where does the notebook receive it?",
+        "goodExample": "The FreshMart pipeline sets the base parameter lookback_days to 7 on the nb_silver_orders activity, and it replaces the value in the notebook's parameter cell"
+      }
+    ]
+  },
   "M99-L01": {
     "lessonId": "M99-L01",
     "title": "Demo lesson page",

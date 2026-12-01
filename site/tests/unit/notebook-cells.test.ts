@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -118,21 +118,25 @@ function fileProblems(file: string, base: string, parsed?: Map<string, string>):
   if (file.endsWith('.ipynb')) {
     // Python cells (first line not a %% magic) go to temp .py files, parsed in one batch
     const tmp = mkdtempSync(join(tmpdir(), 'nbcell-'));
-    const cells = notebookCodeCells(file);
-    const pyFiles = new Map<number, string>();
-    cells.forEach((src, i) => {
-      if (/^\s*%%/.test(src.split(/\r?\n/)[0])) return;
-      const cellFile = join(tmp, `cell-${i + 1}.py`);
-      writeFileSync(cellFile, src, 'utf8');
-      pyFiles.set(i, cellFile);
-    });
-    const errors = pythonParseErrors([...pyFiles.values()]);
-    return cells.flatMap((src, i) => {
-      const out = cellProblems(src, company, 'nb').map((p) => `${name} cell ${i + 1}: ${p}`);
-      const err = pyFiles.has(i) ? errors.get(pyFiles.get(i)!) : '';
-      if (err) out.push(`${name} cell ${i + 1}: python does not parse: ${err}`);
-      return out;
-    });
+    try {
+      const cells = notebookCodeCells(file);
+      const pyFiles = new Map<number, string>();
+      cells.forEach((src, i) => {
+        if (/^\s*%%/.test(src.split(/\r?\n/)[0])) return;
+        const cellFile = join(tmp, `cell-${i + 1}.py`);
+        writeFileSync(cellFile, src, 'utf8');
+        pyFiles.set(i, cellFile);
+      });
+      const errors = pythonParseErrors([...pyFiles.values()]);
+      return cells.flatMap((src, i) => {
+        const out = cellProblems(src, company, 'nb').map((p) => `${name} cell ${i + 1}: ${p}`);
+        const err = pyFiles.has(i) ? errors.get(pyFiles.get(i)!) : '';
+        if (err) out.push(`${name} cell ${i + 1}: python does not parse: ${err}`);
+        return out;
+      });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   }
   const kind = file.endsWith('.sql') ? 'sql' : 'py';
   const out = cellProblems(readFileSync(file, 'utf8'), company, kind).map((p) => `${name}: ${p}`);

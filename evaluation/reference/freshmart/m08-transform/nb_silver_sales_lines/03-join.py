@@ -24,6 +24,6 @@ sales_lines = (
         F.col("l.quantity").cast("int").alias("quantity"),
         F.col("l.unit_price").cast("decimal(10,2)").alias("unit_price"),
     )
-    # Enrich: the money for each line
+    # Add the money for each line
     .withColumn("line_amount", (F.col("quantity") * F.col("unit_price")).cast("decimal(10,2)"))
 )

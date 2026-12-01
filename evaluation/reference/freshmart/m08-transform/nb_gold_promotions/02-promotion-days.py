@@ -1,4 +1,4 @@
-# De-aggregate: one row per promotion per day, from starts_on to ends_on
+# Turn each promotion into one row per day it runs, from starts_on to ends_on
 promotions = spark.read.table("silver.promotions")
 promotion_days = promotions.select(
     F.col("promotion_id").cast("int").alias("promotion_id"),

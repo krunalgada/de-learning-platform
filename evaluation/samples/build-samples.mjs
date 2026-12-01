@@ -41,6 +41,25 @@ const M07_FILES = [
 const m07Files = (skip = []) =>
   Object.fromEntries(M07_FILES.filter((f) => !skip.includes(f)).map((f) => [M07 + f, readFileSync(join(REFERENCE_LH, f), 'utf8')]));
 
+// ... and so are the M08 notebooks (.ipynb) and dataflow and pipeline notes (notebooks and Dataflow Gen2).
+const REFERENCE_TR = join(HERE, '..', 'reference', 'swiftship', 'm08-transform');
+const M08 = 'm08-transform/';
+const M08_FILES = [
+  'nb_explore_bronze.ipynb',
+  'profile-notes.md',
+  'nb_silver_rate_cards.ipynb',
+  'nb_silver_shipments.ipynb',
+  'transform-tool-choice.md',
+  'df_silver_reference.md',
+  'df_silver_fuel_surcharges.md',
+  'nb_silver_parcel_shipments.ipynb',
+  'nb_gold_daily_routes.ipynb',
+  'nb_gold_parcel_surcharges.ipynb',
+  'pl_bronze_to_gold.md',
+];
+const m08Files = (skip = []) =>
+  Object.fromEntries(M08_FILES.filter((f) => !skip.includes(f)).map((f) => [M08 + f, readFileSync(join(REFERENCE_TR, f), 'utf8')]));
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -175,6 +194,8 @@ function buildGood(dir) {
   });
   // M07: the notes and the three pipeline notes are copies of the reference answer.
   commit(dir, 'M07: add the SwiftShip workspace notes and pipeline notes', m07Files());
+  // M08: the notebooks and the dataflow and pipeline notes are copies of the reference answer.
+  commit(dir, 'M08: add the SwiftShip notebooks and dataflow and pipeline notes', m08Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -206,11 +227,13 @@ function buildBroken(dir) {
   copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
   // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
+  // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L09 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
     [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
     ...m07Files(['pl_sql_full_to_bronze.md']),
+    ...m08Files(['nb_gold_daily_routes.ipynb']),
   });
   // No context-diagram.md, no branch, no merge.
 }
