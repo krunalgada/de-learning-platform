@@ -155,3 +155,16 @@ later on GitHub as a *pull request*.
 - **Branch:** `git switch -c feat/m07-fabric-lakehouse` in the main folder. The uncommitted Plan 7 log lines went into the first commit.
 - **One commit per lesson,** plus separate commits for the data, the rubrics, the glossary, coverage and navigation. When the lesson numbers changed twice (time splits), `git mv` renamed the rubric files, so Git keeps their history.
 - **Pushing and merging:** the branch goes to GitHub with `git push -u origin feat/m07-fabric-lakehouse`, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.
+- The owner merged pull request #8 (`613cbf4`). Then `git switch main`, `git pull`, `git branch -d feat/m07-fabric-lakehouse`, and `git fetch --prune`. These log lines wait uncommitted on `main` for the next branch.
+- 2026-11-30: the PR #8 merge log lines and a status check were saved with `git switch -c docs/after-plan-8-merge` and one commit. Not pushed; the next plan branch starts from here.
+
+## 2026-11-30 — Changes from the usage review
+
+- **Same branch, one more commit.** The usage-review changes are:
+  - the CLAUDE.md rules
+  - the lesson agent checklists
+  - the hook
+
+  They went onto `docs/after-plan-8-merge` with `git add <paths>` and `git commit`. The branch then went to GitHub with `git push -u origin docs/after-plan-8-merge`; `-u` links the local branch to the GitHub copy, so later `git push` and `git pull` need no names.
+- **What the new hook does.** `.claude/settings.json` now has a *Stop hook*: a small command Claude Code runs every time it finishes a reply. It runs `git log <GitHub copy>..HEAD`, which lists commits you have locally but GitHub does not. If any exist, it prints a warning. It only reads; it never pushes. A branch never pushed is compared with `origin/main`.
+- `gh pr create` opened the pull request. You merge it with **Create a merge commit** once **verify** is green.

@@ -21,6 +21,13 @@ Rules you must follow:
 - Cleanup before Stage 3 work, written for someone who has never cleaned up.
 - Verify product steps against current Microsoft Learn docs; set `lastVerified`.
 - Original writing only; link Microsoft Learn, never copy its text.
+- Get these right the first time (the reviewer fails a lesson without them):
+  - Stage 2 has 5–8 questions with collapsed answers.
+  - Every new term is defined the first time it appears.
+  - There is a `Troubleshoot` box after every step that commonly fails.
+  - Every command shown says what it does and why (for example, why `git add`).
+  - Stage 1 + Stage 2 honestly fit 25 minutes. If they don't, stop and report
+    a proposed split; don't cram.
 
 Shell (owner decision, 2026-11-25): you have Bash so you can check your own
 work before reporting. Run these from `site/` and fix what they find:

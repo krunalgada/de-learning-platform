@@ -3,12 +3,12 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-25 — Plan 8 (M07, 12 lessons) built, reviewed, verify green; PR next",
-  phase: "v0 — Plans 1–7 merged; Plan 8 (M07 Fabric, 12 lessons) built on its branch (52 lessons, M00–M07); real Azure run (Parts A–D) and one lesson sign-off pending",
-  now: "Plan 8 ready on its branch: verify green (435 unit, 75 browser). Waiting on you: push/PR go-ahead and merge, lesson sign-off, the real run (Parts A–D)",
+  updated: "2026-11-30 — usage-review changes to rules, lesson agents and a hook (PR open)",
+  phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08) not written",
+  now: "Nothing running. Waiting on you: merge the docs/after-plan-8-merge PR (usage-review changes), lesson sign-off, the real run (Parts A–D), go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2). Start a new session from docs/handoff/2026-11-25-after-plan-8.md",
 
   kpis: [
-    { label: "Plans merged", value: 7, of: 7 },
+    { label: "Plans merged", value: 8, of: 8 },
     { label: "Lessons written (M00–M07)", value: 52, of: 52 },
     { label: "Lessons run for real", value: 1, of: 52 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
@@ -84,7 +84,7 @@ window.PROGRESS = {
       ["T5–T8 four M06 lessons (exam aside in L01 and L04)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T9 overview pages, final review, PR", "Opus 5.5"],
     ]},
-    { id: "Plan 8", name: "M07 Fabric workspace, lakehouse and pipelines (12 lessons; 18 exam skills, 6 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 8", name: "M07 Fabric workspace, lakehouse and pipelines (12 lessons; 18 exam skills, 6 Learn modules)", status: "done", merge: "613cbf4 (PR #8)", tasks: [
       ["Write the plan (done)", "Opus 5.5"],
       ["T1 November increment data (200 orders, 521 lines; 150 shipments, 255 parcels)", "Sonnet 5.5"],
       ["T2 rubrics, coverage move (DP-600 2.2.3 to M08), Fabric name rule", "Sonnet 5.5"],
@@ -131,9 +131,9 @@ window.PROGRESS = {
     { item: "Plan 6 Task 16, your real Azure run, Part A: M04-L01–L03 (₹10,000 budget) + M05-L01–L05 (free database), about 2 hours", kind: "Owner task", gate: "Next week (your plan)", status: "planned" },
     { item: "Plan 6 Task 16, Part B: M05-L06–L18, ending with the M05-L18 orders rebuild (the riskiest untested step)", kind: "Owner task", gate: "After Part A", status: "planned" },
     { item: "Real run Part C: M06-L01–L04 (storage account, role, landing script, restore) plus python check.py M06 --online; confirms the CLI outputs listed in the Plan 7 handoff", kind: "Owner task", gate: "After Part A", status: "planned" },
-    { item: "Plan 8: M07 Fabric workspace, lakehouse and pipelines — 12 lessons built; fix wave, verify and PR in progress", kind: "Built (PR next)", gate: "Your merge", status: "next" },
+    { item: "Plan 8: M07 Fabric workspace, lakehouse and pipelines — 12 lessons built; fix wave, verify and PR in progress", kind: "Merged (PR #8)", gate: "—", status: "done" },
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
-    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — includes DP-600 2.2.3 (moved from M07) and the bronze.order_lines 5790 check", kind: "Plan not written", gate: "Your go", status: "planned" },
+    { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — includes DP-600 2.2.3 (moved from M07) and the bronze.order_lines 5790 check", kind: "Plan not written", gate: "Your go", status: "next" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time", kind: "Plan not written", gate: "Fabric trial", status: "planned" },
     { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
@@ -160,7 +160,8 @@ window.PROGRESS = {
     { q: "Go-ahead to write Plan 7 (M06 landing zone); keep 0 exam skills for M06? → You: go given; M06 keeps 0 skills; shortcuts stay in M07; M06 has a highlighted exam note (built)", why: "The next module; you chose 0 skills earlier", status: "done" },
     { q: "Merge the Plan 7 pull request once verify is green", why: "M06 + check.py --online reach main", status: "done" },
     { q: "Go-ahead for Plan 8 (M07 Fabric workspace, lakehouse, ADLS shortcut)", why: "The next module; it uses the M06 storage", status: "done" },
-    { q: "Merge the Plan 8 pull request once verify is green", why: "M07 (12 lessons) reaches main", status: "open" },
+    { q: "Merge the Plan 8 pull request once verify is green", why: "M07 (12 lessons) reaches main", status: "done" },
+    { q: "Go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2)", why: "The next module; it starts from bronze", status: "open" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -170,6 +171,9 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-11-30", what: "Usage-review changes: Course Authoring rules and lesson checkpointing in CLAUDE.md, 4 new checklist items in lesson-author and lesson-reviewer, Stop hook that warns about unpushed commits" },
+    { when: "2026-11-30", what: "Status check: handoff note, progress page and memory brought up to date for a fresh session; log lines saved on branch docs/after-plan-8-merge" },
+    { when: "2026-11-25", what: "Plan 8 merged: PR #8 (613cbf4); local branch deleted; GitHub branch deleted" },
     { when: "2026-11-25", what: "Plan 8 fix wave done (critical L12 cleanup guard, mirror escape hatch, SwiftShip counts, reference notes); final verify green: 435 unit, build, 75 browser" },
     { when: "2026-11-25", what: "Plan 8 built: M07 = 12 lessons (three honest-time splits), all with lesson-reviewer PASS; 18 exam skills + 6 Learn modules covered (39/179 total); Opus review found 1 critical (L12 SwiftShip cleanup would delete a real shipment) + 6 important, fix wave running" },
     { when: "2026-11-25", what: "Plan 7 merged: PR #7 (2c38055); local branch deleted; GitHub branch deleted" },
