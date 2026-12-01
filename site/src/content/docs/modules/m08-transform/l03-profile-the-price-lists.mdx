@@ -1,0 +1,403 @@
+---
+title: Profile the price lists
+description: Profile FreshMart's bronze supplier price lists in the notebook nb_explore_bronze. Count the duplicate rows and the dates written DD/MM/YYYY, and add both problems to the profile note next to the requirement they break.
+sidebar:
+  order: 3
+lessonId: M08-L03
+module: M08
+useCase: both
+estMinutes: 20
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson only reads a bronze table and writes nothing in Fabric. The Spark session uses a little trial capacity while it is on, so the lesson ends with Stop session. When the trial ends, your items stay but you cannot run them until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-01
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "4.1.3" }
+prerequisites: [M08-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will [profile](/glossary/#data-profiling) `bronze.supplier_price_lists` in the notebook `nb_explore_bronze`: count its duplicate rows and its dates written day-first. Then you add both problems to your profile note, next to the requirement they break.
+- Time: about 20 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session at the end.
+- You only read bronze. M08-L04 fixes these problems in silver.
+:::
+
+**Why this matters:** FreshMart's margin report (R3) needs one cost per supplier and product. Duplicate rows and mixed date formats would quietly break it, so you count them first.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}`, the lakehouse `{{LAKEHOUSE}}` with `bronze.supplier_price_lists` (M07-L05), the notebook `nb_explore_bronze` with its six cells, and the note `m08-transform/profile-notes.md` in the FreshMart repo `{{REPO}}` (both from M08-L02).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Two words first, one line each:
+
+- A **[duplicate row](/glossary/#duplicate-row)** is a row that is an exact copy of another row in the same table, in every column.
+- **DD/MM/YYYY** is a date written day first, such as `01/11/2026` for 1 November 2026. FreshMart's standard is year first, `2026-11-01`.
+
+The price lists came from three supplier files, which are messy on purpose (see the [FreshMart data dictionary](/use-cases/freshmart/data-dictionary/)). FreshMart's [requirement R5](/use-cases/freshmart/requirements/) says: load supplier price lists with no duplicate rows and one standard date format.
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity for as long as it is on, even when idle, until it times out. Step 8 stops it. When the trial ends, your items stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+<Step id="open-notebook" title="1. Open the notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. In the item list, select `nb_explore_bronze`.
+
+You should now see: the notebook with six cells, the last one counting empty values per column, and `{{LAKEHOUSE}}` with a pin in the **Explorer** pane.
+
+</Step>
+
+<Troubleshoot>
+
+If the notebook has only four cells, do M08-L02 first. If the **Explorer** pane shows no lakehouse, select **Add data items** and add `{{LAKEHOUSE}}` as in M08-L01.
+
+</Troubleshoot>
+
+Your new cells use `F`, the box of Spark functions that cell 1 loads. A new session starts empty, so run cell 1 again first.
+
+<Step id="run-all" title="2. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on each cell. Cell 1 shows 2200, and cell 6 shows 694 for `customer_id`.
+
+</Step>
+
+<Troubleshoot>
+
+If a cell shows `Table or view not found`, the default lakehouse is missing (see the box after step 1). If a cell shows `NameError`, cell 1 did not run: select **Run all** again.
+
+</Troubleshoot>
+
+<Step id="paste-duplicates" title="3. Add the duplicate-row cell">
+
+Hover below the last cell and select **+ Code** (it may read just **Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_explore_bronze/07-duplicate-price-rows.py"
+# Rows that are exact copies of another row: all rows minus distinct rows
+prices = spark.read.table("bronze.supplier_price_lists")
+prices.count() - prices.dropDuplicates().count()
+```
+
+You should now see: three lines in a new seventh cell.
+
+</Step>
+
+What it does, line by line:
+
+- The second line reads the price lists into a new DataFrame called `prices`. `df` still holds the orders, so the price lists get their own name.
+- `prices.count()` counts every row, like `SELECT COUNT(*)`.
+- `prices.dropDuplicates()` keeps one copy of each distinct row, like `SELECT DISTINCT *`. Its `.count()` counts those.
+- All rows minus distinct rows is the number of extra copies.
+
+<Step id="run-duplicates" title="4. Run the duplicate-row cell">
+
+Select the cell's **Run cell** button (the triangle), or press **Ctrl+Enter**.
+
+You should now see: the number 6 under the cell.
+
+</Step>
+
+<Troubleshoot>
+
+If you see a different number, check the table first: add a cell with `prices.count()` and run it. It should be 126. If it is higher, the header rows came in as data: go back to M07-L05, tick **First row as header**, and run that pipeline again. Delete the extra cell afterwards.
+
+</Troubleshoot>
+
+The second problem hides in `valid_from`. Year-first dates use dashes, like `2026-11-01`. Day-first dates use slashes, like `01/11/2026`. So a `/` marks a DD/MM date.
+
+<Step id="paste-ddmm" title="5. Add the DD/MM date cell">
+
+Add a new code cell below, then paste this.
+
+```python title="m08-transform/nb_explore_bronze/08-ddmm-dates.py"
+# Dates written as DD/MM/YYYY contain a "/"; yyyy-MM-dd dates do not
+prices.filter(F.col("valid_from").cast("string").contains("/")).count()
+```
+
+You should now see: two lines in a new eighth cell.
+
+</Step>
+
+What it does, left to right. Each part works on the result of the part before it:
+
+- `.filter(…)` keeps only some rows, like `WHERE`.
+- `.cast("string")` reads `valid_from` as text, like SQL's `CAST(valid_from AS varchar)`. It is a guard, in case the column is not text already.
+- `.contains("/")` is true when the text holds a `/`, like `LIKE '%/%'`.
+- `.count()` counts the rows that are left.
+
+<Step id="run-ddmm" title="6. Run the DD/MM date cell">
+
+Run the cell with **Ctrl+Enter**.
+
+You should now see: the number 31 under the cell.
+
+</Step>
+
+<Troubleshoot>
+
+If you see 0, check that you typed `valid_from` exactly, and that the cell starts with `prices`, not `df`. The orders table has no `valid_from`.
+
+</Troubleshoot>
+
+31 counts the copies too: a duplicated DD/MM row is counted twice. That is fine, because silver will fix the format on every row anyway. Profiling must never change the data, so prove it.
+
+<Step id="run-again" title="7. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see: the same numbers as before: 6 in cell 7 and 31 in cell 8. Every cell only reads bronze, so a second run changes nothing.
+
+</Step>
+
+<Step id="stop-session" title="8. Stop the session">
+
+On the **Home** tab, select **Stop session** (it sits near **Run all** and **Cancel all**).
+
+You should now see: the session status at the bottom left no longer shows a running session, and the cells and their results stay on the page. Learn does not give the exact status words; match them by meaning.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab without stopping is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+<Step id="open-notes" title="9. Open the profile note">
+
+In VS Code, open the FreshMart repo folder `{{REPO}}`, then open `m08-transform/profile-notes.md`.
+
+You should now see: the note from M08-L02, with one row for `customer_id` in its table.
+
+</Step>
+
+<Step id="paste-rows" title="10. Add the two price-list rows">
+
+Click at the end of the `customer_id` row, press **Enter**, and paste these two rows.
+
+```markdown
+| bronze.supplier_price_lists | every column | Exact duplicate rows (all rows minus distinct rows) | 6 | R5: no duplicate rows | Drop the duplicates (bronze keeps them, R7) |
+| bronze.supplier_price_lists | valid_from | Dates written as DD/MM/YYYY instead of year-month-day | 31 | R5: one standard date format | Read both formats into one date column |
+```
+
+You should now see: three rows in the table, with no blank line between them. A blank line would break the table in two.
+
+</Step>
+
+<Step id="save-notes" title="11. Save the note">
+
+Press **Ctrl+S**.
+
+You should now see: the tab name `profile-notes.md` with no white dot beside it (the dot means unsaved).
+
+</Step>
+
+What is now in Fabric, and what it costs: `nb_explore_bronze` has eight cells and no running session. Bronze is unchanged. Your FreshMart note lists three findings, saved but not committed. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does count() minus dropDuplicates().count() give the number of duplicate rows?">
+
+`dropDuplicates()` keeps one copy of each distinct row. Taking that away from all rows leaves only the extra copies: 6 for the price lists.
+
+</QA>
+
+<QA q="Why does the DD/MM cell look for a slash?">
+
+Year-first dates use dashes, like `2026-11-01`. Day-first dates use slashes, like `01/11/2026`. So a slash marks a DD/MM date.
+
+</QA>
+
+<QA q="Which FreshMart requirement do the duplicates and the DD/MM dates break, and why is it fine that bronze keeps them?">
+
+R5: no duplicate rows and one standard date format. Bronze keeps them because R7 says the raw data stays exactly as received. Silver will fix them (M08-L04).
+
+</QA>
+
+<QA q="The DD/MM count of 31 includes duplicated rows. Is that a problem?">
+
+No. The count says how many rows silver must read in the day-first format. Silver fixes the format on every row, copies included, before or after removing duplicates.
+
+</QA>
+
+<QA q="Why does the cell read the price lists into a new DataFrame called prices instead of reusing df?">
+
+`df` already holds the orders, and the earlier cells still use it. A second name keeps both tables available in the same session.
+
+</QA>
+
+<QA q="Why do the price lists have duplicate rows at all, when the orders had none?">
+
+The price lists have no key column, so nothing stopped a supplier file from holding the same row twice. The orders came from a database table with a primary key.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you start in SwiftShip's workspace, with no Spark session left on and with the note from M08-L02 ready. You delete nothing here. If you skip it, you could profile FreshMart's price lists by mistake, or leave a session using trial capacity.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and not FreshMart's workspace.
+2. Open the notebook `nb_explore_bronze` in this workspace.
+
+   You should now see: SwiftShip's notebook with the six cells from M08-L02, and `{{LAKEHOUSE}}` in the **Explorer** pane.
+3. Look at the session status at the bottom left. If it shows a running session from an earlier try, select **Stop session** on the **Home** tab.
+
+   You should now see: no running session. If there was none, there was nothing to stop.
+4. In VS Code, open the SwiftShip repo folder `{{REPO}}` and open `m08-transform/profile-notes.md`.
+
+   You should now see: your shipments finding from M08-L02. If the file is missing, do M08-L02's SwiftShip turn first. If rate-card rows are already there from an earlier try, replace them later instead of adding a second set.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's rate cards come from carrier files, like FreshMart's price lists. Profile `bronze.rate_cards` and add what you find to your note.
+
+Do these things:
+
+- In `nb_explore_bronze`, run every cell, then add cells that:
+  - count the duplicate rows in `bronze.rate_cards`
+  - count the `valid_from` values in `bronze.rate_cards` written as DD/MM/YYYY
+- Run everything a second time and check the numbers do not change, then select **Stop session**.
+- Optional: export the notebook again, as in M08-L01, to replace `m08-transform/nb_explore_bronze.ipynb`.
+- Add a row for each rate-card problem to the table in `m08-transform/profile-notes.md`: the table, the column, the problem, the count, the [SwiftShip requirement](/use-cases/swiftship/requirements/) it breaks, and what silver should do about it.
+- Commit the change on a branch, merge it into `main` and delete the branch.
+
+Done looks like: two new rows in the note with their counts, no running session, and `git status` saying "nothing to commit, working tree clean".
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `bronze.rate_cards`: 42 rows.
+- Duplicate rate card rows: 6.
+- DD/MM dates in `valid_from`: 9.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Read the rate cards into their own DataFrame, with a name such as `cards`, so `df` keeps the shipments.
+- Read SwiftShip's R6 and R8. One says what loaded rate cards must look like; the other says what bronze must keep.
+- Paste new rows straight under the last table row, with no blank line in between.
+- The Git commands, in order, and why:
+  - `git switch -c m08-profile-rate-cards` makes a new branch and moves onto it, so `main` stays untouched while you work.
+  - `git add m08-transform/profile-notes.md` puts the changed note on the list of changes for the next commit.
+  - `git commit -m "Add SwiftShip rate card profile"` saves that change in the history, with a message that says what and why.
+  - `git switch main` goes back to the main branch.
+  - `git merge --no-ff --no-edit m08-profile-rate-cards` brings the branch into `main` as one merge commit, so the history shows it was separate work.
+  - `git branch -d m08-profile-rate-cards` deletes the finished branch label. The commit stays.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists, so check its rows yourself.
+
+In VS Code, open a terminal in the SwiftShip folder (**Terminal** > **New Terminal**) and run this. It reads files on your laptop and sends nothing anywhere.
+
+```powershell
+python check.py M08-L03
+```
+
+If `python` opens the Microsoft Store, type `py check.py M08-L03` instead.
+
+You should now see: this output, with `1 passed, 0 failed` at the end.
+
+```text
+M08-L03 - SwiftShip rate cards profile
+  [PASS] profile-notes.md exists (check your rate-card rows yourself) - found m08-transform/profile-notes.md
+
+1 passed, 0 failed
+```
+
+If you see `[FAIL]`, read the `Next step` line, fix it and run it again. Then tick each box below that is true, only after you have looked at your notebook and your note.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) and [Accelerate data prep with Data Wrangler](https://learn.microsoft.com/en-us/fabric/data-science/data-wrangler) (both checked 2026-12-01). These could not be confirmed from Learn: the exact label of the add-cell button, and the session status text after **Stop session**.
+
+- **Steps 1 and 2, open and run all.** What: you reopened the notebook and ran every cell. Why: `F` comes from cell 1, and a new session starts empty. Alternative: run only cell 1.
+- **Steps 3 and 4, duplicates.** What: all rows minus distinct rows. Why: the price lists have no key column, so nothing stopped a row from arriving twice. Alternative: group by every column and keep the groups with a count above 1. That also shows which rows repeat.
+- **Steps 5 and 6, DD/MM dates.** What: rows whose `valid_from` holds a `/`. Why: a column that mixes formats cannot be sorted or compared safely. Alternative: try to read each date with the year-first pattern and count the failures. M08-L04 does that kind of reading for real.
+- **Step 7, run again.** What: every cell a second time. Why: profiling only reads. The same numbers twice prove nothing in bronze moved (R7: raw stays raw).
+- **Step 8, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out.
+- **Steps 9 to 11, the note.** What: two more findings, each with its column, count and requirement. Why: M08-L04 fixes them, and these counts become its tests. It must end with 0 duplicates and 0 empty dates in silver.
+
+### Problem, or just how the data is?
+
+| Finding | Mistake? | What to do |
+|---|---|---|
+| 694 orders with no customer (M08-L02) | No: walk-in shoppers | Keep the empty value and label it (M08-L05) |
+| 6 duplicate price rows | Yes: breaks R5 | Remove in silver (M08-L04) |
+| 31 DD/MM dates | Yes: breaks R5 | Read both formats into one date column (M08-L04) |
+
+### Data Wrangler: another way to profile (read only)
+
+Data Wrangler is a point-and-click tool inside a Fabric notebook. You open it from the **Data Wrangler** menu on the notebook's **Home** tab and pick a DataFrame that is already loaded, such as `prices`. It can open a sample of the rows (you choose how many).
+
+- Its **Summary** panel shows the table's size and missing values, and statistics for the column you select.
+- Its **Operations** panel offers cleaning steps such as **Drop duplicate rows**, and writes the matching code for you.
+- It never changes your DataFrame by itself. You export the code back into the notebook and run it yourself.
+
+The course does not use it, because you learn more by writing the few lines yourself. It is handy later, to compare your code with what it suggests.
+
+### The dataflow profile, coming in M08-L07
+
+Dataflow Gen2 (a no-code tool built on Power Query) has its own profiling: **Column quality**, **Column distribution** and **Column profile** on the **View** tab. You turn them on for FreshMart's products, stores and customers in M08-L07. They answer the same questions as these two lessons: how many values are empty, how many are distinct, and how many are errors.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's rate cards have no key column. You need to know how many rows are exact copies. What do you compute in a notebook?">
+
+The row count minus the count after `dropDuplicates()`. The difference is the number of extra copies. [DP-600 4.1.3](/exam-map/).
+
+</QA>
+
+<QA q="In a Dataflow Gen2 query, how do you see the share of empty and error values in each column?">
+
+Turn on **Column quality** on the **View** tab. **Column distribution** and **Column profile** add distinct counts and statistics. [DP-600 4.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 4.1.3 (profile data to understand its shape and quality) on the supplier price lists, after M08-L02 profiled the orders. M08-L07 covers the same skill in Dataflow Gen2. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Accelerate data prep with Data Wrangler](https://learn.microsoft.com/en-us/fabric/data-science/data-wrangler) page describes the no-code alternative mentioned above.
