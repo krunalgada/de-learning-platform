@@ -227,7 +227,7 @@ function buildBroken(dir) {
   copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
   // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
-  // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L11 fails).
+  // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,

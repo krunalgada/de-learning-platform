@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship module M08 in 13 lessons. FreshMart (and then SwiftShip) turns bronze into silver and a first gold layer:
+**Goal:** Ship module M08 in 14 lessons. FreshMart (and then SwiftShip) turns bronze into silver and a first gold layer:
 - notebooks in PySpark and Spark SQL: profile, clean, type, fix duplicates and nulls, handle late rows with `MERGE`, join and flatten, aggregate, de-aggregate, partition
 - Dataflow Gen2: the reference tables and the promotions, with profiling, merges and a schedule
 - one pipeline that runs the dataflow and the notebooks in order, plus a notebook schedule
@@ -68,13 +68,14 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   | L06 | Late orders: `MERGE` with a lookback window | DP-700 2.2.9; DP-600 2.3.7 | — |
   | L07 | Choose a tool, then your first Dataflow Gen2 | DP-700 2.2.2; DP-600 4.1.3, 2.3.1, 2.3.8 | fabric-transform-data-dataflows, use-dataflow-gen-2-fabric |
   | L08 | Send the dataflow to silver | DP-600 2.1.1, 2.2.2 (already covered; append M08-L08) | — |
-  | L09 | Promotions in a dataflow: merge, filter, schedule | DP-600 2.3.6, 2.3.9, 2.2.5 | — |
-  | L10 | Join and flatten: one wide sales table | DP-600 2.3.4, 2.3.6, 2.1.5; DP-700 2.2.7, 2.2.6 | — |
-  | L11 | Daily sales: aggregate and partition | DP-600 2.3.5, 2.1.3; DP-700 2.2.8 | — |
-  | L12 | Promotion days: de-aggregate and enrich | DP-600 2.3.5, 2.1.5 | — |
-  | L13 | One pipeline for it all, plus a notebook schedule | DP-600 2.2.3, 2.2.5 | — |
+  | L09 | Promotions in a dataflow: merge and filter | DP-600 2.3.6, 2.3.9 | — |
+  | L10 | Schedule a dataflow, then turn it off | DP-600 2.2.5 | — |
+  | L11 | Join and flatten: one wide sales table | DP-600 2.3.4, 2.3.6, 2.1.5; DP-700 2.2.7, 2.2.6 | — |
+  | L12 | Daily sales: aggregate and partition | DP-600 2.3.5, 2.1.3; DP-700 2.2.8 | — |
+  | L13 | Promotion days: de-aggregate and enrich | DP-600 2.3.5, 2.1.5 | — |
+  | L14 | One pipeline for it all, plus a notebook schedule | DP-600 2.2.3, 2.2.5 | — |
 
-  The note on DP-600 2.3.5 and DP-700 2.2.8 says to teach them once and point out both exams. L11 does that.
+  The note on DP-600 2.3.5 and DP-700 2.2.8 says to teach them once and point out both exams. L12 does that.
 - **T2 Where the tables go.** Everything is in `{{LAKEHOUSE}}`, the same lakehouse as M07.
   - **Silver** is cleaned, typed, one row per real thing.
   - **Gold** is shaped for a report question.
@@ -89,11 +90,11 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   | Notebook L04 | `nb_silver_supplier_prices` | `nb_silver_rate_cards` |
   | Notebook L05–L06 | `nb_silver_orders` | `nb_silver_shipments` |
   | Dataflow L07–L08 | `df_silver_reference` (products, stores, customers) | `df_silver_reference` (routes, depots, customers) |
-  | Dataflow L09 | `df_silver_promotions` | `df_silver_fuel_surcharges` |
-  | Notebook L10 | `nb_silver_sales_lines` | `nb_silver_parcel_shipments` |
-  | Notebook L11 | `nb_gold_daily_sales` | `nb_gold_daily_routes` |
-  | Notebook L12 | `nb_gold_promotions` | `nb_gold_parcel_surcharges` |
-  | Pipeline L13 | `pl_bronze_to_gold` | `pl_bronze_to_gold` |
+  | Dataflow L09–L10 | `df_silver_promotions` | `df_silver_fuel_surcharges` |
+  | Notebook L11 | `nb_silver_sales_lines` | `nb_silver_parcel_shipments` |
+  | Notebook L12 | `nb_gold_daily_sales` | `nb_gold_daily_routes` |
+  | Notebook L13 | `nb_gold_promotions` | `nb_gold_parcel_surcharges` |
+  | Pipeline L14 | `pl_bronze_to_gold` | `pl_bronze_to_gold` |
 
 - **T5 The table list** (the Task 2 test allows only these names):
   - FreshMart:
@@ -108,16 +109,16 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   - L06 is "a week later". The November rows already in bronze (M07-L08) are the late arrivals.
   - A `MERGE` takes a **lookback window** of bronze rows: `order_ts >= newest silver order_ts minus lookback_days`, with `lookback_days = 7`. It updates only rows whose values differ and inserts the new ones.
   - The first run inserts 200 orders and 521 lines, and updates 0. A rerun changes 0. Stage 4 links this back to M07-L08's "What a watermark cannot see".
-  - In L13, `lookback_days` becomes the notebook's parameter cell, and the pipeline passes it as a base parameter.
-  - The final notebook must also work on an empty silver, so the L13 pipeline never breaks. It keeps `CREATE TABLE IF NOT EXISTS`, and the window uses `COALESCE(MAX(order_ts), TIMESTAMP '1900-01-01')`.
+  - In L14, `lookback_days` becomes the notebook's parameter cell, and the pipeline passes it as a base parameter.
+  - The final notebook must also work on an empty silver, so the L14 pipeline never breaks. It keeps `CREATE TABLE IF NOT EXISTS`, and the window uses `COALESCE(MAX(order_ts), TIMESTAMP '1900-01-01')`.
   - SwiftShip does the same on `booked_ts`: 150 shipments and 255 parcels.
 - **T7 Nulls are decided per column, not blanket-filled.**
   - A blank `customer_id` is a **walk-in**. Silver keeps the NULL and adds `customer_type` (`walk-in` / `member`).
   - SwiftShip's blank `delivered_ts` means not delivered yet. Silver keeps it and adds `is_delivered`.
   - Stage 4 shows the three choices: drop, fill, or flag.
-  - L12's left join shows a real missing value: SwiftShip parcels booked before the first surcharge week (2026-09-07) get no surcharge, and the lesson decides what to do with them.
+  - L13's left join shows a real missing value: SwiftShip parcels booked before the first surcharge week (2026-09-07) get no surcharge, and the lesson decides what to do with them.
 - **T8 Dates in two formats** are parsed with `coalesce(to_date(col, 'yyyy-MM-dd'), to_date(col, 'dd/MM/yyyy'))`. The lesson then checks that 0 rows have a null `valid_from`. Bronze columns from the CSV copy may be strings, so every silver cell casts explicitly (`cast("decimal(10,2)")`, `cast("int")`).
-- **T9 Partitioning (DP-600 2.1.3)** is taught honestly. L11 writes `gold.daily_store_sales` with `partitionBy("order_month")` (3 folders). The learner opens it in the lakehouse **Files** view of the table's folder (writer verifies the view on Learn). Stage 4 explains that tiny data should *not* be partitioned by day: the small-file problem, linked forward to M15.
+- **T9 Partitioning (DP-600 2.1.3)** is taught honestly. L12 writes `gold.daily_store_sales` with `partitionBy("order_month")` (3 folders). The learner opens it in the lakehouse **Files** view of the table's folder (writer verifies the view on Learn). Stage 4 explains that tiny data should *not* be partitioned by day: the small-file problem, linked forward to M15.
 - **T10 Dataflow Gen2 destination.**
   - The **Lakehouse** destination needs **Navigate using full hierarchy** (advanced options of the connection) to see the `silver` schema. Confirmed on Learn, "Dataflow Gen2 data destinations and managed settings".
   - Use **automatic settings** (Replace).
@@ -129,7 +130,7 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   - Everything in Fabric is SelfCheck. `check.py` checks only that the files exist. Real item definitions come with Git integration in M14.
 - **T12 Transformation tool choice (DP-700 2.2.2)** is a Compare in L07: notebook (PySpark / Spark SQL) vs Dataflow Gen2 vs T-SQL in a warehouse (M09) vs KQL (M11). The learner writes `transform-tool-choice.md` for SwiftShip.
 - **T13 Spark Flow** (spec §6): `m08-l01-spark-basics` in L01 Stage 4 covers driver, executors, partitions, lazy transformations, actions and shuffle, on `bronze.orders`.
-- **T14 The real run** gets a **Part E**: M08-L01–L13 on the Fabric trial, after Part D. If the owner's trial runs out before then, Part E starts with a new trial (M01-L05 says how).
+- **T14 The real run** gets a **Part E**: M08-L01–L14 on the Fabric trial, after Part D. If the owner's trial runs out before then, Part E starts with a new trial (M01-L05 says how).
 
 ## Review Focus
 
@@ -137,7 +138,7 @@ There is no new `check.py` check type. Spark itself never runs in CI.
 - **The learner skipped the November lines** (`bronze.order_lines` = 5269, not 5790). L01's count step has a Troubleshoot box that sends them to M07-L08 Stage 4 "Add the order lines", including its Paused check. SwiftShip gets the same for 2491 and 2746 parcels (Task 4).
 - **Rerunning a notebook doubles the rows.** Silver and gold cells only overwrite or `MERGE`, never append. The Task 2 test rejects `mode("append")` and `INSERT INTO` in reference cells. Every notebook lesson ends with a "run it again, same count" step (Tasks 4–8).
 - **The dataflow can't see the `silver` schema,** or writes into `dbo`. L08's destination step has a Troubleshoot box naming **Navigate using full hierarchy**, and the check step names the schema (Task 6).
-- **Something keeps running on the trial:** a Spark session, the dataflow schedule (L09) or the notebook schedule (L13). Each lesson ends with Stop session or turn-off steps quoting the real status text. The lesson-reviewer checks for these in every task.
+- **Something keeps running on the trial:** a Spark session, the dataflow schedule (L10) or the notebook schedule (L14). Each lesson ends with Stop session or turn-off steps quoting the real status text. The lesson-reviewer checks for these in every task.
 
 ---
 
@@ -211,7 +212,7 @@ Model: Sonnet 5.5 `implementer`.
   - A Python cell is a `.py` file with no `%` magics.
   - `nb_silver_orders/01-parameters.py` holds exactly `lookback_days = 7`.
   - The L05 (CREATE, as-at-31-October) version of `nb_silver_orders` goes in `stages/M08-L05/m08-transform/nb_silver_orders/`.
-- Modify `site/src/data/exams/coverage.yml`: change the DP-600 2.2.3 note to "Notebook and dataflow activities are taught in M08-L13; M09 adds the stored-procedure step once the warehouse exists." The status stays `planned` until L13 lands.
+- Modify `site/src/data/exams/coverage.yml`: change the DP-600 2.2.3 note to "Notebook and dataflow activities are taught in M08-L14; M09 adds the stored-procedure step once the warehouse exists." The status stays `planned` until L14 lands.
 - Modify `site/src/content/docs/modules/m07-fabric-lakehouse/l03-onelake-and-your-lakehouse.mdx` step 11 (T2).
 - Modify `CLAUDE.md` "Project conventions": add a **Notebook lessons (Plan 9)** bullet summarising T5, T8 and the cell rules below.
 
@@ -246,11 +247,11 @@ Model: Sonnet 5.5 `implementer`.
 Model: Sonnet 5.5 `implementer`.
 
 **Files:**
-- Create `evaluation/rubrics/M08-L01.yml` … `M08-L13.yml`.
+- Create `evaluation/rubrics/M08-L01.yml` … `M08-L14.yml`.
 - Create the answer files the good sample copies, under `evaluation/reference/swiftship/m08-transform/`:
   - Each `.ipynb` is valid nbformat 4 JSON holding the SwiftShip cells.
   - The `.md` notes give queries, steps, settings and counts from `m08-expected.json`.
-- Extend the sample generator and `site/tests/unit/samples.test.ts` with the 13 ids. The broken sample lacks `nb_gold_daily_routes.ipynb` and nothing else.
+- Extend the sample generator and `site/tests/unit/samples.test.ts` with the 14 ids. The broken sample lacks `nb_gold_daily_routes.ipynb` and nothing else.
 
 **Checks (`file_exists` only, plus SelfCheck), path `m08-transform/…`:**
 
@@ -265,15 +266,16 @@ Model: Sonnet 5.5 `implementer`.
 | L07 | `transform-tool-choice.md` |
 | L08 | `df_silver_reference.md` |
 | L09 | `df_silver_fuel_surcharges.md` |
-| L10 | `nb_silver_parcel_shipments.ipynb` |
-| L11 | `nb_gold_daily_routes.ipynb` |
-| L12 | `nb_gold_parcel_surcharges.ipynb` |
-| L13 | `pl_bronze_to_gold.md` |
+| L10 | `df_silver_fuel_surcharges.md` (its Schedule section; check id `fuel-schedule-note-exists`) |
+| L11 | `nb_silver_parcel_shipments.ipynb` |
+| L12 | `nb_gold_daily_routes.ipynb` |
+| L13 | `nb_gold_parcel_surcharges.ipynb` |
+| L14 | `pl_bronze_to_gold.md` |
 
 Self-check examples stay FreshMart (Plan 8 ruling T20).
 
 - [ ] **Step 1:** Write the rubrics and answers, then run `npm run build:rubrics && npm run check:rubrics`.
-- [ ] **Step 2:** Run `npx vitest run tests/unit/samples.test.ts tests/unit/rubrics.test.ts tests/unit/no-reference-leak.test.ts tests/unit/notebook-cells.test.ts` → pass. `check.py M08` passes the good sample and fails only L11 on the broken one.
+- [ ] **Step 2:** Run `npx vitest run tests/unit/samples.test.ts tests/unit/rubrics.test.ts tests/unit/no-reference-leak.test.ts tests/unit/notebook-cells.test.ts` → pass. `check.py M08` passes the good sample and fails only L12 on the broken one.
 - [ ] **Step 3: Commit** `feat(eval): M08 rubrics, SwiftShip answers and samples`.
 
 ## Lesson tasks (4–9)
@@ -282,7 +284,7 @@ Each lesson task follows the Plan 8 steps:
 1. `lesson-author` writes the lesson and runs its own fast checks.
 2. The run session adds the glossary entries.
 3. `lesson-reviewer` gives a PASS.
-4. Coverage moves `planned → covered` for the lesson's skills and Learn modules. For DP-600 2.1.1 and 2.2.2 (already covered by M07-L05), append M08-L08 and M08-L10 to their `lessons`.
+4. Coverage moves `planned → covered` for the lesson's skills and Learn modules. For DP-600 2.1.1 and 2.2.2 (already covered by M07-L05), append M08-L08 and M08-L11 to their `lessons`.
 5. Commit one lesson per commit, and update the progress page.
 6. After each batch of two: `site-tester` runs `E2E_PORT=4329 npm run verify`, then the run session pushes the branch.
 
@@ -303,18 +305,19 @@ Each lesson task follows the Plan 8 steps:
 | 5 | 2 | M08-L05 Orders to silver with Spark SQL | `nb_silver_orders` in `%%sql` cells: `CREATE OR REPLACE TABLE silver.orders AS SELECT` with `CAST`, `customer_type` via `CASE WHEN customer_id IS NULL` (T7), filter as at 31 October (T6); `silver.order_lines` the same way; checks 2000 / 5269 / walk-ins `walk_in_orders_to_oct` / 0 null timestamps; Stop session. Stage 4: PySpark vs Spark SQL for the same cell | `nb_silver_shipments` with `is_delivered`, 1500 / 2491 |
 | 6 | 3 | M08-L06 Late orders: MERGE | Turn `nb_silver_orders`'s first cell into a parameter cell (`lookback_days = 7`, **Toggle parameter cell**); replace the create cells with `MERGE INTO silver.orders … WHEN MATCHED AND <values differ> THEN UPDATE … WHEN NOT MATCHED THEN INSERT`; the output row shows 200 inserted / 0 updated, then lines 521; run again → 0; `DESCRIBE HISTORY silver.orders` shows the MERGE; Stop session. Stage 4: why the window, the watermark link to M07-L08, how much lookback | `nb_silver_shipments` MERGE on `booked_ts`: 150 / 255 |
 | 6 | 3 | M08-L07 Choose a tool, then your first Dataflow Gen2 | Compare `m08-l06-transform-tools` (T12); New item → Dataflow Gen2 `df_silver_reference`; Get data → Lakehouse → bronze `products`, `stores`, `customers`; **View → Column quality / Column distribution / Column profile** (4.1.3); change types (`is_active` → True/False, dates → Date); **Save** | `df_silver_reference` queries for routes, depots, customers; `transform-tool-choice.md` |
-| 6 | 3 | M08-L08 Send the dataflow to silver | In `df_silver_reference`: a Lakehouse data destination on each of the three queries → **Navigate using full hierarchy** → `silver` (T10); automatic settings (Replace); **Save and run**; read **Recent runs**; check the three silver row counts in the SQL analytics endpoint; **Refresh now** → the same counts | Destinations for routes, depots, customers; `df_silver_reference.md` |
-| 7 | 4 | M08-L09 Promotions in a dataflow | `df_silver_promotions`: bronze `promotions` → types → **Merge queries** with `products` (left outer) to add `product_name` → filter out promotions with `discount_pct` 0 or empty (state that the count stays 30; it is a guard for later files) → destination `silver.promotions`; run; **Schedule** the refresh with an end date today, see one scheduled run or the next run time, then turn it off (verify labels); `df_silver_promotions` notes | `df_silver_fuel_surcharges`: one value per week (R7: remove duplicates on `week_starting`), merge not needed, schedule then off |
-| 7 | 4 | M08-L10 Join and flatten | `nb_silver_sales_lines`: PySpark `join` (inner for orders, products, stores; **left** for customers: why), select a flat column list, add `line_amount = quantity * unit_price` and `order_date` (enrich, 2.1.5); `saveAsTable("silver.sales_lines")` overwrite; 5790 rows; walk-ins have NULL `first_name`; run again; Stop session. Stage 4: denormalize vs keep separate (M09 star schema) | `nb_silver_parcel_shipments` 2746 |
-| 8 | 5 | M08-L11 Daily sales: aggregate and partition | `nb_gold_daily_sales`: `groupBy(store_id, store_name, region, order_date).agg(F.sum, F.countDistinct)`, add `order_month`, `partitionBy("order_month")` → `gold.daily_store_sales`; R2 check (store 7, 2026-10-15 = `store_7_2026_10_15_sales`); R9 check (all stores that day = the bronze total from the same day); open the table folder and see 3 month folders (T9); point out both exams (2.3.5 / 2.2.8); Stop session | `nb_gold_daily_routes`, route 4 on 2026-09-01, 3 folders |
-| 8 | 5 | M08-L12 Promotion days | `nb_gold_promotions`: de-aggregate `silver.promotions` to one row per day with `F.explode(F.sequence(starts_on, ends_on))` → `silver.promotion_days` (`promotion_days`); join to sales lines → `gold.product_promo_sales` with `on_promotion` (R6); checks; Stop session. Stage 4: aggregate vs de-aggregate, granularity | `nb_gold_parcel_surcharges`: weeks → days (63), left join parcels, `parcels_without_surcharge` decided (T7) |
-| 9 | 6 | M08-L13 One pipeline for it all | `pl_bronze_to_gold`: Dataflow activity (`df_silver_reference`), then Dataflow (`df_silver_promotions`), then Notebook activities on success (`nb_silver_supplier_prices`, `nb_silver_orders` with base parameter `lookback_days` = 7, `nb_silver_sales_lines`, `nb_gold_daily_sales`, `nb_gold_promotions`); run; read the run in Monitor; schedule `nb_gold_daily_sales` itself (Run → Schedule, end today), then turn it off; `pl_bronze_to_gold` notes. Stage 4: notebook vs pipeline schedule; the M09 stored-procedure step to come | `pl_bronze_to_gold` for SwiftShip + notebook schedule then off |
+| 6 | 4 | M08-L08 Send the dataflow to silver | In `df_silver_reference`: a Lakehouse data destination on each of the three queries → **Navigate using full hierarchy** → `silver` (T10); automatic settings (Replace); **Save and run**; read **Recent runs**; check the three silver row counts in the SQL analytics endpoint; **Refresh now** → the same counts | Destinations for routes, depots, customers; `df_silver_reference.md` |
+| 7 | 5 | M08-L09 Promotions in a dataflow: merge and filter | `df_silver_promotions`: bronze `promotions` → types → **Merge queries** with `products` (left outer) to add `product_name` → filter out promotions with `discount_pct` 0 or empty (state that the count stays 30; it is a guard for later files) → destination `silver.promotions`; run; check the count in the SQL analytics endpoint; `df_silver_promotions` notes | `df_silver_fuel_surcharges`: one value per week (R7: remove duplicates on `week_starting`), merge not needed, destination `silver.fuel_surcharges`, run; `df_silver_fuel_surcharges.md` |
+| 7 | 5 | M08-L10 Schedule a dataflow, then turn it off | Workspace ellipsis → **Schedule** on `df_silver_promotions`; toggle **On**; refresh every few minutes, end date today; see the scheduled run in **Recent runs** or the next run time (verify labels); `silver.promotions` still 30 (Replace, not append); turn the schedule off and check no new run. Stage 4: schedule vs pipeline trigger, refresh limits, auto-pause after failures | The same for `df_silver_fuel_surcharges`, then off; add a Schedule section to `df_silver_fuel_surcharges.md` |
+| 8 | 6 | M08-L11 Join and flatten | `nb_silver_sales_lines`: PySpark `join` (inner for orders, products, stores; **left** for customers: why), select a flat column list, add `line_amount = quantity * unit_price` and `order_date` (enrich, 2.1.5); `saveAsTable("silver.sales_lines")` overwrite; 5790 rows; walk-ins have NULL `first_name`; run again; Stop session. Stage 4: denormalize vs keep separate (M09 star schema) | `nb_silver_parcel_shipments` 2746 |
+| 8 | 6 | M08-L12 Daily sales: aggregate and partition | `nb_gold_daily_sales`: `groupBy(store_id, store_name, region, order_date).agg(F.sum, F.countDistinct)`, add `order_month`, `partitionBy("order_month")` → `gold.daily_store_sales`; R2 check (store 7, 2026-10-15 = `store_7_2026_10_15_sales`); R9 check (all stores that day = the bronze total from the same day); open the table folder and see 3 month folders (T9); point out both exams (2.3.5 / 2.2.8); Stop session | `nb_gold_daily_routes`, route 4 on 2026-09-01, 3 folders |
+| 9 | 7 | M08-L13 Promotion days | `nb_gold_promotions`: de-aggregate `silver.promotions` to one row per day with `F.explode(F.sequence(starts_on, ends_on))` → `silver.promotion_days` (`promotion_days`); join to sales lines → `gold.product_promo_sales` with `on_promotion` (R6); checks; Stop session. Stage 4: aggregate vs de-aggregate, granularity | `nb_gold_parcel_surcharges`: weeks → days (63), left join parcels, `parcels_without_surcharge` decided (T7) |
+| 9 | 7 | M08-L14 One pipeline for it all | `pl_bronze_to_gold`: Dataflow activity (`df_silver_reference`), then Dataflow (`df_silver_promotions`), then Notebook activities on success (`nb_silver_supplier_prices`, `nb_silver_orders` with base parameter `lookback_days` = 7, `nb_silver_sales_lines`, `nb_gold_daily_sales`, `nb_gold_promotions`); run; read the run in Monitor; schedule `nb_gold_daily_sales` itself (Run → Schedule, end today), then turn it off; `pl_bronze_to_gold` notes. Stage 4: notebook vs pipeline schedule; the M09 stored-procedure step to come | `pl_bronze_to_gold` for SwiftShip + notebook schedule then off |
 
 If a writer splits a lesson, renumber the later lessons, rubrics and samples in the same commit, and record a provisional ruling.
 
 ### Task 10: Navigation and finish
 
-- [ ] Add the sidebar entry `M08 — Transform: notebooks and dataflows` in `site/astro.config.mjs`, and a start-here route step 9. In e2e `overview.spec.ts`: M08 count = 13 (or the final number), and the "not written yet" check moves to M09.
+- [ ] Add the sidebar entry `M08 — Transform: notebooks and dataflows` in `site/astro.config.mjs`, and a start-here route step 9. In e2e `overview.spec.ts`: M08 count = 14 (or the final number), and the "not written yet" check moves to M09.
 - [ ] Update `docs/status/progress-data.js` after every task. Add the real-run **Part E** to the todo list.
 - [ ] Dispatch `branch-reviewer` (Opus, high) on the whole branch with the provisional rulings. This is its first use (model-routing.md item 2). If the dispatch doesn't run on Opus, say so and ask the owner to switch the session to Opus for the review only. Then do one fix wave (`implementer`) and its re-check (`task-reviewer`), and run `E2E_PORT=4329 npm run verify` → exit 0.
 - [ ] Execution record (below), then update:
@@ -331,6 +334,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 - **P7 (provisional) Split L02.** Review found 18 steps / ~28 min. L02 = Profile the orders; new L03 = Profile the price lists; later lessons +1; M08 = 12 lessons.
 - **P9 (provisional) Split L07.** The writer found ~22 steps / ~30 min. L07 = choose a tool + build the dataflow queries; new L08 = destinations to silver and run; later lessons +1; M08 = 13 lessons.
+- **P11 (provisional) Split L09.** The writer found ~15 steps / ~29 min. L09 = promotions dataflow: merge, filter, destination and run; new L10 = schedule the dataflow, see a run, turn it off (DP-600 2.2.5, dataflow part; L14 keeps the notebook part); the schedule-off self-check moves to the new M08-L10 rubric, whose check is the Schedule section of `df_silver_fuel_surcharges.md`; later lessons +1; M08 = 14 lessons.
 
 ## Execution record
 
