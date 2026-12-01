@@ -1,0 +1,548 @@
+---
+title: "Promotion days: de-aggregate and enrich"
+description: Build the notebook nb_gold_promotions. It turns each FreshMart promotion's start and end dates into one row per day, then joins those days to daily product sales to mark which sales happened during a promotion.
+sidebar:
+  order: 13
+lessonId: M08-L13
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson writes two small tables (one silver, one gold) and never changes bronze. The Spark session uses a little trial capacity while it is on, so you stop it at the end. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-gold
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.5" }
+  - { exam: DP-600, skill: "2.1.5" }
+prerequisites: [M08-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the notebook `nb_gold_promotions`. It turns the 30 promotions in `silver.promotions` into 229 rows, one per promotion per day (`silver.promotion_days`). Then it marks the 17 product-days, out of 1023, that were on promotion in `gold.product_promo_sales`.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session before the end.
+:::
+
+**Why this matters:** FreshMart's marketing team asks "did the promotion lift sales?" (R6). A promotion is stored as one row with a start date and an end date, but sales are stored per day. To compare them, the promotion must become one row per day.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `silver.promotions` (30 rows, M08-L09) and `silver.sales_lines` (5790 rows, M08-L11). You also need M08-L12 done: it taught notebooks, imports, `groupBy` and `agg`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Two words first:
+
+- To **de-aggregate** is the opposite of aggregating (M08-L12): turn one row into many rows. One promotion row that says "1 to 7 November" becomes seven rows, one per day.
+- The **[grain](/glossary/#grain)** is what one row stands for. The promotion table's grain is one promotion; the new table's grain is one promotion per day. Changing the grain this way is also called changing the granularity (the level of detail).
+
+Here is the plan. Two new tables come out of one notebook:
+
+```mermaid
+flowchart LR
+  P["silver.promotions<br/>30 rows<br/>one per promotion"] --> D["Spread into days<br/>silver.promotion_days<br/>229 rows"]
+  S["silver.sales_lines<br/>5790 rows"] --> A["Add up per product per day"]
+  D --> J["Left join on<br/>product and day"]
+  A --> J
+  J --> G["gold.product_promo_sales<br/>1023 rows<br/>on_promotion true or false"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity while it is on, even when idle, until it times out. Step 12 stops it. When the trial ends, your items and tables stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+### Part 1: a new notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, then **Notebook**.
+
+You should now see: a new notebook with one empty code cell, a language box that reads **PySpark (Python)**, and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot see **Notebook**, type `notebook` in the search box of the **New item** panel. If a dialog asks for a name first, type `nb_gold_promotions` and select **Create**. Then skip step 2.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_gold_promotions">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_gold_promotions` and press **Enter**.
+
+You should now see: `nb_gold_promotions` as the name at the top. The notebook saves by itself.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items**, choose the existing lakehouse `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** icon next to it, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+On older screens the button reads **Lakehouses**, then **Add**, and the option for an existing lakehouse may read **From OneLake catalog** or **Existing lakehouse**.
+
+The pin marks the [default lakehouse](/glossary/#default-lakehouse): the one your code reads and writes when it names only a schema and a table. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`. Without it, the reads of `silver.promotions` fail or the new tables land in the wrong place.
+
+</Troubleshoot>
+
+### Part 2: one row per promotion day
+
+<Step id="paste-imports" title="4. Paste the first cell">
+
+Select inside the empty cell and paste this. It is the same toolbox line as in M08-L12: `from pyspark.sql import functions as F` borrows Spark's column functions and calls the box `F` ([import](/glossary/#import-python)).
+
+```python title="m08-transform/nb_gold_promotions/01-imports.py"
+from pyspark.sql import functions as F
+```
+
+You should now see: the one line in cell 1.
+
+</Step>
+
+<ConceptBridge lang="spark" title="sequence and explode: one row into many">
+
+Two Spark functions do the spreading, and they work as a pair:
+
+- `F.sequence(start, end)` builds a **list of dates**, one for each day from `start` to `end`, both included. For a promotion from 2026-11-01 to 2026-11-03 it builds the list `2026-11-01, 2026-11-02, 2026-11-03`. A list is several values kept together in one cell.
+- `F.explode(list)` takes a column that holds a list and makes **one new row per item** in it. The other columns of the row are copied onto every new row.
+
+So `explode(sequence(...))` turns one promotion row with a three-day list into three rows, one per day. A promotion with a one-day list stays one row.
+
+The `select(...)` around them is a column list, like `SELECT` in SQL. `.cast("date")` turns text into a date, because bronze-fed columns may be text (M08-L05).
+
+</ConceptBridge>
+
+<Step id="paste-days" title="5. Add the cell that spreads promotions into days">
+
+Hover below cell 1 and select **Code** (it may show as **+ Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_gold_promotions/02-promotion-days.py"
+# Turn each promotion into one row per day it runs, from starts_on to ends_on
+promotions = spark.read.table("silver.promotions")
+promotion_days = promotions.select(
+    F.col("promotion_id").cast("int").alias("promotion_id"),
+    F.col("product_id").cast("int").alias("product_id"),
+    F.col("discount_pct").cast("int").alias("discount_pct"),
+    F.explode(
+        F.sequence(F.col("starts_on").cast("date"), F.col("ends_on").cast("date"))
+    ).alias("promo_date"),
+)
+```
+
+You should now see: a new cell 2 with a comment, a read of `silver.promotions`, and a `select` that ends with the `explode` line.
+
+</Step>
+
+What it does:
+
+- `spark.read.table("silver.promotions")` reads the 30 promotions into a [DataFrame](/glossary/#dataframe) named `promotions`.
+- The three `F.col(...).cast("int")` lines keep the id and discount columns as whole numbers. `.alias(...)` names each result, like `AS`.
+- `F.sequence(...)` makes the list of days from `starts_on` to `ends_on`.
+- `F.explode(...)` makes one row per day and `.alias("promo_date")` names that day column.
+
+<Step id="paste-write-days" title="6. Add the cell that saves the days">
+
+Add a new code cell below cell 2, then paste this.
+
+```python title="m08-transform/nb_gold_promotions/03-write-promotion-days.py"
+# Overwrite, then count the days
+promotion_days.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("silver.promotion_days")
+display(spark.sql("SELECT COUNT(*) AS promotion_days FROM silver.promotion_days"))
+```
+
+You should now see: a new cell 3 with two lines of code under the comment.
+
+</Step>
+
+What it does:
+
+- `.mode("overwrite")` is [overwrite mode](/glossary/#overwrite-mode): each run replaces the table, so a rerun never doubles it.
+- `.option("overwriteSchema", "true")` lets that replacement change the column list too.
+- `.saveAsTable("silver.promotion_days")` saves it as a [Delta table](/glossary/#delta-table) in the `silver` schema.
+- `display(spark.sql(...))` runs a count query and shows the answer as a small table.
+
+### Part 3: mark the sales that were on promotion
+
+<ConceptBridge lang="spark" title="distinct, a join on two columns, and coalesce">
+
+Cell 4 uses four small ideas, all close to SQL:
+
+- `.select("product_id").distinct()` keeps each product id once, like `SELECT DISTINCT product_id`.
+- `F.lit(True)` is a fixed value written on every row, here the yes/no value `True`. (`lit` is short for literal.)
+- `.join(other, ["product_id", "order_date"], "left")` is `LEFT JOIN ... ON` both columns being equal. The `"left"` keeps every row of the left DataFrame, even when nothing matches. A [left outer join](/glossary/#left-outer-join) fills the right side with empty values (NULL) when no row matches.
+- `F.coalesce(a, b)` gives the first value that is not empty, like SQL [COALESCE](/glossary/#coalesce).
+
+</ConceptBridge>
+
+<Step id="paste-product-sales" title="7. Add the cell that marks promotion sales">
+
+Add a new code cell below cell 3, then paste this.
+
+```python title="m08-transform/nb_gold_promotions/04-product-promo-sales.py"
+# Daily sales of every product that has a promotion
+sales = spark.read.table("silver.sales_lines")
+promo_products = promotion_days.select("product_id").distinct()
+daily_product_sales = (
+    sales.join(promo_products, "product_id", "inner")
+    .groupBy("product_id", "product_name", "order_date")
+    .agg(
+        F.sum("quantity").cast("int").alias("quantity"),
+        F.sum("line_amount").cast("decimal(12,2)").alias("sales_amount"),
+    )
+)
+
+# Left join the promotion days: a sale on a promotion day is on_promotion
+on_promotion_days = (
+    promotion_days.select("product_id", F.col("promo_date").alias("order_date"))
+    .distinct()
+    .withColumn("on_promotion", F.lit(True))
+)
+product_promo_sales = (
+    daily_product_sales.join(on_promotion_days, ["product_id", "order_date"], "left")
+    .withColumn("on_promotion", F.coalesce(F.col("on_promotion"), F.lit(False)))
+)
+```
+
+You should now see: a new cell 4 with two comments and three DataFrames built in turn: `daily_product_sales`, `on_promotion_days` and `product_promo_sales`.
+
+</Step>
+
+How to read it:
+
+- First half: keep only the sales lines of products that have a promotion (an `"inner"` [join](/glossary/#inner-join) keeps only matching rows), then add them up per product per day. That is the aggregate from M08-L12, one row per product per day.
+- `decimal(12,2)` means a number with up to 12 digits, 2 of them after the point, so money keeps its cents.
+- Second half: `on_promotion_days` lists each promoted product and each day it was on promotion, marked `True`. `.distinct()` matters: if two promotions covered the same product on the same day, it would otherwise appear twice and double the sales rows.
+- The left join keeps every product-day. A day with a promotion gets `True`. A day without finds no match, so the join leaves the column empty, and `coalesce` turns that empty into `False`.
+- This is [data enrichment](/glossary/#data-enrichment): a new column, `on_promotion`, worked out from data you already have.
+
+<Step id="paste-write" title="8. Add the cell that saves the gold table">
+
+Add a new code cell below cell 4, then paste this.
+
+```python title="m08-transform/nb_gold_promotions/05-write.py"
+# Overwrite, then count the rows
+product_promo_sales.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable("gold.product_promo_sales")
+display(spark.sql("SELECT COUNT(*) AS product_promo_sales FROM gold.product_promo_sales"))
+```
+
+You should now see: a new cell 5 with the same write pattern as cell 3, aimed at `gold.product_promo_sales`.
+
+</Step>
+
+<Step id="paste-check" title="9. Add the check cell">
+
+Add a new code cell below cell 5, then paste this. The first line, `%%sql`, makes this one cell run Spark SQL instead of Python.
+
+```sql title="m08-transform/nb_gold_promotions/06-check-on-promotion.sql"
+%%sql
+-- How many product-days were on promotion
+SELECT on_promotion, COUNT(*) AS product_days
+FROM gold.product_promo_sales
+GROUP BY on_promotion;
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+This is [requirement R6](/use-cases/freshmart/requirements/): the table now shows promoted days next to days that did not run, for the same product.
+
+### Part 4: run it, run it again, stop it
+
+<Step id="run-all" title="10. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on every cell, and:
+
+- cell 3: a small table with one column `promotion_days` and one row, **229**
+- cell 5: one column `product_promo_sales` and one row, **1023**
+- cell 6: two rows, `true` with **17** product-days and `false` with the rest
+
+</Step>
+
+<Troubleshoot>
+
+- `Table or view not found` naming `silver.promotions` or `silver.sales_lines`: finish M08-L09 and M08-L11 first, or check the pin in step 3.
+- `NameError: name 'F' is not defined`: cell 1 is missing or empty. Paste the import line into cell 1 and select **Run all** again.
+- `NameError: name 'promotion_days' is not defined`: cell 2 did not run before cell 4. Use **Run all**, not the run button of one cell.
+- A number other than 229 in cell 3: `silver.promotions` does not hold 30 rows with their dates. Rerun the notebook or dataflow from M08-L09.
+- A number other than 1023 in cell 5: `silver.sales_lines` does not hold 5790 rows. Go back to M08-L11.
+- A very high count in cell 5 or 17 missing in cell 6: two promotions may cover the same product and day, and the `distinct()` in cell 4 is missing. Compare cell 4 with step 7.
+
+</Troubleshoot>
+
+<Step id="run-again" title="11. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see: the same numbers as before, even though both tables have now been written twice: **229** in cell 3, **1023** in cell 5, and **17** on the `true` row of cell 6.
+
+</Step>
+
+<Troubleshoot>
+
+If a count doubled, a write is adding rows instead of replacing them. Check that cells 3 and 5 say `mode("overwrite")`, then select **Run all** again.
+
+</Troubleshoot>
+
+<Step id="stop-session" title="12. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). It cancels running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session (the exact words were not confirmed on Learn). The cells and their results stay on the page.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: the notebook `nb_gold_promotions` with no running session, the table `silver.promotion_days` with 229 rows and the table `gold.product_promo_sales` with 1023 rows. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="`silver.promotions` has 30 rows and `silver.promotion_days` has 229. Why more?">
+
+Each promotion row became one row per day it runs. That is de-aggregating: a smaller grain (one promotion per day) and more rows.
+
+</QA>
+
+<QA q="What do `F.sequence` and `F.explode` do, and why do you need both?">
+
+`sequence` builds a list of every date from start to end. `explode` turns that list into separate rows. `sequence` alone gives one row holding a list; `explode` alone has no list to spread.
+
+</QA>
+
+<QA q="Why does cell 4 call `.distinct()` on the promotion days before the join?">
+
+If two promotions covered the same product on the same day, that product-day would be listed twice. The join would then match it twice and produce two sales rows for one real day, so the sales would be counted double.
+
+</QA>
+
+<QA q="The join in cell 4 is a left join. What would an inner join have done to the table?">
+
+It would have kept only product-days that match a promotion day. Days without a promotion would vanish, and R6 needs those days to compare against.
+
+</QA>
+
+<QA q="Why is `on_promotion` wrapped in `F.coalesce(..., F.lit(False))`?">
+
+After the left join, days with no match have an empty value in the column. `coalesce` replaces that empty value with `False`, so every row says clearly yes or no.
+
+</QA>
+
+<QA q="Cell 6 shows 17 product-days on promotion out of 1023. Which requirement can the marketing team now answer, and how?">
+
+R6. They filter `gold.product_promo_sales` by one product and compare the sales of `on_promotion` true days with the false days.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you work in SwiftShip's own workspace, with no half-made notebook left from an earlier try. An old notebook could have the wrong default lakehouse pinned and write to the wrong place.
+
+Deleting a notebook removes only its code and results. It never deletes a table or a lakehouse. You do not need to delete `silver.surcharge_days` or `gold.parcel_surcharges` if an earlier try made them: your notebook overwrites them. Skipping cleanup costs no money, but you may write to the wrong lakehouse.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_gold_parcel_surcharges`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_gold_parcel_surcharges`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+5. If another notebook, such as `nb_gold_daily_routes`, is open in a browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip adds a fuel surcharge to parcels, a percentage that changes every week. The finance team wants every parcel with the surcharge of the day it was booked, so the report can price it. The surcharges are stored one row per week in `silver.fuel_surcharges` (M08-L09). Parcels are in `silver.parcel_shipments`, one row per parcel (M08-L11).
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_gold_parcel_surcharges`, with `{{LAKEHOUSE}}` as its default lakehouse.
+- Cell 1: load Spark's functions as `F`.
+- Cell 2: read `silver.fuel_surcharges` and build a DataFrame `surcharge_days` with one row per day of each surcharge week, so each week's seven days (the `week_starting` day plus the six after it) each carry that week's `surcharge_pct` as decimal(5,2). Name the day column `surcharge_date`.
+- Cell 3: overwrite `silver.surcharge_days` with it, then show its row count.
+- Cell 4: build `parcel_surcharges` from `silver.parcel_shipments` (columns `parcel_id`, `shipment_id`, `route_id`, `booked_date`, `weight_kg`) with the surcharge of its `booked_date`. The first surcharge week starts on 2026-09-07, so parcels booked earlier have none. Decide what to do with them, and write your decision in a comment in the cell. Keep every parcel, and do not guess a surcharge of 0 for the ones with no match. Add a yes/no column `has_surcharge`.
+- Cell 5: overwrite `gold.parcel_surcharges` with it, then show its row count.
+- Cell 6: a Spark SQL query that shows how many parcels have a surcharge and how many do not.
+- Select **Run all** a second time and check the counts do not change. Then select **Stop session**.
+- Export the notebook as an `.ipynb` file and save it as `m08-transform/nb_gold_parcel_surcharges.ipynb` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: both counts the same after both runs, `gold.parcel_surcharges` holding exactly as many rows as `silver.parcel_shipments`, your decision written in a comment, the session stopped, and the `.ipynb` file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `silver.fuel_surcharges`: 9 rows, one for each of 9 different weeks.
+- `silver.surcharge_days`: 63 rows, after the first run and after the second.
+- `silver.parcel_shipments`: 2746 rows.
+- `gold.parcel_surcharges`: 2746 rows, after the first run and after the second.
+- Parcels without a surcharge: 250.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern. The table names, the columns and the way the days are listed change; the steps do not.
+- Write the schema in front of every table name: `silver.` to read, `gold.` to write.
+- A week has seven days. If the first day is day 0, the last is day 6. Look in Spark's date functions for one that adds days to a date.
+- Here the join does not use two matching columns. The left side's `booked_date` must equal the right side's day column, so name both columns in the join condition.
+- If your parcel count is higher than 2746, a parcel found more than one surcharge day. Check that your `surcharge_days` has 63 rows, no more.
+- If a column ends up twice in the result, drop the extra day column after the join.
+- To tell parcels with a surcharge from the others, test whether the surcharge column is empty.
+- Keep both writes in overwrite mode. If a count doubles on the second run, a write is adding rows.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder (made in M08-L01).
+
+   You should now see: the notebooks and notes from earlier M08 lessons, such as `nb_explore_bronze.ipynb`.
+2. Move `nb_gold_parcel_surcharges.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_gold_parcel_surcharges (1).ipynb`, rename it to `nb_gold_parcel_surcharges.ipynb`. If an older copy is there, choose to replace it.
+
+   You should now see: `m08-transform\nb_gold_parcel_surcharges.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/nb_gold_parcel_surcharges.ipynb
+   git commit -m "M08-L13: SwiftShip parcel surcharges to gold"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M08-L13
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L13` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L13 - SwiftShip parcel surcharges
+     [PASS] nb_gold_parcel_surcharges.ipynb exists - found m08-transform/nb_gold_parcel_surcharges.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/nb_gold_parcel_surcharges.ipynb` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your counts, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook) and [Navigate the Fabric Lakehouse explorer](https://learn.microsoft.com/en-us/fabric/data-engineering/navigate-lakehouse-explorer) (both checked 2026-12-02). The PySpark functions `sequence`, `explode`, `coalesce` and `lit` are standard Spark functions, documented on the [Apache Spark PySpark reference](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html). These could not be confirmed from Learn:
+
+- whether the add-cell button reads **Code** or **+ Code** (Learn says **Code**)
+- the session status text after **Stop session**
+- what the Stop session button does: Learn says it cancels running cells and stops the session
+- the menu that holds **Export** (**File** or **Edit**)
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, a new notebook.** What: a notebook just for promotions, with `{{LAKEHOUSE}}` pinned. Why: M08-L14's pipeline runs each notebook as its own step. Alternative: add the cells to `nb_gold_daily_sales`; then a promotion problem means rerunning the daily sales as well.
+- **Step 4, the import.** What: loads `F`. Why: `sequence`, `explode`, `coalesce` and `lit` come from it.
+- **Step 5, the days.** What: 30 promotions into 229 daily rows. Why: sales are per day, so the promotion must be per day to join. Alternative: a SQL join with a date range (`ON order_date BETWEEN starts_on AND ends_on`). It gives the same answer without a days table, but the range join is slower on big tables and hides the days, which other reports could reuse.
+- **Step 6, save the days.** What: a silver table with a clean grain. Why: other queries can reuse it.
+- **Step 7, mark the sales.** What: add up, left join, flag. Why: this is the R6 shape. Alternative: add up all products, not only promoted ones. That table would be bigger and mostly `false`.
+- **Step 8 and 9, save and check.** What: write gold, then count by `on_promotion`. Why: you see the new column works.
+- **Step 10 and 11, run, run again.** What: the same numbers twice. Why: M08-L14's pipeline may retry the notebook; a job that gives the same result however often it runs is safe to retry.
+- **Step 12, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out.
+
+### Aggregate or de-aggregate: choose the grain
+
+M08-L12 aggregated: many lines into one row per store per day. This lesson did the opposite: one promotion row into one row per day. Neither is better. The grain you want is the grain of the question and of the table you will join with. Sales are per day, so a promotion that is stored as a date range has to be spread to days before it can meet them.
+
+A finer grain means more rows. 30 promotions became 229 days, which is cheap. Spreading something over years, by the second, could make billions of rows, so spread only as fine as the question needs.
+
+### What to do with a sale that has no match
+
+<Compare id="m08-l13-missing-match" />
+
+- FreshMart's choice: keep the row and set `on_promotion` to false, because a day with no promotion truly is "not on promotion".
+- SwiftShip's parcels booked before the first surcharge week are different: the surcharge is unknown, not zero, so the reference notebook keeps them with an empty `surcharge_pct` and flags `has_surcharge` as false. M08-L04 listed the same three choices for nulls (drop, fill, flag).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart stores each promotion as a start date and an end date. A report needs a row for each day of each promotion. Which PySpark functions give that?">
+
+`F.explode(F.sequence(start, end))`. `sequence` builds the list of days, `explode` makes one row per day. This de-aggregates the data. [DP-600 2.3.5](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip joins parcels to daily surcharge rows and every parcel must stay in the result, even those booked before the first surcharge week. Which join type is needed?">
+
+A left join with the parcels on the left. An inner join would drop the parcels with no surcharge row. [DP-600 2.1.5](/exam-map/).
+
+</QA>
+
+<QA q="After a left join, a column that says whether a match was found shows NULL for some rows. How do you turn the NULL into false?">
+
+`F.coalesce(F.col('on_promotion'), F.lit(False))` gives the first value that is not empty. [DP-600 2.1.5](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.5 (aggregate or de-aggregate data to the right level of detail; M08-L12 taught the aggregate half and this lesson the de-aggregate half) and DP-600 2.1.5 (enrich data by adding new columns or tables). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Transform data using notebooks in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-notebooks/) covers the same ground.
