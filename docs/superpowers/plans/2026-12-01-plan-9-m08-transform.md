@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship module M08 in 14 lessons. FreshMart (and then SwiftShip) turns bronze into silver and a first gold layer:
+**Goal:** Ship module M08 in 15 lessons. FreshMart (and then SwiftShip) turns bronze into silver and a first gold layer:
 - notebooks in PySpark and Spark SQL: profile, clean, type, fix duplicates and nulls, handle late rows with `MERGE`, join and flatten, aggregate, de-aggregate, partition
 - Dataflow Gen2: the reference tables and the promotions, with profiling, merges and a schedule
 - one pipeline that runs the dataflow and the notebooks in order, plus a notebook schedule
@@ -73,7 +73,8 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   | L11 | Join and flatten: one wide sales table | DP-600 2.3.4, 2.3.6, 2.1.5; DP-700 2.2.7, 2.2.6 | — |
   | L12 | Daily sales: aggregate and partition | DP-600 2.3.5, 2.1.3; DP-700 2.2.8 | — |
   | L13 | Promotion days: de-aggregate and enrich | DP-600 2.3.5, 2.1.5 | — |
-  | L14 | One pipeline for it all, plus a notebook schedule | DP-600 2.2.3, 2.2.5 | — |
+  | L14 | Build the pipeline | DP-600 2.2.3 | — |
+  | L15 | Run it, read it, schedule it | DP-600 2.2.5 (notebook half) | — |
 
   The note on DP-600 2.3.5 and DP-700 2.2.8 says to teach them once and point out both exams. L12 does that.
 - **T2 Where the tables go.** Everything is in `{{LAKEHOUSE}}`, the same lakehouse as M07.
@@ -130,7 +131,7 @@ There is no new `check.py` check type. Spark itself never runs in CI.
   - Everything in Fabric is SelfCheck. `check.py` checks only that the files exist. Real item definitions come with Git integration in M14.
 - **T12 Transformation tool choice (DP-700 2.2.2)** is a Compare in L07: notebook (PySpark / Spark SQL) vs Dataflow Gen2 vs T-SQL in a warehouse (M09) vs KQL (M11). The learner writes `transform-tool-choice.md` for SwiftShip.
 - **T13 Spark Flow** (spec §6): `m08-l01-spark-basics` in L01 Stage 4 covers driver, executors, partitions, lazy transformations, actions and shuffle, on `bronze.orders`.
-- **T14 The real run** gets a **Part E**: M08-L01–L14 on the Fabric trial, after Part D. If the owner's trial runs out before then, Part E starts with a new trial (M01-L05 says how).
+- **T14 The real run** gets a **Part E**: M08-L01–L15 on the Fabric trial, after Part D. If the owner's trial runs out before then, Part E starts with a new trial (M01-L05 says how).
 
 ## Review Focus
 
@@ -138,7 +139,7 @@ There is no new `check.py` check type. Spark itself never runs in CI.
 - **The learner skipped the November lines** (`bronze.order_lines` = 5269, not 5790). L01's count step has a Troubleshoot box that sends them to M07-L08 Stage 4 "Add the order lines", including its Paused check. SwiftShip gets the same for 2491 and 2746 parcels (Task 4).
 - **Rerunning a notebook doubles the rows.** Silver and gold cells only overwrite or `MERGE`, never append. The Task 2 test rejects `mode("append")` and `INSERT INTO` in reference cells. Every notebook lesson ends with a "run it again, same count" step (Tasks 4–8).
 - **The dataflow can't see the `silver` schema,** or writes into `dbo`. L08's destination step has a Troubleshoot box naming **Navigate using full hierarchy**, and the check step names the schema (Task 6).
-- **Something keeps running on the trial:** a Spark session, the dataflow schedule (L10) or the notebook schedule (L14). Each lesson ends with Stop session or turn-off steps quoting the real status text. The lesson-reviewer checks for these in every task.
+- **Something keeps running on the trial:** a Spark session, the dataflow schedule (L10) or the notebook schedule (L15). Each lesson ends with Stop session or turn-off steps quoting the real status text. The lesson-reviewer checks for these in every task.
 
 ---
 
@@ -212,7 +213,7 @@ Model: Sonnet 5.5 `implementer`.
   - A Python cell is a `.py` file with no `%` magics.
   - `nb_silver_orders/01-parameters.py` holds exactly `lookback_days = 7`.
   - The L05 (CREATE, as-at-31-October) version of `nb_silver_orders` goes in `stages/M08-L05/m08-transform/nb_silver_orders/`.
-- Modify `site/src/data/exams/coverage.yml`: change the DP-600 2.2.3 note to "Notebook and dataflow activities are taught in M08-L14; M09 adds the stored-procedure step once the warehouse exists." The status stays `planned` until L14 lands.
+- Modify `site/src/data/exams/coverage.yml`: change the DP-600 2.2.3 note to "Notebook and dataflow activities are taught in M08-L14; M09 adds the stored-procedure step once the warehouse exists." The status stays `planned` until L14 lands (the 2.2.5 notebook half follows in L15).
 - Modify `site/src/content/docs/modules/m07-fabric-lakehouse/l03-onelake-and-your-lakehouse.mdx` step 11 (T2).
 - Modify `CLAUDE.md` "Project conventions": add a **Notebook lessons (Plan 9)** bullet summarising T5, T8 and the cell rules below.
 
@@ -247,11 +248,11 @@ Model: Sonnet 5.5 `implementer`.
 Model: Sonnet 5.5 `implementer`.
 
 **Files:**
-- Create `evaluation/rubrics/M08-L01.yml` … `M08-L14.yml`.
+- Create `evaluation/rubrics/M08-L01.yml` … `M08-L15.yml`.
 - Create the answer files the good sample copies, under `evaluation/reference/swiftship/m08-transform/`:
   - Each `.ipynb` is valid nbformat 4 JSON holding the SwiftShip cells.
   - The `.md` notes give queries, steps, settings and counts from `m08-expected.json`.
-- Extend the sample generator and `site/tests/unit/samples.test.ts` with the 14 ids. The broken sample lacks `nb_gold_daily_routes.ipynb` and nothing else.
+- Extend the sample generator and `site/tests/unit/samples.test.ts` with the 15 ids. The broken sample lacks `nb_gold_daily_routes.ipynb` and nothing else.
 
 **Checks (`file_exists` only, plus SelfCheck), path `m08-transform/…`:**
 
@@ -270,7 +271,8 @@ Model: Sonnet 5.5 `implementer`.
 | L11 | `nb_silver_parcel_shipments.ipynb` |
 | L12 | `nb_gold_daily_routes.ipynb` |
 | L13 | `nb_gold_parcel_surcharges.ipynb` |
-| L14 | `pl_bronze_to_gold.md` |
+| L14 | none (SelfCheck only) |
+| L15 | `pl_bronze_to_gold.md` |
 
 Self-check examples stay FreshMart (Plan 8 ruling T20).
 
@@ -311,13 +313,14 @@ Each lesson task follows the Plan 8 steps:
 | 8 | 6 | M08-L11 Join and flatten | `nb_silver_sales_lines`: PySpark `join` (inner for orders, products, stores; **left** for customers: why), select a flat column list, add `line_amount = quantity * unit_price` and `order_date` (enrich, 2.1.5); `saveAsTable("silver.sales_lines")` overwrite; 5790 rows; walk-ins have NULL `first_name`; run again; Stop session. Stage 4: denormalize vs keep separate (M09 star schema) | `nb_silver_parcel_shipments` 2746 |
 | 8 | 6 | M08-L12 Daily sales: aggregate and partition | `nb_gold_daily_sales`: `groupBy(store_id, store_name, region, order_date).agg(F.sum, F.countDistinct)`, add `order_month`, `partitionBy("order_month")` → `gold.daily_store_sales`; R2 check (store 7, 2026-10-15 = `store_7_2026_10_15_sales`); R9 check (all stores that day = the bronze total from the same day); open the table folder and see 3 month folders (T9); point out both exams (2.3.5 / 2.2.8); Stop session | `nb_gold_daily_routes`, route 4 on 2026-09-01, 3 folders |
 | 9 | 7 | M08-L13 Promotion days | `nb_gold_promotions`: de-aggregate `silver.promotions` to one row per day with `F.explode(F.sequence(starts_on, ends_on))` → `silver.promotion_days` (`promotion_days`); join to sales lines → `gold.product_promo_sales` with `on_promotion` (R6); checks; Stop session. Stage 4: aggregate vs de-aggregate, granularity | `nb_gold_parcel_surcharges`: weeks → days (63), left join parcels, `parcels_without_surcharge` decided (T7) |
-| 9 | 7 | M08-L14 One pipeline for it all | `pl_bronze_to_gold`: Dataflow activity (`df_silver_reference`), then Dataflow (`df_silver_promotions`), then Notebook activities on success (`nb_silver_supplier_prices`, `nb_silver_orders` with base parameter `lookback_days` = 7, `nb_silver_sales_lines`, `nb_gold_daily_sales`, `nb_gold_promotions`); run; read the run in Monitor; schedule `nb_gold_daily_sales` itself (Run → Schedule, end today), then turn it off; `pl_bronze_to_gold` notes. Stage 4: notebook vs pipeline schedule; the M09 stored-procedure step to come | `pl_bronze_to_gold` for SwiftShip + notebook schedule then off |
+| 9 | 7 | M08-L14 Build the pipeline | `pl_bronze_to_gold`: Dataflow activity (`df_silver_reference`), then Dataflow (`df_silver_promotions`), then Notebook activities on success (`nb_silver_supplier_prices`, `nb_silver_orders` with base parameter `lookback_days` = 7, `nb_silver_sales_lines`, `nb_gold_daily_sales`, `nb_gold_promotions`); save and validate (7 activities, ~30 steps). Stage 4: notebook vs pipeline; the M09 stored-procedure step to come | SwiftShip pipeline built the same way (SelfCheck only, no file) |
+| 10 | 8 | M08-L15 Run it, read it, schedule it | Run the whole pipeline; read it in Monitor; check the row counts; schedule `nb_gold_daily_sales` itself (Run, Schedule, end today), then turn it off with proof; `pl_bronze_to_gold` notes. Stage 4: notebook vs pipeline schedule | `pl_bronze_to_gold.md` for SwiftShip + notebook schedule then off |
 
 If a writer splits a lesson, renumber the later lessons, rubrics and samples in the same commit, and record a provisional ruling.
 
 ### Task 10: Navigation and finish
 
-- [ ] Add the sidebar entry `M08 — Transform: notebooks and dataflows` in `site/astro.config.mjs`, and a start-here route step 9. In e2e `overview.spec.ts`: M08 count = 14 (or the final number), and the "not written yet" check moves to M09.
+- [ ] Add the sidebar entry `M08 — Transform: notebooks and dataflows` in `site/astro.config.mjs`, and a start-here route step 9. In e2e `overview.spec.ts`: M08 count = 15 (or the final number), and the "not written yet" check moves to M09.
 - [ ] Update `docs/status/progress-data.js` after every task. Add the real-run **Part E** to the todo list.
 - [ ] Dispatch `branch-reviewer` (Opus, high) on the whole branch with the provisional rulings. This is its first use (model-routing.md item 2). If the dispatch doesn't run on Opus, say so and ask the owner to switch the session to Opus for the review only. Then do one fix wave (`implementer`) and its re-check (`task-reviewer`), and run `E2E_PORT=4329 npm run verify` → exit 0.
 - [ ] Execution record (below), then update:
@@ -335,6 +338,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P7 (provisional) Split L02.** Review found 18 steps / ~28 min. L02 = Profile the orders; new L03 = Profile the price lists; later lessons +1; M08 = 12 lessons.
 - **P9 (provisional) Split L07.** The writer found ~22 steps / ~30 min. L07 = choose a tool + build the dataflow queries; new L08 = destinations to silver and run; later lessons +1; M08 = 13 lessons.
 - **P11 (provisional) Split L09.** The writer found ~15 steps / ~29 min. L09 = promotions dataflow: merge, filter, destination and run; new L10 = schedule the dataflow, see a run, turn it off (DP-600 2.2.5, dataflow part; L14 keeps the notebook part); the schedule-off self-check moves to the new M08-L10 rubric, whose check is the Schedule section of `df_silver_fuel_surcharges.md`; later lessons +1; M08 = 14 lessons.
+- **P13 (provisional) Split L14.** The writer found ~30 steps / 35-45 min. L14 = Build the pipeline: create `pl_bronze_to_gold`, add the 7 activities (2 Dataflow + 5 Notebook), base parameter `lookback_days` = 7 on `nb_silver_orders`, chain with On success, save and validate (DP-600 2.2.3); new L15 = run it, read it in Monitor, check counts, schedule `nb_gold_daily_sales` (end date today) then turn it off with proof (DP-600 2.2.5, notebook half). The `pl_bronze_to_gold.md` file check and the schedule-off self-check move to the new M08-L15 rubric; L14 keeps self-checks only; batch 7 = L13 + L14, batch 8 = L15 with Task 10; M08 = 15 lessons.
 
 ## Execution record
 

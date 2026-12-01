@@ -85,12 +85,13 @@ describe('repo layout (one template, two repos)', () => {
     expect(rubrics['M07-L11'].checks).toEqual([]);
     expect(rubrics['M07-L12'].checks).toEqual([]);
   });
-  it('all fourteen M08 lessons have a rubric; L06 has no checks and the rest check one file', () => {
-    const ids = ['M08-L01', 'M08-L02', 'M08-L03', 'M08-L04', 'M08-L05', 'M08-L06', 'M08-L07', 'M08-L08', 'M08-L09', 'M08-L10', 'M08-L11', 'M08-L12', 'M08-L13', 'M08-L14'];
+  it('all fifteen M08 lessons have a rubric; L06 and L14 have no checks and the rest check one file', () => {
+    const ids = ['M08-L01', 'M08-L02', 'M08-L03', 'M08-L04', 'M08-L05', 'M08-L06', 'M08-L07', 'M08-L08', 'M08-L09', 'M08-L10', 'M08-L11', 'M08-L12', 'M08-L13', 'M08-L14', 'M08-L15'];
     for (const l of ids) expect(rubrics[l], l).toBeDefined();
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
-    for (const l of ids.filter((x) => x !== 'M08-L06')) expect(types(l), l).toEqual(['file_exists']);
+    for (const l of ids.filter((x) => x !== 'M08-L06' && x !== 'M08-L14')) expect(types(l), l).toEqual(['file_exists']);
     expect(rubrics['M08-L06'].checks).toEqual([]);
+    expect(rubrics['M08-L14'].checks).toEqual([]);
     for (const l of ids) {
       for (const c of rubrics[l].checks) expect(c.path, l).toMatch(/^m08-transform\//);
     }
@@ -285,7 +286,7 @@ describe('broken sample M08', () => {
     const r = py(['M08'], broken);
     expect(r.code).toBe(1);
     expect(r.out).toContain('[PASS] ' + label('M08-L01', 'explore-notebook-exists'));
-    expect(r.out).toContain('[PASS] ' + label('M08-L14', 'bronze-to-gold-note-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M08-L15', 'bronze-to-gold-note-exists'));
     expect(failLine(r.out, 'M08-L12', 'daily-routes-notebook-exists'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M08 failure
   }, 60_000);
