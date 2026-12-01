@@ -1,0 +1,37 @@
+title: What Spark really does when you count FreshMart's bronze.orders
+nodes:
+  - { id: notebook, label: Your notebook, x: 60, y: 100 }
+  - { id: driver, label: Driver, x: 220, y: 100 }
+  - { id: exec-a, label: Executor 1, x: 380, y: 30 }
+  - { id: exec-b, label: Executor 2, x: 380, y: 170 }
+  - { id: bronze, label: bronze.orders, x: 540, y: 100 }
+edges:
+  - { from: notebook, to: driver }
+  - { from: driver, to: exec-a }
+  - { from: driver, to: exec-b }
+  - { from: bronze, to: exec-a }
+  - { from: bronze, to: exec-b }
+  - { from: exec-a, to: exec-b }
+  - { from: exec-a, to: driver }
+  - { from: driver, to: notebook }
+steps:
+  - narration: "You run df = spark.read.table(\"bronze.orders\"). The cell goes to the driver, the one process that plans the work. It reads no rows yet: reading is a lazy transformation, so the driver only writes a plan."
+    highlight: [notebook, driver]
+    token: { from: notebook, to: driver }
+  - narration: "bronze.orders holds FreshMart's 2,200 orders in files. Spark splits the rows into partitions: chunks that can be worked on at the same time. Each partition becomes one small task."
+    highlight: [bronze]
+  - narration: "Now you run df.count(). Count is an action: it needs a real answer, so the driver turns the plan into tasks and hands them to the executors, the worker processes."
+    highlight: [driver, exec-a, exec-b]
+    token: { from: driver, to: exec-a }
+  - narration: "Each executor reads only its own partitions from bronze.orders and counts those rows. The executors work side by side, which is why Spark copes with big tables."
+    highlight: [bronze, exec-a, exec-b]
+    token: { from: bronze, to: exec-b }
+  - narration: "Each executor sends back one small number, not the rows. The driver adds the part-counts together: 2,200."
+    highlight: [exec-a, driver]
+    token: { from: exec-a, to: driver }
+  - narration: "Some questions need rows moved between executors. Total sales per store needs every order of store 7 in one place, so executors swap rows. That swap is a shuffle, and it is the slow part."
+    highlight: [exec-a, exec-b]
+    token: { from: exec-a, to: exec-b }
+  - narration: "The driver sends the answer to your notebook, and the cell shows 2200. Nothing in bronze.orders changed: reading and counting never write."
+    highlight: [driver, notebook]
+    token: { from: driver, to: notebook }
