@@ -2,6 +2,7 @@
 name: site-tester
 description: Runs the site build, unit tests, browser smoke tests and link checks, and reports a short pass/fail summary with the first error of each failure. Use after any site or content change.
 model: haiku
+effort: low
 tools: Bash, Read, Grep, Glob
 ---
 

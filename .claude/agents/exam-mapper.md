@@ -2,6 +2,7 @@
 name: exam-mapper
 description: Maps course lessons to DP-600/DP-700/DP-800 exam skills using the exam YAML data and lesson frontmatter, and reports gaps. Use after exam data or lessons change.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Write, Edit
 ---
 
