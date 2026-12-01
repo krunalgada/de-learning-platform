@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-01 — Plan 9 run: Tasks 1–3 done; lesson batch 1 (M08-L01–L03) committed",
+  updated: "2026-12-01 — Plan 9 run: Tasks 1–3 done; lessons M08-L01–L05 committed",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1–T3 done; M08 split to 12 lessons (ruling P7); L01–L03 written and reviewed; next batch L04–L05. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session (Sonnet 5.5) on feat/m08-transform: T1–T3 done; M08 split to 12 lessons (ruling P7); L01–L05 written and reviewed; next batch L06–L07. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -180,6 +180,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Plan 9 batch 2: M08-L04 clean the price lists (PySpark), M08-L05 orders to silver (Spark SQL); 6 more exam skills + 1 Learn module covered; ruling P8 (Runtime 2.0 keeps ANSI off)" },
     { when: "2026-12-01", what: "Plan 9 batch 1: M08-L01 first notebook, M08-L02 profile the orders, M08-L03 profile the price lists (L02 split for time, ruling P7); DP-600 4.1.3 covered" },
     { when: "2026-12-01", what: "Plan 9 T3: 11 M08 rubrics, SwiftShip answer notebooks and notes, samples (2a254ae, review clean)" },
     { when: "2026-12-01", what: "Plan 9 T2: notebook cells are tested code; 6 FreshMart reference notebooks (42 cells); M07-L03 step 11 fixed (31f601a, review clean)" },

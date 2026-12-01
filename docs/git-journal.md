@@ -199,3 +199,7 @@ later on GitHub as a *pull request*.
 - **One lesson per commit.** `git add <exact paths>` picks only that lesson's files (plus the glossary or coverage line it needs), and `git commit` saves them: `27e3caf` L01, `7a9c692` L02, `997dbba` L03. Naming exact paths keeps half-finished work by other helpers out of the snapshot.
 - **The split (ruling P7).** L02 was too long for 25 minutes, so it became two lessons and every later lesson moved up one number. `git add -A <paths>` was used for that commit (`26d4eda`): `-A` also records files that were renamed or deleted inside those paths, so Git sees the stage folder move from `M08-L04` to `M08-L05`.
 - **Push.** After `verify` passed, `git push` copied the new commits on `feat/m08-transform` to GitHub. It never touches `main`; that changes only when you merge the pull request.
+
+## 2026-12-01 — Plan 9 lesson batch 2 (M08-L04–L05)
+
+- `git add <exact paths>` and `git commit` saved one lesson per commit, each with the exam-coverage lines it moves to `covered`: `78abd44` L04, `7facf9f` L05. `verify` passed (exit 0), then `git push` sent them to GitHub on `feat/m08-transform`.
