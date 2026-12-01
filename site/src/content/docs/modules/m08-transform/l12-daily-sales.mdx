@@ -1,0 +1,578 @@
+---
+title: "Daily sales: aggregate and partition"
+description: Build the notebook nb_gold_daily_sales. It adds up FreshMart's silver sales lines to one row per store per day, writes the first gold table, gold.daily_store_sales, split into one folder per month, and proves one day matches the till.
+sidebar:
+  order: 12
+lessonId: M08-L12
+module: M08
+useCase: both
+estMinutes: 25
+costNote: 'Notebooks run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). This lesson writes one small gold table and never changes bronze or silver. The Spark session uses a little trial capacity while it is on, so you stop it before you look at the folders. When the trial ends, your items and tables stay but you cannot run the notebook until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-gold
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.5" }
+  - { exam: DP-600, skill: "2.1.3" }
+  - { exam: DP-700, skill: "2.2.8" }
+prerequisites: [M08-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the notebook `nb_gold_daily_sales`. It adds up the 5790 rows of `silver.sales_lines` into the first [gold](/glossary/#gold) table, `gold.daily_store_sales`: 1520 rows, one per store per day, stored in 3 month folders.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity, and you stop the Spark session before the end.
+:::
+
+**Why this matters:** FreshMart's managers ask "how much did Store 7 sell on 15 October?" (R2), and finance asks whether the report matches the till (R9). Adding up 5790 lines every time a report opens is slow, so gold keeps the answer ready, one row per store per day.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `silver.sales_lines` (5790 rows, M08-L11). You also need M08-L01 to M08-L11 done: they taught notebooks, cells, sessions, DataFrames, imports and method chaining.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Three words first, one line each:
+
+- To **[aggregate](/glossary/#aggregation)** is to add many rows up into fewer rows, one per group. SQL's `SELECT store_id, SUM(...) ... GROUP BY store_id` aggregates.
+- The **[grain](/glossary/#grain)** of a table is what one row stands for. `silver.sales_lines` has one row per order line; the gold table has one row per store per day.
+- **[Partitioning](/glossary/#partitioning)** a lakehouse table means storing its rows in separate folders by the value of one column. Here, one folder per month, so a question about October can read October's folder only.
+
+Here is the plan. Silver stays as it is. The notebook reads it, adds it up in memory, and writes the result to gold:
+
+```mermaid
+flowchart LR
+  S["silver.sales_lines<br/>5790 rows<br/>one per order line"] --> A["Add up in the notebook<br/>group by store and day"]
+  A --> G["gold.daily_store_sales<br/>1520 rows<br/>one per store per day"]
+  G --> F["3 folders<br/>one per order_month"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** The notebook runs on the free trial [capacity](/glossary/#capacity). A [Spark session](/glossary/#spark-session) uses a little of that capacity while it is on, even when idle, until it times out. Step 11 stops it. When the trial ends, your items and tables stay but nothing runs until you have a capacity.
+
+</CostNote>
+
+### Part 1: a new notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. Select **New item**, type `notebook` in the search box, and select **Notebook**.
+
+You should now see: a new notebook with one empty code cell, a language box that reads **PySpark (Python)**, and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If a dialog asks for a name first, type `nb_gold_daily_sales` and select **Create**. Then skip step 2.
+
+</Troubleshoot>
+
+<Step id="rename" title="2. Name it nb_gold_daily_sales">
+
+Select the notebook's name at the top left (it reads like **Notebook 1**), type `nb_gold_daily_sales` and press **Enter**.
+
+You should now see: `nb_gold_daily_sales` as the name at the top. The notebook saves by itself.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**). Choose the option for an existing lakehouse (it may read **From OneLake catalog** or **Existing lakehouse**), pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** icon next to it, and under **Tables** the schemas **bronze**, **dbo**, **gold** and **silver**.
+
+</Step>
+
+<Troubleshoot>
+
+The pin marks the [default lakehouse](/glossary/#default-lakehouse): the one your code reads and writes when it names only a schema and a table. If the pin is next to another lakehouse, select the pin beside `{{LAKEHOUSE}}`. Without it, the read of `silver.sales_lines` fails or `gold.daily_store_sales` lands in the wrong place.
+
+</Troubleshoot>
+
+### Part 2: add it up
+
+<ConceptBridge lang="python" title="import: the same toolbox as before">
+
+An `import` line borrows a ready-made toolbox (a **module**) so your cells can use it ([glossary](/glossary/#import-python)). `from pyspark.sql import functions as F` borrows Spark's column functions and calls the box `F`, like a table alias. After it, `F.sum` means "the `sum` tool from that box". An import lasts for the whole session, so it goes in cell 1.
+
+</ConceptBridge>
+
+<Step id="paste-imports" title="4. Paste the first cell">
+
+Select inside the empty cell and paste this.
+
+```python title="m08-transform/nb_gold_daily_sales/01-imports.py"
+from pyspark.sql import functions as F
+```
+
+You should now see: the one line in cell 1.
+
+</Step>
+
+<ConceptBridge lang="spark" title="groupBy and agg: GROUP BY in PySpark">
+
+In SQL you write the groups in `GROUP BY` and the totals in the `SELECT` list. PySpark splits the same idea into two method calls:
+
+- `.groupBy("store_id", "order_date")` names the columns that make one group, like `GROUP BY store_id, order_date`.
+- `.agg(...)` lists the totals to work out for each group. It must come right after `groupBy`.
+- `F.sum("line_amount")` is `SUM(line_amount)`.
+- `F.countDistinct("order_id")` is `COUNT(DISTINCT order_id)`: how many *different* orders. An order with three lines counts once.
+- `F.count("x")` (not used here) is `COUNT(x)`: every non-empty row, so that order would count three times.
+
+The result is a new DataFrame with one row per group: the group columns, then the totals.
+
+</ConceptBridge>
+
+<Step id="paste-aggregate" title="5. Add the cell that adds up the sales">
+
+Hover below cell 1 and select **Code** (it may show as **+ Code**). Paste this into the new cell.
+
+```python title="m08-transform/nb_gold_daily_sales/02-aggregate.py"
+# One row per store per day: total sales and number of orders
+sales = spark.read.table("silver.sales_lines")
+daily = (
+    sales.groupBy("store_id", "store_name", "region", "order_date")
+    .agg(
+        F.sum("line_amount").cast("decimal(12,2)").alias("sales_amount"),
+        F.countDistinct("order_id").alias("orders"),
+    )
+    # The month, for example 2026-10, decides the folder each row is stored in
+    .withColumn("order_month", F.date_format("order_date", "yyyy-MM"))
+)
+```
+
+You should now see: a new cell below cell 1, holding the cell with two comment lines and the chain between them.
+
+</Step>
+
+What it does, part by part:
+
+- `spark.read.table("silver.sales_lines")` reads the flat table from M08-L11 into the DataFrame `sales`.
+- `groupBy` uses four columns. `store_name` and `region` add nothing to the grouping, because each store has one name and one region. They are there so the gold table can show them without another join.
+- `.cast("decimal(12,2)")` keeps the total an exact money number. It has room for 12 digits, more than one line's `decimal(10,2)`, because a sum can be bigger than any one line.
+- `.alias("sales_amount")` names the result column, like `AS sales_amount`.
+- `.withColumn("order_month", ...)` adds one new column to every row, like adding `... AS order_month` to the `SELECT` list.
+- `F.date_format("order_date", "yyyy-MM")` turns a date into text in that pattern, so `2026-10-15` becomes `2026-10`.
+
+
+:::note[Two exams, one idea]
+Grouping rows and adding them up is DP-600 skill 2.3.5 (aggregate to the right level of detail) and DP-700 skill 2.2.8 (summarize rows with grouping and aggregate functions). This one cell teaches both.
+:::
+
+### Part 3: write gold in month folders
+
+<ConceptBridge lang="spark" title="partitionBy: one folder per value">
+
+A lakehouse table is a folder of files. Normally all its data files sit in that one folder.
+
+`.partitionBy("order_month")` tells the write to make one sub-folder per value of `order_month`, named like `order_month=2026-10`, and put each row in its month's folder. The table still looks like one table to every query.
+
+Don't mix it up with the Spark partitions from M08-L01 Stage 4. Those are chunks of rows in memory while a job runs. These are folders on disk that stay.
+
+</ConceptBridge>
+
+<Step id="paste-write" title="6. Add the cell that writes gold">
+
+Add a new code cell below cell 2, then paste this.
+
+```python title="m08-transform/nb_gold_daily_sales/03-write.py"
+# Overwrite, one folder per order_month, then count the rows
+(
+    daily.write.mode("overwrite")
+    .option("overwriteSchema", "true")
+    .partitionBy("order_month")
+    .saveAsTable("gold.daily_store_sales")
+)
+display(spark.sql("SELECT COUNT(*) AS daily_rows FROM gold.daily_store_sales"))
+```
+
+You should now see: a new cell 3 holding a comment, the write chain in brackets, and the `display` line.
+
+</Step>
+
+What it does:
+
+- `.mode("overwrite")` is [overwrite mode](/glossary/#overwrite-mode): each run replaces the whole table, so a rerun never doubles it.
+- `.option("overwriteSchema", "true")` lets the overwrite replace the column list and the folder layout too, in case an earlier try wrote the table another way.
+- `.saveAsTable("gold.daily_store_sales")` saves it as a [Delta table](/glossary/#delta-table) in the `gold` schema of `{{LAKEHOUSE}}`.
+- `display(spark.sql(...))` runs a count query from Python and shows the result as a small table.
+
+<Step id="run-write" title="7. Run every cell">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: a session start (it can take a minute or two), then a green tick on every cell, no output under cell 2, and under cell 3 a small table with one column `daily_rows` and one row, **1520**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Table or view not found` naming `silver.sales_lines`: finish M08-L11 first, or check the pin in step 3.
+- `NameError: name 'F' is not defined`: cell 1 is missing or empty. Paste the import line into cell 1 and select **Run all** again.
+- `NameError: name 'daily' is not defined`: cell 2 did not run before cell 3. Use **Run all**, not the run button of cell 3 alone.
+- An error that names `line_amount` or `order_date`: your `silver.sales_lines` was built without that column. Compare it with M08-L11's cell and run that notebook again.
+- A number other than 1520: your `silver.sales_lines` does not hold 5790 rows. Count it, then go back to M08-L11.
+
+</Troubleshoot>
+
+### Part 4: prove it matches
+
+<Step id="paste-store-check" title="8. Add the Store 7 check">
+
+Add a new code cell below cell 3, then paste this.
+
+```sql title="m08-transform/nb_gold_daily_sales/04-check-store-7.sql"
+%%sql
+-- R2: one store on one day
+SELECT store_id, order_date, sales_amount, orders
+FROM gold.daily_store_sales
+WHERE store_id = 7 AND order_date = DATE '2026-10-15';
+```
+
+You should now see: the cell's language label change to Spark SQL (it may read **SparkSQL**).
+
+</Step>
+
+This is the test from FreshMart's [requirement R2](/use-cases/freshmart/requirements/): pick Store 7 and 15 October, and read that one row.
+
+<Step id="paste-bronze-check" title="9. Add the match-the-till check">
+
+Add a new code cell below cell 4, then paste this.
+
+```sql title="m08-transform/nb_gold_daily_sales/05-check-against-bronze.sql"
+%%sql
+-- R9: all stores on one day must match the till (bronze)
+SELECT
+  (SELECT SUM(sales_amount)
+     FROM gold.daily_store_sales
+     WHERE order_date = DATE '2026-10-15') AS gold_total,
+  (SELECT SUM(CAST(l.quantity AS INT) * CAST(l.unit_price AS DECIMAL(10,2)))
+     FROM bronze.order_lines AS l
+     JOIN bronze.orders AS o ON CAST(l.order_id AS INT) = CAST(o.order_id AS INT)
+     WHERE TO_DATE(CAST(o.order_ts AS TIMESTAMP)) = DATE '2026-10-15') AS bronze_total;
+```
+
+You should now see: the cell labelled Spark SQL, the query you pasted.
+
+</Step>
+
+How to read it:
+
+- The outer `SELECT` has no `FROM`. It shows two numbers side by side, each worked out by a query in brackets (a **subquery**).
+- `gold_total` adds up all stores' sales in gold for 15 October.
+- `bronze_total` works out the same day from the raw till data: quantity times price for every line, joined to its order to find the day. The `CAST`s are there because bronze columns may be text (M08-L05).
+- `TO_DATE(...)` keeps only the date part of `order_ts`, so all of 15 October matches.
+
+This is [requirement R9](/use-cases/freshmart/requirements/): the report's total for one day equals the till's total. Bronze is the till's exact copy (M07), so it stands in for the shop database, which stays paused.
+
+<Step id="run-again" title="10. Run everything again">
+
+On the **Home** tab, select **Run all**. Wait for every cell to finish.
+
+You should now see:
+
+- cell 3: still **1520**, even though the table has now been written twice
+- cell 4: one row for store 7 on 2026-10-15 with `sales_amount` **23.15**
+- cell 5: `gold_total` **500.17** and `bronze_total` **500.17**
+
+</Step>
+
+<Troubleshoot>
+
+- Twice 1520 in cell 3: the write is adding rows instead of replacing them. Check that cell 3 says `mode("overwrite")`, then select **Run all** again.
+- No row in cell 4: check the date is written `DATE '2026-10-15'`, with the dashes.
+- The two totals in cell 5 differ: `silver.sales_lines` is missing lines. Count it (it must be 5790) and rerun M08-L11.
+- Fewer month folders than expected in step 13: `silver.sales_lines` was built before the November orders reached silver. Run M08-L06's notebook, then M08-L11's, then this one again.
+
+</Troubleshoot>
+
+### Part 5: stop the session, then look at the folders
+
+<Step id="stop-session" title="11. Stop the session">
+
+On the **Home** tab, select **Stop session** (near **Run all** and **Cancel all**). It cancels running cells and stops the session.
+
+You should now see: the session status at the bottom left no longer shows a running session (the exact words were not confirmed on Learn). The cells and their results stay on the page.
+
+</Step>
+
+<Troubleshoot>
+
+If you cannot find **Stop session**, look under a **...** menu on the **Home** tab. Closing the browser tab is not enough: the session runs until its idle timeout (10 minutes if you shortened it in M07-L02, 20 by default).
+
+</Troubleshoot>
+
+Looking at folders needs no Spark session, which is why you stop it first.
+
+<Step id="open-table" title="12. Open the gold table in the lakehouse">
+
+Select `{{WORKSPACE}}` in the left bar, then select the lakehouse `{{LAKEHOUSE}}`. In its **Explorer** pane, expand **Tables**, then **gold**, and select `daily_store_sales`.
+
+You should now see: the table's rows in the main view, with the columns `store_id`, `store_name`, `region`, `order_date`, `sales_amount`, `orders` and `order_month`, and a view dropdown above them that reads **Table view**.
+
+</Step>
+
+<Step id="file-view" title="13. Switch to File view">
+
+Open the view dropdown above the rows and select **File view**.
+
+You should now see: the table's own storage instead of its rows: a `_delta_log` folder and three folders named `order_month=2026-09`, `order_month=2026-10` and `order_month=2026-11`.
+
+</Step>
+
+<Troubleshoot>
+
+- No dropdown: look for the table's **...** menu in the Explorer pane and an option to view its files. Table files are reachable from the table's menu.
+- No `order_month=` folders, just data files: the table was written without `partitionBy`. Check cell 3, open the notebook, select **Run all**, then **Stop session** again.
+
+</Troubleshoot>
+
+`_delta_log` is the table's list of changes (M07). Each `order_month=` folder holds the data files for that month only. Selecting a folder shows the files in it.
+
+What is now in Fabric, and what it costs: the notebook `nb_gold_daily_sales` with its cells and no running session, and the table `gold.daily_store_sales` with 1520 rows in 3 month folders. `silver.sales_lines` still has its 5790 rows. Nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="`silver.sales_lines` has 5790 rows and `gold.daily_store_sales` has 1520. Why fewer?">
+
+Gold has one row per store per day, its grain. All the lines of one store on one day are added up into a single row.
+
+</QA>
+
+<QA q="Store 7 sold one order with three lines on a day. What do `F.countDistinct('order_id')` and `F.count('order_id')` give for that day?">
+
+`countDistinct` gives 1, because it counts different orders. `count` gives 3, because it counts every line. The `orders` column needs `countDistinct`.
+
+</QA>
+
+<QA q="Why are `store_name` and `region` in the `groupBy` when `store_id` already makes each group?">
+
+They do not change the groups, because each store has one name and one region. Listing them keeps them in the result, so a report can show them without joining to the stores table.
+
+</QA>
+
+<QA q="What does `.partitionBy('order_month')` change about where the rows are stored?">
+
+Each month's rows go into their own folder, such as `order_month=2026-10`. The table still reads as one table.
+
+</QA>
+
+<QA q="Why not partition this table by day instead of by month?">
+
+FreshMart has only a few rows per store per day. A folder per day would hold many tiny files, and opening many tiny files is slower than reading a few bigger ones. A month folder keeps the files fewer and bigger.
+
+</QA>
+
+<QA q="Cell 5 shows `gold_total` 500.17 and `bronze_total` 500.17. Which requirement does that prove, and why compare with bronze?">
+
+R9, match the till. Bronze is an exact copy of the shop database, so the same total there shows nothing was lost or doubled between bronze and gold.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you work in SwiftShip's own workspace, with no half-made gold notebook left from an earlier try. An old notebook could have the wrong default lakehouse pinned and write to the wrong place.
+
+Deleting a notebook removes only its code and results. It never deletes a table or a lakehouse. You do not need to delete `gold.daily_route_shipments` if an earlier try made it: your notebook overwrites it. Skipping cleanup costs no money, but you may write to the wrong lakehouse.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look at the item list for a notebook named `nb_gold_daily_routes`.
+
+   You should now see: either no such notebook, or one from an earlier try. If there is none, go to step 5.
+3. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**.
+
+   You should now see: a confirm box that names the notebook.
+4. Read the confirm box. It must name `nb_gold_daily_routes`, and the header must still show the SwiftShip workspace. Then confirm.
+
+   You should now see: the notebook gone from the list, and `{{LAKEHOUSE}}` still there.
+5. If another notebook, such as `nb_silver_parcel_shipments`, is open in a browser tab with a running session, select **Stop session** there.
+
+   You should now see: no running session in that tab. If you had no such tab, there was nothing to stop.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers want shipments by route and day ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)), and the report must match the booking system (R10). Build the first SwiftShip gold table from `silver.parcel_shipments` (M08-L11), which has one row per parcel.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a notebook named `nb_gold_daily_routes`, with `{{LAKEHOUSE}}` as its default lakehouse.
+- Cell 1: load Spark's functions as `F`.
+- Cell 2: read `silver.parcel_shipments` and build a DataFrame with one row per route per day:
+  - group by `route_id`, `from_depot_id`, `from_depot_name` and `booked_date`
+  - `shipments`: the number of different shipments
+  - `parcels`: the number of parcels
+  - `weight_kg`: the total parcel weight, as decimal(12,1)
+  - add `booked_month`, the month of `booked_date` written like `2026-09`
+- Cell 3: overwrite `gold.daily_route_shipments` with it, one folder per `booked_month`, then show its row count.
+- Cell 4: R2's test, a Spark SQL query showing route 4 on 2026-09-01.
+- Cell 5: R10's test, a Spark SQL query that shows two numbers side by side: the sum of `shipments` in gold for 2026-09-01, and the number of rows in `bronze.shipments` booked that day.
+- Select **Run all** a second time and check the count does not change. Then select **Stop session**.
+- In the lakehouse, open `gold.daily_route_shipments` in **File view** and look at its folders.
+- Export the notebook as an `.ipynb` file and save it as `m08-transform/nb_gold_daily_routes.ipynb` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the row count the same after both runs, the two R10 numbers equal, one folder per month, the session stopped, and the `.ipynb` file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your cells)</summary>
+
+- `silver.parcel_shipments`: 2746 rows.
+- `gold.daily_route_shipments`: 1161 rows, after the first run and after the second.
+- Route 4 on 2026-09-01: 1 shipment.
+- All routes on 2026-09-01: 34 shipments in gold and 34 in bronze.
+- Month folders: 3.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern. The table names, the group columns and the totals change; the steps do not.
+- Always write the schema in front of the table name: `silver.` to read, `gold.` to write, `bronze.` only inside the R10 check.
+- A shipment with three parcels must count once in `shipments` and three times in `parcels`. One of the two count tools counts different values, the other counts rows.
+- R10 counts shipments, not money. On the bronze side, count the rows of `bronze.shipments` whose booking date is that day; no join is needed.
+- Bronze columns may be text: turn `booked_ts` into a timestamp before you take its date.
+- Keep the write in overwrite mode. If your count doubles on the second run, the write is adding rows.
+- To export, look in the notebook's **File** menu (on some screens **Edit**) for **Export**, and choose the notebook format, `.ipynb`. The file lands in your **Downloads** folder.
+
+</details>
+
+### How to submit
+
+1. In File Explorer, open your SwiftShip repo folder `{{REPO}}`, then its `m08-transform` folder (made in M08-L01).
+
+   You should now see: the notebooks and notes from earlier M08 lessons, such as `nb_explore_bronze.ipynb`.
+2. Move `nb_gold_daily_routes.ipynb` from **Downloads** into `m08-transform`. If Windows named it `nb_gold_daily_routes (1).ipynb`, rename it to `nb_gold_daily_routes.ipynb`. If an older copy is there, choose to replace it.
+
+   You should now see: `m08-transform\nb_gold_daily_routes.ipynb` in the repo.
+3. In VS Code, open `{{REPO}}`, open a terminal (**Terminal**, **New Terminal**), and run these three commands one at a time:
+
+   ```powershell
+   git add m08-transform/nb_gold_daily_routes.ipynb
+   git commit -m "M08-L12: SwiftShip daily routes to gold"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M08-L12
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M08-L12` instead.
+
+   You should now see: this.
+
+   ```text
+   M08-L12 - SwiftShip daily routes, aggregate and partition
+     [PASS] nb_gold_daily_routes.ipynb exists - found m08-transform/nb_gold_daily_routes.ipynb
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m08-transform/nb_gold_daily_routes.ipynb` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your counts, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your notebook.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Develop, execute, and manage notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/author-execute-notebook), [Navigate the Fabric Lakehouse explorer](https://learn.microsoft.com/en-us/fabric/data-engineering/navigate-lakehouse-explorer) and [Table compaction](https://learn.microsoft.com/en-us/fabric/data-engineering/table-compaction) (all checked 2026-12-02). These could not be confirmed from Learn:
+
+- whether the add-cell button reads **Code** or **+ Code** (Learn says **Code**)
+- the session status text after **Stop session**
+- what the Stop session button does: Learn says it cancels running cells and stops the session
+- where exactly the **Table view** / **File view** dropdown sits (Learn names both views and says a dropdown switches them)
+- the exact folder names in **File view**: `order_month=2026-10` is how Spark and Delta name partition folders, but Learn's page does not show one
+- the menu that holds **Export** (**File** or **Edit**)
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, a new notebook.** What: a notebook just for the gold table, with `{{LAKEHOUSE}}` pinned. Why: M08-L14's pipeline runs each notebook as its own step, after `nb_silver_sales_lines`. Alternative: add the cells to `nb_silver_sales_lines`. That works, but then a gold problem means rerunning the silver join too.
+- **Step 4, the import.** What: loads `F`. Why: `sum`, `countDistinct` and `date_format` come from it.
+- **Step 5, the aggregate.** What: 5790 lines into one row per store per day. Why: this is the grain R2 asks about. Alternative: the same thing in a `%%sql` cell with `CREATE OR REPLACE TABLE gold.daily_store_sales PARTITIONED BY (order_month) AS SELECT ... GROUP BY ...`. Spark SQL is another way to ask Spark for the same result; the two give the same table.
+- **Step 6, the write.** What: overwrite, one folder per month. Why: overwrite makes a rerun safe, and the folders let a one-month question skip the other months. Alternative: `MERGE` only the days that changed, which pays off once the table is big (M15).
+- **Step 7, run all.** What: the first real write. Why: 1520 proves the grouping (one row for each store and day that had orders).
+- **Steps 8 and 9, the checks.** What: one store's day (R2), then all stores' day against bronze (R9). Why: they turn the requirements into tests you can run any day. Alternative: run them in the SQL analytics endpoint (a read-only SQL window onto lakehouse tables) with T-SQL (Microsoft's SQL dialect).
+- **Step 10, run again.** What: every cell a second time, the same 1520. Why: M08-L14's pipeline may retry the notebook; a job that gives the same result however often it runs is safe to retry.
+- **Step 11, Stop session.** What: ends the Spark session. Why: an idle session still holds trial capacity until it times out, and the folder view does not need it.
+- **Steps 12 and 13, File view.** What: the table's own storage. Why: to see that partitioning is real folders, not a setting you have to trust.
+
+### Aggregate first, de-aggregate next
+
+Choosing the grain is the real skill in DP-600 2.3.5. Too fine (one row per line) and every report adds up thousands of rows. Too coarse (one row per store per month) and R2's "one store, one day" can no longer be answered. One row per store per day is the coarsest grain that still answers R2.
+
+The opposite move, *de-aggregating*, turns one row into many: M08-L13 turns each promotion's start and end dates into one row per day, so they can meet these daily sales.
+
+### Why month folders, and not day folders
+
+<Compare id="m08-l12-partition-choice" />
+
+- When a query filters on the partition column (`WHERE order_month = '2026-10'`), Spark reads only that folder and skips the rest. This is called **[partition pruning](/glossary/#partition-pruning)**. A filter on `order_date` alone may not skip folders, because the folders are named by month.
+- Every folder holds at least one data file. With day folders, FreshMart's 1520 rows would be split over one folder per day, each with one tiny file. Opening a file costs time whatever its size, so many tiny files read slower than a few big ones. This is the **[small-file problem](/glossary/#small-file-problem)**. Learn's [Table compaction](https://learn.microsoft.com/en-us/fabric/data-engineering/table-compaction) page shows the fix, `OPTIMIZE`, which rewrites small files into bigger ones.
+- Honestly, 1520 rows do not need partitions at all; one folder would be fine. The lesson partitions by month to show how it works on a table that will grow every day. M15 (performance) measures when it starts to pay off, and compares it with Delta's newer layout options.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's silver.sales_lines has one row per order line. A report needs total sales and the number of orders per store per day. Which PySpark calls build that?">
+
+`groupBy("store_id", "order_date").agg(F.sum("line_amount"), F.countDistinct("order_id"))`. `countDistinct` counts each order once even when it has many lines. [DP-600 2.3.5](/exam-map/), [DP-700 2.2.8](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's gold table holds 1161 rows for three months. A colleague wants to partition it by booked_date. What do you advise, and why?">
+
+Do not partition by day: each day's folder would hold one tiny file, and many tiny files slow reads down (the small-file problem). Partition by month, or not at all while the table is small. [DP-600 2.1.3](/exam-map/).
+
+</QA>
+
+<QA q="After a write with partitionBy('order_month'), what do you see in the table's File view in the lakehouse explorer?">
+
+A `_delta_log` folder and one folder per month, named like `order_month=2026-10`, each holding that month's data files. [DP-600 2.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.5 (aggregate or de-aggregate data to the right level of detail; M08-L13 adds the de-aggregate half), DP-600 2.1.3 (partition lakehouse files to suit analytics workloads) and DP-700 2.2.8 (summarize rows with grouping and aggregate functions). DP-600 2.3.5 and DP-700 2.2.8 test the same idea, so this one lesson serves both exams. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Transform data using notebooks in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-notebooks/) covers the same ground.

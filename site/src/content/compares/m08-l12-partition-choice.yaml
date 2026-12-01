@@ -1,0 +1,45 @@
+title: "How should FreshMart's gold.daily_store_sales be split into folders?"
+options:
+  - id: none
+    name: "No partitions"
+    summary: "One folder holds every row. Spark reads all the files for any question."
+    goodFor:
+      - "Small tables, like FreshMart's 1520 daily rows, that fit in a few files anyway"
+      - "Tables that are always read whole"
+    watchOut:
+      - "When the table grows to years of data, a question about one month still reads every file"
+  - id: month
+    name: "By month (what this lesson uses)"
+    summary: "One folder per order_month, such as order_month=2026-10. A filter on one month reads one folder."
+    goodFor:
+      - "Reports that ask for one month at a time"
+      - "Tables that grow every day: each month adds one new folder"
+    watchOut:
+      - "Filter on order_month itself, or Spark may still open every folder"
+      - "Still tiny for FreshMart today; it is here to show the idea"
+  - id: day
+    name: "By day"
+    summary: "One folder per order_date. Each folder holds only that day's few rows."
+    goodFor:
+      - "Very big tables where one day alone fills large files"
+    watchOut:
+      - "FreshMart's data would make one folder per day, each with one tiny file: the small-file problem"
+      - "Opening many tiny files is slower than reading a few big ones"
+picker:
+  questions:
+    - id: size
+      text: "How big is one day of the table?"
+      answers:
+        - text: "A few rows, like FreshMart today"
+          points: { none: 2, month: 1 }
+        - text: "Many millions of rows a day"
+          points: { day: 2 }
+    - id: filter
+      text: "How do the reports usually filter it?"
+      answers:
+        - text: "By one month at a time"
+          points: { month: 2 }
+        - text: "They read the whole table"
+          points: { none: 2 }
+        - text: "By one single day"
+          points: { day: 1 }

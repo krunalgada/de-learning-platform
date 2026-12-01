@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-02 — Plan 9 run 2: M08-L09 and M08-L10 committed (M08 is 14 lessons)",
+  updated: "2026-12-02 — Plan 9 run 2: M08-L11 and M08-L12 committed",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08, 11 lessons) written, run session next",
-  now: "Plan 9 run session 2 (Sonnet 5.5) on feat/m08-transform: L01–L10 written and reviewed (M08 is 14 lessons, rulings P7, P9, P11); next L11–L12. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
+  now: "Plan 9 run session 2 (Sonnet 5.5) on feat/m08-transform: L01–L12 written and reviewed (M08 is 14 lessons, rulings P7, P9, P11); next L13–L14, then Task 10. Still waiting on you: lesson sign-off and the real run (Parts A–E)",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -180,6 +180,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 9 batch 6: M08-L11 join and flatten (PySpark), M08-L12 daily sales (aggregate and partition); DP-600 2.1.3, 2.1.5, 2.3.4, 2.3.5 and DP-700 2.2.7, 2.2.8 covered" },
     { when: "2026-12-02", what: "Plan 9 batch 5: M08-L09 promotions dataflow (merge and filter), M08-L10 schedule a dataflow then turn it off; DP-600 2.3.6 and 2.2.5 covered" },
     { when: "2026-12-02", what: "Plan 9 batch 4: M08-L08 send the dataflow to silver (destinations, Replace, refresh); L09 split for time (ruling P11), M08 now 14 lessons" },
     { when: "2026-12-01", what: "Plan 9 batch 3: M08-L06 late orders (MERGE with a lookback window), M08-L07 choose a tool + first Dataflow Gen2 (split for time, ruling P9); DP-700 2.2.2 and 2 Learn modules covered" },
