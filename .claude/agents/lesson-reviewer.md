@@ -2,6 +2,7 @@
 name: lesson-reviewer
 description: Reviews a lesson against the learning rules and authoring guide and returns pass/fail with specific fixes. Use after lesson-author finishes a lesson.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob
 ---
 
@@ -34,4 +35,5 @@ Check the lesson against `CLAUDE.md` rules and
 17. Stage 1 + Stage 2 honestly fit 25 minutes; if not, the fix is a split.
 
 Output: PASS or FAIL, then a numbered list of issues as
-`file:line — problem — exact fix`. No praise, no rewriting the lesson.
+`file:line — problem — exact fix`. No praise, no rewriting the lesson, no
+summary of what passed. Keep it under 300 words unless there are many issues.

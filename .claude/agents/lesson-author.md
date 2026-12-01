@@ -2,6 +2,7 @@
 name: lesson-author
 description: Writes or updates lessons, requirement packs and diagrams for the FreshMart and SwiftShip use cases, following the content authoring guide. Use for any new or changed learning content.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Write, Edit, WebFetch, Bash
 ---
 
@@ -46,4 +47,4 @@ Do NOT run any `git` command, delete files outside your task, or install
 anything. If a check fails and you cannot fix it, say so in your report with
 the first error line.
 
-Report back: files changed, checks you ran and their result, exam skills covered, anything you could not verify.
+Report back in under 200 words: files changed, checks you ran and their result, exam skills covered, anything you could not verify. Do not paste lesson text into the report; the orchestrator reads the files if it needs to.

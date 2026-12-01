@@ -168,3 +168,15 @@ later on GitHub as a *pull request*.
   They went onto `docs/after-plan-8-merge` with `git add <paths>` and `git commit`. The branch then went to GitHub with `git push -u origin docs/after-plan-8-merge`; `-u` links the local branch to the GitHub copy, so later `git push` and `git pull` need no names.
 - **What the new hook does.** `.claude/settings.json` now has a *Stop hook*: a small command Claude Code runs every time it finishes a reply. It runs `git log <GitHub copy>..HEAD`, which lists commits you have locally but GitHub does not. If any exist, it prints a warning. It only reads; it never pushes. A branch never pushed is compared with `origin/main`.
 - `gh pr create` opened the pull request. You merge it with **Create a merge commit** once **verify** is green.
+- The owner merged pull request #9 (`0f1310c`) on 2026-12-01. Then:
+  - `git switch main` and `git pull` downloaded the merge.
+  - `git branch -d docs/after-plan-8-merge` deleted the local branch.
+  - `git fetch --prune` removed the copy of the branch that was deleted on GitHub.
+
+  These log lines wait uncommitted on `main` for the next branch.
+
+## 2026-12-01 — Model, effort and session rules
+
+- **New branch:** `git switch -c docs/usage-routing` made a branch from `main` and moved onto it. The uncommitted PR #9 log lines above came along, so they land in this branch's commit.
+- **What changed:** `docs/context/model-routing.md` (measured usage, session rules, an effort column), `CLAUDE.md` (work process, session rules, routing table), an `effort:` line in every `.claude/agents/*.md`, two new agents (`implementer`, `task-reviewer`), and shorter report rules for `lesson-author` and `lesson-reviewer`.
+- **Saving it:** `git add <paths>` picks exactly these files for the next snapshot, and `git commit` saves that snapshot on the branch. `git push -u origin docs/usage-routing` copies the branch to GitHub, and `gh pr create` opens the pull request. You merge it with **Create a merge commit** once **verify** is green.

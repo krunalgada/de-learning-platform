@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-11-30 — usage-review changes to rules, lesson agents and a hook (PR open)",
+  updated: "2026-12-01 — model, effort and session rules from the usage analysis (PR open)",
   phase: "v0 — Plans 1–8 merged (52 lessons, M00–M07; 39/179 exam skills); real Azure run (Parts A–D) and one lesson sign-off pending; Plan 9 (M08) not written",
-  now: "Nothing running. Waiting on you: merge the docs/after-plan-8-merge PR (usage-review changes), lesson sign-off, the real run (Parts A–D), go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2). Start a new session from docs/handoff/2026-11-25-after-plan-8.md",
+  now: "Nothing running. Waiting on you: merge the docs/usage-routing PR (model, effort and session rules), lesson sign-off, the real run (Parts A–D), go-ahead for Plan 9 (M08 notebooks and Dataflow Gen2). Start a new session from docs/handoff/2026-11-25-after-plan-8.md",
 
   kpis: [
     { label: "Plans merged", value: 8, of: 8 },
@@ -171,6 +171,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-01", what: "Usage analysis: the main Opus session was 67% of usage (79% of it re-reading a ~450k-token context). New rules: Opus plan session, new Sonnet run session, ~200k context cap; effort set in every agent; new implementer and task-reviewer agents; shorter agent reports" },
+    { when: "2026-12-01", what: "PR #9 merged (0f1310c): usage-review rules, lesson agent checklists and unpushed-commit hook are on main; local branch deleted" },
     { when: "2026-11-30", what: "Usage-review changes: Course Authoring rules and lesson checkpointing in CLAUDE.md, 4 new checklist items in lesson-author and lesson-reviewer, Stop hook that warns about unpushed commits" },
     { when: "2026-11-30", what: "Status check: handoff note, progress page and memory brought up to date for a fresh session; log lines saved on branch docs/after-plan-8-merge" },
     { when: "2026-11-25", what: "Plan 8 merged: PR #8 (613cbf4); local branch deleted; GitHub branch deleted" },

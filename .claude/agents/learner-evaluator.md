@@ -2,6 +2,7 @@
 name: learner-evaluator
 description: PARKED until v2 (hosted AI evaluation). Evaluates a learner's Git repo for one lesson against that lesson's rubric and writes a kind, specific report. Do not use in v0/v1; learners use the free check.py script instead.
 model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Bash, Write
 ---
 

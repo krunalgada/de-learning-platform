@@ -25,7 +25,9 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
   Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
   only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
-- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2 (plan not written yet).
+- **Next:** Plan 9 — M08 notebooks (PySpark) and Dataflow Gen2 (plan not
+  written yet). It is the first plan under the new session rules: write it in
+  an Opus plan session, then run it in a new Sonnet run session.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -104,9 +106,21 @@ content that breaks any of them.
   as rulings, and let them review everything at the end. Stop only for
   irreversible steps, pushes/publishing, or real ambiguity.
 - Work process: superpowers writing-plans → subagent-driven-development (one
-  Sonnet implementer per task, a task review after each, one Opus whole-branch
-  review, one fix wave), one branch per plan, pushed and merged through a
+  `implementer` per task, a `task-reviewer` after each, lessons through
+  `lesson-author` + `lesson-reviewer`, one Opus whole-branch review, one fix
+  wave by `implementer`), one branch per plan, pushed and merged through a
   pull request ("Create a merge commit"), then `git switch main && git pull`.
+- **Session rules** (from the 2026-12-01 usage analysis; the main session's
+  re-read context was over half of all usage):
+  - A **plan session** (Opus, high effort) writes the plan.
+  - A **new run session** (Sonnet, medium effort) executes it.
+  - Never run two plans in one session.
+  - Start a fresh session at a natural break once context passes ~200k
+    tokens; the progress page is the resume list.
+  - Sonnet records judgement calls as provisional rulings, and the Opus
+    whole-branch review confirms them.
+  - Never dispatch `general-purpose` without a `model`. Details are in
+    `docs/context/model-routing.md`.
 - **Checkpoint lesson batches** (from the 2026-11-30 usage review: a usage
   limit stopped five M07 writers mid-lesson). Write lessons in batches of
   two. Commit each lesson as soon as its review passes and update
@@ -170,11 +184,13 @@ Writers must get these right the first time; `lesson-author` and
 Use the cheapest model that does the job well. Full table in
 `docs/context/model-routing.md`.
 
-| Work | Model |
-|---|---|
-| Design decisions, plans, hard debugging, final review | Opus 5.5 (main session) |
-| Writing lessons, mapping exams, implementing site code, evaluating learner work | Sonnet 5.5 subagents |
-| Fetching/extracting docs pages, running builds/tests, searching files, mechanical lint | Haiku 5.5 subagents |
+| Work | Model | Effort |
+|---|---|---|
+| Design decisions, writing plans (plan session) | Opus 5.5 | high |
+| Running a plan: dispatching, reading reports, commits, progress page (run session) | Sonnet 5.5 | medium |
+| Hard debugging, final whole-branch review | Opus 5.5 subagent | high |
+| Writing and reviewing lessons, implementing, task reviews, fix waves, mapping exams | Sonnet 5.5 subagents | medium |
+| Fetching/extracting docs pages, running builds/tests, searching files, mechanical lint | Haiku 5.5 subagents | low |
 
 Custom agents for this repo live in `.claude/agents/`.
 

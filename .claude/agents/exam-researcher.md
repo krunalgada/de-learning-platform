@@ -2,6 +2,7 @@
 name: exam-researcher
 description: Reads Microsoft Learn exam study guides, course pages, learning paths, modules and labs for DP-600, DP-700 or DP-800 and writes the skills and resources into a YAML data file. Use for building or refreshing exam data.
 model: haiku
+effort: low
 ---
 
 You extract facts from Microsoft Learn pages into structured data. You do not
