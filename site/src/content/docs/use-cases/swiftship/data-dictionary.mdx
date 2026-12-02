@@ -81,6 +81,40 @@ One row per physical parcel. File: [parcels.csv](/datasets/swiftship/parcels.csv
 | width_cm | whole number | Width in centimetres | 32 | |
 | height_cm | whole number | Height in centimetres | 13 | |
 
+## Reference tables (added in Module 9)
+
+Three more tables describe how the network is organised. They are loaded into the booking database in M09, from the CSV files `network_areas.csv`, `route_groups.csv` and `route_group_members.csv`.
+
+### network_areas (19 rows)
+
+A hierarchy (a tree): each row points at its parent. `UK network` is the root and has no parent. The twelve leaves are the depot cities. The tree is ragged: Leeds sits three levels down (UK network, England, North England, Leeds), Glasgow only two (UK network, Scotland, Glasgow).
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| area_id | whole number | Unique number of the area | 5 | PK |
+| area_name | text | Area name | North England | |
+| parent_area_id | whole number, may be empty | The area above this one. **Empty for the root.** | 2 | FK to network_areas |
+
+### route_groups (4 rows)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| group_id | whole number | Unique number of the group | 1 | PK |
+| group_name | text | Night trunk, Scotland link, Coastal or Express corridor | Night trunk | |
+
+### route_group_members (36 rows)
+
+Which routes sit in which group. A route can be in more than one group: twelve routes are in two or more.
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| group_id | whole number | The group | 1 | PK, FK to route_groups |
+| route_id | whole number | The route in that group | 4 | PK, FK to routes |
+
+## December changes
+
+`customers_2026-12-changes.sql` (in the `sql/increments` folder) changes 8 customers and one depot, using only `UPDATE` statements: 6 customers change `account_type`, 2 other customers move city, 1 of the 6 also gets a first-name spelling fix (customer 216: Sofia becomes Sophia, account type personal becomes business), and depot 12 is renamed `SwiftShip Sheffield Hub`. Running it twice changes nothing more. M09 uses it to show slowly changing dimensions.
+
 ## Landing files
 
 These arrive as files, not as tables. Each name ends with the month, such as `2026-11`.

@@ -384,7 +384,7 @@ def generate_swiftship(out):
         write_csv(root / "landing" / "rate_cards" / name,
                   ["carrier_code", "max_weight_kg", "price_gbp", "valid_from"], rows)
     write_json(root / "landing" / "fuel_surcharges" / "fuel_surcharges_2026-11.json", make_fuel_surcharges(rng))
-    return customers, routes, parcels
+    return customers, routes, parcels, depots
 
 
 # ---------- November week-1 increment (for the M07 incremental load) ----------
@@ -468,14 +468,138 @@ def generate_increments(out, fm, ss, existing_parcels):
     })
 
 
+# ---------- M09 reference data (hierarchies and many-to-many bridges) ----------
+
+# W8: exactly these rows. The parent of the root is empty (NULL).
+PRODUCT_CATEGORIES = [
+    (1, "All products", ""), (2, "Fresh food", 1), (3, "Cupboard", 1), (4, "Home", 1),
+    (5, "Produce", 2), (6, "Chilled", 2), (7, "Fruit", 5), (8, "Vegetables", 5),
+    (9, "Dairy", 6), (10, "Bakery", 2), (11, "Drinks", 3), (12, "Household", 4),
+]
+
+NETWORK_AREAS = [
+    (1, "UK network", ""), (2, "England", 1), (3, "Scotland", 1), (4, "Wales", 1),
+    (5, "North England", 2), (6, "Midlands", 2), (7, "South England", 2),
+    (8, "Leeds", 5), (9, "Manchester", 5), (10, "Newcastle", 5), (11, "Sheffield", 5),
+    (12, "Birmingham", 6), (13, "Nottingham", 6),
+    (14, "Bristol", 7), (15, "London", 7), (16, "Southampton", 7),
+    (17, "Glasgow", 3), (18, "Edinburgh", 3), (19, "Cardiff", 4),
+]
+
+# A range is a themed set of products (the Small size of each named product).
+# Six products sit in two ranges on purpose: Bananas, Orange Juice, Apples,
+# Yoghurt, Eggs and Milk. That is what makes a bridge table necessary.
+PRODUCT_RANGES = [
+    (1, "Breakfast", ["Milk", "Eggs", "Yoghurt", "Bagels", "Croissants", "Bananas", "Orange Juice"]),
+    (2, "Lunchbox", ["Apples", "Bananas", "Rolls", "Cheddar", "Cucumber", "Apple Juice", "Orange Juice"]),
+    (3, "Healthy choice", ["Apples", "Spinach", "Broccoli", "Yoghurt", "Blueberries", "Oat Drink", "Carrots"]),
+    (4, "Baking", ["Butter", "Eggs", "Milk", "Cream", "Foil", "Muffins"]),
+    (5, "Cleaning", ["Dish Soap", "Bin Bags", "Kitchen Roll", "Laundry Liquid", "Sponges", "Bleach", "Floor Cleaner"]),
+]
+
+ROUTE_GROUPS = [(1, "Night trunk"), (2, "Scotland link"), (3, "Coastal"), (4, "Express corridor")]
+
+
+def route_group_members(depots, routes):
+    """Deterministic rules (no random numbers), so the groups follow the routes.
+
+    Night trunk: 350 km or more. Scotland link: starts or ends in Glasgow or Edinburgh.
+    Coastal: starts or ends in Bristol or Southampton.
+    Express corridor: starts or ends in London, or is under 120 km.
+    """
+    city = {d[0]: d[2] for d in depots}
+    members = []
+    for route_id, a, b, km in routes:
+        ends = {city[a], city[b]}
+        if km >= 350:
+            members.append([1, route_id])
+        if ends & {"Glasgow", "Edinburgh"}:
+            members.append([2, route_id])
+        if ends & {"Bristol", "Southampton"}:
+            members.append([3, route_id])
+        if "London" in ends or km < 120:
+            members.append([4, route_id])
+    return sorted(members)
+
+
+def generate_reference(out, products, depots, routes):
+    """Six small reference tables, written as CSV only (the lessons load them through the
+    source database project, not through generated INSERT scripts)."""
+    fm, ss = out / "freshmart", out / "swiftship"
+    write_csv(fm / "product_categories.csv", ["category_id", "category_name", "parent_category_id"],
+              [list(r) for r in PRODUCT_CATEGORIES])
+    write_csv(fm / "product_ranges.csv", ["range_id", "range_name"], [[r[0], r[1]] for r in PRODUCT_RANGES])
+    by_name = {p[1]: p[0] for p in products}
+    members = [[r[0], by_name[f"{base} Small"]] for r in PRODUCT_RANGES for base in r[2]]
+    write_csv(fm / "product_range_members.csv", ["range_id", "product_id"], sorted(members))
+    write_csv(ss / "network_areas.csv", ["area_id", "area_name", "parent_area_id"], [list(r) for r in NETWORK_AREAS])
+    write_csv(ss / "route_groups.csv", ["group_id", "group_name"], [list(r) for r in ROUTE_GROUPS])
+    write_csv(ss / "route_group_members.csv", ["group_id", "route_id"], route_group_members(depots, routes))
+
+
+# ---------- December changes (M09 slowly changing dimensions) ----------
+
+# Spelling fixes: the one customer who also gets a first_name correction has a name from this list.
+NAME_FIXES = {"Aisha": "Aaisha", "Kavya": "Kavia", "Sofia": "Sophia", "Quinn": "Quin", "Wendy": "Wendi",
+              "Zara": "Zarah", "Yusuf": "Yousuf", "Hamza": "Hamzah", "Farid": "Fareed", "Dana": "Daina"}
+DEC_SUFFIX = "2026-12-changes"
+
+
+def update_line(table, column, value, key_column, key):
+    return f"UPDATE dbo.{table} SET {column} = N'{value}' WHERE {key_column} = {key};"
+
+
+def december_script(rng, customers, type2_column, type2_values, cities, rename):
+    """6 customers change type2_column (the first one also gets a name fix), 2 other customers
+    move city, and one row of another table is renamed. Every statement sets a fixed value for
+    one key, so running the script twice changes nothing more."""
+    type2_index = 3  # loyalty_tier / account_type is the 4th column in both customers tables
+    example = rng.choice([c for c in customers if c[1] in NAME_FIXES])
+    others = rng.sample([c for c in customers if c[0] != example[0]], 7)
+    lines = ["-- December changes (made by generate_data.py). Safe to run twice: every statement sets a fixed value.", ""]
+    for c in [example] + others[:5]:
+        new = rng.choice([v for v in type2_values if v != c[type2_index]])
+        lines.append(update_line("customers", type2_column, new, "customer_id", c[0]))
+    lines.append("")
+    for c in others[5:]:
+        new = rng.choice([x for x in cities if x != c[2]])
+        lines.append(update_line("customers", "city", new, "customer_id", c[0]))
+    lines.append("")
+    lines.append(update_line("customers", "first_name", NAME_FIXES[example[1]], "customer_id", example[0]))
+    lines.append("")
+    table, column, key_column, key, new_name = rename
+    lines.append(update_line(table, column, new_name, key_column, key))
+    return "\n".join(lines) + "\n"
+
+
+def generate_december_changes(out, fm, ss):
+    """fm = (stores, products, customers), ss = (customers, depots). Own random stream."""
+    rng = random.Random(SEED + 3)
+    stores, _, fm_customers = fm
+    ss_customers, depots = ss
+    store = rng.choice(stores)
+    fm_text = december_script(rng, fm_customers, "loyalty_tier", ["None", "Silver", "Gold"], list(FM_CITIES),
+                              ("stores", "store_name", "store_id", store[0], store[1] + " Plus"))
+    depot = rng.choice(depots)
+    ss_text = december_script(rng, ss_customers, "account_type", ["personal", "business"], SS_CITIES,
+                              ("depots", "depot_name", "depot_id", depot[0], depot[1].replace(" Depot", " Hub")))
+    for company, text in (("freshmart", fm_text), ("swiftship", ss_text)):
+        path = out / company / "sql" / "increments" / f"customers_{DEC_SUFFIX}.sql"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", newline="", encoding="ascii") as f:
+            f.write(text)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate the fictional FreshMart and SwiftShip data.")
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent),
                         help="folder to write into (default: the folder this script is in)")
     out = Path(parser.parse_args().out)
     fm = generate_freshmart(out)
-    customers, routes, parcels = generate_swiftship(out)
+    customers, routes, parcels, depots = generate_swiftship(out)
     generate_increments(out, fm, (customers, routes), parcels)
+    generate_reference(out, fm[1], depots, routes)
+    generate_december_changes(out, fm, (customers, depots))
     print(f"Wrote FreshMart and SwiftShip data into {out}")
 
 

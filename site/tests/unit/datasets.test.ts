@@ -23,7 +23,8 @@ function listFiles(dir: string): string[] {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) found.push(...listFiles(p));
     // m08-expected.json is made by m08_expected.py, not generate_data.py (its own test checks it)
-    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
+    // m09-expected.json likewise (m09_expected.py, its own test)
+    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
   }
   return found.sort();
 }
@@ -58,7 +59,7 @@ describe('seed datasets', () => {
     const committed = listFiles(DATASETS).map((p) => relative(DATASETS, p));
     const generated = listFiles(out).map((p) => relative(out, p));
     expect(generated).toEqual(committed);
-    expect(generated.length).toBe(33); // 28 seed files + 4 increment scripts + increments.json
+    expect(generated.length).toBe(41); // 28 seed files + 4 increment scripts + increments.json + 6 reference CSVs + 2 December scripts
     for (const rel of committed) {
       expect(readFileSync(join(out, rel)).equals(readFileSync(join(DATASETS, rel))), rel).toBe(true);
     }
