@@ -1,0 +1,26 @@
+title: "One order line becomes a fact row"
+nodes:
+  - { id: silver, label: "sales_lines", x: 70, y: 100 }
+  - { id: dates, label: "date, store", x: 260, y: 40 }
+  - { id: product, label: "product", x: 260, y: 100 }
+  - { id: customer, label: "point in time", x: 260, y: 160 }
+  - { id: fact, label: "fact.sales", x: 480, y: 100 }
+edges:
+  - { from: silver, to: dates }
+  - { from: silver, to: product }
+  - { from: silver, to: customer }
+  - { from: dates, to: fact }
+  - { from: product, to: fact }
+  - { from: customer, to: fact }
+steps:
+  - narration: "Each line in silver.sales_lines is one order line. The load reads all of them."
+    highlight: [silver]
+  - narration: "The date, store and product are found by an inner join on their natural keys. Each gives back the surrogate key."
+    highlight: [silver, dates, product]
+    token: { from: silver, to: dates }
+  - narration: "The customer lookup is a left join with the order date between valid_from and valid_to. A walk-in finds nothing and gets key -1."
+    highlight: [silver, customer]
+    token: { from: silver, to: customer }
+  - narration: "The four keys and the measures are written as one row of fact.sales. The table was emptied first, so a rerun gives the same result."
+    highlight: [dates, product, customer, fact]
+    token: { from: customer, to: fact }
