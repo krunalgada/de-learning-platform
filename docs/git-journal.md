@@ -238,3 +238,7 @@ later on GitHub as a *pull request*.
 - `git switch -c feat/m09-warehouse` made a new branch for Plan 10 and moved onto it. A branch is a separate line of work, so `main` stays untouched until a pull request is merged.
 - `git add <exact paths>` staged the plan file, the progress page, `CLAUDE.md` and this journal; `git commit` saved them as the branch's first commit.
 - `git push -u origin feat/m09-warehouse` sent the branch to GitHub. `-u` remembers the link, so later pushes from this branch need only `git push`.
+
+## 2026-12-02 — Plan 10 run session (M09 warehouse), batches 1–3
+- `git commit` saved each finished lesson (or task) as its own commit on `feat/m09-warehouse`, so any one lesson can be reviewed or undone alone.
+- `git push` sent the branch to the private GitHub repo after each batch so nothing finished stays only on this laptop. Nothing was pushed to `main`; the owner merges the pull request.
