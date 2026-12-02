@@ -1,0 +1,453 @@
+---
+title: "December: the source changes"
+description: Change eight customers and one store in the Azure SQL source database with a ready-made script, carry the change through the bronze pipeline and the silver dataflow, check it in silver, and make sure the free database goes back to sleep.
+sidebar:
+  order: 7
+lessonId: M09-L07
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. The script and the two Fabric runs wake the free Azure SQL database for a few minutes and use a few of its 100,000 free vCore seconds each month. If those seconds ever run out, the database pauses until next month and nothing is billed. Fabric work runs on the free trial capacity, which lasts 60 days from the day you started it (M07-L01). Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams: []
+prerequisites: [M09-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will change FreshMart's source data the way real life does: a few customers get a new loyalty tier or move city, one spelling is fixed, one store is renamed. You then carry the change through the bronze pipeline and the silver dataflow, and check it in silver.
+- The warehouse does not change in this lesson. M09-L08 loads the change into `dim.customer` and shows the history.
+- Time: about 25 minutes, plus a 15-minute wait at the end. Waiting for the pipeline and the dataflow to finish adds about 5 minutes, which are not counted in the 25. Your SwiftShip turn: about 20 more minutes, plus the same waits.
+- Cost: a few free vCore seconds. Nothing is billed. Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** a Type 2 dimension (M09-L06) only proves itself when something changes. Real data does change, so this lesson makes it change in the source system, where it would change in real life, and lets it travel the same road as every load you built in M07 and M08.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the free database `{{SQL_DB}}` on the server `{{SQL_SERVER}}` with FreshMart's data (M05), the pipeline `pl_sql_full_to_bronze` (M07-L07) and the dataflow `df_silver_reference` (M08-L08) in the workspace `{{WORKSPACE}}`, the lakehouse `{{LAKEHOUSE}}`, and the warehouse load from M09-L06. The firewall setting **Allow Azure services and resources to access this server** from M07-L06 must still be on.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+A **source system** is the place where the business data is created and changed. For FreshMart it is the Azure SQL database `{{SQL_DB}}`. Everything else (bronze, silver, the warehouse) is a copy that is built from it.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Your script and the pipeline run wake it, which can take up to a minute, and use a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month. The last step checks that it sleeps again.
+
+Fabric work runs on the free trial [capacity](/glossary/#capacity), which lasts 60 days. This is the dev setup only.
+
+</CostNote>
+
+### What the December script changes
+
+The script makes ten `UPDATE` statements. An `UPDATE` changes values in rows that already exist, and each one here has a `WHERE` that picks one row by its key. These are the changes:
+
+- 6 customers get a new `loyalty_tier`. Customer 476 goes from Silver to None.
+- 2 other customers move to a new `city`.
+- Customer 476 also gets a spelling fix: `first_name` changes from Yusuf to Yousuf. So 476 changes in two ways at once, and you will see both in M09-L08.
+- Store 31 is renamed `FreshMart Glasgow Central Plus`.
+
+Every statement sets a fixed value, so running the script twice leaves the data exactly as running it once. That is why the lesson can be repeated safely.
+
+<Flow id="m09-l07-change-travels" />
+
+### Part 1: change the source
+
+<Step id="connect-query" title="1. Connect and open a query editor">
+
+In VS Code, with your FreshMart folder `{{REPO}}` open, click the **MSSQL** icon, click `{{SQL_SERVER}}.database.windows.net`, then right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab, and a green mark next to the server. This connection wakes the database.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- No server in the list, or a firewall message: do M05-L03 first, and check your own IP address rule is still there.
+
+</Troubleshoot>
+
+<Step id="open-script" title="2. Open the December script in your browser">
+
+Open [customers_2026-12-changes.sql](/datasets/freshmart/sql/increments/customers_2026-12-changes.sql) in your browser.
+
+You should now see: a page of plain text that starts with the line `-- December changes`.
+
+</Step>
+
+<Step id="copy-script" title="3. Copy the script">
+
+Click in the page and press **Ctrl+A** (select all the text). Then press **Ctrl+C** (copy it).
+
+You should now see: all the text highlighted.
+
+</Step>
+
+<Step id="paste-script" title="4. Paste it into the editor">
+
+Go back to VS Code, click in the empty query editor and press **Ctrl+V**.
+
+You should now see: ten `UPDATE` lines. The first one sets `loyalty_tier` for `customer_id = 476`.
+
+</Step>
+
+<Step id="run-script" title="5. Run the script">
+
+Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: no red error. A message that the commands completed, with several `1 row affected` lines.
+
+</Step>
+
+<Troubleshoot>
+
+- The editor says it is not connected: select **Connect** in the toolbar, choose `{{SQL_DB}}` and run again.
+- You ran it twice: nothing breaks. Every line sets a fixed value, so the second run changes nothing more.
+- A message that the table or column is not found: the editor is on the wrong database. Check the name next to the green mark is `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="6. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If VS Code asks about the open query tab, click **Don't Save**. Disconnecting keeps the free database from staying awake.
+
+You should now see: no green mark next to the server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+### Part 2: carry the change to silver
+
+<Step id="run-bronze" title="7. Run the bronze pipeline">
+
+Go to `https://app.fabric.microsoft.com` and open `{{WORKSPACE}}`. Hover over `pl_sql_full_to_bronze`, select its three dots (**...**) and choose **Run**. If asked, confirm.
+
+The pipeline copies each source table into bronze and replaces what was there (M07-L07). Bronze therefore picks up the eight changed customers and the renamed store.
+
+You should now see: a message that the run started, and a status of **In progress** in the run list.
+
+</Step>
+
+<Step id="wait-bronze" title="8. Wait for the run to finish">
+
+Select the three dots again and choose **Recent runs**. Wait until the newest row's **Status** shows **Succeeded**. Select the refresh icon if it does not move.
+
+You should now see: **Succeeded**. If you open the run's details, `customers` shows 500 rows copied and `stores` shows 40.
+
+</Step>
+
+<Troubleshoot>
+
+- **Failed**: select the speech-bubble next to the failed row and read the message. A message that the database is not available means it was asleep: run the pipeline again.
+- A message about a client IP address: go back to M07-L06 and check **Allow Azure services and resources to access this server** is still ticked.
+- `customers` must read 500 and `stores` 40. Other tables may differ.
+
+</Troubleshoot>
+
+<Step id="refresh-silver" title="9. Refresh the silver dataflow">
+
+In `{{WORKSPACE}}`, hover over `df_silver_reference`, select its three dots (**...**) and choose **Refresh now**. A [refresh](/glossary/#refresh-dataflow) is one run of the dataflow: it reads bronze again and replaces the three silver tables.
+
+You should now see: a message that a refresh has started for `df_silver_reference`.
+
+</Step>
+
+<Step id="wait-silver" title="10. Wait for the refresh to finish">
+
+From the same three dots (**...**), choose **Recent runs**. Wait until the newest row's **Status** shows **Succeeded**.
+
+You should now see: the newest run **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Failed**: select its **Start time** and read which table has the error. If it says it cannot find a bronze table, run `pl_sql_full_to_bronze` again (step 7) and then refresh again.
+- The newest row is older than the one you expected: the refresh has not started yet. Select the refresh icon and wait a minute.
+
+</Troubleshoot>
+
+### Part 3: check the change in silver
+
+<Step id="open-endpoint" title="11. Open the lakehouse SQL analytics endpoint">
+
+Open `{{LAKEHOUSE}}` from the workspace list and switch to **SQL analytics endpoint** (the [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) lets you read the lakehouse tables with T-SQL).
+
+You should now see: an Explorer with the schema **silver**.
+
+</Step>
+
+<Step id="new-query" title="12. Open a new query and paste the check query">
+
+Select **New SQL query**, then paste this into the editor. It reads the changed customer and the renamed store, and counts the rows. `UNION ALL` stacks the four small results into one table, and `CONCAT` joins pieces of text.
+
+```sql
+SELECT 'customer 476' AS what, CONCAT(first_name, ' / ', loyalty_tier) AS value
+FROM silver.customers WHERE customer_id = 476
+UNION ALL
+SELECT 'store 31', store_name FROM silver.stores WHERE store_id = 31
+UNION ALL
+SELECT 'customers', CAST(COUNT(*) AS varchar(10)) FROM silver.customers
+UNION ALL
+SELECT 'stores', CAST(COUNT(*) AS varchar(10)) FROM silver.stores;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+<Step id="run-check" title="13. Run the check query">
+
+Select **Run**.
+
+You should now see: four rows. `customer 476` shows `Yousuf / None` (it was `Yusuf / Silver`). `store 31` shows `FreshMart Glasgow Central Plus`. `customers` shows 500 and `stores` shows 40: nothing was added or lost, only changed.
+
+</Step>
+
+<Troubleshoot>
+
+- `customer 476` still shows `Yusuf / Silver`: silver was not refreshed after the source changed. Check step 5 ran with no error, then repeat steps 7 to 10. Every step is safe to run again.
+- The endpoint can lag a minute behind a table that was just written. Wait a minute and run the query again.
+- `Invalid object name 'silver.customers'`: you are in the warehouse and not the lakehouse. Open `{{LAKEHOUSE}}` and switch to its **SQL analytics endpoint**.
+
+</Troubleshoot>
+
+<Step id="check-paused" title="14. After 15 idle minutes, check Paused">
+
+After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+Before you wait, close any Fabric page that previews source data and make sure VS Code is disconnected (step 6). If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page. A pipeline or dataflow still **In progress** also keeps it awake: cancel it from the run list.
+
+</Troubleshoot>
+
+What is now in Azure and Fabric, and what it costs: eight customers and one store changed in the source database, bronze and silver hold the new values, and the warehouse is unchanged. All free. The database is paused again. Keep the lesson open: M09-L08 loads these changes into `dim.customer`.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does this lesson change the data in the source database and not in silver or in the warehouse?">
+
+The source is where the business data really changes. Bronze, silver and the warehouse are copies built from it, so a change made in a copy would be lost on the next load and would not match real life. The change travels the real road: source, bronze, silver, then the warehouse.
+
+</QA>
+
+<QA q="You run the December script twice by mistake. What is different afterwards, and why?">
+
+Nothing is different. Every statement sets a fixed value for one row (`SET loyalty_tier = 'None' WHERE customer_id = 476`), so the second run writes the same values again.
+
+</QA>
+
+<QA q="After the pipeline and the dataflow ran, silver.customers still has 500 rows. Where did customer 476's old row go?">
+
+There is no old row in silver. Silver keeps one row per customer with the newest values, because bronze was replaced and the dataflow replaced silver. The history lives only in the warehouse, in `dim.customer`, once M09-L08 loads it.
+
+</QA>
+
+<QA q="Silver shows `Yousuf / None` for customer 476, but `dim.customer` still has one row with Yusuf and Silver. Is something broken?">
+
+No. The warehouse only changes when the procedure `etl.usp_load_dim_customer` runs. Until M09-L08 runs it, `dim.customer` is exactly as M09-L06 left it.
+
+</QA>
+
+<QA q="Step 7 ran the whole pipeline, not just the customers copy. Why is that fine?">
+
+The pipeline replaces each bronze table with the source (Overwrite, M07-L07), so running it again gives the same result for tables that did not change. Only customers and stores changed.
+
+</QA>
+
+<QA q="Why does the lesson end with a check that the database shows Paused?">
+
+The free database pauses itself only after 15 minutes with no connections. A connection left open in VS Code, or a run still going, keeps it awake and keeps using the free vCore seconds. Looking at the status proves it is sleeping.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. Waiting for the pipeline and the dataflow adds about 5 minutes, and there is a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from an earlier try gets in the way. This lesson changes values and does not add rows, so there is nothing to delete. The script is safe to run twice, and so are the pipeline and the dataflow.
+
+1. In VS Code, click the **MSSQL** icon and look at the server list.
+
+   You should now see: either no green mark next to `{{SQL_SERVER}}.database.windows.net`, or a green mark if you are still connected.
+2. If there is a green mark, right-click the server and click **Disconnect**. If VS Code asks about an open query tab, click **Don't Save**.
+
+   You should now see: no green mark. If there was none, skip this step.
+3. In VS Code, open your SwiftShip repo `{{REPO}}`, open the folder `m09-warehouse` and look for a file `december-changes.md`.
+
+   You should now see: either no such file, or a note from an earlier try. If it is there, you will overwrite it at the end. Nothing else to delete.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's customers change too: six businesses upgrade, two customers move city, one spelling is fixed and one depot is renamed. Carry the change from the source database to silver.
+
+Do these things:
+
+- Open a query on `{{SQL_DB}}` in VS Code and run [customers_2026-12-changes.sql](/datasets/swiftship/sql/increments/customers_2026-12-changes.sql). All six account type changes are from `personal` to `business`.
+- **Disconnect** from the database.
+- In `{{WORKSPACE}}`, run `pl_sql_full_to_bronze`, and wait for **Succeeded**.
+- Run **Refresh now** on `df_silver_reference`, and wait for **Succeeded**.
+- In the SQL analytics endpoint of `{{LAKEHOUSE}}`, check `silver.customers` for customer 216 (the account type and the first name), `silver.depots` for depot 12 (the name), and the two row counts.
+- After at least 15 minutes, check the database reads **Paused**.
+- Write a short note in `m09-warehouse/december-changes.md` in the SwiftShip repo `{{REPO}}`, with three headings: what you ran, what you checked (with the values you saw), and the Paused check.
+
+Done looks like: silver shows the new account type and name for customer 216 and the new name for depot 12, the counts did not change, the database reads **Paused**, and the note is in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have looked at your own results)</summary>
+
+- Customer 216 in `silver.customers`: `account_type` is `business` (it was `personal`) and `first_name` is `Sophia` (it was `Sofia`).
+- Depot 12 in `silver.depots`: `depot_name` is `SwiftShip Sheffield Hub`.
+- Row counts: 400 customers and 12 depots, the same as before.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The steps are the FreshMart steps with SwiftShip's names: script, disconnect, pipeline, dataflow, check, wait, portal.
+- Customer 216 is the one with both an account type change and a spelling fix. Find it with `WHERE customer_id = 216`.
+- The check query has the same shape as the FreshMart one: `SELECT ... FROM silver.customers WHERE customer_id = 216`, and the same for `silver.depots` with `depot_id = 12`.
+- If silver still shows the old values, run the pipeline and then the dataflow again, in that order. The dataflow reads bronze, so bronze must change first.
+- If the portal says **Online** after 15 minutes, something is still connected. Disconnect VS Code and wait again.
+- The note is plain Markdown. Two or three lines per heading is enough.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`. Create a file by right-clicking the folder, choosing **New File**, and naming it `december-changes.md`. If the file already exists, open it instead.
+
+   You should now see: an empty (or old) file open in a tab.
+2. Write your note in the file and save it (Ctrl+S).
+
+   You should now see: the file with your note and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L07: SwiftShip December changes note"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L07
+   ```
+
+   `check.py` looks in your repo for the note this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L07` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L07 - SwiftShip December change note
+     [PASS] december-changes.md exists
+
+   1 passed, 0 failed
+   ```
+
+If the note is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the note exists. The `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The pipeline and dataflow steps were read on [Run, schedule, or trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs), [Monitor pipeline runs](https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs), [Dataflow Gen2 refresh](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-refresh) and [What is the SQL analytics endpoint for a lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-sql-analytics-endpoint); the free database behaviour on [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) (checked 2026-12-02). Screen labels can change, so match them by meaning. These could not be confirmed from Learn:
+
+- the exact labels **Run**, **Refresh now** and **Recent runs** on the item's three-dots menu
+- the exact text of the messages after you start a run or a refresh
+- how long the SQL analytics endpoint takes to show a table that was just written (Learn says it detects changes by itself, but gives no time)
+- the wording of the **Status** line in the Azure portal
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 6, change the source.** What: you ran ten `UPDATE` statements in the source database and disconnected. Why: the change has to start where the business data lives, so the whole chain is tested. Disconnecting keeps the free database from staying awake. Alternative: edit the lakehouse tables by hand. That would work once, but the next load would overwrite your edit, and the endpoint is read-only anyway.
+- **Steps 7 and 8, the bronze pipeline.** What: the full load replaced every bronze table. Why: it is the simplest way to get the change into bronze. Alternative: the incremental pipeline from M07-L08 watches only new rows, so it would never see an updated row (the watermark limit in that lesson). A full load or a change-capture method is needed for updates.
+- **Steps 9 and 10, the silver dataflow.** What: a refresh replaced the silver tables from bronze. Why: silver is rebuilt from bronze on every run (M08-L08), so it always matches the latest bronze. Alternative: a notebook. It does the same job in code.
+- **Steps 11 to 13, check silver.** What: you read the changed values and the counts. Why: a run that says Succeeded can still have loaded stale data. Two counts that did not move prove nothing was added or lost. Alternative: look in bronze. Silver is what the warehouse procedure reads, so silver is the right place to look.
+- **Step 14, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### Full load or watermark?
+
+<Compare id="m09-l07-pick-up-updates" />
+
+### Why the script changes a customer more than once
+
+Customer 476 gets a new tier and a spelling fix. In M09-L08 the first is a Type 2 change (a new row) and the second is a Type 1 change (overwritten in every row). Putting both on one customer lets you see the two kinds of dimension change in one place: two versions of the customer, both with the new spelling.
+
+### Why silver shows no history
+
+Silver here is a clean copy of the source: one row per customer, the newest values. Bronze is replaced on every full load, so it holds no history either. A source system usually forgets the old value as soon as it is updated. The warehouse is the place that remembers, which is exactly why the Type 2 dimension is built there.
+
+### A store rename is a Type 1 change
+
+Store 31's new name does not need history in this course, so `dim.store` takes it with the Type 1 procedure from M09-L05, which overwrites the name. In M09-L08 you run that procedure too, and `dim.store` still has the same number of rows.
+
+### How the exam asks about this
+
+This lesson is a set-up step and does not map to an exam skill by itself. The ideas feed the Type 2 questions in M09-L06 and M09-L08. Here are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip customer changes account type in the source. The nightly load replaces silver. Where can you still find the customer's old account type?">
+
+Nowhere in silver or bronze: both hold only the latest value. Only a Type 2 dimension in the warehouse that has already loaded the old row still has it.
+
+</QA>
+
+<QA q="An incremental pipeline copies only orders newer than its watermark. A FreshMart customer's tier is updated in the source. Does the pipeline copy the change?">
+
+No. The watermark looks at new rows by a time or number column, and an update does not change that column. Use a full load, change data capture, or a column that changes on every update.
+
+</QA>
+
+<QA q="Why should a test change to source data be written so that running it twice gives the same result?">
+
+Loads and tests get repeated, by people and by retries. A script that sets fixed values leaves the data the same after any number of runs, so a rerun cannot corrupt the check.
+
+</QA>
+
+## Exam links
+
+This lesson maps to no exam skill. It sets up the data that M09-L08 uses to show Type 2 history (DP-600 2.3.2 and 2.1.4). See which lessons cover which skills on the [Exam Map](/exam-map/).

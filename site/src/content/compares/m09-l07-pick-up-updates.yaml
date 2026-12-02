@@ -1,0 +1,35 @@
+title: "How should FreshMart pick up a changed customer?"
+options:
+  - id: fullload
+    name: "Full load with Overwrite"
+    summary: "Copy every row of the table again and replace the bronze table, as in M07-L07."
+    goodFor:
+      - "Small tables such as customers and stores"
+      - "Seeing updated rows, because every row is read again"
+    watchOut:
+      - "Costs more free database seconds as the table grows"
+  - id: watermark
+    name: "Incremental load with a watermark"
+    summary: "Copy only rows newer than the newest order_ts already in bronze, as in M07-L08."
+    goodFor:
+      - "Big tables that only gain new rows, such as orders"
+      - "Cheap runs that copy 0 rows when nothing is new"
+    watchOut:
+      - "Does not see updated rows, because an update leaves order_ts unchanged"
+      - "Needs a column that only grows"
+picker:
+  questions:
+    - id: updates
+      text: "Do existing rows get updated in the source?"
+      answers:
+        - text: "Yes, like a customer's tier"
+          points: { fullload: 3 }
+        - text: "No, only new rows arrive"
+          points: { watermark: 3 }
+    - id: size
+      text: "Is the table small enough to copy whole each time?"
+      answers:
+        - text: "Yes, a few hundred rows"
+          points: { fullload: 2 }
+        - text: "No, it keeps growing"
+          points: { watermark: 2 }
