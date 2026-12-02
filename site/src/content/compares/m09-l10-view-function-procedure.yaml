@@ -1,0 +1,30 @@
+title: "What should FreshMart's report read: a view, a function, or a stored procedure?"
+options:
+  - id: view
+    name: "A view (rpt.v_sales)"
+    summary: "A saved SELECT that joins the sales fact to its dimensions. The report asks it for columns like a table, and it adds the filter itself."
+    goodFor:
+      - "Giving report writers one flat table with readable names, so nobody repeats the joins"
+      - "Hiding the surrogate keys: the report sees store_name and loyalty_tier, not store_key"
+      - "A query that always returns the same shape of rows, whatever the filter"
+    watchOut:
+      - "It takes no values of its own: the caller adds WHERE for the store or the day"
+      - "It saves the query, not the answer: every read joins the tables again (Fabric Warehouse has no materialized views)"
+  - id: inline-function
+    name: "An inline table-valued function (rpt.fn_store_day_sales)"
+    summary: "A view that takes values. You give it a store and a day, and it returns that store's sales for that day as a table."
+    goodFor:
+      - "A question people ask again and again with different values: one store, one day"
+      - "Using the result in a FROM clause, joined to other tables"
+    watchOut:
+      - "Its body is one RETURN with a single SELECT, so it cannot hold several steps"
+      - "It can only read data. It cannot change a table"
+  - id: stored-procedure
+    name: "A stored procedure (etl.usp_...)"
+    summary: "A saved block of statements you call with EXEC. It can run many steps and change data, which is why the loads in M09 are procedures."
+    goodFor:
+      - "Loading and changing data, such as etl.usp_load_dim_customer"
+      - "Several statements in a fixed order, with variables"
+    watchOut:
+      - "You cannot write SELECT ... FROM a procedure, so a report cannot join to its result"
+      - "A report that only reads data does not need the power to change it"
