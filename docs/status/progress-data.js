@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-02 — Plan 9 merged (PR #11); Plan 10 (M09 warehouse, 17 lessons) written on feat/m09-warehouse, run session next",
   phase: "v0 — Plans 1–9 merged (67 lessons, M00–M08; 56/179 exam skills); real Azure run (Parts A–E) and one lesson sign-off pending; Plan 10 (M09 warehouse, 17 lessons) written, run session next",
-  now: "Plan 10 running (Tasks 1–3 done, M09-L01–L14 written, batch 8 (L15, L16) next).Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
+  now: "Plan 10 running (Tasks 1–3 done, M09-L01–L16 written, batch 9 (L17) next).Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 9, of: 10 },
@@ -191,6 +191,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 10 batch 8: M09-L15 a department roll-up (ragged hierarchy flattened; DP-700 2.1.2, DP-600 2.3.2), M09-L16 a bridge table (DP-600 2.3.3 covered); 3 glossary entries" },
     { when: "2026-12-02", what: "Plan 10 batch 7: M09-L13 walk the category tree (recursive CTE in Azure SQL; DP-800 1.3.1 covered), M09-L14 copy the tree into the warehouse (DP-600 2.2.2 gains L14); 3 glossary entries" },
     { when: "2026-12-02", what: "Plan 10 batch 6: M09-L11 rankings and running totals (DP-800 1.3.2 covered), M09-L12 merchandising tables in the source (wakes Azure SQL, Paused check); 5 glossary entries" },
     { when: "2026-12-02", what: "Plan 10 batch 5: M09-L09 load the fact table (point-in-time join, -1 for walk-ins), M09-L10 views and a function; DP-600 2.1.4, DP-600 2.3.2 and DP-700 2.1.2 gain lessons" },
