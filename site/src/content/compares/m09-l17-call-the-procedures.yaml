@@ -1,0 +1,29 @@
+title: "How should FreshMart's nightly run call the warehouse procedures?"
+options:
+  - id: same-pipeline
+    name: "Stored procedure activities in pl_bronze_to_gold"
+    summary: "Five Stored procedure activities follow the gold notebooks in the same pipeline, linked with On success. One Run does the whole load. This is what this lesson builds."
+    goodFor:
+      - "A fixed order: lakehouse first, then dimensions, then the fact table"
+      - "One run, one status and one place to read what failed"
+      - "A failed step stops the steps after it, so the warehouse is never loaded from half-finished silver"
+    watchOut:
+      - "Each procedure is set up by hand on the canvas"
+      - "The run is as slow as all its steps added together"
+  - id: second-pipeline
+    name: "A second pipeline just for the warehouse"
+    summary: "The five procedure activities live in their own pipeline, which you start after pl_bronze_to_gold has finished."
+    goodFor:
+      - "Loading the warehouse on its own, for example after a fix"
+      - "A small pipeline that is easy to read"
+    watchOut:
+      - "Nothing makes it wait for the lakehouse load: someone has to start it in the right order"
+      - "Two runs to watch instead of one"
+  - id: script-activity
+    name: "A Script activity with EXEC statements"
+    summary: "One Script activity on the warehouse runs the five EXEC lines as text."
+    goodFor:
+      - "Quick tests, or SQL that is not a saved procedure"
+    watchOut:
+      - "The order and the SQL are hidden inside one box, not drawn on the canvas"
+      - "One failing line is harder to find than one failed activity in Monitor"

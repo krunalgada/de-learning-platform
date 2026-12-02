@@ -1,0 +1,598 @@
+---
+title: "Load the warehouse from the pipeline"
+description: Add five Stored procedure activities to pl_bronze_to_gold so one run rebuilds silver and gold and then loads the FreshMart warehouse in the right order, run it once by hand, read it in Monitor and check that the counts did not change.
+sidebar:
+  order: 17
+lessonId: M09-L17
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. One run of the pipeline uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), for a few minutes. Microsoft charges these runs only on paid capacities, not on the trial. You run it once by hand: no schedule and no trigger is created, so nothing keeps running afterwards. The Azure SQL database is not used and stays asleep. When the trial ends, your items stay but runs fail until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.2.3" }
+prerequisites: [M09-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add five **Stored procedure activities** to `pl_bronze_to_gold`, after the gold notebooks, so one run rebuilds silver and gold and then loads the warehouse. You save it, run it once by hand, read the run in Monitor, and check the counts did not change.
+- Time: about 25 minutes, plus the run, which takes about 12 minutes. Stage 2 fills about 5 of them. The rest is waiting that is not counted. Your SwiftShip turn: about 25 more minutes, plus the same run.
+- Cost: nothing. The run uses the free trial capacity. No schedule is created, and Azure SQL is not used.
+:::
+
+**Why this matters:** since M09-L05 you have loaded the warehouse by pressing a button in a query window, five times, in the right order, from memory. A pipeline writes the order down once, so the whole FreshMart load is one press of **Run**.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `pl_bronze_to_gold` from M08-L14, which has run once (M08-L15), in the workspace `{{WORKSPACE}}`. You also need the warehouse `{{WAREHOUSE}}` with the five load procedures you made in M09-L05, M09-L06, M09-L09 and M09-L16, and the staging tables from M09-L14. You do not need Azure SQL awake: nothing in this lesson connects to it.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- A [pipeline](/glossary/#pipeline) is a saved list of jobs, and each job is an [activity](/glossary/#activity). You built `pl_bronze_to_gold` with dataflow and notebook activities in M08-L14.
+- A [stored procedure](/glossary/#stored-procedure) is a saved block of SQL you run by name. The five `etl.` procedures are yours.
+- A **Stored procedure activity** is the pipeline step that runs one stored procedure in a database or warehouse. It does the job of the `EXEC` line you typed by hand.
+- **[Orchestration](/glossary/#orchestration)** means running many jobs in a set order, and stopping when one fails. The pipeline is the orchestrator.
+
+<CostNote>
+
+**This lesson costs nothing.** One run starts two dataflow refreshes, five notebooks and five short procedures on the trial [capacity](/glossary/#capacity). The trial charges nothing, and it lasts 60 days from the day you started it in M07-L01. When it ends, your items stay, but runs fail until you have a capacity.
+
+You run the pipeline by hand, once. No schedule or trigger is created. The seven M08 activities read files and tables inside Fabric, and the new five read the lakehouse, so the Azure SQL database is not woken and no Paused check is needed. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+Here is the order the run follows. Press **Next** to step through it.
+
+<Flow id="m09-l17-nightly-chain" />
+
+The order matters. `usp_load_fact_sales` looks up keys in the dimensions, so they come first. `usp_load_product_ranges` needs `dim.product`, so products come before it.
+
+### Part 1: add the first procedure step
+
+<Step id="open-pipeline" title="1. Open the pipeline">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`. In the item list, select `pl_bronze_to_gold`.
+
+You should now see: the pipeline canvas with seven activities joined by green arrows, ending at `nb_gold_promotions`.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find `pl_bronze_to_gold`: check you are in `{{WORKSPACE}}`, not another workspace. If it is missing, build it first (M08-L14).
+- You see more than seven boxes: you added activities in an earlier try. Keep the seven from M08 and leave the rest for now; If you already see a `usp_load_` box, open its **Settings** tab and check it instead of adding another.
+- The seven boxes are not joined: go back to M08-L14, steps 18 to 23.
+
+</Troubleshoot>
+
+<Step id="add-dim-store" title="2. Add the first Stored procedure activity">
+
+On the **Activities** tab, select **Stored procedure** (use the search box if you do not see it). Then, on the **General** tab at the bottom:
+
+- **Name:** `usp_load_dim_store`
+
+You should now see: a new box named `usp_load_dim_store`, selected, with **General** and **Settings** tabs under the canvas.
+
+</Step>
+
+<Troubleshoot>
+
+- **Stored procedure** is not on the ribbon: type `Stored` in the search box of the **Activities** tab. Do not pick **Script** or **Lookup**: they run SQL, but they are not the stored procedure step.
+- The new box sits on top of another box: drag it by its body to an empty place. Position does not change the order, only the arrows do.
+- A box called `usp_load_dim_store` already exists: you made it in an earlier try. Select it and open its **Settings** tab to check it, instead of adding a second one.
+
+</Troubleshoot>
+
+<Step id="settings-dim-store" title="3. Point it at the warehouse and the procedure">
+
+Select the **Settings** tab and set:
+
+- **Connection:** the warehouse `{{WAREHOUSE}}` in `{{WORKSPACE}}`. If you have no connection to it yet, select **New**, choose **Fabric Data Warehouse** as the type, pick your warehouse, sign in with your **Organizational account** and select **Create**.
+- **Stored procedure name:** `etl.usp_load_dim_store`
+
+Leave the parameters empty. This procedure takes none.
+
+You should now see: the connection and the name `etl.usp_load_dim_store` filled in.
+
+</Step>
+
+<Troubleshoot>
+
+- **Your warehouse is not in the connection list:** select the refresh icon, and check that you are in the workspace that holds `{{WAREHOUSE}}` (M09-L02). If the box wants a server name, use the New connection route above and pick the warehouse from the list; do not type a server by hand.
+- **A sign-in prompt asks for a user name and password, or for a key:** stop. This course uses Microsoft Entra sign-in only. Choose **Organizational account**, and never SQL authentication or keys.
+- **The procedure is not in the list, or the run later says it cannot find it:** write the schema too: `etl.usp_load_dim_store`, not `usp_load_dim_store`. If it still fails, open `{{WAREHOUSE}}` in a new SQL query and run `SELECT name FROM sys.procedures WHERE name = 'usp_load_dim_store';`. No row means the procedure was never created: do M09-L05 first.
+- **An Import button offers to fill in parameters:** you do not need it for this procedure. Leave the list empty.
+
+</Troubleshoot>
+
+<Step id="link-store" title="4. Link nb_gold_promotions to usp_load_dim_store">
+
+On the canvas, drag the green **On success** connector of `nb_gold_promotions` onto `usp_load_dim_store`.
+
+You should now see: a seventh green arrow, from `nb_gold_promotions` to `usp_load_dim_store`. The warehouse load cannot start until every M08 step has succeeded.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot see the connectors: hover over the box, or select it. They show on its right edge.
+- You linked the wrong two boxes, or used the red **On fail** one: select the arrow, press **Delete**, and drag again with the green one.
+
+</Troubleshoot>
+
+### Part 2: add the other four
+
+<Step id="add-dim-product" title="5. Add the products activity">
+
+On the **Activities** tab, select **Stored procedure**. Then, on the **General** tab:
+
+- **Name:** `usp_load_dim_product`
+
+You should now see: a ninth box, selected, with that name.
+
+</Step>
+
+<Step id="settings-dim-product" title="6. Point it at the products procedure">
+
+Select the **Settings** tab and set:
+
+- **Connection:** the same warehouse connection as before.
+- **Stored procedure name:** `etl.usp_load_dim_product`
+
+You should now see: both fields filled in, and no parameters.
+
+</Step>
+
+<Step id="link-product" title="7. Link usp_load_dim_store to usp_load_dim_product">
+
+Drag the green **On success** connector of `usp_load_dim_store` onto `usp_load_dim_product`.
+
+You should now see: an eighth green arrow, to `usp_load_dim_product`.
+
+</Step>
+
+<Step id="add-dim-customer" title="8. Add the customers activity">
+
+On the **Activities** tab, select **Stored procedure**. Then, on the **General** tab:
+
+- **Name:** `usp_load_dim_customer`
+
+You should now see: a tenth box, selected, with that name.
+
+</Step>
+
+<Step id="settings-dim-customer" title="9. Point it at the customers procedure">
+
+Select the **Settings** tab and set:
+
+- **Connection:** the same warehouse connection.
+- **Stored procedure name:** `etl.usp_load_dim_customer`
+
+Leave the parameters empty. The procedure has one, `@load_date`, with a default of today, and an empty list lets it use that default.
+
+You should now see: both fields filled in, and no parameters.
+
+</Step>
+
+<Troubleshoot>
+
+An error about converting a date when the run reaches this step: an empty `@load_date` was sent in as text. Open the **Settings** tab, delete any `load_date` row under the parameters, and save. With no row, the procedure uses its own default, which is today.
+
+</Troubleshoot>
+
+<Step id="link-customer" title="10. Link usp_load_dim_product to usp_load_dim_customer">
+
+Drag the green **On success** connector of `usp_load_dim_product` onto `usp_load_dim_customer`.
+
+You should now see: a ninth green arrow, to `usp_load_dim_customer`.
+
+</Step>
+
+<Step id="add-ranges" title="11. Add the product ranges activity">
+
+On the **Activities** tab, select **Stored procedure**. Then, on the **General** tab:
+
+- **Name:** `usp_load_product_ranges`
+
+You should now see: an eleventh box, selected, with that name.
+
+</Step>
+
+<Step id="settings-ranges" title="12. Point it at the ranges procedure">
+
+Select the **Settings** tab and set:
+
+- **Connection:** the same warehouse connection.
+- **Stored procedure name:** `etl.usp_load_product_ranges`
+
+You should now see: both fields filled in, and no parameters.
+
+</Step>
+
+<Step id="link-ranges" title="13. Link usp_load_dim_customer to usp_load_product_ranges">
+
+Drag the green **On success** connector of `usp_load_dim_customer` onto `usp_load_product_ranges`.
+
+You should now see: a tenth green arrow, to `usp_load_product_ranges`.
+
+</Step>
+
+<Step id="add-fact" title="14. Add the fact table activity">
+
+On the **Activities** tab, select **Stored procedure**. Then, on the **General** tab:
+
+- **Name:** `usp_load_fact_sales`
+
+You should now see: a twelfth box, selected, with that name.
+
+</Step>
+
+<Step id="settings-fact" title="15. Point it at the fact procedure">
+
+Select the **Settings** tab and set:
+
+- **Connection:** the same warehouse connection.
+- **Stored procedure name:** `etl.usp_load_fact_sales`
+
+You should now see: both fields filled in, and no parameters.
+
+</Step>
+
+<Step id="link-fact" title="16. Link usp_load_product_ranges to usp_load_fact_sales">
+
+Drag the green **On success** connector of `usp_load_product_ranges` onto `usp_load_fact_sales`.
+
+You should now see: an eleventh green arrow, to `usp_load_fact_sales`: one unbroken line of arrows from `df_silver_reference` to `usp_load_fact_sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- **Two boxes start at once, or a box has no arrow into it:** it was not linked. Every new box needs one green arrow from the box before it. Check the order is stores, products, customers, ranges, then the fact table.
+- **A `usp_` box says it cannot find its procedure or connection:** repeat the step 3 checks for that box (schema `etl.` and the same connection).
+- **The fact table activity ran before a dimension:** its arrow came from the wrong box. A fact load that runs early looks up keys in a dimension that is not ready, and rows would fall into the unknown member `-1`. Delete the wrong arrow and link it from `usp_load_product_ranges`.
+
+</Troubleshoot>
+
+### Part 3: run it and read it
+
+<Step id="run" title="17. Run the pipeline">
+
+On the **Home** tab, select **Run**. When Fabric asks to save, select **Save and run**. Do not select **Schedule**.
+
+You should now see: a pane at the bottom with an **Output** tab, and the status **In progress** (or **Queued** for a moment).
+
+</Step>
+
+<Troubleshoot>
+
+- **A box has a red mark, or Fabric names an activity that has a problem:** select that box and read its **Settings** tab. An empty **Connection** or **Stored procedure name** is the usual cause. If your **Home** tab has a **Validate** button, select it before you run, to list every problem at once.
+- **The run fails at once with a message about a notebook or a dataflow:** one of the seven M08 activities has a problem. Fix it as M08-L15 showed, then select **Run** again.
+
+</Troubleshoot>
+
+<Step id="open-monitor" title="18. Open Monitor and wait">
+
+Select **[Monitor](/glossary/#monitor-monitoring-hub)** in the left bar (it may be called **Monitoring hub**). It lists every run in your workspace. Find the newest row for `pl_bronze_to_gold`.
+
+You should now see: a row `pl_bronze_to_gold` whose **Status** reads **In progress**. The run takes about 12 minutes, because every notebook starts its own Spark session. Do **Stage 2 — Check yourself** now (about 5 minutes), then come back to step 19.
+
+</Step>
+
+<Step id="read-run" title="19. Read each activity">
+
+Refresh the list until the row's **Status** reads **Succeeded**, then select the run's name. Read **Activity name**, **Status** and **Duration** for each row of the **Activity runs** list.
+
+You should now see: twelve activity rows, every **Status** **Succeeded**. The five `usp_` rows are the last five, and each starts after the one before it. They are quick, a few seconds each, next to the notebooks.
+
+</Step>
+
+<Troubleshoot>
+
+- **A `usp_` row says Failed:** select its **Output** link and read the message. A message that names an object means the procedure or a staging table is missing: run the matching earlier lesson. The rows after it say they did not run, because they need **On success**. Fix the cause, then select **Rerun** and start from the failed activity.
+- **The procedure ran but a count is wrong later:** read step 22 first.
+- **Still In progress after 25 minutes:** open the run's details and find the row that has been **In progress** longest. A notebook waiting for a Spark session on a busy capacity is the usual cause. Wait; do not start a second run.
+
+</Troubleshoot>
+
+### Part 4: check that nothing changed
+
+<Step id="open-query" title="20. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list, and try again.
+
+</Troubleshoot>
+
+<Step id="paste-count" title="21. Paste the count query">
+
+Paste this. Each `SELECT COUNT(*)` counts the rows of one table. The `WHERE is_current = 0` one counts only the old customer versions.
+
+```sql
+SELECT (SELECT COUNT(*) FROM fact.sales) AS fact_sales,
+       (SELECT COUNT(*) FROM dim.customer) AS dim_customer,
+       (SELECT COUNT(*) FROM dim.customer WHERE is_current = 0) AS expired_versions,
+       (SELECT COUNT(*) FROM dim.store) AS dim_store;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+<Step id="run-count" title="22. Run the count query">
+
+Select **Run**.
+
+You should now see: one row. `fact_sales` is **5790**, `dim_customer` is **509**, `expired_versions` is **8** and `dim_store` is **41**. They are the same numbers you first got by hand: 509 customers and 8 expired versions in M09-L08, and 5790 fact rows in M09-L09. The pipeline ran every load again, and none of them doubled a row, because each load is [safe to run twice](/glossary/#idempotent-load).
+
+</Step>
+
+<Troubleshoot>
+
+- **`dim_customer` is 501 and `expired_versions` is 0:** the December change never reached silver, so there was nothing to apply. Do the December change in M09-L07 (including its pipeline run and silver refresh), run this pipeline again, and count again. The procedures are safe to run twice.
+- **`fact_sales` is 0 or very small:** the fact step ran before silver was ready, or silver is empty. Check the earlier M08 rows in Monitor all say **Succeeded**, then run the pipeline again.
+- **A number is bigger than expected:** running a load twice must not add rows, so a procedure was probably changed from the version you made. Compare it with its script in M09-L05, M09-L06, M09-L09 or M09-L16, and check the pipeline has only one box for each procedure.
+- **`Invalid object name`:** you are in the lakehouse query window. Open `{{WAREHOUSE}}` (step 20).
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `pl_bronze_to_gold` with twelve activities in one line, the last five loading `{{WAREHOUSE}}`. It has run once by hand and is not scheduled, so nothing uses capacity and nothing costs money. `pl_reference_to_warehouse` from M09-L14 is untouched. M10 builds on this warehouse.
+
+## Stage 2 — Check yourself
+
+<QA q="Why do the five Stored procedure activities come after nb_gold_promotions and not before the notebooks?">
+
+The notebooks and dataflows rebuild silver and gold in the lakehouse. The procedures read silver, for example `usp_load_fact_sales` reads `silver.sales_lines`. If they ran first, they would load yesterday's silver.
+
+</QA>
+
+<QA q="Why does usp_load_dim_product run before usp_load_product_ranges, and why does usp_load_fact_sales run last?">
+
+`usp_load_product_ranges` joins to `dim.product` to find the product keys, so the products must be loaded. `usp_load_fact_sales` looks up the store, product and customer keys in the dimensions, so every dimension must be ready. If the fact ran early, a missing key would put the line on the unknown member `-1`.
+
+</QA>
+
+<QA q="The pipeline reloaded the whole warehouse, yet fact_sales is still 5790 and dim_customer 509. Why did nothing double?">
+
+Every `etl.` procedure is safe to run twice. The dimension procedures use `MERGE` or a version check, which find nothing to change on a repeat. The fact procedure empties `fact.sales` first and refills it from the same silver rows, and the range bridge is emptied and refilled the same way.
+
+</QA>
+
+<QA q="usp_load_dim_customer fails. What happens to usp_load_product_ranges and usp_load_fact_sales?">
+
+They do not run. Each link is **On success**, so a failed step stops everything after it. That is the point: the fact table is not loaded against a customer dimension that is half done. Monitor shows the later rows as not run.
+
+</QA>
+
+<QA q="Where is the password for the warehouse connection stored?">
+
+Nowhere. The connection signs in with your Microsoft Entra Organizational account, the same way you sign in to Fabric. No SQL login, key or SAS token is involved.
+
+</QA>
+
+<QA q="Why is pl_reference_to_warehouse not another set of boxes inside pl_bronze_to_gold?">
+
+It reads the Azure SQL database, which wakes it and uses free vCore seconds. The daily pipeline stays inside Fabric and never wakes Azure SQL. The tree and the ranges change rarely, so that copy is run by hand when merchandising changes something.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes, plus the pipeline run of about 12 minutes.
+
+You need SwiftShip's M08-L14 and M09-L16 done: `pl_bronze_to_gold` with its seven activities, the warehouse `{{WAREHOUSE}}`, and the load procedures `etl.usp_load_dim_depot`, `etl.usp_load_dim_route`, `etl.usp_load_dim_customer`, `etl.usp_load_route_groups` and `etl.usp_load_fact_parcels`.
+
+<Cleanup>
+
+Cleanup means making sure you are changing SwiftShip's pipeline, and that no half-made warehouse step from an earlier try is left in it. Deleting the wrong box would break the load, so we look first and delete only boxes whose name starts with `usp_load_`.
+
+If you skip this, you could end up with two boxes that run the same procedure, or add steps to FreshMart's pipeline by mistake.
+
+1. In Fabric, open the workspace list in the left menu, and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header, with the SwiftShip notebooks and dataflows in the item list.
+2. Select the pipeline `pl_bronze_to_gold`.
+
+   You should now see: the canvas with seven activities joined by green arrows, plus any steps from an earlier try. If it is missing, finish SwiftShip's M08-L14 first.
+3. Look for boxes whose name starts with `usp_load_`.
+
+   You should now see: none (most likely), or some from an earlier try.
+4. If there are any, select one box and then the bin icon (or press **Delete**). Check the name starts with `usp_load_` before you confirm. Do the same for each of them. Never delete a box that starts with `df_` or `nb_`.
+
+   You should now see: only the seven M08 boxes. If there were none, skip this step.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's warehouse must load from the same pipeline that rebuilds silver and gold. Extend `pl_bronze_to_gold` for SwiftShip, run it once, and write a note about it. Use Microsoft Entra sign-in only. Do not create a schedule.
+
+Do these things:
+
+- Add five Stored procedure activities after `nb_gold_parcel_surcharges`, each named after its procedure and using the warehouse connection, in this order: `etl.usp_load_dim_depot`, `etl.usp_load_dim_route`, `etl.usp_load_dim_customer`, `etl.usp_load_route_groups`, `etl.usp_load_fact_parcels`.
+- Link every box to the one before it with **On success**, so the line runs from `df_silver_reference` to the fact procedure.
+- Save and run the pipeline once, and read the run in Monitor.
+- In the warehouse, count the rows of `fact.parcels` and `dim.customer`, and the expired customer versions. Self-check against the numbers below.
+- Write a note in `m09-warehouse/orchestration.md` in the SwiftShip repo `{{REPO}}`. Give it a heading, the five activities in order, whether the run succeeded, the counts after the run, and one sentence on why `pl_reference_to_warehouse` is not inside this pipeline.
+- Run `python check.py M09-L17` in `{{REPO}}`.
+
+Done looks like: a saved pipeline with twelve activities in one line, a **Succeeded** run, the right counts, and the note file in your repo.
+
+<details>
+<summary>Numbers to check against (open after the run)</summary>
+
+- `fact.parcels` holds 2746 rows.
+- `dim.customer` holds 409 rows, and 8 of them are expired versions.
+- These are the same numbers as after your manual runs.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart pipeline is the pattern. Add a Stored procedure activity, name it, then set the connection and the procedure name on its **Settings** tab.
+- The procedure name includes its schema, `etl.`, then the name.
+- Link each new box to the one before it as you add it, so boxes do not end up in the wrong order.
+- Load the fact table last. It looks up keys in every dimension.
+- The route groups procedure needs the route dimension, so routes come before it.
+- If a step fails, open its **Output** in Monitor and read the message. A message that names an object usually means an earlier lesson's table or procedure is missing.
+- If a count is wrong, check the order of the boxes, then run the pipeline again. The loads are safe to run twice.
+- The note is plain Markdown. Two or three lines per section is enough.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists.
+
+1. In the SwiftShip repo `{{REPO}}`, create the file `m09-warehouse/orchestration.md`, write your note and save it (Ctrl+S).
+
+   You should now see: the file with your note and no dot or circle on its tab.
+2. Open a terminal (**Terminal**, **New Terminal**) in the repo folder and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L17: SwiftShip orchestration note"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+3. Run the check script:
+
+   ```powershell
+   python check.py M09-L17
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L17` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L17 - SwiftShip orchestration note
+     [PASS] orchestration.md exists
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the folder is `m09-warehouse` and the name is exactly `orchestration.md`, and run it again.
+
+The check only tests that the note exists. It cannot see Fabric, so tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Use the Stored procedure activity](https://learn.microsoft.com/en-us/fabric/data-factory/stored-procedure-activity), [Run, schedule, or use events to trigger a pipeline](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs) and [Data Warehouse connector overview](https://learn.microsoft.com/en-us/fabric/data-factory/connector-data-warehouse-overview) (checked 2026-12-02). They say the activity runs a stored procedure in a Fabric warehouse, among other data stores. You choose or create a connection on the **Settings** tab (**New**), pick the procedure, and may **Import** its parameters or add them with **+ New**. **Run** asks you to save first (**Save and run**), and progress shows on the **Output** tab. Screen labels can change, so match them by meaning. These could not be confirmed on a real screen:
+
+- the exact names of the connection and procedure fields on the **Settings** tab (Learn shows them only in screenshots)
+- whether a warehouse in the same workspace is picked from a list, or only through **New**, and the wording **Fabric Data Warehouse** and **Organizational account**
+- whether the **Home** tab has a **Validate** button (step 17 mentions it as optional)
+- whether an empty parameter list passes the default of `@load_date`, or sends an empty value (the Troubleshoot after step 9 covers it)
+- whether the activity ignores the final `SELECT` each procedure ends with. The lesson reads counts with a query instead
+- the bin icon on a selected box, and the exact look of the connector handles (as in M08-L14)
+- the **Activity runs** column names in Monitor (as in M08-L15)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the pipeline.** What: the M08 pipeline. Why: the warehouse load joins the same chain, so one run does the lot. Alternative: a new pipeline, which the Compare below weighs.
+- **Steps 2 to 4, the first activity.** What: one Stored procedure box, pointed at the warehouse connection and `etl.usp_load_dim_store`, linked after the last gold notebook. Why: it does the job of the `EXEC` line from M09-L05, and the link makes it wait for silver and gold. Alternative: a **Script** activity with the `EXEC` text. It runs any SQL, but it is one box for everything.
+- **Steps 5 to 16, the other four activities.** What: the same three actions for each procedure, in the order products, customers, ranges, fact. Why: products first because the ranges join to them; customers before the fact because the fact looks up the customer version for the order date (M09-L09). Alternative: none for the order. The names of the boxes can be anything, but naming each after its procedure makes the run easy to read.
+- **Step 9, no parameters.** What: you left `@load_date` out. Why: the procedure uses today when it gets nothing, which is what a nightly run wants. Alternative: pass a date, to replay a past day.
+- **Step 17, Run.** What: **Save and run** stored the pipeline and started it. Why: Run uses the saved version. Alternative: **Schedule**. This module creates none.
+- **Steps 18 and 19, Monitor.** What: you watched the run and read one row for each activity. Why: Monitor says which step failed and why. Alternative: the **Output** tab under the canvas shows the same rows for the run you just started.
+- **Steps 20 to 22, the counts.** What: one query counted four things. Why: a run that finishes without an error can still have doubled a row. The customer numbers are the ones from M09-L08, and the fact count is the one from M09-L09. Alternative: open each table and count by eye, which is slower.
+
+### How to call the procedures
+
+<Compare id="m09-l17-call-the-procedures" />
+
+The exam asks you to pick the activity for each job. Here a Stored procedure activity is the right one: the SQL already lives in a saved procedure, and you want one box for each, with its own status.
+
+### Why the reference copy stays a separate pipeline
+
+`pl_reference_to_warehouse` (M09-L14) reads Azure SQL. Every run wakes the free database and uses some of its free seconds. The daily pipeline never touches Azure SQL: it reads the lakehouse and writes the lakehouse and the warehouse. The category tree and the product ranges change rarely, and `stg.category_paths` stays put until you copy it again. So you run that pipeline by hand when merchandising changes something, then run this one.
+
+### How the whole nightly run fits together
+
+M08 gave you the first seven activities: two dataflows and five notebooks that rebuild silver and gold. This lesson adds the last five: the warehouse. Together they are one nightly run that goes from bronze to the star schema, with one status to read.
+
+What is still missing, on purpose:
+
+- **No schedule yet.** M08-L15 showed one on a notebook and turned it off. A schedule on the whole pipeline comes when the project needs it, and it must come with a plan for turning it off.
+- **Incremental loads.** The fact load empties and refills a small table (M09-L09). Learn recommends loading incrementally when you can. M15 returns to that.
+- **Test and prod.** This is the dev copy. The same pipeline gets promoted with approvals in M14.
+
+### What a failed step does to the line
+
+Because each link is **On success**, a failure stops everything after it. That protects the warehouse: no fact row is written against a dimension that did not finish. A step can also **retry**, a setting on the **General** tab. For a load that is safe to run twice, a retry is safe.
+
+### Limits worth knowing
+
+- **Who runs it:** you, in your own trial workspace, where you are Admin. The warehouse connection uses your sign-in.
+- **Procedures that change data:** the Stored procedure activity runs what the procedure holds. The procedure is where the rules live, so a wrong rule is fixed in one place and every run picks it up.
+- **Timeout and activity count:** the limits from M08-L14 apply: an activity may run up to 12 hours by default, and a pipeline holds up to 120 activities.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip's pipeline must refresh a dataflow, run a notebook, and then load a warehouse dimension with a saved procedure. Which activities and links do you use?">
+
+A Dataflow activity, a Notebook activity and a Stored procedure activity, linked in that order with **On success**, so each starts only when the one before succeeded. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's fact load must run only after every dimension load has finished. How do you make a pipeline do that?">
+
+Put the fact procedure's Stored procedure activity last in the chain, and link each step to the one before it with **On success**. A step without a link would start at the same time as the others. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+<QA q="A Stored procedure activity in a pipeline must run against a Fabric warehouse. What do you set on its Settings tab?">
+
+A connection to the warehouse, and the name of the procedure, with its schema. Parameters are optional: add them only if the procedure needs a value. [DP-600 2.2.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.2.3 (create data pipelines with dataflow, notebook and stored procedure activities): M08-L14 taught the first two, and this lesson adds the stored procedure step. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Stored procedure activity](https://learn.microsoft.com/en-us/fabric/data-factory/stored-procedure-activity) page explains the settings.
