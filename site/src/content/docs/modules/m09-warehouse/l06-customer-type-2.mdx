@@ -1,0 +1,551 @@
+---
+title: "The customer dimension: Type 2, first load"
+description: Create the stored procedure that loads FreshMart's customer dimension with history (Type 2) in three statements, run it once to load every customer as one current version, and run it again to prove it changes nothing.
+sidebar:
+  order: 6
+lessonId: M09-L06
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Creating one stored procedure and loading the customer dimension in the warehouse uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+  - { exam: DP-600, skill: "2.1.4" }
+prerequisites: [M09-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import Flow from '../../../../components/Flow.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create one [stored procedure](/glossary/#stored-procedure), `etl.usp_load_dim_customer`, that keeps a customer's history (a [Type 2](/glossary/#slowly-changing-dimension) dimension), and run it for the first time.
+- After the first run every customer has exactly one row, marked current. Run it again and it changes nothing.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's reports must show a customer's sales under the loyalty tier and city they had at the time. That needs a customer table that keeps old rows. This lesson builds the procedure that does it, and does the first load, when there is no history yet. The December changes arrive in M09-L07, and M09-L08 applies them with this same procedure.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the warehouse `{{WAREHOUSE}}` with the tables and the unknown rows from [M09-L04](/modules/m09-warehouse/l04-create-the-star-tables/), and the stored procedure habit from M09-L05. The procedure reads the lakehouse table `silver.customers` in `{{LAKEHOUSE}}` (M08).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). One procedure and one load take seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+### The idea in one picture
+
+A customer's loyalty tier or city can change. FreshMart wants old sales to keep the old tier. So a change does not overwrite the row. The old row is closed with an end date, and a new row is added. Every row carries three extra columns:
+
+- `valid_from`: the first day this version was true.
+- `valid_to`: the last day this version was true. `9999-12-31` means "still true".
+- `is_current`: `1` for the one version that is true today, `0` for the old ones.
+
+On the first load nobody has changed yet, so each customer gets one row: `valid_from` of `1900-01-01` (early enough that every old order finds it), `valid_to` of `9999-12-31`, and `is_current` of `1`.
+
+<ConceptBridge lang="tsql" title="Stored procedure parameters, DECLARE and @@ROWCOUNT">
+
+The procedure uses four T-SQL pieces you have not met together yet. All use FreshMart's customer data:
+
+- A **parameter** is a value you hand to the procedure when you run it. `@load_date date = NULL` means: "the procedure accepts a date called `@load_date`; if you give none, it is `NULL`". Inside, `ISNULL(@load_date, today)` turns a missing date into today's date (`CAST(SYSUTCDATETIME() AS date)` is today in UTC; UTC is the world-standard clock, so the date does not depend on the server's country). Leave it out and the change is recorded as happening today. Give a date and you can record a change for another day.
+- `DECLARE @names_fixed int;` creates a **variable**: a named box that holds one number while the procedure runs. `SET @names_fixed = ...` puts a value in it.
+- `@@ROWCOUNT` is a built-in value that holds how many rows the statement just before it changed. The procedure copies it into a variable straight away, because the next statement overwrites it.
+- `UPDATE t SET ... FROM dim.customer AS t INNER JOIN ... AS s ON ...` is an `UPDATE` that looks at a second table. `t` (the target) is the warehouse row to change, `s` (the source) is the silver row it is compared with. Only rows that match the join and the `WHERE` are changed.
+
+</ConceptBridge>
+
+### Part 1: create the procedure
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- No `{{WAREHOUSE}}` in the workspace, or no `dim.customer` table: do M09-L02 to M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="paste-proc" title="2. Paste the procedure script">
+
+Select inside the editor and paste this whole script. It has three statements in the middle. Read them in the next section, after it runs.
+
+```sql title="m09-warehouse/07-usp-load-dim-customer.sql"
+-- Type 2 dimension: when a customer's loyalty_tier or city changes, keep the old row and add a new one.
+-- first_name is Type 1: a fixed spelling overwrites it in every version.
+-- @load_date is the day the change is recorded; leave it out and it is today (UTC).
+-- Safe to run twice: the second run changes 0 rows. Three statements, not one MERGE (see the lesson).
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_dim_customer;
+
+CREATE PROCEDURE etl.usp_load_dim_customer
+    @load_date date = NULL
+AS
+BEGIN
+    DECLARE @names_fixed int;
+    DECLARE @versions_expired int;
+    DECLARE @versions_added int;
+
+    SET @load_date = ISNULL(@load_date, CAST(SYSUTCDATETIME() AS date));
+
+    -- 1. Type 1: overwrite first_name in every version where it differs.
+    UPDATE t
+    SET t.first_name = CAST(s.first_name AS varchar(50))
+    FROM dim.customer AS t
+    INNER JOIN {{LAKEHOUSE}}.silver.customers AS s
+        ON s.customer_id = t.customer_id
+    WHERE t.customer_id <> -1
+      AND t.first_name <> CAST(s.first_name AS varchar(50));
+
+    SET @names_fixed = @@ROWCOUNT;
+
+    -- 2. Type 2: close the current version when loyalty_tier or city changed.
+    UPDATE t
+    SET t.valid_to = DATEADD(day, -1, @load_date),
+        t.is_current = 0
+    FROM dim.customer AS t
+    INNER JOIN {{LAKEHOUSE}}.silver.customers AS s
+        ON s.customer_id = t.customer_id
+    WHERE t.customer_id <> -1
+      AND t.is_current = 1
+      AND (t.loyalty_tier <> CAST(s.loyalty_tier AS varchar(10)) OR t.city <> CAST(s.city AS varchar(50)));
+
+    SET @versions_expired = @@ROWCOUNT;
+
+    -- 3. Add a current version for every customer who has none: new customers and the ones just closed.
+    --    A customer we have never seen starts on 1900-01-01 so every old order can find them.
+    INSERT INTO dim.customer (customer_id, first_name, city, loyalty_tier, valid_from, valid_to, is_current)
+    SELECT
+        CAST(s.customer_id AS int),
+        CAST(s.first_name AS varchar(50)),
+        CAST(s.city AS varchar(50)),
+        CAST(s.loyalty_tier AS varchar(10)),
+        CASE WHEN seen.customer_id IS NULL THEN CAST('1900-01-01' AS date) ELSE @load_date END,
+        CAST('9999-12-31' AS date),
+        1
+    FROM {{LAKEHOUSE}}.silver.customers AS s
+    LEFT JOIN (SELECT DISTINCT customer_id FROM dim.customer) AS seen
+        ON seen.customer_id = s.customer_id
+    WHERE NOT EXISTS
+    (
+        SELECT 1
+        FROM dim.customer AS c
+        WHERE c.customer_id = s.customer_id
+          AND c.is_current = 1
+    );
+
+    SET @versions_added = @@ROWCOUNT;
+
+    SELECT
+        @names_fixed AS names_fixed,
+        @versions_expired AS versions_expired,
+        @versions_added AS versions_added,
+        COUNT(*) AS dim_customer_rows
+    FROM dim.customer;
+END;
+```
+
+You should now see: the script in the editor, starting with the line `DROP PROCEDURE IF EXISTS etl.usp_load_dim_customer;`.
+
+</Step>
+
+<Flow id="m09-l06-type-2-statements" />
+
+Now what the script does. A stored procedure is a saved set of statements that you run by name. This one has `DROP`, then `CREATE`, then the body between `BEGIN` and `END`.
+
+- `DROP PROCEDURE IF EXISTS ...` deletes an older copy of the procedure if there is one, so you can paste the lesson again without an error. It must run on its own because Fabric wants `CREATE PROCEDURE` to start its own batch (a **batch** is the group of statements sent to the warehouse in one go).
+- **Statement 1 (Type 1).** Overwrites `first_name` in every version of a customer where the silver name differs. It skips the unknown row (`customer_id <> -1`). A spelling fix is not history, so all versions get the fix.
+- **Statement 2 (Type 2, close).** Looks only at current versions (`is_current = 1`). If `loyalty_tier` or `city` differs from silver, it sets `valid_to` to the day before `@load_date` and `is_current` to `0`. `DATEADD(day, -1, @load_date)` is "one day earlier".
+- **Statement 3 (Type 2, add).** Adds a current version for every silver customer who has no current version. That is a brand-new customer, or one that statement 2 just closed. `NOT EXISTS (...)` is true when the inner query finds no row: here, no current row for that customer. The `CASE` decides the start date: a customer the warehouse has never seen starts on `1900-01-01`, and a changed customer starts on `@load_date`.
+- The final `SELECT` reports how many rows each statement changed and how many rows `dim.customer` now holds.
+
+On the first load, statements 1 and 2 find nothing to do, because the only row in `dim.customer` is the unknown one. Statement 3 does all the work.
+
+<Step id="run-drop" title="3. Run the DROP line on its own">
+
+In the editor, select only the line `DROP PROCEDURE IF EXISTS etl.usp_load_dim_customer;` (triple-click it), then select **Run**.
+
+You should now see: a message that the commands completed successfully. Only the selected line ran.
+
+</Step>
+
+<Troubleshoot>
+
+- The whole script ran and stopped with an error such as `'CREATE PROCEDURE' must be the first statement in a query batch`: the selection did not work. Click once in the editor so nothing is selected, then select the DROP line again and run only that.
+- `Invalid schema name 'etl'`: the schemas are missing. Do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="run-create" title="4. Run the CREATE PROCEDURE block">
+
+In the editor, click at the start of the line `CREATE PROCEDURE etl.usp_load_dim_customer`, hold Shift and press Ctrl+End to select down to the end of the script, then select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near 'BEGIN'` or near `END`: the selection missed the last line, or part of the paste was lost. Select from `CREATE PROCEDURE` to the final `END;` and run again, or paste the script again from step 2.
+- `Invalid object name 'dim.customer'`: M09-L04 did not complete. Run `02-tables.sql` from that lesson first.
+- `Invalid object name` on the `silver.customers` line: the lakehouse name or workspace is wrong. The lakehouse must be in the same workspace as the warehouse, spelled as in My Names (M09-L02).
+
+</Troubleshoot>
+
+<Step id="find-proc" title="5. Find the procedure in the Explorer">
+
+In the **Explorer** pane, select the refresh icon, then expand `{{WAREHOUSE}}`, **Schemas**, `etl`, **Stored Procedures**.
+
+You should now see: `usp_load_dim_customer` in the list.
+
+</Step>
+
+### Part 2: the first load
+
+<Step id="check-before" title="6. Look at the table before the load">
+
+Select all in the editor (Ctrl+A), paste this query over the old text, and select **Run**. It counts the rows in the customer dimension.
+
+```sql
+SELECT COUNT(*) AS rows_before FROM dim.customer;
+```
+
+You should now see: one column `rows_before` with the value **1**. That one row is the unknown member from M09-L04.
+
+</Step>
+
+<Troubleshoot>
+
+- A number other than 1: you ran a load before, or the unknown row was added twice. If it is far larger, the table already holds customers: run step 7 anyway, because the procedure only adds customers that have no current version. If it is 2, fix the unknown row as in the M09-L04 Troubleshoot box before going on.
+
+</Troubleshoot>
+
+<Step id="exec-first" title="7. Run the procedure for the first time">
+
+Select all, paste this over the old text, and select **Run**. `EXEC` (short for `EXECUTE`) runs a stored procedure by name. No date is given, so `@load_date` is today.
+
+```sql
+EXEC etl.usp_load_dim_customer;
+```
+
+You should now see: one row with four columns. `names_fixed` is **0** and `versions_expired` is **0**. `versions_added` is one row per customer in silver (the unknown row was already there, so it is not counted). `dim_customer_rows` is **501**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name '{{LAKEHOUSE}}.silver.customers'`: the warehouse cannot see the lakehouse table. Check the workspace and the name (M09-L02), and that M08 built `silver.customers`.
+- `versions_added` is 0 and `dim_customer_rows` is 1: silver customers is empty. Run `pl_bronze_to_gold` from M08 again, then repeat this step.
+- If `names_fixed` or `versions_expired` is above 0 on a first run, the table held customers from an earlier try. Carry on to step 8.
+
+</Troubleshoot>
+
+<Step id="check-after" title="8. Check every row is current">
+
+Select all, paste this over the old text, and select **Run**. It counts all rows, the current ones, and the ones that do not start on 1900-01-01.
+
+```sql
+SELECT
+    COUNT(*) AS all_rows,
+    SUM(CASE WHEN is_current = 1 THEN 1 ELSE 0 END) AS current_rows,
+    SUM(CASE WHEN valid_from <> '1900-01-01' THEN 1 ELSE 0 END) AS other_start_dates
+FROM dim.customer;
+```
+
+You should now see: `all_rows` **501**, `current_rows` **501** and `other_start_dates` **0**. Every customer has exactly one version, and every version is current.
+
+</Step>
+
+<Troubleshoot>
+
+- `other_start_dates` is not 0: some customers were loaded on an earlier day with a different date. Do not worry yet; the first-load rule is only for customers the warehouse had never seen.
+- `Conversion failed when converting date`: a typo in the date text. Paste the query again.
+
+</Troubleshoot>
+
+<Step id="look-one" title="9. Look at one customer's rows">
+
+Select all, paste this over the old text, and select **Run**. Customer 476 is a FreshMart customer you will follow through the December change in M09-L08. It finds the row by its natural key, the `customer_id` from the source.
+
+```sql
+SELECT customer_id, first_name, city, loyalty_tier, valid_from, valid_to, is_current
+FROM dim.customer
+WHERE customer_id = 476;
+```
+
+You should now see: one row. `valid_from` is `1900-01-01`, `valid_to` is `9999-12-31` and `is_current` is `1` (some screens show it as `True`). The name is Yusuf and the tier is Silver.
+
+</Step>
+
+<Step id="exec-again" title="10. Run the procedure again">
+
+Select all, paste this over the old text, and select **Run**. It is the same `EXEC`: a load that can be run twice must change nothing the second time.
+
+```sql
+EXEC etl.usp_load_dim_customer;
+```
+
+You should now see: `names_fixed` **0**, `versions_expired` **0**, `versions_added` **0** and `dim_customer_rows` still **501**, not twice as many.
+
+</Step>
+
+<Troubleshoot>
+
+- `dim_customer_rows` doubled: the procedure text was changed so that statement 3 lost its `WHERE NOT EXISTS`. Delete the doubled rows with `DELETE FROM dim.customer WHERE customer_id <> -1;`, repeat steps 2, 3, 4 (with the script unchanged) and step 7.
+- `versions_added` is not 0: silver gained customers since step 7, or the first run was partial. Run it once more; the second run after that must show 0.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one stored procedure `etl.usp_load_dim_customer`, and `dim.customer` with one current version per customer plus the unknown member. Nothing is running and nothing costs money. Keep the script: it goes into your repo in the SwiftShip turn, and M09-L08 runs it again after the December changes.
+
+## Stage 2 — Check yourself
+
+<QA q="After the first load, what are `valid_from`, `valid_to` and `is_current` for every customer, and why `1900-01-01`?">
+
+`valid_from` is `1900-01-01`, `valid_to` is `9999-12-31` and `is_current` is `1`. The early start date makes sure every old order, whatever its date, can find a customer version that was valid on that day. The far-future end date means "still true".
+
+</QA>
+
+<QA q="You run `EXEC etl.usp_load_dim_customer;` a second time with nothing changed in silver. What do the three change counts show, and which part of the script makes that safe?">
+
+All three are 0, and `dim_customer_rows` stays 501. Statements 1 and 2 find no differences. Statement 3 has `WHERE NOT EXISTS (...)`, which skips every customer that already has a current version.
+
+</QA>
+
+<QA q="What does `@load_date date = NULL` do when you run `EXEC etl.usp_load_dim_customer;` with no date, and why is it a parameter at all?">
+
+`NULL` means "not given", and the procedure replaces it with today's date. A parameter lets you record a change for another day, for example when you run a missed load late. The date becomes `valid_to` of the closed version (the day before) and `valid_from` of the new one.
+
+</QA>
+
+<QA q="Statement 1 changes `first_name` in every version, while statement 2 closes a version. Why are they treated differently?">
+
+`first_name` is a Type 1 column: a fixed spelling is a correction, not a change in the customer's life, so the old spelling should disappear everywhere. `loyalty_tier` and `city` are Type 2 columns: past sales must stay with the tier and city the customer had then, so a change keeps the old row and adds a new one.
+
+</QA>
+
+<QA q="Why does `etl.usp_load_dim_customer` skip the row with `customer_id = -1`?">
+
+That is the unknown member from M09-L04. It stands for "no customer" (a walk-in order), so it has no row in silver to compare with, and it must stay as it is.
+
+</QA>
+
+<QA q="You want one customer's rows but not by surrogate key. How do you find them, and why?">
+
+Use the natural key: `WHERE customer_id = 476`. The surrogate key is a number the warehouse hands out, with gaps and no order, so you never rely on a particular value. Only `-1`, the unknown member, is fixed.
+
+</QA>
+
+<QA q="Why is `@@ROWCOUNT` copied into a variable straight after each statement?">
+
+`@@ROWCOUNT` always describes the statement that ran just before it. The next statement overwrites it. Copying it into `@names_fixed`, `@versions_expired` and `@versions_added` keeps the three counts for the final `SELECT`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means finding out what is already in your SwiftShip warehouse, so a script does not fail because something is already there. Cleanup costs nothing and deletes nothing unless you choose to.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}`.
+
+   You should now see: the warehouse with its **Explorer** pane.
+2. In the **Explorer**, select the refresh icon, then expand **Schemas**, `etl`, **Stored Procedures**.
+
+   You should now see: either an empty list, or `usp_load_dim_customer` from an earlier try. Either is fine: the DROP line in your script removes an old copy.
+3. Select **New SQL query**, paste this, select **Run** and write the number down. It counts the rows in `dim.customer`.
+
+   ```sql
+   SELECT COUNT(*) AS customer_rows FROM dim.customer;
+   ```
+
+   You should now see: `customer_rows` of **1** (only the unknown member). A larger number means customers are already loaded.
+4. Only if `customer_rows` is larger than 1 and you want a clean first load: run this to delete every row except the unknown member. It deletes only rows of `dim.customer`, nothing else, and the table is empty of facts at this point.
+
+   ```sql
+   DELETE FROM dim.customer WHERE customer_id <> -1;
+   ```
+
+   You should now see: the message that the command completed, and `customer_rows` back to **1** when you run the count again. If you are not sure, skip this step: the procedure still works.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip also keeps history for its customers ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)): a business wants old parcels to stay with the `account_type` the customer had when the parcel was sent. Its customers are in the lakehouse table `silver.customers` in `{{LAKEHOUSE}}`.
+
+Do these things in a new SQL query in `{{WAREHOUSE}}`:
+
+- Create the stored procedure `etl.usp_load_dim_customer` with the parameter `@load_date date = NULL`. It must:
+  - overwrite `first_name` in every version where it differs (Type 1);
+  - close the current version when `account_type` or `city` differs from silver (Type 2);
+  - add a current version for every customer with none, starting on `1900-01-01` for customers the warehouse has never seen;
+  - leave the unknown member (customer `-1`) alone.
+- Run it once with no date, and check that every customer has one current version starting on `1900-01-01`.
+- Run it a second time and check that it changes nothing.
+- Save the script as `m09-warehouse/07-usp-load-dim-customer.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the first run ends with `dim_customer_rows` of the number in the list below, the second run shows 0 for all three change counts, and the `.sql` file is in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your procedure)</summary>
+
+- First run: `dim_customer_rows` is **401**. Every row is current and starts on `1900-01-01`.
+- Second run: `names_fixed`, `versions_expired` and `versions_added` are all **0**, and `dim_customer_rows` is still **401**.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart procedure is the pattern. Change the column `loyalty_tier` to `account_type` (and its size), nothing else.
+- Keep the structure: a `DROP PROCEDURE IF EXISTS` line, then `CREATE PROCEDURE`, then three statements. Run the DROP line on its own first.
+- Statement 2 only looks at rows with `is_current = 1`.
+- Statement 3 is the one that stops a second run from adding rows: look at its `WHERE NOT EXISTS`.
+- Copy each count into a variable straight after its statement, with `SET @name = @@ROWCOUNT;`.
+- `Invalid object name` on the silver table: check the lakehouse name and that it is in the same workspace.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`. Create a file by right-clicking the folder, choosing **New File**, and naming it `07-usp-load-dim-customer.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your procedure script into the file and save it (Ctrl+S).
+
+   You should now see: the file with your script and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L06: SwiftShip Type 2 customer procedure"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L06
+   ```
+
+   `check.py` looks in your repo for the procedure this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L06` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L06 - SwiftShip Type 2 customer procedure
+     [PASS] The Type 2 customer procedure is defined
+
+   1 passed, 0 failed
+   ```
+
+If the procedure is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, fix the script and run it again.
+
+The check only tests that the procedure is defined in your `.sql` file. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run your procedure twice.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The choices were read on [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables) (Type 1 and Type 2, validity columns, the unknown member) and [T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) (stored procedures, `MERGE` and the limits), checked 2026-12-02. These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button and the Explorer refresh icon
+- that selecting one line and choosing **Run** runs only that selection
+- the exact message Fabric shows for a script that completes
+- that `@@ROWCOUNT` and parameter default values behave in the warehouse exactly as in other T-SQL (the T-SQL reference pages list Fabric as supported, but the Fabric pages above do not mention them)
+- the exact error text for a `CREATE PROCEDURE` that is not first in its batch
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 and 2, the script.** What: a procedure with one parameter and three statements. Why: a saved procedure can be run by name again for each December load, and by a pipeline later (M09-L17). Alternative: paste the three statements every time. That works once and is a mistake waiting to happen.
+- **Steps 3 and 4, DROP then CREATE.** What: remove the old copy, then create. Why: re-pasting a lesson then never fails with "already exists". Alternative: `CREATE OR ALTER PROCEDURE` in one go. It is not confirmed for Fabric Warehouse on Learn today, so the course keeps `DROP … IF EXISTS` then `CREATE` (ruling P1).
+- **Step 5, Explorer.** What: see the saved object. Why: the Explorer shows what the warehouse holds, not what you believe you made.
+- **Steps 6 to 8, first load.** What: count, run, count. Why: you see the before, the after and the rule (every customer one current version). Alternative: skip the "before"; you would not know whether the load or an earlier try made the rows.
+- **Step 9, one customer.** What: find rows by natural key. Why: a Type 2 table has several rows per customer later, so `customer_id` alone no longer names one row, but it is still the way to find them. Alternative: ask for the surrogate key. Never do that here: the numbers have gaps and no order.
+- **Step 10, run again.** What: the safety test. Why: pipelines retry, and people rerun. A load that adds rows on every run corrupts the dimension. The three statements are each safe on their own: statement 1 only touches differing names, statement 2 only touches current rows that differ, and statement 3 only adds customers with no current row.
+
+### Why three statements and not one MERGE
+
+`MERGE` (you met it in Spark SQL in M08-L06) is supported and generally available in the Fabric warehouse. It compares a source with a target and, in one statement, can update matching rows and insert rows with no match. For Type 1 that is a perfect fit.
+
+For Type 2 it is not. Take customer 476 after a tier change. Silver has one row for them. The target has one current row. `MERGE` sees that the keys match, so it takes the "matched" branch: it can expire the old row. But a new row for the same customer must also be inserted, and that belongs to the "not matched" branch, which does not fire because the keys did match. One source row can take one action in one `MERGE`. Well-known workarounds exist (feed the changed rows into the source twice, or capture the expired rows with `OUTPUT` (a clause that returns the rows a statement changed) and insert them afterwards), but they are harder to read and to test than three short statements that each do one named job.
+
+Order matters too. Statement 3 relies on statement 2 having already closed the old versions, so those customers have no current version and get a new one.
+
+### The first-load rule
+
+A customer the warehouse has never seen gets `valid_from = '1900-01-01'`. The reason is the fact load in M09-L09: an order dated September 2026 looks for the version valid on its date. If a new customer's first version started on the day of the load, every older order would find nothing and fall back to the unknown member. A changed customer is different: the old version already covers the past, so the new version starts on `@load_date`.
+
+### What Learn says
+
+Learn recommends tracking Type 2 history with validity dates and a current flag, storing an early date for the first version and `9999-12-31` for current versions, and warns against too many Type 2 attributes. This course uses exactly two (`loyalty_tier` and `city`).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A FreshMart customer moves from Silver to None and the warehouse must keep their old Silver sales under Silver. Which approach: overwrite the row, or close the old row and add a new one?">
+
+Close the old row (set its end date and mark it not current) and add a new current row. That is a Type 2 slowly changing dimension. Overwriting is Type 1 and loses the history. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip load procedure for a Type 2 dimension is run twice by mistake and the dimension doubles in size. Which part of the load should have prevented it?">
+
+The step that adds new versions should only add a row for a customer that has no current version (`WHERE NOT EXISTS` on a current row). The expire step is safe by itself because it only looks at current rows. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+<QA q="You want to give a stored procedure an optional date that defaults to today. Which parameter declaration does that: `@load_date date = NULL` with `ISNULL(@load_date, today)` inside, or `@load_date date NOT NULL`?">
+
+The first. A parameter with `= NULL` is optional, and the procedure replaces the missing value with today. A parameter without a default must always be given. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.3.2 (build a star schema): the Type 2 slowly changing dimension and its first load, and part of 2.1.4 (T-SQL objects in the warehouse): a stored procedure with a parameter that reads from the lakehouse. The December changes and the fact join come in M09-L07 to M09-L09. See which lessons cover which skills on the [Exam Map](/exam-map/).
