@@ -1,0 +1,569 @@
+---
+title: Type 1 dimensions with a stored procedure
+description: Write two T-SQL stored procedures that fill FreshMart's store and product dimensions from the silver tables with MERGE, update a row only when a value differs, run each twice, and prove the second run changes nothing and leaves the unknown member alone.
+sidebar:
+  order: 5
+lessonId: M09-L05
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Two small procedures that read the lakehouse and write the rows of two dimensions into the warehouse use a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+  - { exam: DP-600, skill: "2.1.4" }
+prerequisites: [M09-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write two [stored procedures](/glossary/#stored-procedure), `etl.usp_load_dim_store` and `etl.usp_load_dim_product`. Each copies rows from the lakehouse silver table into a warehouse dimension, and overwrites a row only when a value really changed.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** M09-L04 built empty dimensions. A load that runs again tomorrow must not add every store a second time, and must not touch the `-1` unknown row. This lesson writes the loads once, as saved procedures, so they are safe to run as often as you like.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the warehouse `{{WAREHOUSE}}` with the tables from [M09-L04](/modules/m09-warehouse/l04-create-the-star-tables/) (`dim.store` and `dim.product`, each with its one `-1` row), and the lakehouse `{{LAKEHOUSE}}` with the silver tables `silver.stores` and `silver.products` from M08.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Each procedure reads a few dozen or a hundred rows and nothing keeps running afterwards.
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Stored procedure, DROP then CREATE, and @@ROWCOUNT">
+
+You met a [stored procedure](/glossary/#stored-procedure) in [M05-L14](/modules/m05-source-db/l14-procedures-and-errors/): a saved, named block of SQL that can change data. The idea is the same here, with different tools around it:
+
+- `CREATE PROCEDURE etl.usp_load_dim_store AS BEGIN ... END;` saves the block under the name `usp_load_dim_store` in the `etl` [schema](/glossary/#schema) (the schema you made for load procedures in M09-L04). Nothing runs yet. This one takes no inputs.
+- `EXEC etl.usp_load_dim_store;` runs the saved block. `EXEC` is short for execute.
+- `DROP PROCEDURE IF EXISTS etl.usp_load_dim_store;` deletes the procedure if it exists and does nothing if it does not. The course writes it before every `CREATE PROCEDURE`, so you can paste the script again after a change. Fabric also has `CREATE OR ALTER PROCEDURE`. Stage 4 says why the course keeps the two-statement form.
+- `DECLARE @rows_changed int;` makes a named box (a **variable**; its name starts with `@`) that holds one whole number.
+- `@@ROWCOUNT` is a value T-SQL sets after each statement: how many rows that statement affected. After a `MERGE` it is the rows inserted plus the rows updated. The next statement would overwrite it, so the procedure copies it into `@rows_changed` straight away.
+
+</ConceptBridge>
+
+<ConceptBridge lang="tsql" title="MERGE in T-SQL, and updating only when a value differs">
+
+You used `MERGE` in Spark SQL in [M08-L06](/modules/m08-transform/l06-late-orders-merge/). T-SQL's `MERGE` does the same job: one statement that updates rows that match and inserts rows that are missing (an [upsert](/glossary/#upsert)). The parts, using `dim.store`:
+
+- `MERGE dim.store AS t` names the table being changed (the **target**, `t`). `USING (SELECT ... FROM {{LAKEHOUSE}}.silver.stores) AS s` names where the new values come from (the **source**, `s`). `ON t.store_id = s.store_id` says two rows are the same store when their natural keys match. Never match on the surrogate key: the source does not have one.
+- `WHEN NOT MATCHED BY TARGET THEN INSERT ...` adds a store that is in the source but not yet in `dim.store`. The warehouse hands out `store_key` itself.
+- `WHEN MATCHED AND <test> THEN UPDATE SET ...` changes a store that is in both places, but only when the test is true.
+- The test is `EXISTS (SELECT s.store_name, s.city ... EXCEPT SELECT t.store_name, t.city ...)`. **`EXCEPT`** keeps the rows of the first `SELECT` that are not in the second. Here each side is one row, so `EXISTS` is true only when at least one value differs. `EXCEPT` also treats two NULLs as equal, which a plain `<>` does not.
+- The statement ends with `;`. `MERGE` needs it.
+
+Why update only when something differs? The store that did not change is left alone, so `@@ROWCOUNT` counts only real changes. On a second run it is 0, and that zero is how you know the load is safe to repeat.
+
+The `-1` unknown member is not in the source, and the `MERGE` has no clause for rows that exist only in the target. So it is never touched.
+
+</ConceptBridge>
+
+Both procedures finish with a `SELECT` that shows how many rows were changed and how many rows the dimension now holds.
+
+### Part 1: the store dimension
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button, and `{{WAREHOUSE}}` in the **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- The Explorer does not list `dim.store`: do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="paste-store" title="2. Paste the store procedure script">
+
+Select inside the editor and paste this.
+
+```sql title="m09-warehouse/05-usp-load-dim-store.sql"
+-- Type 1 dimension: a changed value overwrites the old one. Safe to run twice: the second run changes 0 rows.
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_dim_store;
+
+CREATE PROCEDURE etl.usp_load_dim_store
+AS
+BEGIN
+    DECLARE @rows_changed int;
+
+    MERGE dim.store AS t
+    USING
+    (
+        SELECT
+            CAST(store_id AS int)            AS store_id,
+            CAST(store_name AS varchar(100)) AS store_name,
+            CAST(city AS varchar(50))        AS city,
+            CAST(region AS varchar(20))      AS region,
+            CAST(opened_on AS date)          AS opened_on
+        FROM {{LAKEHOUSE}}.silver.stores
+    ) AS s
+        ON t.store_id = s.store_id
+    -- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+    WHEN MATCHED AND EXISTS (SELECT s.store_name, s.city, s.region, s.opened_on EXCEPT SELECT t.store_name, t.city, t.region, t.opened_on) THEN
+        UPDATE SET
+            t.store_name = s.store_name,
+            t.city = s.city,
+            t.region = s.region,
+            t.opened_on = s.opened_on
+    WHEN NOT MATCHED BY TARGET THEN
+        INSERT (store_id, store_name, city, region, opened_on)
+        VALUES (s.store_id, s.store_name, s.city, s.region, s.opened_on);
+
+    SET @rows_changed = @@ROWCOUNT;
+
+    SELECT @rows_changed AS rows_changed, COUNT(*) AS dim_store_rows FROM dim.store;
+END;
+```
+
+You should now see: the script in the editor. `CAST(... AS varchar(100))` turns each silver value into exactly the type of the warehouse column.
+
+</Step>
+
+<Troubleshoot>
+
+- Lines are missing or joined: select all (Ctrl+A) in the editor, delete, and paste again.
+
+</Troubleshoot>
+
+<Step id="drop-store" title="3. Run only the DROP line">
+
+Select line 3 only: click at the start of `DROP PROCEDURE IF EXISTS etl.usp_load_dim_store;`, then hold Shift and press End. Then select **Run**. Fabric runs just the selected text. Nothing exists to drop yet, and that is fine.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- Fabric ran the whole script and says a `CREATE PROCEDURE` must be the only statement in its batch (a **batch** is the text sent to the warehouse in one go): your editor ignored the selection. Delete lines 1 to 3 (the two comments and the `DROP` line), select all, and select **Run**. That creates the procedure, so skip step 4. The `DROP` line is only needed when you paste the script again later.
+- Nothing is selected: the Run button then runs everything. Select the line first.
+
+</Troubleshoot>
+
+<Step id="create-store" title="4. Run the CREATE PROCEDURE block">
+
+Select from the word `CREATE` (line 5) down to the end of the script: click before `CREATE`, then press Ctrl+Shift+End. Then select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dim.store'`: step 5 of M09-L04 did not complete. Run `02-tables.sql` from that lesson.
+- `Invalid schema name 'etl'`: run `01-schemas.sql` from M09-L04.
+- `Invalid object name '{{LAKEHOUSE}}.silver.stores'`: the lakehouse is not added to the Explorer, is in a different workspace, or `silver.stores` was not built in M08. Fix that, then run this step again. Fabric may only check the table when the procedure runs, so the error can come in step 5 instead.
+- `Incorrect syntax near ...` near `EXCEPT` in the `WHEN MATCHED` line: see the first Stage 4 note for a replacement test.
+
+</Troubleshoot>
+
+<Step id="exec-store" title="5. Run the store load">
+
+Select all in the editor (Ctrl+A), paste this one line over the old text, and select **Run**.
+
+```sql
+EXEC etl.usp_load_dim_store;
+```
+
+`EXEC` runs the saved procedure by name.
+
+You should now see: a result with `rows_changed` (the number of stores copied in) and `dim_store_rows` with the value **41**: the stores from the source plus the unknown member.
+
+</Step>
+
+<Troubleshoot>
+
+- `Could not find stored procedure 'etl.usp_load_dim_store'`: step 4 did not complete, or the Explorer is on a different warehouse. Check the name on the tab and run step 4 again.
+- `dim_store_rows` is more than 41: the table held rows from an earlier try that no longer match. No facts exist yet, so it is safe to start again. Run `DELETE FROM dim.store WHERE store_id > 0;`, which keeps the unknown row, then run step 5 again.
+- `dim_store_rows` is 1 and `rows_changed` is 0: `silver.stores` is empty. Rerun the M08 notebook that builds it.
+
+</Troubleshoot>
+
+### Part 2: the product dimension
+
+<Step id="paste-product" title="6. Paste the product procedure script">
+
+Select all in the editor (Ctrl+A) and paste this over the old text.
+
+```sql title="m09-warehouse/06-usp-load-dim-product.sql"
+-- Type 1 dimension: a changed value overwrites the old one. Safe to run twice: the second run changes 0 rows.
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;
+
+CREATE PROCEDURE etl.usp_load_dim_product
+AS
+BEGIN
+    DECLARE @rows_changed int;
+
+    MERGE dim.product AS t
+    USING
+    (
+        SELECT
+            CAST(product_id AS int)            AS product_id,
+            CAST(product_name AS varchar(100)) AS product_name,
+            CAST(category AS varchar(30))      AS category,
+            CAST(is_active AS bit)             AS is_active
+        FROM {{LAKEHOUSE}}.silver.products
+    ) AS s
+        ON t.product_id = s.product_id
+    WHEN MATCHED AND EXISTS (SELECT s.product_name, s.category, s.is_active EXCEPT SELECT t.product_name, t.category, t.is_active) THEN
+        UPDATE SET
+            t.product_name = s.product_name,
+            t.category = s.category,
+            t.is_active = s.is_active
+    WHEN NOT MATCHED BY TARGET THEN
+        INSERT (product_id, product_name, category, is_active)
+        VALUES (s.product_id, s.product_name, s.category, s.is_active);
+
+    SET @rows_changed = @@ROWCOUNT;
+
+    SELECT @rows_changed AS rows_changed, COUNT(*) AS dim_product_rows FROM dim.product;
+END;
+```
+
+You should now see: the same shape as the store script, for `dim.product`. It has no `region` or date, and `is_active` is cast to `bit`, the yes/no type.
+
+</Step>
+
+<Step id="drop-product" title="7. Run only the DROP line">
+
+Select line 3 only (click at its start, then hold Shift and press End), and select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- The same batch error as step 3: delete lines 1 to 3, select all, run, and skip step 8.
+
+</Troubleshoot>
+
+<Step id="create-product" title="8. Run the CREATE PROCEDURE block">
+
+Select from the word `CREATE` (line 5) to the end of the script (click before `CREATE`, then press Ctrl+Shift+End), and select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name '{{LAKEHOUSE}}.silver.products'`: same fix as step 4, for the products table.
+- `Invalid object name 'dim.product'`: do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="exec-product" title="9. Run the product load">
+
+Select all (Ctrl+A), paste this one line over the old text, and select **Run**.
+
+```sql
+EXEC etl.usp_load_dim_product;
+```
+
+You should now see: `rows_changed` (the number of products copied in) and `dim_product_rows` with the value **121**: the products from the source plus the unknown member.
+
+</Step>
+
+<Troubleshoot>
+
+- `Conversion failed` or an error on `is_active`: the silver column holds text that is not a yes/no value. Read the **Messages** tab, and rebuild `silver.products` with the M08 notebook before you run this step again.
+- `dim_product_rows` is more than 121: the table held rows from an earlier try. No facts exist yet, so run `DELETE FROM dim.product WHERE product_id > 0;`, which keeps the unknown row, then run this step again.
+
+</Troubleshoot>
+
+### Part 3: run it again
+
+The test of a load is the second run. Nothing changed in the source, so nothing should change in the warehouse.
+
+<Step id="rerun" title="10. Run both procedures again">
+
+Select all (Ctrl+A), paste these two lines over the old text, and select **Run**.
+
+```sql
+EXEC etl.usp_load_dim_store;
+EXEC etl.usp_load_dim_product;
+```
+
+Fabric shows each result separately: use the **Results** dropdown above the grid to switch between them.
+
+You should now see: in both results `rows_changed` is **0**, `dim_store_rows` is still **41** and `dim_product_rows` is still **121**.
+
+</Step>
+
+<Troubleshoot>
+
+- `rows_changed` is not 0 on the second run: a column in the source changes between runs (for example a source value that differs between runs), or the first run was cut short. Run it once more. If it stays above 0, a source value changes between runs: open the silver table in the lakehouse and look for a store or product that appears twice.
+- A count that has doubled: the `MERGE` matched on the wrong column. Check that the line reads `ON t.store_id = s.store_id` (or `product_id`).
+
+</Troubleshoot>
+
+<Step id="check-unknown" title="11. Check the unknown members are untouched">
+
+Select all (Ctrl+A), paste this over the old text, and select **Run**. It finds each unknown row by its natural key, `-1`.
+
+```sql
+SELECT 'store' AS dimension, store_key, store_name AS name FROM dim.store WHERE store_id = -1
+UNION ALL
+SELECT 'product', product_key, product_name FROM dim.product WHERE product_id = -1;
+```
+
+You should now see: two rows, one per dimension, each with `store_key` or `product_key` **-1** and the name **Unknown**.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows, or `-1` missing: M09-L04 step 10 did not complete. Run `04-unknown-members.sql` again from that lesson.
+- A row with a different name: someone edited the unknown member. Delete that row with `DELETE FROM dim.store WHERE store_id = -1;` (change the table and column to match), run `04-unknown-members.sql`, and run this step again.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: two stored procedures under `etl`, and the rows of two dimensions. Nothing is running and nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="In `etl.usp_load_dim_store`, what do `USING` and `ON` do?">
+
+`USING` names where the new values come from (the silver stores, as the source `s`). `ON t.store_id = s.store_id` says which source row and which warehouse row are the same store, by the natural key.
+
+</QA>
+
+<QA q="Why does the procedure update a matched store only when `EXISTS (... EXCEPT ...)` is true?">
+
+So it overwrites a row only when at least one value really changed. A store that did not change is left alone, so on a rerun `@@ROWCOUNT` is 0 and you can see that nothing moved. `EXCEPT` also treats two NULLs as equal.
+
+</QA>
+
+<QA q="You run `EXEC etl.usp_load_dim_store;` a second time with the source unchanged. What does `rows_changed` show, and what is `dim_store_rows`?">
+
+`rows_changed` is 0, because nothing matched with a difference and nothing was missing. `dim_store_rows` stays at 41, not twice as many.
+
+</QA>
+
+<QA q="What does `SET @rows_changed = @@ROWCOUNT;` do, and why is it the line right after the `MERGE`?">
+
+`@@ROWCOUNT` holds how many rows the last statement affected. After a `MERGE` it is the rows inserted plus the rows updated. Any later statement replaces it, so the procedure saves it in `@rows_changed` straight away and shows that at the end.
+
+</QA>
+
+<QA q="Why does the `-1` unknown member survive every run?">
+
+It is not in the silver source, so no source row matches it and nothing is inserted for it. The `MERGE` has no clause for rows that exist only in the target, so it is never updated or deleted.
+
+</QA>
+
+<QA q="A store changes city in the source. After the next load, how many `dim.store` rows describe that store, and what does the row say?">
+
+One row. Type 1 overwrites: the city is replaced, and the old city is not kept. The row keeps its surrogate key, so fact rows that point at it still work.
+
+</QA>
+
+<QA q="Why `DROP PROCEDURE IF EXISTS` before `CREATE PROCEDURE`, and why run them one after the other?">
+
+`DROP ... IF EXISTS` removes an older copy if there is one and does nothing if there is not, so you can paste the script again after an edit. Fabric does not allow `CREATE PROCEDURE` to share a batch with other statements, so the two are run one after the other.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means finding out what is already in your SwiftShip warehouse, so you do not run a script that fails because something is already there. Cleanup costs nothing and deletes nothing unless you choose to.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}`.
+
+   You should now see: the warehouse with its **Explorer** pane.
+2. In the **Explorer**, expand **Schemas**, then `etl`, then **Stored procedures**.
+
+   You should now see: either an empty list, or `usp_load_dim_depot` and `usp_load_dim_route` from an earlier try.
+3. Open a new SQL query (**New SQL query**), paste this, and select **Run**:
+
+   ```sql
+   SELECT COUNT(*) AS depots FROM dim.depot;
+   ```
+
+   You should now see: one row with **1** (only the unknown member) or the full count from an earlier run. If you get `Invalid object name`, do M09-L04 for SwiftShip first.
+4. Write down in a note which procedures and counts you found.
+
+   You should now see: your note, even if it says "nothing yet". You do not need to delete anything: your scripts start with `DROP PROCEDURE IF EXISTS`, and a rerun does not add rows.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its depot and route dimensions loaded from the lakehouse silver tables, the same way as FreshMart's stores and products ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)). Depot plays the part of the store, and route the part of the product.
+
+Do these things in a new SQL query in `{{WAREHOUSE}}`:
+
+- Write `etl.usp_load_dim_depot`. It reads `{{LAKEHOUSE}}.silver.depots` and fills `dim.depot` (`depot_id`, `depot_name`, `city`, `opened_on`).
+- Write `etl.usp_load_dim_route`. It reads `{{LAKEHOUSE}}.silver.routes` and fills `dim.route` (`route_id`, `from_depot_id`, `to_depot_id`, `distance_km`).
+- Both use `MERGE` on the natural key, and update a matched row only when a value differs.
+- Each ends by showing the rows changed and the rows now in its dimension.
+- Run each with `EXEC`, then run both again.
+- Save the two scripts as `m09-warehouse/05-usp-load-dim-depot.sql` and `06-usp-load-dim-route.sql` in your SwiftShip repo `{{REPO}}`.
+
+Done looks like: counts that match the list below, a second run with 0 rows changed, and two `.sql` files in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your procedures)</summary>
+
+- `dim.depot` has 13 rows (the depots plus the unknown member).
+- `dim.route` has 31 rows (the routes plus the unknown member).
+- On the second run, `rows_changed` is 0 for both, and the counts stay 13 and 31.
+- The unknown depot and route (natural key `-1`) are still there.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart scripts are the pattern. Change the table and column names, not the structure.
+- `dim.depot` has no `region` column. Its attributes are `depot_name`, `city` and `opened_on`.
+- `dim.route` has only numbers. The `EXCEPT` test compares `from_depot_id`, `to_depot_id` and `distance_km`.
+- Match each `MERGE` on `depot_id` or `route_id`, never on a key that ends in `_key`.
+- `CAST(... AS int)` for the ids and distance, `varchar(100)` and `varchar(50)` for the depot's text columns, `date` for `opened_on`.
+- A `CREATE PROCEDURE` must be run on its own: run the `DROP PROCEDURE IF EXISTS` line first, then the `CREATE` block.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then the folder `m09-warehouse`. Create two files, one at a time, by right-clicking the folder, choosing **New File**, and naming them `05-usp-load-dim-depot.sql` and `06-usp-load-dim-route.sql`.
+
+   You should now see: two empty files in the `m09-warehouse` folder, each open in a tab.
+2. Paste each script into its file and save each one (Ctrl+S).
+
+   You should now see: the files with your scripts and no dot or circle on their tabs.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L05: SwiftShip Type 1 load procedures"
+   git push
+   ```
+
+   - `git add` puts the new files in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L05
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L05` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L05 - SwiftShip Type 1 dimension procedures
+     [PASS] Both Type 1 load procedures are defined
+
+   1 passed, 0 failed
+   ```
+
+If a procedure is missing you see `[FAIL]` with its name and the line `0 passed, 1 failed`. Read the `Next step` line, fix the script and run it again.
+
+The check only tests that both procedures are defined in your `.sql` files. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run your procedures.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The choices were read on [MERGE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql?view=fabric), [CREATE PROCEDURE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-procedure-transact-sql?view=fabric), [T-SQL surface area in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) and [Query using the SQL query editor](https://learn.microsoft.com/en-us/fabric/data-warehouse/sql-query-editor) (checked 2026-12-02). Learn confirms that `MERGE` is generally available in Fabric Warehouse, that the Fabric syntax allows `WHEN MATCHED AND <search condition>`, that `@@ROWCOUNT` after a `MERGE` counts the rows inserted, updated and deleted, and that a `CREATE PROCEDURE` cannot share a batch with other statements. These could not be confirmed from Learn:
+
+- **`EXISTS (SELECT ... EXCEPT SELECT ...)` inside `WHEN MATCHED AND`.** Learn says only that the condition is a search condition, and this form is ordinary T-SQL. If your warehouse rejects it, use this test instead, which is the same idea for columns that cannot be NULL (none of these columns can be NULL, so `<>` is safe here):
+  `WHEN MATCHED AND (t.store_name <> s.store_name OR t.city <> s.city OR t.region <> s.region OR t.opened_on <> s.opened_on) THEN`
+- that selecting some text and selecting **Run** runs only that text (the Learn page says only that **Run** executes the query; the course relies on the editor behaving like other query editors)
+- the exact wording of the **New SQL query** button, the Explorer refresh, and the success message
+- that Fabric shows each `EXEC` result in the **Results** dropdown
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 2 to 4, store procedure.** What: a saved `MERGE`. Why: a procedure is a named, repeatable load; the pipeline in M09-L17 will call it by name. Alternative: run the `MERGE` as a loose script each time. It works, but a pipeline cannot call a loose script.
+- **Step 5, first run.** What: inserts every store. Why: `dim.store` held only the unknown row, so every source store is missing, so each one is inserted and `dim_store_rows` reaches 41.
+- **Steps 6 to 9, product procedure.** Same pattern. In M09-L15 the product procedure is replaced by a version that also fills a department column from the category tree.
+- **Steps 10 and 11, rerun and unknown member.** What: the safety check. Why: the dimension has `NOT ENFORCED` primary keys (M09-L04), so Fabric will not stop a duplicate. The load must prevent it, and the second run proves it does.
+
+### Why update only when a value differs
+
+Updating every matched row would also give the right data. The difference is what you can see. With the check, `rows_changed` is the number of real changes, so 0 on a rerun is a trustworthy signal. It also avoids rewriting rows that did not change. The Compare below puts the three ways side by side.
+
+<Compare id="m09-l05-refresh-a-dimension" />
+
+### Why not CREATE OR ALTER
+
+The Learn syntax for stored procedures in Fabric shows `CREATE [ OR ALTER ] PROCEDURE`, so it is supported. The course keeps `DROP ... IF EXISTS` plus `CREATE` because the scripts are tested in that form, and both do the same thing for a procedure with no inputs. In your own projects `CREATE OR ALTER` is shorter, and it is one statement, so it needs no separate run.
+
+### Type 1 and the keys
+
+A Type 1 change overwrites, and the surrogate key stays the same, so the facts you load in M09-L09 never break when a store is renamed. The rule from M09-L03 still holds: customers are different, because the business wants the old tier kept. That is Type 2, in M09-L06.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants a saved, named T-SQL routine in a Fabric warehouse that loads `dim.store` and can be called from a pipeline. Which object is it: a view, a scalar function or a stored procedure?">
+
+A stored procedure. A view and a function only return data, and a procedure can change it. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip load procedure matches depots on `depot_key` instead of `depot_id`. What goes wrong?">
+
+The source rows have no surrogate key, so nothing matches and every run inserts every depot again. A dimension load matches on the natural key. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A Type 1 column changes in the source. After the load, what happens to the dimension row and to the fact rows that point at it?">
+
+The row is updated in place and keeps its surrogate key, so the old value is lost and the fact rows still join to it. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.3.2 (build a star schema): loading Type 1 dimensions with an upsert that is safe to repeat. It also covers DP-600 2.1.4 (create a stored procedure in a warehouse), and the Microsoft Learn module [Transform data with T-SQL in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-transform-data-tsql/). Type 2 comes in M09-L06 and M09-L08. See which lessons cover which skills on the [Exam Map](/exam-map/).
