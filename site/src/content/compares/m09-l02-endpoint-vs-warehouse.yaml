@@ -1,0 +1,58 @@
+title: "Where should FreshMart's analyst run this SQL: the lakehouse endpoint or a warehouse?"
+options:
+  - id: endpoint
+    name: "Lakehouse SQL analytics endpoint (read-only)"
+    summary: "The T-SQL door that comes with the lakehouse (M07-L03). It reads the lakehouse tables in place. You can ask questions, but you cannot change a table."
+    goodFor:
+      - "Looking at bronze, silver and gold tables with a SELECT, such as Store 7's sales on 15 October"
+      - "Views, functions and procedures that only read"
+      - "Quick checks with nothing new to set up"
+    watchOut:
+      - "No INSERT, UPDATE, DELETE or CREATE TABLE: the tables belong to the lakehouse and Spark writes them"
+      - "You cannot build your own tables next to them"
+  - id: warehouse
+    name: "Warehouse (read and write, T-SQL)"
+    summary: "A separate Fabric item with its own tables that you create and change with T-SQL. It can still read the lakehouse in the same workspace with a three-part name."
+    goodFor:
+      - "FreshMart's own star tables: dimensions and a fact table that a stored procedure loads"
+      - "Changes that must succeed together or not at all, across several tables"
+      - "Reading gold and silver without copying them, while building new tables beside them"
+    watchOut:
+      - "It holds tables you make in it, so it is one more item to look after"
+      - "It cannot write into the lakehouse: the lakehouse stays read-only to it"
+  - id: notebook
+    name: "Notebook with Spark (read and write lakehouse tables)"
+    summary: "Python or Spark SQL in a notebook, as in M08. It is the tool that writes the lakehouse silver and gold tables."
+    goodFor:
+      - "Cleaning and reshaping files into silver and gold"
+      - "Writing Delta tables in the lakehouse"
+    watchOut:
+      - "Needs a Spark session, which takes a moment to start and uses trial capacity while it is on"
+      - "Not the place for an analyst who only knows SQL"
+picker:
+  questions:
+    - id: task
+      text: "What does the analyst need to do?"
+      answers:
+        - text: "Only read lakehouse tables with SQL"
+          points: { endpoint: 2 }
+        - text: "Build and change their own tables with SQL"
+          points: { warehouse: 2 }
+        - text: "Clean files and write silver or gold tables"
+          points: { notebook: 2 }
+    - id: language
+      text: "Which language will they use?"
+      answers:
+        - text: "T-SQL"
+          points: { endpoint: 1, warehouse: 1 }
+        - text: "Python or Spark SQL"
+          points: { notebook: 2 }
+    - id: write
+      text: "Do they need to insert or update rows?"
+      answers:
+        - text: "Yes, in tables that are theirs"
+          points: { warehouse: 2 }
+        - text: "Yes, in lakehouse tables"
+          points: { notebook: 2 }
+        - text: "No, only read"
+          points: { endpoint: 2 }
