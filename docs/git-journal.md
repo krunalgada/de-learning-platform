@@ -242,3 +242,8 @@ later on GitHub as a *pull request*.
 ## 2026-12-02 — Plan 10 run session (M09 warehouse), batches 1–4
 - `git commit` saved each finished lesson (or task) as its own commit on `feat/m09-warehouse`, so any one lesson can be reviewed or undone alone.
 - `git push` sent the branch to the private GitHub repo after each batch so nothing finished stays only on this laptop. Nothing was pushed to `main`; the owner merges the pull request.
+
+## 2026-12-02 — Plan 10 finished (M09 warehouse), pull request
+- Same pattern as before: `git add <exact paths>` and `git commit` for each lesson, the navigation change, and the review fix wave (`580e209`). The Opus review found a Critical bug in the schema script, so the fix wave got its own commit and a fresh `verify`.
+- `git push` sent the branch to the private repo after each batch. `gh pr create` opens the pull request that asks GitHub to merge `feat/m09-warehouse` into `main` once `verify` passes. You click Merge; `main` is never pushed to directly.
+- After the merge: `git switch main && git pull` to update your copy, then `git branch -d feat/m09-warehouse` to delete the finished branch locally.

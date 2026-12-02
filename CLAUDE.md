@@ -32,12 +32,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   See `docs/handoff/2026-12-02-after-plan-9.md`.
 - **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
   trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
-- **Plan 10 (written, branch `feat/m09-warehouse`):** M09 Warehouse and
-  T-SQL serving ×17, 8 exam skills + 5 Learn modules, rulings W1–W12. Plan:
-  `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
+- **Plan 10 (finished, PR open on branch `feat/m09-warehouse`, waiting for the
+  owner to merge):** M09 Warehouse and T-SQL serving ×17, each with a
+  `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
+  8 new exam skills + 5 Learn modules; 64 of 179 skills covered, 84 lessons.
+  Rulings W1–W12 and P1–P5 are in `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
   Recursion is taught in Azure SQL because the Fabric warehouse can't run it
-  (W3). Real-run Part F is M09-L01–L17.
-- **Next:** a new run session (Sonnet, medium) executes Plan 10 from Task 1.
+  (W3). Real-run Part F is M09-L01–L17. See
+  `docs/handoff/2026-12-02-after-plan-10.md`.
+- **Next:** the owner merges the PR; then a Plan 11 plan session (Opus, high) for M10.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -217,6 +220,9 @@ Writers must get these right the first time; `lesson-author` and
   - Star columns follow W5 and Type 2 follows W6. Never quote a surrogate key value except the unknown member `-1`; find rows by natural key.
   - Fact load is truncate-and-insert, dimensions are never truncated (W9). Every `etl.` procedure is safe to run twice.
   - `warehouse-sql.test.ts` rejects `nvarchar`/`datetime`/`money`/`tinyint`/`xml` and friends, `IDENTITY(1,1)` and any `IDENTITY` that is not `bigint`, recursive CTEs, triggers, writes to the lakehouse, `TRUNCATE` of a dimension, an unguarded `INSERT INTO dim.`, and names outside the W4/W5 list.
+  - `CREATE SCHEMA` is wrapped as `IF SCHEMA_ID('x') IS NULL EXEC('CREATE SCHEMA x');` (it must be alone in its batch).
+  - Publishing the SQL project reruns the M05 `MERGE`, which puts December's renamed store (SwiftShip: depot) back; any later lesson that publishes reruns `customers_2026-12-changes.sql`.
+  - Glossary anchors are the heading slug (`#common-table-expression-cte`); a wrong one fails the link check.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

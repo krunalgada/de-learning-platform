@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-02 — Plan 9 merged (PR #11); Plan 10 (M09 warehouse, 17 lessons) written on feat/m09-warehouse, run session next",
-  phase: "v0 — Plans 1–9 merged (67 lessons, M00–M08; 56/179 exam skills); real Azure run (Parts A–E) and one lesson sign-off pending; Plan 10 (M09 warehouse, 17 lessons) written, run session next",
-  now: "Plan 10 running (Tasks 1–3 done, M09-L01–L16 written, batch 9 (L17) next).Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
+  updated: "2026-12-02 — Plan 10 finished (M09 warehouse, 17 lessons); PR open on feat/m09-warehouse, waiting for you to merge",
+  phase: "v0 — Plans 1–9 merged (67 lessons, M00–M08; 56/179 exam skills); Plan 10 (M09, 17 lessons, 64/179 skills) PR open; real Azure run (Parts A–F) and one lesson sign-off pending",
+  now: "Plan 10 finished: M09 warehouse and T-SQL serving, 17 lessons (84 lessons in total, 64 of 179 exam skills). Opus review found 1 Critical + 6 Important, all fixed in one wave. Waiting on you: merge the Plan 10 PR, the real run (Parts A–F) and one lesson sign-off. Next: a Plan 11 (M10) plan session on Opus",
 
   kpis: [
     { label: "Plans merged", value: 9, of: 10 },
@@ -99,7 +99,7 @@ window.PROGRESS = {
       ["T4–T9 fifteen lessons in batches of two (L02, L07, L09, L14 split, rulings P7, P9, P11, P13)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 10", name: "M09 Warehouse and T-SQL serving (17 lessons; 8 exam skills, 5 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 10", name: "M09 Warehouse and T-SQL serving (17 lessons; 8 exam skills, 5 Learn modules)", status: "done", merge: "PR open", tasks: [
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 source reference data, December changes, m09-expected.json", "implementer (Sonnet 5.5)"],
       ["T2 warehouse T-SQL is tested code (lint test), {{WAREHOUSE}} token, source projects", "implementer (Sonnet 5.5)"],
@@ -150,7 +150,7 @@ window.PROGRESS = {
     { item: "Plan 8: M07 Fabric workspace, lakehouse and pipelines — 12 lessons built; fix wave, verify and PR in progress", kind: "Merged (PR #8)", gate: "—", status: "done" },
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
-    { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Run session next", gate: "New Sonnet session", status: "next" },
+    { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merge the PR", gate: "You click Merge", status: "next" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
@@ -191,6 +191,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 10 done: M09-L17 load the warehouse from the pipeline; navigation; Opus branch review (1 Critical, 6 Important) and one fix wave; execution record, handoff note; PR opened" },
     { when: "2026-12-02", what: "Plan 10 batch 8: M09-L15 a department roll-up (ragged hierarchy flattened; DP-700 2.1.2, DP-600 2.3.2), M09-L16 a bridge table (DP-600 2.3.3 covered); 3 glossary entries" },
     { when: "2026-12-02", what: "Plan 10 batch 7: M09-L13 walk the category tree (recursive CTE in Azure SQL; DP-800 1.3.1 covered), M09-L14 copy the tree into the warehouse (DP-600 2.2.2 gains L14); 3 glossary entries" },
     { when: "2026-12-02", what: "Plan 10 batch 6: M09-L11 rankings and running totals (DP-800 1.3.2 covered), M09-L12 merchandising tables in the source (wakes Azure SQL, Paused check); 5 glossary entries" },
