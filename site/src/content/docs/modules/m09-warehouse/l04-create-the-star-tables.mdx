@@ -1,0 +1,602 @@
+---
+title: Create the star tables and the calendar
+description: Run four T-SQL scripts in FreshMart's warehouse to create the five schemas, the star's tables with bigint IDENTITY keys and NOT ENFORCED primary keys, a 365-day calendar, and the unknown member with key -1 in each dimension.
+sidebar:
+  order: 4
+lessonId: M09-L04
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Creating empty tables and 365 calendar rows in the warehouse uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+prerequisites: [M09-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run four scripts in the [warehouse](/glossary/#warehouse) `{{WAREHOUSE}}`: five schemas, the empty star tables, a calendar of 365 days, and the "unknown" row with key `-1` in each dimension.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** M09-L03 drew FreshMart's star on paper. Nothing can be loaded or reported on until the tables exist, and the tables need a few Fabric-specific choices (how keys are made, what a primary key promises, how the unknown row gets its key). This lesson builds the empty star. Loading it comes in M09-L05 onwards.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the warehouse `{{WAREHOUSE}}` from [M09-L02](/modules/m09-warehouse/l02-first-warehouse/) and your star design from M09-L03 (`dim.calendar`, `dim.store`, `dim.product`, `dim.customer` and `fact.sales`).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+You will run four small scripts, in this order, in one query window. A **script** is a text file of T-SQL statements that you run together.
+
+1. `01-schemas.sql` creates five folders for tables.
+2. `02-tables.sql` creates the five empty tables and their keys.
+3. `03-calendar.sql` fills the calendar.
+4. `04-unknown-members.sql` adds the `-1` rows.
+
+The scripts are plain `.sql` files, so the same text can go into your repo later.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Creating tables and inserting 365 rows takes seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+### Part 1: the schemas
+
+A [schema](/glossary/#schema) is a named folder of tables inside a database. The star uses five: `dim` (dimensions), `fact` (facts), `etl` (load procedures, later), `rpt` (reports, later) and `stg` (staging copies, later).
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button, and `{{WAREHOUSE}}` in the **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- No `{{WAREHOUSE}}` in the workspace: do M09-L02 first.
+
+</Troubleshoot>
+
+<Step id="paste-schemas" title="2. Paste the schema script">
+
+Select inside the editor and paste this.
+
+```sql title="m09-warehouse/01-schemas.sql"
+-- Run once. A schema is a folder of tables inside the warehouse.
+CREATE SCHEMA dim;   -- dimensions: the "who, what, where, when"
+CREATE SCHEMA fact;  -- facts: the numbers we measure
+CREATE SCHEMA etl;   -- stored procedures that load the star
+CREATE SCHEMA rpt;   -- views and functions for reports
+CREATE SCHEMA stg;   -- staging: copies of reference tables
+```
+
+You should now see: five `CREATE SCHEMA` lines in the editor. `CREATE SCHEMA dim;` makes one empty folder named `dim`.
+
+</Step>
+
+<Step id="run-schemas" title="3. Run the schema script">
+
+Select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `There is already an object named 'dim' in the database`: a schema such as `dim` already exists from an earlier try. Delete the `CREATE SCHEMA` lines for schemas that already exist, run the rest, and check that step 11 shows all five.
+- `Incorrect syntax`: the paste picked up extra text. Select all (Ctrl+A) in the editor, delete, and paste again.
+- Nothing happens: Fabric may need you to save the query first. Select **Save**, then **Run** again.
+
+</Troubleshoot>
+
+### Part 2: the tables
+
+<ConceptBridge lang="tsql" title="bigint IDENTITY and NOT ENFORCED keys">
+
+Two choices in the next script need explaining, using `dim.store` as the example:
+
+- `store_key bigint IDENTITY` is a **surrogate key**: a number the warehouse hands out itself (1, 2, 3 ... roughly), with no meaning. It is not the store's `store_id` from the source (the **natural key**). Two reasons for a separate key: the source id can change or clash, and later a customer can have several rows (versions) that need different keys. `IDENTITY` tells the warehouse to fill the column for you whenever you insert a row. In Fabric it must be `bigint`, you cannot choose a start number, and the numbers are unique but may have gaps and may not be in order.
+- A [primary key](/glossary/#primary-key) is the column (or columns) that names a row. In Fabric it must be added with `NOT ENFORCED`: the warehouse records the key (tools such as Power BI read it) but does not check it. Insert the same key twice and Fabric accepts it, so the loads in M09-L05 onwards must keep the keys unique themselves. `NONCLUSTERED` is the only kind Fabric accepts, so it is always written.
+
+</ConceptBridge>
+
+<Step id="paste-tables" title="4. Paste the tables script">
+
+Select all in the editor (Ctrl+A) and paste this over the old text.
+
+```sql title="m09-warehouse/02-tables.sql"
+-- Run once. Fabric warehouse rules: bigint IDENTITY (no seed), varchar not nvarchar, date or datetime2 not datetime.
+CREATE TABLE dim.calendar
+(
+    date_key     int         NOT NULL,  -- 20261015 means 2026-10-15
+    calendar_date date       NOT NULL,
+    year         smallint    NOT NULL,
+    month_number smallint    NOT NULL,
+    month_name   varchar(10) NOT NULL,
+    day_name     varchar(10) NOT NULL,
+    is_weekend   bit         NOT NULL
+);
+
+CREATE TABLE dim.store
+(
+    store_key  bigint IDENTITY NOT NULL,  -- the surrogate key: a number the warehouse hands out
+    store_id   int          NOT NULL,     -- the natural key: the id from the source
+    store_name varchar(100) NOT NULL,
+    city       varchar(50)  NOT NULL,
+    region     varchar(20)  NOT NULL,
+    opened_on  date         NOT NULL
+);
+
+CREATE TABLE dim.product
+(
+    product_key  bigint IDENTITY NOT NULL,
+    product_id   int          NOT NULL,
+    product_name varchar(100) NOT NULL,
+    category     varchar(30)  NOT NULL,
+    is_active    bit          NOT NULL
+);
+
+CREATE TABLE dim.customer
+(
+    customer_key bigint IDENTITY NOT NULL,
+    customer_id  int         NOT NULL,
+    first_name   varchar(50) NOT NULL,
+    city         varchar(50) NOT NULL,
+    loyalty_tier varchar(10) NOT NULL,
+    valid_from   date        NOT NULL,  -- first day this version was true
+    valid_to     date        NOT NULL,  -- last day this version was true (9999-12-31 = still true)
+    is_current   bit         NOT NULL
+);
+
+CREATE TABLE fact.sales
+(
+    date_key     int            NOT NULL,
+    store_key    bigint         NOT NULL,
+    product_key  bigint         NOT NULL,
+    customer_key bigint         NOT NULL,
+    order_id     int            NOT NULL,  -- with line_no, the "degenerate dimension" that names the order line
+    line_no      int            NOT NULL,
+    quantity     int            NOT NULL,
+    unit_price   decimal(10, 2) NOT NULL,
+    line_amount  decimal(12, 2) NOT NULL
+);
+
+-- Primary keys in Fabric are NOT ENFORCED: the warehouse does not check them, so our load must keep keys unique.
+ALTER TABLE dim.calendar ADD CONSTRAINT pk_dim_calendar PRIMARY KEY NONCLUSTERED (date_key) NOT ENFORCED;
+ALTER TABLE dim.store ADD CONSTRAINT pk_dim_store PRIMARY KEY NONCLUSTERED (store_key) NOT ENFORCED;
+ALTER TABLE dim.product ADD CONSTRAINT pk_dim_product PRIMARY KEY NONCLUSTERED (product_key) NOT ENFORCED;
+ALTER TABLE dim.customer ADD CONSTRAINT pk_dim_customer PRIMARY KEY NONCLUSTERED (customer_key) NOT ENFORCED;
+ALTER TABLE fact.sales ADD CONSTRAINT pk_fact_sales PRIMARY KEY NONCLUSTERED (order_id, line_no) NOT ENFORCED;
+```
+
+You should now see: the script in the editor, with five `CREATE TABLE` blocks and five `ALTER TABLE` lines at the end.
+
+</Step>
+
+What it does:
+
+- `CREATE TABLE dim.store (...)` makes an empty table named `store` in the `dim` schema, with the listed columns. `NOT NULL` means every row must fill that column.
+- `varchar(100)` is text of up to 100 characters. Fabric has no `nvarchar`, so the course uses `varchar`.
+- `ALTER TABLE ... ADD CONSTRAINT pk_dim_store PRIMARY KEY ... NOT ENFORCED` adds the primary key afterwards, because Fabric needs the `NOT ENFORCED` marker.
+- `fact.sales` has no key column of its own. `order_id` plus `line_no` together name one order line (its grain from M09-L03), so together they are its primary key.
+- `date_key` is `20261015` for 15 October 2026. It is a number you can read, the one accepted exception to "keys have no meaning" for a date table.
+
+<Step id="run-tables" title="5. Run the tables script">
+
+Select **Run**.
+
+You should now see: a message that the commands completed successfully. In the **Explorer**, under `{{WAREHOUSE}}`, **Schemas** now lists `dim` and `fact` with tables inside them. If the lists look old, select the refresh icon at the top of the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid schema name 'dim'` or `Cannot find the schema`: step 3 did not complete. Paste `01-schemas.sql` again, run it, then run this script again.
+- `There is already an object named 'calendar'`: the tables are there from an earlier try. Do not run this script a second time. Use the check in Part 3 and carry on.
+- `Column ... IDENTITY ... data type`: you changed `bigint`. Fabric only accepts `bigint IDENTITY` with no start number.
+- Only some tables exist after an error: the script stops at the failing line. Open the **Explorer**, and delete the half-made tables with their **...** menu (**Delete**), then run it again from the top.
+
+</Troubleshoot>
+
+### Part 3: the calendar
+
+<ConceptBridge lang="tsql" title="VALUES and a calendar without a loop">
+
+The calendar needs one row per day, but there is no source table of days to copy. The script builds them:
+
+- `VALUES (0), (1), ... (9)` lists ten rows of your own, without any table. The script names that list `digits`.
+- `digits AS h CROSS JOIN digits AS t CROSS JOIN digits AS u` pairs every digit with every digit three times over. `h`, `t` and `u` are the hundreds, tens and units. That makes 0 to 999. `WHERE ... < 365` keeps 0 to 364.
+- `DATEADD(day, n, '2026-01-01')` adds `n` days to 1 January 2026, so each number becomes one date.
+- A `WITH name AS (...)` block is a **CTE** (common table expression): a named query that exists only for the one statement under it. Here `digits` and `day_list` are CTEs.
+- `WHERE NOT EXISTS (...)` skips a day that is already in `dim.calendar`. That is why running the script twice does not double the rows.
+
+Fabric cannot run recursive queries, so the course does not use the usual loop-style calendar.
+
+</ConceptBridge>
+
+<Step id="paste-calendar" title="6. Paste the calendar script">
+
+Select all in the editor (Ctrl+A) and paste this over the old text.
+
+```sql title="m09-warehouse/03-calendar.sql"
+-- One row per day of 2026 (365 rows). Safe to run twice: it only adds days that are missing.
+-- digits has 0 to 9; three digits side by side make 0 to 999, and we keep 0 to 364.
+WITH digits AS
+(
+    SELECT n FROM (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9)) AS v (n)
+),
+day_list AS
+(
+    SELECT DATEADD(day, h.n * 100 + t.n * 10 + u.n, CAST('2026-01-01' AS date)) AS d
+    FROM digits AS h
+    CROSS JOIN digits AS t
+    CROSS JOIN digits AS u
+    WHERE h.n * 100 + t.n * 10 + u.n < 365
+)
+INSERT INTO dim.calendar (date_key, calendar_date, year, month_number, month_name, day_name, is_weekend)
+SELECT
+    YEAR(d) * 10000 + MONTH(d) * 100 + DAY(d),
+    d,
+    YEAR(d),
+    MONTH(d),
+    CAST(DATENAME(month, d) AS varchar(10)),
+    CAST(DATENAME(weekday, d) AS varchar(10)),
+    CASE WHEN DATENAME(weekday, d) IN ('Saturday', 'Sunday') THEN 1 ELSE 0 END
+FROM day_list
+WHERE NOT EXISTS (SELECT 1 FROM dim.calendar AS c WHERE c.calendar_date = day_list.d);
+
+SELECT COUNT(*) AS calendar_rows FROM dim.calendar;
+```
+
+You should now see: the script in the editor, ending with a `SELECT COUNT(*)` line.
+
+</Step>
+
+The `INSERT INTO ... SELECT` takes each day and fills the seven columns: `date_key` is year times 10000 plus month times 100 plus day (so `20261015`), and `is_weekend` is 1 for Saturday and Sunday. The last line counts the rows so you can check.
+
+<Step id="run-calendar" title="7. Run the calendar script">
+
+Select **Run**.
+
+You should now see: a result with one column `calendar_rows` and the value **365**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dim.calendar'`: step 5 did not complete. Run `02-tables.sql` first.
+- `calendar_rows` shows a number other than 365: the table had rows from an earlier try, or some paste lines were lost. Select all, paste the script again, and run it again. It only adds days that are missing.
+- `Incorrect syntax near 'INSERT'` or near the `WITH`: a line was lost in the paste. Paste again, and keep the `;` at the end of each statement.
+
+</Troubleshoot>
+
+<Step id="run-calendar-again" title="8. Run the calendar script again">
+
+Select **Run** once more on the same script. This is the safety check: a load that adds days must be safe to repeat.
+
+You should now see: `calendar_rows` is still **365**, not twice as many, because the script adds only the days that are missing.
+
+</Step>
+
+### Part 4: the unknown member
+
+<ConceptBridge lang="tsql" title="The unknown member, IDENTITY_INSERT and RESEED">
+
+A FreshMart walk-in order has no loyalty card, so it has no customer. The fact row still needs some `customer_key`. The answer is an **unknown member**: a ready-made row in each dimension that stands for "no match", with the key `-1`. The fact table points at it instead of holding a blank. Only this one key, `-1`, is fixed. The warehouse hands out every other key.
+
+An `IDENTITY` column normally refuses a value you type in. So the script does this, for each dimension:
+
+- `SET IDENTITY_INSERT dim.store ON;` allows you to insert your own key into that table, until you turn it `OFF`. Only one table can be `ON` at a time, and the `INSERT` must name its columns.
+- `INSERT INTO dim.store (store_key, store_id, ...) SELECT -1, -1, 'Unknown', ...` adds the one row. `WHERE NOT EXISTS (...)` stops a second copy on a rerun.
+- `DBCC CHECKIDENT('dim.store', RESEED);` is a command that tells the table to carry on counting from its highest key. After you type in a key, you must run it, so the warehouse does not hand out the same key twice. In Fabric it supports only `RESEED`, and it works out the next number itself.
+
+</ConceptBridge>
+
+<Step id="paste-unknown" title="9. Paste the unknown members script">
+
+Select all in the editor (Ctrl+A) and paste this over the old text.
+
+```sql title="m09-warehouse/04-unknown-members.sql"
+-- The unknown member: key -1, used when a fact row has no matching dimension row (a walk-in has no customer).
+-- IDENTITY_INSERT ON lets us choose the key ourselves for these inserts. Safe to run twice (NOT EXISTS).
+SET IDENTITY_INSERT dim.store ON;
+INSERT INTO dim.store (store_key, store_id, store_name, city, region, opened_on)
+SELECT -1, -1, 'Unknown', 'Unknown', 'Unknown', CAST('1900-01-01' AS date)
+WHERE NOT EXISTS (SELECT 1 FROM dim.store WHERE store_key = -1);
+SET IDENTITY_INSERT dim.store OFF;
+
+SET IDENTITY_INSERT dim.product ON;
+INSERT INTO dim.product (product_key, product_id, product_name, category, is_active)
+SELECT -1, -1, 'Unknown', 'Unknown', 0
+WHERE NOT EXISTS (SELECT 1 FROM dim.product WHERE product_key = -1);
+SET IDENTITY_INSERT dim.product OFF;
+
+SET IDENTITY_INSERT dim.customer ON;
+INSERT INTO dim.customer (customer_key, customer_id, first_name, city, loyalty_tier, valid_from, valid_to, is_current)
+SELECT -1, -1, 'Unknown', 'Unknown', 'None', CAST('1900-01-01' AS date), CAST('9999-12-31' AS date), 1
+WHERE NOT EXISTS (SELECT 1 FROM dim.customer WHERE customer_key = -1);
+SET IDENTITY_INSERT dim.customer OFF;
+
+-- Tell each table to carry on counting from its highest key.
+DBCC CHECKIDENT('dim.store', RESEED);
+DBCC CHECKIDENT('dim.product', RESEED);
+DBCC CHECKIDENT('dim.customer', RESEED);
+
+SELECT
+    (SELECT COUNT(*) FROM dim.store WHERE store_key = -1) AS unknown_stores,
+    (SELECT COUNT(*) FROM dim.product WHERE product_key = -1) AS unknown_products,
+    (SELECT COUNT(*) FROM dim.customer WHERE customer_key = -1) AS unknown_customers;
+```
+
+You should now see: the script in the editor, ending with a `SELECT` of three counts.
+
+</Step>
+
+<Step id="run-unknown" title="10. Run the unknown members script">
+
+Select **Run**.
+
+You should now see: a result with three columns, `unknown_stores`, `unknown_products` and `unknown_customers`, each with the value **1**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Explicit value must be specified for identity column` or an error about `IDENTITY_INSERT`: the `INSERT` has no column list, or it is for a different table than the one set `ON`. Paste the script again without changing it.
+- `IDENTITY_INSERT is already ON for table ...`: an earlier failed run left it on in this tab. Open a new SQL query (step 1), paste, and run again.
+- `Invalid object name 'dim.store'`: step 5 did not complete.
+- A count of 0: the `INSERT` failed quietly. Read the **Messages** tab, fix the first error, and run again.
+- A count of 2: the script was edited and its `WHERE NOT EXISTS` line was lost, so a second `-1` row went in. Open a new query and remove both `-1` rows from the dimension that shows 2, with `DELETE FROM dim.store WHERE store_key = -1;` (change the table name and column to match). Then paste the script from step 9 again, unchanged, and run it: it adds exactly one `-1` row back. M09-L05 needs exactly one.
+
+</Troubleshoot>
+
+<Step id="check-explorer" title="11. Check the Explorer">
+
+Select the refresh icon at the top of the **Explorer** pane, then expand **Schemas** under `{{WAREHOUSE}}`.
+
+You should now see: five schemas, `dim`, `etl`, `fact`, `rpt` and `stg`. `dim` holds `calendar`, `customer`, `product` and `store`. `fact` holds `sales`. The other three are empty for now.
+
+</Step>
+
+<Troubleshoot>
+
+- Fewer than five schemas: the schema script stopped early. Run only the `CREATE SCHEMA` lines for the missing ones (see the step 3 box), then refresh the Explorer.
+- The tables are missing but the queries succeeded: select refresh again, or close the warehouse and open it again. The Explorer can lag a moment behind.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: five schemas and five tables in `{{WAREHOUSE}}`. `dim.calendar` holds one row per day of 2026, and each dimension holds its one unknown row. Nothing is running and nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="Why is `store_key` a `bigint IDENTITY` column and not the store's own `store_id`?">
+
+`store_key` is a surrogate key: a meaningless number the warehouse hands out. It keeps the star independent of the source's ids and lets a dimension hold more than one row for the same natural key later (for example customer versions). `store_id` stays as the natural key, to find the row by.
+
+</QA>
+
+<QA q="You add `PRIMARY KEY NONCLUSTERED (store_key) NOT ENFORCED` and then insert the same `store_key` twice. What happens, and who is responsible for keeping keys unique?">
+
+Fabric accepts both rows. `NOT ENFORCED` means the warehouse records the key but does not check it. The load procedures you write in M09-L05 onwards are responsible for keeping keys unique.
+
+</QA>
+
+<QA q="You ran the calendar script a second time. How many rows does `dim.calendar` have, and why?">
+
+Still 365. The script has `WHERE NOT EXISTS (...)`, so it adds only the days that are missing, and none are missing the second time.
+
+</QA>
+
+<QA q="What does the `-1` row in `dim.customer` do for FreshMart's walk-in orders?">
+
+A walk-in order has no customer. Its fact row points at the unknown customer with key `-1`, instead of holding a blank key. Reports can then show "Unknown" and the fact table never has a key that matches nothing.
+
+</QA>
+
+<QA q="Why does the unknown members script use `SET IDENTITY_INSERT ... ON` and then `DBCC CHECKIDENT ... RESEED`?">
+
+An `IDENTITY` column refuses typed values, so `IDENTITY_INSERT ON` lets the script choose the key `-1` for that one table. Afterwards `RESEED` tells the table where to carry on counting, so it will not hand out a key that is already used.
+
+</QA>
+
+<QA q="Why is the calendar built from `VALUES` and a cross join, and not a loop or a recursive query?">
+
+Fabric Warehouse cannot run recursive queries. Three lists of ten digits joined together give 0 to 999 without recursion, and `WHERE ... < 365` keeps one year of days.
+
+</QA>
+
+<QA q="`calendar_rows` shows 365 but `fact.sales` is empty. Is something wrong?">
+
+No. This lesson only builds the empty star and the calendar. The facts are loaded in M09-L09, after the dimensions that they point to.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means finding out what is already in your SwiftShip warehouse, so you do not run a script that fails because its table is already there. Cleanup costs nothing and deletes nothing unless you choose to.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}`.
+
+   You should now see: the warehouse with its **Explorer** pane.
+2. In the **Explorer**, expand **Schemas** and look at the list.
+
+   You should now see: either only the built-in schemas (such as `dbo`), or some of `dim`, `fact`, `etl`, `rpt` and `stg` from an earlier try.
+3. Write down, in a note, each schema and table that is already there. In the brief, skip the part that creates something that already exists.
+
+   You should now see: your note, even if it says "nothing yet".
+4. Only if an existing table is clearly wrong (a column is missing or misspelled): hover over the table in the Explorer, select its three dots (**...**), choose **Delete**, read the box and confirm only if it names that table. Never delete a table that holds rows you still need.
+
+   You should now see: the table gone from the list. If you are not sure, leave it.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip needs its own empty star ready to load ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)). Its star mirrors FreshMart's: depot instead of store, route instead of product, parcel instead of order line, and `account_type` instead of `loyalty_tier`.
+
+Do these things in a new SQL query in `{{WAREHOUSE}}`:
+
+- Create the five schemas `dim`, `fact`, `etl`, `rpt` and `stg`, unless cleanup found them.
+- Create `dim.calendar` (same columns as FreshMart's), `dim.depot`, `dim.route`, `dim.customer` and `fact.parcels`. Use `bigint IDENTITY` for the keys of the three dimensions, and add each primary key with `NOT ENFORCED`.
+  - `dim.depot`: natural key `depot_id`, plus `depot_name`, `city` and `opened_on`.
+  - `dim.route`: natural key `route_id`, plus `from_depot_id`, `to_depot_id` and `distance_km`.
+  - `dim.customer`: natural key `customer_id`, plus `first_name`, `city`, `account_type`, and the three columns `valid_from`, `valid_to` and `is_current`.
+  - `fact.parcels`: `date_key`, `depot_key` (the depot the parcel leaves from), `route_key`, `customer_key`, `shipment_id`, `parcel_id`, `weight_kg` (one decimal place) and `is_delivered`. Its primary key is `shipment_id` plus `parcel_id`.
+- Fill `dim.calendar` with one row per day of 2026 using a script that is safe to run twice.
+- Add the unknown member (key `-1`) to `dim.depot`, `dim.route` and `dim.customer`.
+- Run the calendar script a second time and check the count did not change.
+- Save the four scripts as `m09-warehouse/01-schemas.sql`, `02-tables.sql`, `03-calendar.sql` and `04-unknown-members.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: five schemas and five tables in the Explorer, the calendar and unknown-member counts matching the list below, and four `.sql` files in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your scripts)</summary>
+
+- `dim.calendar`: 365 rows, and still 365 after the second run.
+- Unknown members: one `-1` row in each of `dim.depot`, `dim.route` and `dim.customer`.
+- The Explorer shows five schemas.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart scripts are the pattern. Change the table and column names, not the structure.
+- The calendar script is the same one: it never mentions a company, so copy it unchanged.
+- `dim.route` has no text columns in this star, so its unknown member needs only numbers: `-1` for `route_id`, `from_depot_id`, `to_depot_id` and `distance_km`.
+- For the unknown depot use `'Unknown'` in the text columns and `CAST('1900-01-01' AS date)` for `opened_on`.
+- For the unknown customer use `'None'` for `account_type`, `1900-01-01` and `9999-12-31` for the dates, and `1` for `is_current`.
+- `Explicit value must be specified for identity column` means the `INSERT` has no column list.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse` (made in M09-L01). Create the four files, one at a time, by right-clicking the folder, choosing **New File**, and naming them `01-schemas.sql`, `02-tables.sql`, `03-calendar.sql` and `04-unknown-members.sql`.
+
+   You should now see: four empty files in the `m09-warehouse` folder, each open in a tab.
+2. Paste each script into its file and save each one (Ctrl+S).
+
+   You should now see: the files with your scripts and no dot or circle on their tabs.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L04: SwiftShip star tables and calendar"
+   git push
+   ```
+
+   - `git add` puts the new files in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L04
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L04` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L04 - SwiftShip star tables
+     [PASS] The five star tables are defined in the warehouse scripts
+
+   1 passed, 0 failed
+   ```
+
+If a table is missing from your scripts you see `[FAIL]` with the missing name and the line `0 passed, 1 failed`. Read the `Next step` line, fix the script and run it again.
+
+The check only tests that the five tables are defined in your `.sql` files. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run your scripts.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The choices were read on [IDENTITY columns in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/identity), [Tables in Fabric Data Warehouse: constraints](https://learn.microsoft.com/en-us/fabric/data-warehouse/table-constraints) and [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables) (checked 2026-12-02). These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button and the Explorer refresh icon
+- the exact message Fabric shows for a script that completes
+- that the Explorer shows new tables only after a refresh (a known behaviour, not read on a Learn page today)
+- the exact error text for a repeated `CREATE SCHEMA` or `CREATE TABLE`
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 to 3, schemas.** What: five folders. Why: the later procedures, views and staging tables each have a home that does not mix with the star. Alternative: put everything in `dbo` (the default schema). It works but gets confusing fast.
+- **Steps 4 and 5, tables.** What: five empty tables and their keys. Why: tables first, rows later, and keys declared up front so Power BI can see them. Alternative: create each table by running a `SELECT ... INTO`. That copies a shape from another table and is not what you want here, because a star is designed on purpose.
+- **Steps 6 to 8, calendar.** What: 365 rows, built from `VALUES`. Why: a date dimension is almost always generated, because no source system holds one, and Learn suggests the `YYYYMMDD` integer key. Alternative: a recursive query is the usual way in other SQL systems, but Fabric Warehouse cannot run recursive queries (the Azure SQL database can, which M09-L13 uses). Another alternative is a pipeline or notebook that writes the days. The `VALUES` script is the smallest tool that works.
+- **Steps 9 and 10, unknown members.** What: one `-1` row in each dimension, then a reseed. Why: a fact load later looks up a key for each row, and a missing match must become `-1` rather than a blank. Learn lists `-1` as the common key for "unknown". Alternative: allow `NULL` keys in the fact table. That breaks joins quietly, because a `NULL` matches nothing, not even another `NULL`.
+- **Step 11, the Explorer.** What: a visual check. Why: the Explorer shows what the warehouse thinks exists, not what you believe you made.
+
+### What Learn says about IDENTITY
+
+Learn lists these limits: only `bigint`, no start number or step, values unique but possibly gappy and unordered, and no `ALTER TABLE` to add an `IDENTITY` column to an existing table. So the keys here are never quoted by number in this course (the one exception is `-1`), and you find a dimension row by its natural key.
+
+### NOT ENFORCED
+
+Fabric lets you declare primary keys and foreign keys but never checks them. Learn recommends declaring them anyway, so tools such as Power BI can pick up the relationships. The cost is that the load must test for duplicates. M09-L05 onwards reload dimensions without ever inserting a natural key twice, and a check query afterwards counts them.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart needs a surrogate key on `dim.store` in a Fabric warehouse. Which column definition works: `store_key int IDENTITY(1,1)`, `store_key bigint IDENTITY`, or `store_key uniqueidentifier`?">
+
+`store_key bigint IDENTITY`. Fabric accepts `IDENTITY` only on `bigint`, and you cannot give a start number or an increment. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="After a SwiftShip load script inserts `-1` into `dim.customer` with `SET IDENTITY_INSERT ... ON`, what must you run next so later inserts do not clash?">
+
+Set `IDENTITY_INSERT` back `OFF`, then run `DBCC CHECKIDENT('dim.customer', RESEED)`. Fabric supports only the `RESEED` option. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst inserts two rows with the same primary key value in a warehouse table, and Fabric accepts both. Why?">
+
+Primary keys in Fabric are `NOT ENFORCED`: they are metadata only. The load process must keep the keys unique. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.3.2 (build a star schema): the tables, the keys, the date dimension and the unknown member. The Type 1 and Type 2 slowly changing dimension part of the same skill comes later, in M09-L05, M09-L06 and M09-L08. See which lessons cover which skills on the [Exam Map](/exam-map/).
