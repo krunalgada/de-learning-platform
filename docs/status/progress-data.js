@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-02 — Plan 9 merged (PR #11); Plan 10 (M09 warehouse, 17 lessons) written on feat/m09-warehouse, run session next",
   phase: "v0 — Plans 1–9 merged (67 lessons, M00–M08; 56/179 exam skills); real Azure run (Parts A–E) and one lesson sign-off pending; Plan 10 (M09 warehouse, 17 lessons) written, run session next",
-  now: "Plan 10 running (Tasks 1–2 done, Task 3 next). Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
+  now: "Plan 10 running (Tasks 1–3 done, lessons next). Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 9, of: 10 },
@@ -191,6 +191,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 10 T3: 17 M09 rubrics, SwiftShip answer scripts and notes, samples (0958962, review clean)" },
     { when: "2026-12-02", what: "Plan 10 T2: warehouse T-SQL is tested code (lint test), {{WAREHOUSE}} token, FreshMart + SwiftShip reference scripts, source tables and category-tree views (ba084fd, review clean)" },
     { when: "2026-12-02", what: "Plan 10 T1: M09 source reference data (category tree, ranges), December change scripts, m09-expected.json (20b4a01, review clean)" },
     { when: "2026-12-02", what: "Plan 10 written (plan session, Opus): M09 = 17 lessons, 8 exam skills + 5 Learn modules; warehouse T-SQL becomes tested code with a Fabric-limits lint; recursion in Azure SQL (W3); branch feat/m09-warehouse" },
