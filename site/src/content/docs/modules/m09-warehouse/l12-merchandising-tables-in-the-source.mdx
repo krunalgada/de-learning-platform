@@ -1,0 +1,687 @@
+---
+title: "Merchandising tables in the source"
+description: Add FreshMart's category tree and product ranges to the SQL project as three tables, seed them with MERGE statements, publish them to the free Azure SQL database, count the rows, and make sure the database goes back to sleep.
+sidebar:
+  order: 12
+lessonId: M09-L12
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. The publish wakes the free Azure SQL database for a few minutes and uses a few of its 100,000 free vCore seconds each month. If those seconds ever run out, the database pauses until next month and nothing is billed. Open connections keep it awake, so you disconnect, and the last step checks it sleeps again. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-12-02
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams: []
+prerequisites: [M09-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add three tables to the FreshMart SQL project: a category tree and two tables for product ranges. You will fill them with `MERGE` statements, publish, and count the rows.
+- Time: about 25 minutes, plus waits that are not counted: about 1 minute while the paused database wakes during the publish, and 15 minutes before the Paused check. Your SwiftShip turn: about 20 more minutes.
+- Cost: a few free vCore seconds. Nothing is billed. Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** FreshMart's merchandising team keeps a tree of product categories and a list of promoted ranges in the shop database, next to the stores and products. M09-L13 to M09-L16 walk the tree and carry both into the warehouse, so they have to exist in the source first.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with its tables and the `PostDeployment.sql` script from M05-L09, and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`. The warehouse is not used in this lesson.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning. This lesson works in VS Code and Azure, so there are few Fabric screens.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Your publish wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month.
+
+Every open connection keeps it awake and spending those seconds. Step 16 disconnects and step 17 checks it is asleep.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+Here is what the three new tables hold. The first is a [hierarchy](/glossary/#hierarchy) of 12 product categories, drawn here from the top down:
+
+```text
+All products
+  Fresh food
+    Produce
+      Fruit
+      Vegetables
+    Chilled
+      Dairy
+    Bakery
+  Cupboard
+    Drinks
+  Home
+    Household
+```
+
+The other two tables hold FreshMart's 5 promoted ranges (such as Breakfast and Baking) and which products belong to each range.
+
+<ConceptBridge lang="tsql" title="A tree in one table, and a link table">
+
+Two ideas, both shown with FreshMart's own tables:
+
+- A **hierarchy** (a tree) is a set of items where each one sits under another. In `product_categories`, each row has a `parent_category_id`: the `category_id` of the row above it. Fruit's parent is Produce, and Produce's parent is Fresh food.
+- The one row with no parent, All products, has `NULL` in that column. It is the **root**. A row that no other row points at, such as Fruit, is a **leaf**.
+- The column is a [foreign key](/glossary/#foreign-key) to the **same table**, so the database refuses a parent that does not exist.
+- A `CHECK` rule (`parent_category_id <> category_id`) stops a row being its own parent.
+- A [link table](/glossary/#link-table) joins two lists when each item can appear on either side many times. One product can be in two ranges, and one range holds many products, so `product_range_members` has one row per pair: `(range_id, product_id)`.
+- Its primary key is the **two columns together**. The same pair can appear only once, but the same product can appear under different ranges.
+
+</ConceptBridge>
+
+### Part 1: write the three tables
+
+<Step id="open-terminal" title="1. Open a terminal in your repo">
+
+In VS Code, click **Terminal** in the menu, then **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name (the folder `{{REPO}}`).
+
+</Step>
+
+<Step id="create-files" title="2. Create three empty table files">
+
+Type this into the terminal and press **Enter**. `New-Item` is the PowerShell command that makes a new file or folder. `-ItemType File` says "files, not folders". The three names are separated by commas, so one command makes all three. The files are empty and sit next to `stores.sql` and `products.sql`, where the project finds them by itself.
+
+```powershell
+New-Item -ItemType File m05-source-db/Tables/product_categories.sql, m05-source-db/Tables/product_ranges.sql, m05-source-db/Tables/product_range_members.sql
+```
+
+You should now see: a small table listing three files named `product_categories.sql`, `product_ranges.sql` and `product_range_members.sql`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find path ... Tables`: the terminal is not in your repo folder. Close it, open the folder `{{REPO}}` with **File**, **Open Folder...**, and repeat step 1.
+- `The file ... already exists`: you made them in an earlier try. That is fine. Go on to step 3 and paste over what is in them.
+
+</Troubleshoot>
+
+<Step id="paste-categories" title="3. Fill the category tree table">
+
+In the Explorer, click `m05-source-db/Tables/product_categories.sql` (it is empty). Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/product_categories.sql"
+-- product_categories: the category tree (12 rows, loaded by Scripts/PostDeployment.sql).
+-- Each row points at its parent; the one row with no parent (NULL) is the top of the tree.
+CREATE TABLE dbo.product_categories
+(
+    category_id        int          NOT NULL,
+    category_name      nvarchar(50) NOT NULL,
+    parent_category_id int          NULL,
+    CONSTRAINT pk_product_categories PRIMARY KEY CLUSTERED (category_id),
+    CONSTRAINT fk_product_categories_parent FOREIGN KEY (parent_category_id) REFERENCES dbo.product_categories (category_id),
+    CONSTRAINT ck_product_categories_not_own_parent CHECK (parent_category_id <> category_id)
+);
+```
+
+You should now see: the tab `product_categories.sql` with no unsaved-changes dot, and no red squiggles.
+
+</Step>
+
+<Step id="paste-ranges" title="4. Fill the ranges table">
+
+In the Explorer, click `m05-source-db/Tables/product_ranges.sql`. Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/product_ranges.sql"
+-- product_ranges: groups of products that are promoted together (5 rows, loaded by Scripts/PostDeployment.sql).
+CREATE TABLE dbo.product_ranges
+(
+    range_id   int          NOT NULL,
+    range_name nvarchar(50) NOT NULL,
+    CONSTRAINT pk_product_ranges PRIMARY KEY CLUSTERED (range_id)
+);
+```
+
+You should now see: the tab `product_ranges.sql` with no unsaved-changes dot.
+
+</Step>
+
+<Step id="paste-members" title="5. Fill the range members table">
+
+In the Explorer, click `m05-source-db/Tables/product_range_members.sql`. Paste this into the empty tab, then press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/product_range_members.sql"
+-- product_range_members: which product is in which range (34 rows, loaded by Scripts/PostDeployment.sql).
+-- A product can be in more than one range, so this is a many-to-many link table.
+CREATE TABLE dbo.product_range_members
+(
+    range_id   int NOT NULL,
+    product_id int NOT NULL,
+    CONSTRAINT pk_product_range_members PRIMARY KEY CLUSTERED (range_id, product_id),
+    CONSTRAINT fk_product_range_members_range FOREIGN KEY (range_id) REFERENCES dbo.product_ranges (range_id),
+    CONSTRAINT fk_product_range_members_product FOREIGN KEY (product_id) REFERENCES dbo.products (product_id)
+);
+```
+
+You should now see: the tab `product_range_members.sql` with no unsaved-changes dot. It points at `product_ranges` and at the `products` table you already have.
+
+</Step>
+
+### Part 2: seed the rows
+
+The tables are empty until something fills them. You add the rows to the post-deployment script from M05-L09, so they arrive on every publish.
+
+<Step id="open-postdeploy" title="6. Jump to the end of the post-deployment script">
+
+In the Explorer, click `m05-source-db/Scripts/PostDeployment.sql`, then press **Ctrl+End** (jump to the last line), then press **Enter** twice.
+
+You should now see: the cursor on a new empty line below the final `GO`, with a blank line between them.
+
+</Step>
+
+<Step id="paste-seed" title="7. Paste the three seed MERGE statements and save">
+
+Click the **Copy** button on this block, click in the tab and press **Ctrl+V**, then press **Ctrl+S**. Each `MERGE` updates a row that exists and inserts a row that is missing, as in M05-L09. The order matters: the categories, then the ranges, then the members that point at both.
+
+```sql
+-- product_categories: 12 rows, identical to product_categories.csv
+MERGE dbo.product_categories AS t
+USING (VALUES
+    (1, N'All products', NULL),
+    (2, N'Fresh food', 1),
+    (3, N'Cupboard', 1),
+    (4, N'Home', 1),
+    (5, N'Produce', 2),
+    (6, N'Chilled', 2),
+    (7, N'Fruit', 5),
+    (8, N'Vegetables', 5),
+    (9, N'Dairy', 6),
+    (10, N'Bakery', 2),
+    (11, N'Drinks', 3),
+    (12, N'Household', 4)
+) AS s (category_id, category_name, parent_category_id)
+    ON t.category_id = s.category_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.category_name, s.parent_category_id EXCEPT SELECT t.category_name, t.parent_category_id) THEN
+    UPDATE SET
+        t.category_name = s.category_name,
+        t.parent_category_id = s.parent_category_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (category_id, category_name, parent_category_id)
+    VALUES (s.category_id, s.category_name, s.parent_category_id);
+GO
+
+-- product_ranges: 5 rows, identical to product_ranges.csv
+MERGE dbo.product_ranges AS t
+USING (VALUES
+    (1, N'Breakfast'),
+    (2, N'Lunchbox'),
+    (3, N'Healthy choice'),
+    (4, N'Baking'),
+    (5, N'Cleaning')
+) AS s (range_id, range_name)
+    ON t.range_id = s.range_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.range_name EXCEPT SELECT t.range_name) THEN
+    UPDATE SET
+        t.range_name = s.range_name
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (range_id, range_name)
+    VALUES (s.range_id, s.range_name);
+GO
+
+-- product_range_members: 34 rows, identical to product_range_members.csv
+MERGE dbo.product_range_members AS t
+USING (VALUES
+    (1, 3),
+    (1, 41),
+    (1, 47),
+    (1, 51),
+    (1, 65),
+    (1, 67),
+    (1, 81),
+    (2, 1),
+    (2, 3),
+    (2, 35),
+    (2, 45),
+    (2, 73),
+    (2, 81),
+    (2, 91),
+    (3, 1),
+    (3, 13),
+    (3, 21),
+    (3, 27),
+    (3, 29),
+    (3, 47),
+    (3, 95),
+    (4, 41),
+    (4, 43),
+    (4, 49),
+    (4, 51),
+    (4, 71),
+    (4, 111),
+    (5, 101),
+    (5, 103),
+    (5, 105),
+    (5, 107),
+    (5, 109),
+    (5, 113),
+    (5, 119)
+) AS s (range_id, product_id)
+    ON t.range_id = s.range_id AND t.product_id = s.product_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (range_id, product_id)
+    VALUES (s.range_id, s.product_id);
+GO
+```
+
+You should now see: the tab `PostDeployment.sql` with no unsaved-changes dot. The script now ends with the line `GO`, and your new lines start with `-- product_categories: 12 rows`.
+
+</Step>
+
+<Troubleshoot>
+
+- The **Copy** button appears in the top right corner of the block when you point at it. If you cannot see it, select the whole block with the mouse and press **Ctrl+C**.
+- The old `GO` and the new first comment must be on separate lines. If you see `GO-- product_categories`, press **Enter** between them. A `GO` with text after it is not understood.
+- You pasted twice by mistake? Press **Ctrl+Z** until each `MERGE` appears once. A second copy would not break the publish, but the file would be hard to read.
+
+</Troubleshoot>
+
+### Part 3: build and publish
+
+<Step id="build" title="8. Build the project">
+
+Type this into the terminal and press **Enter**. `dotnet build` checks the table files and packs them into a [dacpac](/glossary/#dacpac), the file a publish uses. It changes nothing in Azure.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: `Build succeeded.` near the end of the output, then `0 Error(s)`.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that names a file and a line: open that file, compare it with the block in this lesson, fix it, save and build again. The first error is the one that matters.
+- `The term 'dotnet' is not recognized`: close the terminal and open a new one (step 1), because a terminal only learns about new tools when it starts. If it still fails, do M05-L01 again.
+- A successful build does **not** prove the seed script is right. Microsoft says post-deployment scripts are not compiled or checked with the table files, so a typo in it only shows up at publish.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="9. Start the publish">
+
+Click the **Database Projects** icon in the left bar, right-click `fm_source`, click **Publish**, then click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+If asked about a publish profile, click **Don't use profile**. Your screen may show prompts one after the other or one form. Fill the same four values and match labels by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="10. Enter the connection details">
+
+Give it these four values:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="11. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in-wait" title="12. Finish the sign-in and wait for the publish">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again. Publishing is safe to repeat.
+- A dialog says your IP address is not allowed: add your own address from **Set server firewall** in the portal. You made that rule in M05-L03.
+- An error that points at a line in `PostDeployment.sql`: open the file and compare that line with the block in step 7. A message about a `FOREIGN KEY` on `product_range_members` means the `products` rows are missing. Check that the `MERGE dbo.products` part from M05-L09 is still above your new lines.
+- The publish says it would drop or change something that holds data: stop. It should only be creating three new tables.
+
+</Troubleshoot>
+
+### Part 4: look at what arrived
+
+Nobody typed an `INSERT`. The rows came from the script.
+
+<Step id="open-editor" title="13. Open a query editor on the database">
+
+Click the **MSSQL** icon in the left bar, then in **Object Explorer** right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Troubleshoot>
+
+- If `{{SQL_DB}}` is not in the list, click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in M05-L03, with `{{SQL_DB}}` as the database.
+- A connected server shows a green mark in **Object Explorer**.
+
+</Troubleshoot>
+
+<Step id="paste-check" title="14. Paste the check query">
+
+Paste this into the editor. The first `SELECT` lists every category, in key order. The second counts the rows of the three tables, using `COUNT(*)`, which counts rows.
+
+```sql
+SELECT category_id, category_name, parent_category_id
+FROM dbo.product_categories
+ORDER BY category_id;
+
+SELECT (SELECT COUNT(*) FROM dbo.product_categories) AS categories,
+       (SELECT COUNT(*) FROM dbo.product_ranges) AS ranges,
+       (SELECT COUNT(*) FROM dbo.product_range_members) AS members;
+```
+
+You should now see: those lines in the editor tab.
+
+</Step>
+
+<Step id="run-check" title="15. Run the check query">
+
+Do not select any text, so **Run** runs both statements. Click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor.
+
+You should now see: two result tables. The first has 12 rows, and row 1 is `All products` with `NULL` in `parent_category_id`. The second has one row: `categories` 12, `ranges` 5, `members` 34.
+
+</Step>
+
+<Troubleshoot>
+
+- All three counts are 0: the seed script did not run. Check that `PostDeployment.sql` is saved and that `fm_source.sqlproj` still has the line `<PostDeploy Include="Scripts\PostDeployment.sql" />` from M05-L09, then build and publish again.
+- `Invalid object name 'dbo.product_categories'`: the tables were not created. Look for an error in step 12, fix it and publish again. Also check the name next to the green mark is `{{SQL_DB}}`.
+- `members` is not 34 but the others are right: a row is missing in the third `MERGE`. Compare it with step 7, then publish again.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="16. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry also has a green mark (a publish can leave its own), disconnect it the same way. If VS Code asks about the open query tab, click **Don't Save**.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Step id="check-paused" title="17. After 15 idle minutes, check Paused">
+
+After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page.
+
+</Troubleshoot>
+
+What is now in Azure and what it costs: three new tables in the source database, holding 12 categories, 5 ranges and 34 range members. All free. The database is paused again. Keep the lesson open: M09-L13 walks the category tree with a recursive query.
+
+## Stage 2 — Check yourself
+
+<QA q="How does product_categories show which category is the top of the tree, and how does it show where Fruit sits?">
+
+The top category, All products, has `NULL` in `parent_category_id`: it has no parent. Fruit has `parent_category_id` 5, the `category_id` of Produce, so Fruit sits under Produce.
+
+</QA>
+
+<QA q="The table has a CHECK rule that a category cannot be its own parent. Does that stop every bad tree?">
+
+No. It stops a row pointing at itself, but not a loop of two rows pointing at each other, such as Produce under Fruit and Fruit under Produce. The foreign key checks that a parent exists, not that the chain ends at the top. M09-L13 meets this again when it walks the tree.
+
+</QA>
+
+<QA q="One FreshMart product is in the Breakfast range and the Lunchbox range. How many rows does product_range_members hold for it, and why does its primary key use two columns?">
+
+Two rows, one for each pair: `(1, product)` and `(2, product)`. The primary key is the two columns together, so the same pair cannot be stored twice, while one product can still appear under many ranges.
+
+</QA>
+
+<QA q="Why are the 12 category rows loaded by a MERGE in the post-deployment script and not by INSERT statements you run in a query window?">
+
+The script lives in the project, so every new copy of the database gets the same rows, and every change shows in Git. `MERGE` updates rows that exist and inserts rows that are missing, so publishing twice never creates duplicates.
+
+</QA>
+
+<QA q="Your build says Build succeeded, but the publish stops with an error inside PostDeployment.sql. Why did the build not warn you?">
+
+The build checks the table files, but a post-deployment script is packed into the dacpac without being compiled or validated with them. Its mistakes only show up when the script runs at publish.
+
+</QA>
+
+<QA q="Why does the seed script load the ranges before the range members?">
+
+Each row in `product_range_members` points at a range through a foreign key. If the range is not there yet, the database refuses the member row. Parents first, then the rows that point at them.
+
+</QA>
+
+<QA q="Why does the lesson end with a check that the database shows Paused?">
+
+The free database pauses itself only after 15 minutes with no connections. A connection left open in VS Code keeps it awake and keeps using the free vCore seconds. Looking at the status proves it is sleeping.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from an earlier try, or from the FreshMart work, gets in the way. You delete only your own half-finished try, and only if it exists. Nothing in the database is deleted.
+
+1. In VS Code, click the **MSSQL** icon and look at the server list.
+
+   You should now see: either no green mark next to `{{SQL_SERVER}}.database.windows.net`, or a green mark if you are still connected.
+2. If there is a green mark, right-click the server and click **Disconnect**. If VS Code asks about an open query tab, click **Don't Save**. If you skip this, a connected database stays awake and spends free seconds.
+
+   You should now see: no green mark. If there was none, skip this step.
+3. Click **File**, then **Open Folder...**, pick your SwiftShip repo `{{REPO}}` and click **Select Folder**. This only changes which folder VS Code shows. It deletes nothing.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer, with a folder `m05-source-db` inside it.
+4. In the Explorer, open `m05-source-db`, then `Tables`, and look for `network_areas.sql`, `route_groups.sql` and `route_group_members.sql`.
+
+   You should now see: either none of them, or one to three files from an earlier try. If they are there, you will paste over them later. Nothing to delete.
+5. Open `m05-source-db/Scripts/PostDeployment.sql`, press **Ctrl+F** and type `network_areas`.
+
+   You should now see: **No results**, or at least one match from an earlier try.
+6. If there is a match, click at the very start of the comment line that begins `-- network_areas`, press **Ctrl+Shift+End** (select to the end of the file), then press **Delete**, then **Ctrl+S**. Everything from that line to the end is your earlier attempt at this lesson, and the CSV data files still hold the real rows. If there was no match, skip this step.
+
+   You should now see: the file ending with the depots and routes `MERGE` statements and a final `GO`.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's network team keeps a tree of areas (the UK network, its countries, regions and depot cities) and groups of routes that are managed together. Put them in the source database the same way FreshMart did.
+
+The rows are in the site's data files [network_areas.csv](/datasets/swiftship/network_areas.csv) (19 rows), [route_groups.csv](/datasets/swiftship/route_groups.csv) (4 rows) and [route_group_members.csv](/datasets/swiftship/route_group_members.csv) (36 rows). The first line of each file names its columns. An empty `parent_area_id` in the CSV means `NULL`.
+
+Do these things:
+
+- In `m05-source-db/Tables`, create `network_areas.sql`, `route_groups.sql` and `route_group_members.sql`. Use the CSV column names, and the same shape as FreshMart's three tables. The area tree points at its own parent. The group members point at the group and at the existing `routes` table.
+- At the end of `m05-source-db/Scripts/PostDeployment.sql`, write three `MERGE` statements, each ending with `GO`: the areas, then the groups, then the members.
+- Build with `dotnet build m05-source-db/ss_source.sqlproj` until it says `Build succeeded.`.
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
+- Connect, count the rows of the three tables and read the areas in key order.
+- **Disconnect** every server entry that shows a green mark.
+- After at least 15 minutes, check the portal shows the database as **Paused**.
+- Run `python check.py M09-L12` in `{{REPO}}`.
+
+Done looks like: the three tables hold the rows from the data files after a publish alone, no server shows a green mark, the database reads **Paused**, and the check ends with `1 passed, 0 failed`.
+
+<details>
+<summary>Numbers to check against (open after you have looked at your own results)</summary>
+
+- 19 rows in the area tree, 4 groups and 36 group members.
+- Exactly one area has `NULL` as its parent.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Work from FreshMart's three table files: same constraint kinds, with SwiftShip's column names from the CSV headers.
+- The tree table's foreign key points at its own table. The members table needs a two-column primary key.
+- The members table points at `dbo.routes`, so that table must already be in your project from M05.
+- Copy the MERGE shape from FreshMart's seed: `USING (VALUES ...) AS s (...)`, an `ON` line, `WHEN MATCHED AND EXISTS (... EXCEPT ...)`, and `WHEN NOT MATCHED BY TARGET`.
+- A `NULL` parent is written as `NULL`, with no quotes. Text values start with `N'`.
+- Parents first: the areas must be in before anything points at them, and the groups before the members.
+- A publish error that names a line in the script means a typo there. The build cannot catch it.
+- To count rows: `SELECT COUNT(*) FROM` followed by the table name.
+- The first publish after a pause can fail once. Wait a minute and run it again.
+- If the portal says **Online** after 15 minutes, something is still connected. Disconnect VS Code and wait again.
+
+</details>
+
+### How to submit
+
+1. Open a terminal (**Terminal**, **New Terminal**) in `{{REPO}}` and run these three commands one at a time:
+
+   ```powershell
+   git add m05-source-db
+   git commit -m "M09-L12: SwiftShip network tables"
+   git push
+   ```
+
+   - `git add` puts the new and changed files in `m05-source-db` on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M09-L12
+   ```
+
+   `check.py` looks in your SQL project for the three tables and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L12` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L12 - SwiftShip network tables
+     [PASS] The three reference tables are defined in the SQL project
+
+   1 passed, 0 failed
+   ```
+
+If a table is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the tables are defined in the project. It cannot see Azure, so tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The project and publish steps were read on [Get started with SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/get-started) and [Pre-Deployment and Post-Deployment Scripts](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/concepts/pre-post-deployment-scripts) (checked 2026-12-02). They say a project can name one post-deployment script, that the script is packed into the dacpac but is not compiled or validated with the database model, that it runs after the deployment plan completes, and that files added to the project folder join the project. The free database behaviour is as in M05-L02 and M05-L03. These could not be confirmed from a real screen:
+
+- the wording of the publish prompts and notices in steps 9 to 12
+- the sign-in labels in step 10
+- the **Copy** button notice in step 7 and the unsaved-changes dot in steps 3 to 7
+- the wording of the **Status** line in the Azure portal
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, the terminal.** What: you opened a terminal in the repo folder. Why: the next two commands use paths that start at the repo folder. Alternative: the Explorer's right-click **New File...**, which you used in M05.
+- **Step 2, the three empty files.** What: `New-Item -ItemType File` made them in `Tables`. Why: the project is an SDK-style one, so a `.sql` file in its folders joins it without any edit to `fm_source.sqlproj`. Alternative: the **Add Table** item in the Database Projects view.
+- **Steps 3 to 5, the three tables.** What: you saved one `CREATE TABLE` per file. Why: one object per file keeps Git changes readable, and the table files are the schema's source of truth. Alternative: one big file with all three. It builds, but a review shows less.
+- **Steps 6 and 7, the seed.** What: you added three `MERGE` statements to the existing post-deployment script. Why: a project names only one post-deployment script, so new reference data goes into the same file, in order of dependency. Alternative: separate files called from the script with `:r`, which Microsoft's page describes.
+- **Step 8, the build.** What: `dotnet build` made the dacpac. Why: it validates the table files before Azure sees them. It does not validate the seed script. Alternative: the **Build** item in the Database Projects view.
+- **Steps 9 to 12, the publish.** What: the same publish as M05-L05. Why: the publish creates the three tables and then runs the script. Alternative: **Generate Script** shows the changes without running them, and SqlPackage does the same from a pipeline (M14).
+- **Steps 13 to 15, the counts.** What: you listed the tree and counted three tables. Why: never trust that a script did what you meant. The counts 12, 5 and 34 are the numbers every later lesson in this module relies on. Alternative: `SELECT * FROM` each table.
+- **Step 16, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
+- **Step 17, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### What the publish does with your files
+
+Press **Next** to step through it.
+
+<Flow id="m09-l12-tables-travel" />
+
+### Why a tree is one table with a parent column
+
+<Compare id="m09-l12-store-a-tree" />
+
+FreshMart's tree is uneven: Bakery and Drinks sit two levels below the root, while Fruit and Dairy sit three. A parent column copes with that for free. The price is that "everything under Fresh food" needs a query that follows the parent links more than once. That is a recursive query, and M09-L13 teaches it. The category names that products already carry in `products.category` are the six leaves of this tree: Fruit, Vegetables, Dairy, Bakery, Drinks and Household.
+
+### Why the seed order matters
+
+The three `MERGE` statements run top to bottom. The members point at ranges and at products, and the ranges are filled just before them. The `products` rows were loaded earlier in the same script (M05-L09). If you swapped the second and third statements, the database would refuse every member row, because its range would not exist yet.
+
+The category `MERGE` is one statement that inserts all 12 rows together, and a row's parent arrives in the same statement. The database checks the foreign key at the end of the statement, not row by row, so the order of rows inside the list does not matter.
+
+### Publishing again (reading)
+
+Try this after the lesson if you like. Publish the same project once more and run the count query again. You get 12, 5 and 34, not double. The tables already match the dacpac, so the table changes are empty. Each `MERGE` finds every row already there and changes nothing, and the `EXCEPT` test means no row is rewritten for nothing. A script that is safe to repeat is called [idempotent](/glossary/#idempotent-load). The script runs on every publish in every environment, so it has to be.
+
+Because the script sets the course values every time, a value you change by hand in these tables is put back at the next publish.
+
+### A view is not here yet
+
+The reference project also has a view that walks the tree. This lesson leaves it out on purpose: M09-L13 teaches it, and writes it, step by step.
+
+### How the exam asks about this
+
+This lesson is a set-up step and does not map to an exam skill by itself. It uses the reference-data pattern from M05-L09. Here are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip stores its network as one table with area_id and parent_area_id. How does the table mark the top of the network, and what stops an area pointing at a parent that does not exist?">
+
+The top area has `NULL` in `parent_area_id`. A foreign key from `parent_area_id` to `area_id` in the same table makes the database refuse a parent that is not there.
+
+</QA>
+
+<QA q="A SwiftShip route can be in two route groups, and a group holds many routes. Why is one table with a group_id column on routes the wrong design, and what do you build instead?">
+
+A single `group_id` column on `routes` allows only one group per route. Build a link table `route_group_members` with one row per `(group_id, route_id)` pair and a primary key on both columns.
+
+</QA>
+
+<QA q="FreshMart's team adds a new range to the post-deployment script and publishes to dev twice. How many new rows exist, and which statement makes that so?">
+
+One new row. The `MERGE` inserts the range the first time (`WHEN NOT MATCHED BY TARGET`) and finds it already there the second time, so nothing more is inserted.
+
+</QA>
+
+## Exam links
+
+This lesson maps to no exam skill. It sets up the source tables that M09-L13 (recursive queries, DP-800 1.3.1) and M09-L14 to M09-L16 use, and it repeats the reference-data pattern of M05-L09. See which lessons cover which skills on the [Exam Map](/exam-map/).

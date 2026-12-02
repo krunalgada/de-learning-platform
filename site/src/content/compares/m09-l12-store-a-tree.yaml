@@ -1,0 +1,28 @@
+title: "How should FreshMart store its category tree?"
+options:
+  - id: parent-column
+    name: "One table with a parent column (product_categories)"
+    summary: "Every category is one row. A parent_category_id column holds the key of the category above it, and the top category has NULL."
+    goodFor:
+      - "Any depth: Bakery sits two levels down and Fruit three, and both fit"
+      - "Adding or renaming a category is one row"
+      - "The foreign key to its own table stops a parent that does not exist"
+    watchOut:
+      - "Reading a whole branch needs repeated joins or a recursive query (M09-L13)"
+      - "A CHECK stops a row being its own parent, but not a longer loop such as A under B under A"
+  - id: table-per-level
+    name: "One table per level"
+    summary: "A department table, a group table and a category table, each pointing at the one above."
+    goodFor:
+      - "Joins are simple when every branch has the same number of levels"
+    watchOut:
+      - "FreshMart's tree is uneven, so some levels would sit empty"
+      - "A new level means a new table and new joins in every query"
+  - id: path-text
+    name: "One text column with the whole path"
+    summary: "Each category stores text such as Fresh food / Produce / Fruit."
+    goodFor:
+      - "Showing the path on a screen, with no joins"
+    watchOut:
+      - "Renaming Produce means editing the text on every row below it"
+      - "Nothing checks that the names in the path exist"
