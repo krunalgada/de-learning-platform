@@ -18,8 +18,8 @@ SELECT
     d,
     YEAR(d),
     MONTH(d),
-    DATENAME(month, d),
-    DATENAME(weekday, d),
+    CAST(DATENAME(month, d) AS varchar(10)),
+    CAST(DATENAME(weekday, d) AS varchar(10)),
     CASE WHEN DATENAME(weekday, d) IN ('Saturday', 'Sunday') THEN 1 ELSE 0 END
 FROM day_list
 WHERE NOT EXISTS (SELECT 1 FROM dim.calendar AS c WHERE c.calendar_date = day_list.d);
