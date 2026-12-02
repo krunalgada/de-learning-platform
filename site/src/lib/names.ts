@@ -65,6 +65,7 @@ const PATTERN_RULES: Partial<Record<Token, [RegExp, string]>> = {
   STORAGE: [/^[a-z0-9]{3,24}$/, '3-24 lowercase letters and digits, no hyphens'],
   RG: [/^[A-Za-z0-9_().-]{1,90}$/, '1-90 characters: letters, digits, _ ( ) . -'],
   LAKEHOUSE: [/^[A-Za-z][A-Za-z0-9_]{0,255}$/, 'starts with a letter, then letters, digits or _ (max 256)'],
+  WAREHOUSE: [/^[A-Za-z][A-Za-z0-9_]{0,255}$/, 'starts with a letter, then letters, digits or _ (max 256)'],
   REPO: [/^[A-Za-z0-9._-]{1,100}$/, '1-100 characters: letters, digits, . _ -'],
 };
 

@@ -60,7 +60,7 @@ function checkHardCodedStorage(body, add) {
 }
 
 /**
- * M07+ lessons: a Fabric workspace or lakehouse name written out (ws-fm..., ws-ss..., lh_fm..., lh_ss...,
+ * M07+ lessons: a Fabric workspace, lakehouse or warehouse name written out (ws-fm..., ws-ss..., lh_fm..., lh_ss..., wh_fm..., wh_ss...,
  * with or without a -test/-prod or _test/_prod ending) instead of {{WORKSPACE}} / {{LAKEHOUSE}}.
  * The default dev/test/prod workspace names are already reported by checkHardCodedNames, so they are skipped here.
  */
@@ -71,6 +71,9 @@ function checkHardCodedFabric(body, add) {
   }
   for (const m of body.matchAll(/(?<![\w-])lh_(?:fm|ss)(?:_[a-z0-9]+)*(?![\w-])/gi)) {
     add(`hard-coded lakehouse name "${m[0]}": write {{LAKEHOUSE}} instead`);
+  }
+  for (const m of body.matchAll(/(?<![\w-])wh_(?:fm|ss)(?:_[a-z0-9]+)*(?![\w-])/gi)) {
+    add(`hard-coded warehouse name "${m[0]}": write {{WAREHOUSE}} instead`);
   }
 }
 

@@ -13,8 +13,8 @@ const PROJECTS = [
 ];
 // Reference tables loaded by Scripts/PostDeployment.sql (MERGE) instead of the generated insert scripts.
 const MERGED: Record<string, string[]> = {
-  freshmart: ['stores', 'products'],
-  swiftship: ['depots', 'routes'],
+  freshmart: ['stores', 'products', 'product_categories', 'product_ranges', 'product_range_members'],
+  swiftship: ['depots', 'routes', 'network_areas', 'route_groups', 'route_group_members'],
 };
 
 const projDir = (c: string) => join(ROOT, 'evaluation', 'reference', c, 'm05-source-db');
@@ -201,7 +201,7 @@ describe('SQL projects agree with the generated seed data (no dotnet needed)', (
         const csv = csvRowsOf(readFileSync(join(dataDir(company), `${table}.csv`), 'utf8'));
         const m = post.match(new RegExp(`MERGE\\s+dbo\\.${table}\\b[\\s\\S]*?USING\\s*\\(\\s*VALUES([\\s\\S]*?)\\)\\s*AS\\s+s\\b`, 'i'));
         expect(m, `MERGE for ${table}`).not.toBeNull();
-        const rows = m![1].split(/\r?\n/).filter((l) => /^\s*\(/.test(l)).map(splitTuple);
+        const rows = m![1].split(/\r?\n/).filter((l) => /^\s*\(/.test(l)).map(splitTuple).map((r) => r.map((v) => (v === 'NULL' ? '' : v))); // a SQL NULL (the root has no parent) is an empty CSV cell
         expect(rows.length, table).toBe(csv.length);
         expect(rows, table).toEqual(csv);
       }

@@ -211,6 +211,12 @@ Writers must get these right the first time; `lesson-author` and
   - A `.sql` cell starts with `%%sql`; a `.py` cell has no `%` magics and parses.
   - Cells name only the T5 tables (`bronze.`/`silver.`/`gold.` plus a listed name), never write to bronze, never append (`mode("append")`, `INSERT INTO`): overwrite or `MERGE`. Every `saveAsTable` names `silver.` or `gold.`, so nothing lands in `dbo`.
   - Bronze columns may be strings: every silver cell casts explicitly, and two-format dates use `coalesce(to_date(col, 'yyyy-MM-dd'), to_date(col, 'dd/MM/yyyy'))` with a "0 NULL dates" check.
+- **Warehouse lessons (Plan 10):**
+  - Warehouse T-SQL is tested code: a titled `sql` block `m09-warehouse/<path>` equals `evaluation/reference/freshmart/m09-warehouse/`, or its stage snapshot under `stages/<lessonId>/m09-warehouse/`. Scripts run in the warehouse in number order (W2). The token is `{{WAREHOUSE}}` (`wh_{{PROJECT}}`); never write `wh_fm`.
+  - Recursion runs in Azure SQL only (`dbo.v_category_paths`, W3): the Fabric warehouse has no recursive queries. A plain CTE works in both.
+  - Star columns follow W5 and Type 2 follows W6. Never quote a surrogate key value except the unknown member `-1`; find rows by natural key.
+  - Fact load is truncate-and-insert, dimensions are never truncated (W9). Every `etl.` procedure is safe to run twice.
+  - `warehouse-sql.test.ts` rejects `nvarchar`/`datetime`/`money`/`tinyint`/`xml` and friends, `IDENTITY(1,1)` and any `IDENTITY` that is not `bigint`, recursive CTEs, triggers, writes to the lakehouse, `TRUNCATE` of a dimension, an unguarded `INSERT INTO dim.`, and names outside the W4/W5 list.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

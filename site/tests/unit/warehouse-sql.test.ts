@@ -1,0 +1,213 @@
+import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+/**
+ * Warehouse T-SQL is tested code (Plan 10 Task 2).
+ * FreshMart reference scripts:  evaluation/reference/freshmart/m09-warehouse/**.sql
+ * FreshMart stage snapshots:    evaluation/reference/freshmart/stages/<lessonId>/m09-warehouse/**.sql
+ * SwiftShip answers (Task 3):   evaluation/reference/swiftship/m09-warehouse/**.sql (checked when present)
+ * The rules mirror what the Fabric warehouse cannot do (plan rulings W3, W5, W9).
+ */
+
+const SITE = join(__dirname, '..', '..');
+const ROOT = join(SITE, '..');
+const REF = join(ROOT, 'evaluation', 'reference');
+const FIX = join(SITE, 'tests', 'fixtures', 'warehouse-sql');
+
+type Company = 'freshmart' | 'swiftship';
+
+/** Plan 9 ruling T5: the lakehouse tables a warehouse script may read (silver and gold only). */
+const LAKEHOUSE_TABLES: Record<Company, Record<'silver' | 'gold', string[]>> = {
+  freshmart: {
+    silver: ['supplier_prices', 'orders', 'order_lines', 'products', 'stores', 'customers', 'promotions', 'sales_lines', 'promotion_days'],
+    gold: ['daily_store_sales', 'product_promo_sales'],
+  },
+  swiftship: {
+    silver: ['rate_cards', 'shipments', 'parcels', 'routes', 'depots', 'customers', 'fuel_surcharges', 'parcel_shipments', 'surcharge_days'],
+    gold: ['daily_route_shipments', 'parcel_surcharges'],
+  },
+};
+
+/** Plan 10 rulings W4 and W5: the fixed course names in the warehouse. */
+const WAREHOUSE_NAMES: Record<Company, string[]> = {
+  freshmart: [
+    'dim.calendar', 'dim.store', 'dim.product', 'dim.customer', 'dim.product_range', 'dim.product_range_bridge',
+    'fact.sales',
+    'stg.category_paths', 'stg.product_ranges', 'stg.product_range_members',
+    'etl.usp_load_dim_store', 'etl.usp_load_dim_product', 'etl.usp_load_dim_customer', 'etl.usp_load_fact_sales', 'etl.usp_load_product_ranges',
+    'rpt.v_sales', 'rpt.fn_store_day_sales',
+  ],
+  swiftship: [
+    'dim.calendar', 'dim.depot', 'dim.route', 'dim.customer', 'dim.route_group', 'dim.route_group_bridge',
+    'fact.parcels',
+    'stg.area_paths', 'stg.route_groups', 'stg.route_group_members',
+    'etl.usp_load_dim_depot', 'etl.usp_load_dim_route', 'etl.usp_load_dim_customer', 'etl.usp_load_fact_parcels', 'etl.usp_load_route_groups',
+    'rpt.v_parcels', 'rpt.fn_route_day_shipments',
+  ],
+};
+
+const BANNED_TYPES = [
+  'nvarchar', 'nchar', 'datetime', 'smalldatetime', 'datetimeoffset', 'money', 'smallmoney', 'tinyint',
+  'text', 'ntext', 'image', 'xml', 'geography', 'geometry',
+];
+
+// The check.py rule: strings, line comments and block comments are blanked out (an unclosed /* runs to the end).
+const SQL_TOKEN_RE = /'(?:[^']|'')*'?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+const stripSql = (sql: string) => sql.replace(SQL_TOKEN_RE, ' ');
+
+function walk(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
+}
+
+/** Names of the CTEs whose body mentions their own name (a recursive CTE). */
+function recursiveCtes(code: string): string[] {
+  const out: string[] = [];
+  const head = /(?:\bWITH|,)\s*(\w+)\s*(?:\([^)]*\))?\s+AS\s*\(/gi;
+  for (const m of code.matchAll(head)) {
+    let depth = 1;
+    let i = m.index! + m[0].length;
+    const start = i;
+    for (; i < code.length && depth > 0; i++) {
+      if (code[i] === '(') depth++;
+      else if (code[i] === ')') depth--;
+    }
+    const body = code.slice(start, i - 1);
+    if (new RegExp(`\\b${m[1]}\\b`, 'i').test(body)) out.push(m[1]);
+  }
+  return out;
+}
+
+/** One problem string per rule broken. An empty array means the script follows every rule. */
+function warehouseProblems(sql: string, company: Company): string[] {
+  const code = stripSql(sql);
+  const problems: string[] = [];
+
+  for (const t of BANNED_TYPES) {
+    if (new RegExp(`\\b${t}\\b`, 'i').test(code)) problems.push(`type ${t} is not supported in a Fabric warehouse table`);
+  }
+
+  for (const m of code.matchAll(/\bIDENTITY\b/gi)) {
+    const before = code.slice(0, m.index);
+    const after = code.slice(m.index! + m[0].length);
+    if (!/\bbigint\s+$/i.test(before)) problems.push('IDENTITY is only allowed on a bigint column');
+    if (/^\s*\(/.test(after)) problems.push('IDENTITY takes no (seed, increment) in a Fabric warehouse');
+  }
+
+  for (const name of recursiveCtes(code)) problems.push(`CTE ${name} refers to itself (recursive queries are not supported)`);
+
+  const banned: [RegExp, string][] = [
+    [/\bCREATE\s+TRIGGER\b/i, 'CREATE TRIGGER is not supported'],
+    [/\bSET\s+TRANSACTION\s+ISOLATION\s+LEVEL\b/i, 'SET TRANSACTION ISOLATION LEVEL is not supported'],
+    [/\bCREATE\s+SYNONYM\b/i, 'CREATE SYNONYM is not supported'],
+    [/\bCREATE\s+MATERIALIZED\s+VIEW\b/i, 'CREATE MATERIALIZED VIEW is not supported'],
+  ];
+  for (const [re, msg] of banned) if (re.test(code)) problems.push(msg);
+
+  const lakehouse = /\b(INSERT\s+INTO|MERGE(?:\s+INTO)?|UPDATE|DELETE\s+FROM|TRUNCATE\s+TABLE)\s+(?:\{\{LAKEHOUSE\}\}|lh_\w+)\./gi;
+  for (const m of code.matchAll(lakehouse)) problems.push(`writes to the lakehouse (${m[1].replace(/\s+/g, ' ')}): the warehouse only reads it`);
+
+  for (const m of code.matchAll(/\bTRUNCATE\s+TABLE\s+([\w.]+)/gi)) {
+    const target = m[1].toLowerCase();
+    if (!/^fact\.\w+$/.test(target) && !/^dim\.\w+_bridge$/.test(target)) problems.push(`TRUNCATE TABLE ${m[1]}: only fact tables and bridge tables may be truncated`);
+  }
+
+  for (const m of code.matchAll(/\bINSERT\s+INTO\s+(dim\.\w+)/gi)) {
+    const table = m[1];
+    const at = m.index!;
+    const stmtStart = code.lastIndexOf(';', at) + 1;
+    const semi = code.indexOf(';', at);
+    const stmt = code.slice(stmtStart, semi === -1 ? code.length : semi);
+    const before = code.slice(0, at);
+    const guarded = /\bNOT\s+EXISTS\b/i.test(stmt);
+    const unknownMember = new RegExp(`\\bSET\\s+IDENTITY_INSERT\\s+${table}\\s+ON\\b`, 'i').test(before);
+    const sinceProc = before.slice(Math.max(0, before.search(/\bCREATE\s+PROCEDURE\b(?![\s\S]*\bCREATE\s+PROCEDURE\b)/i)));
+    const bridge = /_bridge$/i.test(table) && new RegExp(`\\bTRUNCATE\\s+TABLE\\s+${table}\\b`, 'i').test(sinceProc);
+    if (!guarded && !unknownMember && !bridge) problems.push(`INSERT INTO ${table} has no NOT EXISTS guard (a rerun would double the rows)`);
+  }
+
+  const known = new Set(WAREHOUSE_NAMES[company]);
+  for (const m of code.matchAll(/(?<![\w.])(dim|fact|etl|rpt|stg)\.(\w+)/gi)) {
+    const full = `${m[1]}.${m[2]}`.toLowerCase();
+    if (!known.has(full)) problems.push(`unknown warehouse name ${full}`);
+  }
+  for (const m of code.matchAll(/(?:\{\{LAKEHOUSE\}\}|\blh_\w+)\.(\w+)\.(\w+)/gi)) {
+    const schema = m[1].toLowerCase() as 'silver' | 'gold';
+    const table = m[2].toLowerCase();
+    const list = LAKEHOUSE_TABLES[company][schema];
+    if (!list || !list.includes(table)) problems.push(`unknown lakehouse table ${m[1]}.${m[2]}`);
+  }
+
+  return problems;
+}
+
+const fixture = (name: string) => readFileSync(join(FIX, name), 'utf8');
+
+describe('warehouse T-SQL lint (fixtures)', () => {
+  it('passes a good script: comments, strings, datetime2, CTEs and guarded writes are fine', () => {
+    expect(warehouseProblems(fixture('good.sql'), 'freshmart')).toEqual([]);
+  });
+
+  const bad: [string, RegExp][] = [
+    ['bad-nvarchar.sql', /type nvarchar/],
+    ['bad-datetime.sql', /type datetime /],
+    ['bad-identity-seed.sql', /no \(seed, increment\)/],
+    ['bad-identity-int.sql', /only allowed on a bigint/],
+    ['bad-recursive-cte.sql', /CTE t refers to itself/],
+    ['bad-write-lakehouse.sql', /writes to the lakehouse \(UPDATE\)/],
+    ['bad-truncate-dim.sql', /TRUNCATE TABLE dim\.store/],
+    ['bad-unknown-table.sql', /unknown warehouse name dim\.stores/],
+    ['bad-unguarded-insert.sql', /INSERT INTO dim\.store has no NOT EXISTS/],
+    ['bad-trigger.sql', /CREATE TRIGGER/],
+    ['bad-unknown-lakehouse-table.sql', /unknown lakehouse table silver\.store_list/],
+  ];
+  for (const [file, expected] of bad) {
+    it(`rejects ${file}`, () => {
+      const p = warehouseProblems(fixture(file), 'freshmart');
+      expect(p.length, p.join('; ')).toBeGreaterThan(0);
+      expect(p.some((x) => expected.test(x)), p.join('; ')).toBe(true);
+    });
+  }
+
+  it('allows the unknown-member insert and a bridge fill right after its TRUNCATE', () => {
+    const sql = [
+      'SET IDENTITY_INSERT dim.store ON;',
+      "INSERT INTO dim.store (store_key, store_id) SELECT -1, -1;",
+      'SET IDENTITY_INSERT dim.store OFF;',
+      'CREATE PROCEDURE etl.usp_load_product_ranges AS BEGIN',
+      '  TRUNCATE TABLE dim.product_range_bridge;',
+      '  INSERT INTO dim.product_range_bridge (range_key, product_key) SELECT 1, 2;',
+      'END;',
+    ].join('\n');
+    expect(warehouseProblems(sql, 'freshmart')).toEqual([]);
+  });
+  it('rejects a bridge insert with no TRUNCATE in the same procedure', () => {
+    const sql = 'CREATE PROCEDURE etl.usp_load_product_ranges AS BEGIN\n  INSERT INTO dim.product_range_bridge (range_key, product_key) SELECT 1, 2;\nEND;';
+    expect(warehouseProblems(sql, 'freshmart').some((x) => x.includes('NOT EXISTS'))).toBe(true);
+  });
+  it('knows the SwiftShip names and rejects FreshMart names there', () => {
+    expect(warehouseProblems('SELECT * FROM fact.parcels JOIN dim.depot ON 1 = 1;', 'swiftship')).toEqual([]);
+    expect(warehouseProblems('SELECT * FROM fact.sales;', 'swiftship')).toHaveLength(1);
+  });
+});
+
+describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', () => {
+  const fmFiles = [
+    ...walk(join(REF, 'freshmart', 'm09-warehouse')),
+    ...walk(join(REF, 'freshmart', 'stages'))
+      .filter((f) => /^[^/\\]+[/\\]m09-warehouse[/\\]/.test(relative(join(REF, 'freshmart', 'stages'), f))),
+  ].filter((f) => f.endsWith('.sql'));
+  const ssFiles = walk(join(REF, 'swiftship', 'm09-warehouse')).filter((f) => f.endsWith('.sql'));
+
+  it('the FreshMart m09-warehouse reference folder has its scripts', () => {
+    expect(fmFiles.length).toBeGreaterThanOrEqual(15);
+  });
+  for (const [company, files] of [['freshmart', fmFiles], ['swiftship', ssFiles]] as const) {
+    for (const f of files) {
+      it(`${company}: ${relative(REF, f).replace(/\\/g, '/')}`, () => {
+        expect(warehouseProblems(readFileSync(f, 'utf8'), company)).toEqual([]);
+      });
+    }
+  }
+});

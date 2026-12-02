@@ -1,0 +1,1 @@
+CREATE TRIGGER dim.tr_x ON dim.store AFTER INSERT AS SELECT 1;

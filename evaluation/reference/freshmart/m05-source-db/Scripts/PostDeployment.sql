@@ -197,3 +197,95 @@ WHEN NOT MATCHED BY TARGET THEN
     INSERT (product_id, product_name, category, unit_price, is_active)
     VALUES (s.product_id, s.product_name, s.category, s.unit_price, s.is_active);
 GO
+
+-- Plan 10 (M09): merchandising reference data, loaded the same way as the tables above.
+
+-- product_categories: 12 rows, identical to product_categories.csv
+MERGE dbo.product_categories AS t
+USING (VALUES
+    (1, N'All products', NULL),
+    (2, N'Fresh food', 1),
+    (3, N'Cupboard', 1),
+    (4, N'Home', 1),
+    (5, N'Produce', 2),
+    (6, N'Chilled', 2),
+    (7, N'Fruit', 5),
+    (8, N'Vegetables', 5),
+    (9, N'Dairy', 6),
+    (10, N'Bakery', 2),
+    (11, N'Drinks', 3),
+    (12, N'Household', 4)
+) AS s (category_id, category_name, parent_category_id)
+    ON t.category_id = s.category_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.category_name, s.parent_category_id EXCEPT SELECT t.category_name, t.parent_category_id) THEN
+    UPDATE SET
+        t.category_name = s.category_name,
+        t.parent_category_id = s.parent_category_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (category_id, category_name, parent_category_id)
+    VALUES (s.category_id, s.category_name, s.parent_category_id);
+GO
+
+-- product_ranges: 5 rows, identical to product_ranges.csv
+MERGE dbo.product_ranges AS t
+USING (VALUES
+    (1, N'Breakfast'),
+    (2, N'Lunchbox'),
+    (3, N'Healthy choice'),
+    (4, N'Baking'),
+    (5, N'Cleaning')
+) AS s (range_id, range_name)
+    ON t.range_id = s.range_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.range_name EXCEPT SELECT t.range_name) THEN
+    UPDATE SET
+        t.range_name = s.range_name
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (range_id, range_name)
+    VALUES (s.range_id, s.range_name);
+GO
+
+-- product_range_members: 34 rows, identical to product_range_members.csv
+MERGE dbo.product_range_members AS t
+USING (VALUES
+    (1, 3),
+    (1, 41),
+    (1, 47),
+    (1, 51),
+    (1, 65),
+    (1, 67),
+    (1, 81),
+    (2, 1),
+    (2, 3),
+    (2, 35),
+    (2, 45),
+    (2, 73),
+    (2, 81),
+    (2, 91),
+    (3, 1),
+    (3, 13),
+    (3, 21),
+    (3, 27),
+    (3, 29),
+    (3, 47),
+    (3, 95),
+    (4, 41),
+    (4, 43),
+    (4, 49),
+    (4, 51),
+    (4, 71),
+    (4, 111),
+    (5, 101),
+    (5, 103),
+    (5, 105),
+    (5, 107),
+    (5, 109),
+    (5, 113),
+    (5, 119)
+) AS s (range_id, product_id)
+    ON t.range_id = s.range_id AND t.product_id = s.product_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (range_id, product_id)
+    VALUES (s.range_id, s.product_id);
+GO
