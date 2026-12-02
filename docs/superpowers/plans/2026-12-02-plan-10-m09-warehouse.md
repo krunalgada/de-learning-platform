@@ -364,6 +364,11 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 (Run session: add provisional rulings P1, P2, … here. The branch review marks each one confirmed or changed.)
 
+- **P1 DROP + CREATE.** Procedures, views and functions use `DROP … IF EXISTS` then `CREATE` in the reference scripts, because `CREATE OR ALTER` support in Fabric Warehouse was not confirmed on Learn. Lessons may mention `CREATE OR ALTER` in Stage 4. *(Task 2)*
+- **P2 Task 2 deviations.** Extra file `queries/sales-by-department.sql` (L15 needs it); SwiftShip view column named `area`; `sql-projects.test.ts` treats SQL `NULL` as equal to an empty CSV cell; no `stages/M09-L12/` (the L12 files equal the final files). `SET IDENTITY_INSERT` and `DBCC CHECKIDENT … RESEED` confirmed supported on Learn (2026-12-02).
+- **P3 L02 step shape.** The visual query (W10) stays in L02. Open-canvas and add-table are two steps; the two filter conditions are one form-screen step (guide 9a) with a Troubleshoot box if the screen takes one condition at a time. 10 Stage 1 steps, `estMinutes` 25, untimed.
+- **P4 L01 step shape.** After two review rounds that pulled in opposite directions (too long vs several actions in one step), L01 is 12 steps with two separate filter steps; the FreshMart git commit moved to Stage 3's submit (a pointer to M02). `estMinutes` 25, untimed, tight.
+
 ## Execution record
 
 (Run session: fill in at the end, in the Plan 9 shape: built by, result, rulings, branch review, deferred items, process notes.)
