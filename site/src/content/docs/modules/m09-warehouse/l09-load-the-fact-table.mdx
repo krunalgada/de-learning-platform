@@ -232,15 +232,21 @@ You should now see: one row with four columns. `rows_loaded` is **5790** and `fa
 
 </Troubleshoot>
 
-<Step id="check-silver" title="7. Check that no line was dropped">
+<Step id="check-silver" title="7. Check that no line was dropped, and one day's total">
 
-Select all, paste this over the old text and select **Run**. It counts the lines in silver, to compare with the fact table.
+Select all, paste this over the old text and select **Run**. The first query counts the lines in silver, to compare with the fact table. The second adds up one day's sales through the fact table and the calendar, to compare with the number you saw in M09-L02.
 
 ```sql
 SELECT COUNT(*) AS silver_lines FROM {{LAKEHOUSE}}.silver.sales_lines;
+
+SELECT SUM(f.line_amount) AS all_stores_sales
+FROM fact.sales AS f
+INNER JOIN dim.calendar AS d
+    ON d.date_key = f.date_key
+WHERE d.calendar_date = '2026-10-15';
 ```
 
-You should now see: `silver_lines` **5790**, the same number as `fact_sales_rows` in step 6. Every silver line became one fact row.
+You should now see: two results. `silver_lines` is **5790**, the same number as `fact_sales_rows` in step 6, so every silver line became one fact row. `all_stores_sales` is **500.17**, the same as M09-L02 and M08, so the star gives the same answer as the lakehouse.
 
 </Step>
 
@@ -248,6 +254,7 @@ You should now see: `silver_lines` **5790**, the same number as `fact_sales_rows
 
 - `silver_lines` is larger than `fact_sales_rows`: lines were dropped by an inner join. See the second bullet in step 6.
 - `silver_lines` is **0** or an error: silver is empty or unreachable. Run `pl_bronze_to_gold` from M08 again.
+- `all_stores_sales` is not **500.17**: the fact table, `dim.calendar` or silver differs from M09-L02. If `silver_lines` is right, check that `dim.calendar` has 365 rows (M09-L04) and run step 6 again.
 
 </Troubleshoot>
 
@@ -508,7 +515,7 @@ Now each step: what it did, why, and one alternative.
 - **Step 3, the script.** What: the procedure text. Why: a saved procedure is run by name every time, from a pipeline or by hand, with the same result. Alternative: run the `INSERT` as loose text. That works once, but each run needs the same careful copy and paste.
 - **Steps 4 and 5, DROP, then CREATE.** What: two runs. Why: Fabric wants `CREATE PROCEDURE` to start a new batch. Alternative: Learn lists `CREATE OR ALTER`, but this course keeps the DROP-then-CREATE form, which also works when a procedure is replaced.
 - **Step 6, the first run.** What: all four numbers at once. Why: the row count, the walk-ins and the total are quick signs that the load went through. Alternative: only look at the count. A count can be right with the wrong keys.
-- **Step 7, compare with silver.** What: silver's line count. Why: an inner join silently drops a line with no match, with no error. This is the only place a dropped line shows. Alternative: use a `LEFT JOIN` for every dimension and map misses to `-1`. That hides the problem as an unknown member instead of showing it.
+- **Step 7, compare with silver and with one day.** What: silver's line count, then one day's total read through the fact table and the calendar. Why for the total: it is the same figure M08 and M09-L02 gave, so a join that quietly dropped or doubled lines shows up as a different amount. Why for the count: an inner join silently drops a line with no match, with no error, and this is the only place a dropped line shows. Alternative for the total: compare the whole table's total. A bug that moves sales between days would hide there. Alternative: use a `LEFT JOIN` for every dimension and map misses to `-1`. That hides the problem as an unknown member instead of showing it.
 - **Step 8, null keys.** What: count rows with a missing key. Why: a fact row with a blank key matches nothing, not even another blank, so it quietly drops out of every report. Alternative: nothing, because `NOT NULL` already stops it. The check is cheap and proves it.
 - **Step 9, walk-ins.** What: rows on `-1`. Why: you see that "no customer" became the unknown member and not a blank. Alternative: leave them out of the fact table. Then walk-in sales vanish from the totals.
 - **Step 10, old versions.** What: lines whose customer version is closed. Why: it shows that Type 2 pays off: old sales stay with the old tier. Alternative: look up the customer by its current row only. Then a December change would rewrite last quarter's report.

@@ -368,6 +368,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P2 Task 2 deviations.** Extra file `queries/sales-by-department.sql` (L15 needs it); SwiftShip view column named `area`; `sql-projects.test.ts` treats SQL `NULL` as equal to an empty CSV cell; no `stages/M09-L12/` (the L12 files equal the final files). `SET IDENTITY_INSERT` and `DBCC CHECKIDENT … RESEED` confirmed supported on Learn (2026-12-02).
 - **P3 L02 step shape.** The visual query (W10) stays in L02. Open-canvas and add-table are two steps; the two filter conditions are one form-screen step (guide 9a) with a Troubleshoot box if the screen takes one condition at a time. 10 Stage 1 steps, `estMinutes` 25, untimed.
 - **P4 L01 step shape.** After two review rounds that pulled in opposite directions (too long vs several actions in one step), L01 is 12 steps with two separate filter steps; the FreshMart git commit moved to Stage 3's submit (a pointer to M02). `estMinutes` 25, untimed, tight.
+- **P5 Coverage with a growing lessons list.** `check:coverage` forces a skill to `covered` as soon as one lesson tags it, so DP-700 2.1.2 (L03, then L09, L15) and DP-600 2.3.2 (L04, L05, L06, L08, L09, L15) are `covered` with a `lessons` list that grows as each lesson teaches more of the skill.
 
 ## Execution record
 

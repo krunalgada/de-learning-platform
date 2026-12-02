@@ -51,7 +51,7 @@ Fabric's screens change often. If a label differs slightly, pick the option with
 
 **Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Your publish wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month.
 
-Every open connection keeps it awake and spending those seconds. Step 14 disconnects and step 15 checks it is asleep.
+Every open connection keeps it awake and spending those seconds. Step 15 disconnects and step 16 checks it is asleep.
 
 This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
 
@@ -291,7 +291,7 @@ You should now see: a result table with the names `Produce`, `Chilled` and `Bake
 
 Select lines 13 to 22 (from `-- B: the view, ...` down to the second `ORDER BY path;`), then click **Run**. Query B reads the whole view. Query C keeps the rows whose `department` is `Fresh food` and whose `depth` is above 1, so everything under Fresh food at any level, but not Fresh food itself.
 
-You should now see: two result tables. The first has 12 rows. Its first row is `All products` with `depth` 0 and `NULL` in `department`, and its second is the path `All products > Cupboard` at depth 1. The second has six rows: `Bakery`, `Chilled`, `Dairy`, `Produce`, `Fruit` and `Vegetables`. The last three have depth 3.
+You should now see: two result tables. The first has 12 rows. Its first row is `All products` with `depth` 0 and `NULL` in `department`, and its second is the path `All products > Cupboard` at depth 1. The second has six rows: `Bakery`, `Chilled`, `Dairy`, `Produce`, `Fruit` and `Vegetables`. `Dairy`, `Fruit` and `Vegetables` have depth 3.
 
 </Step>
 
@@ -317,7 +317,17 @@ If query D returns a full result and no error, the `OPTION` line was cut off. Se
 
 </Troubleshoot>
 
-<Step id="disconnect" title="14. Disconnect from the database">
+<Step id="restore-december" title="14. Put the December change back">
+
+Every publish runs the seed script from M05-L09, and its `MERGE` puts store 31 back to its old name. That undoes the rename from M09-L07, and a later pipeline run would copy the old name into the warehouse and reverse your Type 1 change. Run the December script again to fix it. It is safe to run twice.
+
+In **Object Explorer**, right-click `{{SQL_DB}}` and click **New Query**, then repeat M09-L07 steps 2 to 5 (open the script in the browser, copy it, paste it, click **Run**).
+
+You should now see: ten `UPDATE` lines run with no red error, and several `1 row affected` lines.
+
+</Step>
+
+<Step id="disconnect" title="15. Disconnect from the database">
 
 In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry also has a green mark (a publish can leave its own), disconnect it the same way. If VS Code asks about the open query tab, click **Don't Save**.
 
@@ -325,7 +335,7 @@ You should now see: no green mark next to any server, and a **Connect** item (no
 
 </Step>
 
-<Step id="check-paused" title="15. After 15 idle minutes, check Paused">
+<Step id="check-paused" title="16. After 15 idle minutes, check Paused">
 
 After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
 
@@ -431,6 +441,7 @@ Do these things:
 - Connect and read the whole view in order of `path`.
 - Read everything under England, at any depth, without England itself.
 - Run a query on the view with `OPTION (MAXRECURSION 1)` and read the error. This shows the limit working.
+- Publishing runs your seed script, which puts depot 12 back to its old name. Run `customers_2026-12-changes.sql` again, as you did in M09-L07, so the December rename stays.
 - **Disconnect** every server entry that shows a green mark.
 - After at least 15 minutes, check the portal shows the database as **Paused**.
 - Run `python check.py M09-L13` in `{{REPO}}`.
@@ -538,8 +549,9 @@ Now each step: what it did, why, and one alternative.
 - **Step 11, the plain CTE.** What: one step down the tree. Why: it shows what a plain CTE can and cannot do, so the recursive one has something to beat. Alternative: skip it, but then the need for recursion is only a claim.
 - **Step 12, the whole view, then Fresh food.** What: all 12 rows with depth and path, then the six under Fresh food. Why: the rows prove the walk, and the six rows are the answer to "everything under Fresh food". Alternative: write a new recursive query that starts at Fresh food. That is fine too, but the view already carries `department`.
 - **Step 13, the safety limit.** What: a limit lower than the tree is deep. Why: you see the error on purpose, so it is not a surprise later. Alternative: set `MAXRECURSION 0`, which turns the limit off. Only do that when you are sure the query ends.
-- **Step 14, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
-- **Step 15, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+- **Step 14, the December change.** What: you ran the December script again. Why: each publish runs the seed `MERGE`, which writes the old name of store 31 back and silently undoes the Type 1 rename from M09-L07. Alternative: leave it and rerun the pipeline later, which would load the old name into the warehouse.
+- **Step 15, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
+- **Step 16, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
 
 ### How to walk a tree
 

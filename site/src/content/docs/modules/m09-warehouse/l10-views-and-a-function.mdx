@@ -205,7 +205,7 @@ You should now see: `lines` **5790** and `total_amount` **38505.36**. These are 
 
 - `lines` is **0**: `fact.sales` is empty. Do M09-L09 first, then run this step again.
 - `lines` is smaller than **5790**: an inner join dropped lines because a dimension had no matching row, usually the unknown member (key `-1`). Run M09-L04's unknown-member script and M09-L09's fact load again.
-- `lines` is larger than **5790**: a dimension has two rows for the same key. That means an earlier try left duplicates, so repeat the delete-and-reload fix in M09-L06 step 10.
+- `lines` is larger than **5790**: a dimension has two rows for the same key. That means an earlier try left duplicates. Use the two-statement fix in the first Troubleshoot box of M09-L08 step 7 (it removes today's versions and reopens yesterday's), then run the load steps again. Do not delete and reload the whole dimension after December: silver holds only the new values, so the old versions, and the history, are gone, and numbers that depend on them (M09-L09 shows 0 lines on old versions) will differ.
 - `Invalid object name 'rpt.v_sales'`: step 4 did not finish. Paste the script again from step 2 and repeat steps 3 and 4.
 
 </Troubleshoot>
@@ -334,7 +334,7 @@ You should now see: **Commands completed successfully**.
 
 </Troubleshoot>
 
-What is now in Fabric, and what it costs: `rpt.v_sales` and `rpt.fn_store_day_sales` in `{{WAREHOUSE}}`, and the lakehouse exactly as before. Nothing is running and nothing costs money. The next lesson ranks stores and adds running totals, reading `rpt.v_sales`.
+What is now in Fabric, and what it costs: `rpt.v_sales` and `rpt.fn_store_day_sales` in `{{WAREHOUSE}}`, and the lakehouse exactly as before. Nothing is running and nothing costs money. The next lesson ranks stores and adds running totals, reading `fact.sales` and the dimensions.
 
 ## Stage 2 — Check yourself
 
@@ -498,7 +498,6 @@ The check only tests that the two objects are defined in your files. It does not
 **Checked against docs only. Not run on a real laptop.** The ideas were read on [T-SQL surface area in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) (views, functions and procedures are supported; the endpoint can have views, functions and procedures but no table changes; materialized views are not supported), checked 2026-12-02. These could not be confirmed from Learn:
 
 - the exact wording of the **New SQL query** button and of the **Explorer** folder names **Views** and **Functions**
-- that `CREATE OR ALTER VIEW` and `CREATE OR ALTER FUNCTION` work in Fabric Warehouse (not confirmed on Learn today, so the course keeps `DROP ... IF EXISTS` then `CREATE`, ruling P1)
 - that `DROP VIEW IF EXISTS` works in the SQL analytics endpoint exactly as in the warehouse
 - the wording of the success message, shown here as **Commands completed successfully**
 - that the endpoint shows a newly created view straight away, without a refresh
@@ -507,7 +506,7 @@ Now each step: what it did, why, and one alternative.
 
 - **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the view reads warehouse tables, so it must be created there. Alternative: reuse an old tab. It works, but old text can run by accident.
 - **Step 2, paste the whole script.** What: both objects in one file. Why: you save one file in the repo and run it in pieces. Alternative: one file per object. It is tidier for big projects, but the course keeps one numbered script per lesson.
-- **Steps 3 and 4, view DROP then CREATE.** What: remove the old copy, then create. Why: re-pasting never fails with "already exists", and `CREATE VIEW` starts its own batch. Alternative: `CREATE OR ALTER` in one go (see the unconfirmed list).
+- **Steps 3 and 4, view DROP then CREATE.** What: remove the old copy, then create. Why: re-pasting never fails with "already exists", and `CREATE VIEW` starts its own batch. Alternative: `CREATE OR ALTER` in one go. Learn lists it for Fabric, and the course keeps `DROP ... IF EXISTS` then `CREATE` because the scripts are tested in that form (ruling P1).
 - **Step 5, the check.** What: a count and a total through the view. Why: the numbers must equal the fact table, or a join lost or doubled lines. Alternative: only look at the first rows. A missing 100 lines would not show.
 - **Steps 6 and 7, function DROP then CREATE.** What: the same two moves. Why: same reasons as the view.
 - **Step 8, call the function.** What: the same answer that M09-L01 read from the gold table. Why: it ties the warehouse, built from silver, to the gold you trusted before. Alternative: call it for another store. It shows it works, but without a number you already know.

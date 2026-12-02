@@ -84,15 +84,15 @@ You should now see: a new tab with an empty T-SQL editor and a **Run** button, a
 Select inside the editor and paste this.
 
 ```sql title="m09-warehouse/01-schemas.sql"
--- Run once. A schema is a folder of tables inside the warehouse.
-CREATE SCHEMA dim;   -- dimensions: the "who, what, where, when"
-CREATE SCHEMA fact;  -- facts: the numbers we measure
-CREATE SCHEMA etl;   -- stored procedures that load the star
-CREATE SCHEMA rpt;   -- views and functions for reports
-CREATE SCHEMA stg;   -- staging: copies of reference tables
+-- Safe to run twice. A schema is a folder of tables inside the warehouse.
+IF SCHEMA_ID('dim') IS NULL EXEC('CREATE SCHEMA dim');    -- dimensions: the "who, what, where, when"
+IF SCHEMA_ID('fact') IS NULL EXEC('CREATE SCHEMA fact');  -- facts: the numbers we measure
+IF SCHEMA_ID('etl') IS NULL EXEC('CREATE SCHEMA etl');    -- stored procedures that load the star
+IF SCHEMA_ID('rpt') IS NULL EXEC('CREATE SCHEMA rpt');    -- views and functions for reports
+IF SCHEMA_ID('stg') IS NULL EXEC('CREATE SCHEMA stg');    -- staging: copies of reference tables
 ```
 
-You should now see: five `CREATE SCHEMA` lines in the editor. `CREATE SCHEMA dim;` makes one empty folder named `dim`.
+You should now see: five `IF SCHEMA_ID(...)` lines in the editor. Each one creates its folder only if the folder is not there yet. `EXEC('...')` runs the text inside the brackets as its own batch, because `CREATE SCHEMA` must be the only statement in a batch.
 
 </Step>
 
@@ -106,7 +106,7 @@ You should now see: a message that the commands completed successfully.
 
 <Troubleshoot>
 
-- `There is already an object named 'dim' in the database`: a schema such as `dim` already exists from an earlier try. Delete the `CREATE SCHEMA` lines for schemas that already exist, run the rest, and check that step 11 shows all five.
+- You ran the script a second time: that is safe. Each line skips a schema that already exists, so nothing changes and nothing fails.
 - `Incorrect syntax`: the paste picked up extra text. Select all (Ctrl+A) in the editor, delete, and paste again.
 - Nothing happens: Fabric may need you to save the query first. Select **Save**, then **Run** again.
 
@@ -383,7 +383,7 @@ You should now see: five schemas, `dim`, `etl`, `fact`, `rpt` and `stg`. `dim` h
 
 <Troubleshoot>
 
-- Fewer than five schemas: the schema script stopped early. Run only the `CREATE SCHEMA` lines for the missing ones (see the step 3 box), then refresh the Explorer.
+- Fewer than five schemas: the schema script stopped early. Run `01-schemas.sql` again (it is safe to run twice), then refresh the Explorer.
 - The tables are missing but the queries succeeded: select refresh again, or close the warehouse and open it again. The Explorer can lag a moment behind.
 
 </Troubleshoot>
@@ -557,11 +557,11 @@ The check only tests that the five tables are defined in your `.sql` files. It d
 - the exact wording of the **New SQL query** button and the Explorer refresh icon
 - the exact message Fabric shows for a script that completes
 - that the Explorer shows new tables only after a refresh (a known behaviour, not read on a Learn page today)
-- the exact error text for a repeated `CREATE SCHEMA` or `CREATE TABLE`
+- the exact error text for a repeated `CREATE TABLE`
 
 Now each step: what it did, why, and one alternative.
 
-- **Steps 1 to 3, schemas.** What: five folders. Why: the later procedures, views and staging tables each have a home that does not mix with the star. Alternative: put everything in `dbo` (the default schema). It works but gets confusing fast.
+- **Steps 1 to 3, schemas.** What: five folders, each created only if missing. Why `EXEC`: `CREATE SCHEMA` must be alone in its batch, so inside an `IF` it is run through `EXEC('...')`. Why: the later procedures, views and staging tables each have a home that does not mix with the star. Alternative: put everything in `dbo` (the default schema). It works but gets confusing fast.
 - **Steps 4 and 5, tables.** What: five empty tables and their keys. Why: tables first, rows later, and keys declared up front so Power BI can see them. Alternative: create each table by running a `SELECT ... INTO`. That copies a shape from another table and is not what you want here, because a star is designed on purpose.
 - **Steps 6 to 8, calendar.** What: 365 rows, built from `VALUES`. Why: a date dimension is almost always generated, because no source system holds one, and Learn suggests the `YYYYMMDD` integer key. Alternative: a recursive query is the usual way in other SQL systems, but Fabric Warehouse cannot run recursive queries (the Azure SQL database can, which M09-L13 uses). Another alternative is a pipeline or notebook that writes the days. The `VALUES` script is the smallest tool that works.
 - **Steps 9 and 10, unknown members.** What: one `-1` row in each dimension, then a reseed. Why: a fact load later looks up a key for each row, and a missing match must become `-1` rather than a blank. Learn lists `-1` as the common key for "unknown". Alternative: allow `NULL` keys in the fact table. That breaks joins quietly, because a `NULL` matches nothing, not even another `NULL`.

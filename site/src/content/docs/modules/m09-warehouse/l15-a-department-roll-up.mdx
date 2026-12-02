@@ -205,7 +205,7 @@ You should now see: a message that the commands completed successfully.
 - `Invalid object name 'stg.category_paths'`: M09-L14 did not finish, or the table landed in `dbo`. The error may come in step 7 instead of here. Fix it, then run steps 5 and 6 again if the procedure was not created.
 - `Invalid column name 'department'`: step 3 did not complete. Run the `ALTER TABLE` script again.
 - `Invalid object name '{{LAKEHOUSE}}.silver.products'`: add the lakehouse to the Explorer, as in M09-L05 step 4.
-- `Incorrect syntax near ...` near `EXCEPT`: use the fallback test in the first Stage 4 note of M09-L05.
+- `Incorrect syntax near ...` near `EXCEPT`: replace the whole `WHEN MATCHED AND EXISTS (...) THEN` line with this one. The plain `<>` test from M09-L05 is not enough here, because `department` starts as `NULL`, and `NULL <> 'Fresh food'` is unknown, not true, so the row would never update: `WHEN MATCHED AND (t.product_name <> s.product_name OR t.category <> s.category OR t.is_active <> s.is_active OR ISNULL(t.department,'') <> ISNULL(s.department,'')) THEN`.
 
 </Troubleshoot>
 
@@ -407,7 +407,7 @@ Done looks like: counts that match the list below, a rerun with 0 rows changed, 
 - Your FreshMart procedure is the pattern. Change the table and column names, not the structure.
 - The tree's columns are `area_name` and `area`. The depot's city is the text to look up.
 - A `LEFT JOIN` keeps every depot. An `INNER JOIN` would drop a depot with no matching area.
-- Add `area` in four places: the select, the `EXCEPT` test, the `UPDATE` and the `INSERT`.
+- Add `area` in four places: the select, the `EXCEPT` test, the `UPDATE` and the `INSERT`. If `EXCEPT` gives a syntax error, the test must wrap `area` in `ISNULL(..., '')` on both sides, because `area` starts as `NULL` and a plain `<>` never sees a change from `NULL`.
 - The column must be added before the procedure runs, and it must allow NULL.
 - A `CREATE PROCEDURE` must run on its own: run the `DROP PROCEDURE IF EXISTS` line first, then the `CREATE` block.
 - Counting parcels by area is the FreshMart sales query with `COUNT(*)` instead of `SUM`, and `dim.depot` instead of `dim.product`.

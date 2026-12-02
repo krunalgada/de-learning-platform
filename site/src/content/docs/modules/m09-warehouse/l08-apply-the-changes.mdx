@@ -85,7 +85,7 @@ You should now see: one row. `first_name` is **Yousuf** (it was Yusuf) and `loya
 
 <Troubleshoot>
 
-- `first_name` is still **Yusuf** and the tier still **Silver**: silver was not refreshed after the December changes. Go back to M09-L07 and repeat steps 3 to 6 (run the changes script, run `pl_sql_full_to_bronze`, then **Refresh now** on `df_silver_reference`), including its Paused check. The changes script is safe to run again. If you carry on from here anyway, the procedures find nothing to change and step 7 shows **0**, not 8.
+- `first_name` is still **Yusuf** and the tier still **Silver**: silver was not refreshed after the December changes. Go back to M09-L07 and repeat steps 1 to 10 (run the changes script, run `pl_sql_full_to_bronze`, then **Refresh now** on `df_silver_reference`), then its Paused check (step 14). The changes script is safe to run again. If you carry on from here anyway, the procedures find nothing to change and step 7 shows **0**, not 8.
 - `Invalid object name` on `{{LAKEHOUSE}}.silver.customers`: the lakehouse name or workspace is wrong. It must be in the same workspace as the warehouse, spelled as in My Names (M09-L02).
 
 </Troubleshoot>
@@ -174,8 +174,8 @@ You should now see: `names_fixed` **1**, `versions_expired` **8**, `versions_add
 
 <Troubleshoot>
 
-- All three counts are **0** and `dim_customer_rows` is **501**: silver was not refreshed. Go back to M09-L07 steps 3 to 6 (including its Paused check), then run this step again. Nothing is damaged: the procedure is safe to run any number of times.
-- `dim_customer_rows` is larger than **509**: you ran an unfinished earlier try. Use the delete-and-reload fix in the Troubleshoot box of M09-L06 step 10, then run M09-L06 step 7 and this step again.
+- All three counts are **0** and `dim_customer_rows` is **501**: silver was not refreshed. Go back to M09-L07 steps 1 to 10, then its Paused check (step 14), then run this step again. Nothing is damaged: the procedure is safe to run any number of times.
+- `dim_customer_rows` is larger than **509**: you ran an unfinished earlier try. Take back only today's versions, in two steps, each run on its own. First delete the versions that were added today: `DELETE FROM dim.customer WHERE valid_from = CAST(SYSUTCDATETIME() AS date) AND customer_id <> -1;` (`valid_from` is the day a version began, and `-1` is the unknown row, which stays). Then reopen the versions that were closed yesterday: `UPDATE dim.customer SET valid_to = '9999-12-31', is_current = 1 WHERE valid_to = DATEADD(day, -1, CAST(SYSUTCDATETIME() AS date));` (`9999-12-31` means "still true"). Then run step 7 again. Do not delete and reload the whole table now: silver holds only the new values, so a full reload gives one row per customer and the history is gone.
 
 </Troubleshoot>
 
@@ -189,7 +189,7 @@ You should now see: two rows, both with `first_name` **Yousuf**. The first has `
 
 <Troubleshoot>
 
-- Only one row, with `Yousuf` and `None`: the old row was overwritten, not closed. Re-create the procedure from M09-L06 step 2 (run the DROP line on its own first), use the delete-and-reload fix in the Troubleshoot box of M09-L06 step 10, then repeat steps 7 and 8.
+- Only one row, with `Yousuf` and `None`: the old row was overwritten, not closed. Re-create the procedure from M09-L06 step 2 (run the DROP line on its own first). The history of customer 476 is lost now, because silver holds only the new values and no table has the old ones. Carry on without it: later lessons still run, but numbers that depend on old versions differ (M09-L09 shows 0 lines on old versions instead of the usual figure).
 - The dates differ from the ones described: the dates depend on the day you run it. What matters is that the first row ends the day before the second one starts.
 
 </Troubleshoot>
@@ -226,7 +226,7 @@ You should now see: `names_fixed` **0**, `versions_expired` **0**, `versions_add
 
 <Troubleshoot>
 
-- `dim_customer_rows` grew: the procedure text was changed so that statement 3 lost its `WHERE NOT EXISTS`. Paste the script from M09-L06 step 2 again (run the DROP line on its own first), then see the delete-and-reload fix in M09-L06 step 10.
+- `dim_customer_rows` grew: the procedure text was changed so that statement 3 lost its `WHERE NOT EXISTS`. Paste the script from M09-L06 step 2 again (run the DROP line on its own first), then use the two-statement fix in the first Troubleshoot box of step 7 above.
 
 </Troubleshoot>
 
@@ -260,7 +260,7 @@ What is now in Fabric, and what it costs: `dim.store` with store 31 renamed in p
 
 <QA q="You run `EXEC etl.usp_load_dim_customer;` right after M09-L06 and see 0 for all three counts and 501 rows. What most likely happened?">
 
-Silver was not refreshed after the December changes, so the warehouse had nothing new to compare with. Repeat M09-L07 steps 3 to 6 (changes script, pipeline run, refresh the dataflow), then run the procedure again. It is safe to run any number of times.
+Silver was not refreshed after the December changes, so the warehouse had nothing new to compare with. Repeat M09-L07 steps 1 to 10 (changes script, pipeline run, refresh the dataflow), then its Paused check (step 14), then run the procedure again. It is safe to run any number of times.
 
 </QA>
 

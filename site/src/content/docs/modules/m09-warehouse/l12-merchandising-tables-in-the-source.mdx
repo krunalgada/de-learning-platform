@@ -50,7 +50,7 @@ Fabric's screens change often. If a label differs slightly, pick the option with
 
 **Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Your publish wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month.
 
-Every open connection keeps it awake and spending those seconds. Step 16 disconnects and step 17 checks it is asleep.
+Every open connection keeps it awake and spending those seconds. Step 17 disconnects and step 18 checks it is asleep.
 
 This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
 
@@ -425,7 +425,17 @@ You should now see: two result tables. The first has 12 rows, and row 1 is `All 
 
 </Troubleshoot>
 
-<Step id="disconnect" title="16. Disconnect from the database">
+<Step id="restore-december" title="16. Put the December change back">
+
+Every publish runs the seed script from M05-L09, and its `MERGE` puts store 31 back to its old name. That undoes the rename from M09-L07, and a later pipeline run would copy the old name into the warehouse and reverse your Type 1 change. Run the December script again to fix it. It is safe to run twice.
+
+In **Object Explorer**, right-click `{{SQL_DB}}` and click **New Query**, then repeat M09-L07 steps 2 to 5 (open the script in the browser, copy it, paste it, click **Run**).
+
+You should now see: ten `UPDATE` lines run with no red error, and several `1 row affected` lines.
+
+</Step>
+
+<Step id="disconnect" title="17. Disconnect from the database">
 
 In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry also has a green mark (a publish can leave its own), disconnect it the same way. If VS Code asks about the open query tab, click **Don't Save**.
 
@@ -433,7 +443,7 @@ You should now see: no green mark next to any server, and a **Connect** item (no
 
 </Step>
 
-<Step id="check-paused" title="17. After 15 idle minutes, check Paused">
+<Step id="check-paused" title="18. After 15 idle minutes, check Paused">
 
 After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
 
@@ -537,6 +547,7 @@ Do these things:
 - Build with `dotnet build m05-source-db/ss_source.sqlproj` until it says `Build succeeded.`.
 - Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
 - Connect, count the rows of the three tables and read the areas in key order.
+- Publishing runs your seed script, which puts depot 12 back to its old name. Run `customers_2026-12-changes.sql` again, as you did in M09-L07, so the December rename stays.
 - **Disconnect** every server entry that shows a green mark.
 - After at least 15 minutes, check the portal shows the database as **Paused**.
 - Run `python check.py M09-L12` in `{{REPO}}`.
@@ -629,8 +640,9 @@ Now each step: what it did, why, and one alternative.
 - **Step 8, the build.** What: `dotnet build` made the dacpac. Why: it validates the table files before Azure sees them. It does not validate the seed script. Alternative: the **Build** item in the Database Projects view.
 - **Steps 9 to 12, the publish.** What: the same publish as M05-L05. Why: the publish creates the three tables and then runs the script. Alternative: **Generate Script** shows the changes without running them, and SqlPackage does the same from a pipeline (M14).
 - **Steps 13 to 15, the counts.** What: you listed the tree and counted three tables. Why: never trust that a script did what you meant. The counts 12, 5 and 34 are the numbers every later lesson in this module relies on. Alternative: `SELECT * FROM` each table.
-- **Step 16, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
-- **Step 17, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+- **Step 16, the December change.** What: you ran the December script again. Why: each publish runs the seed `MERGE`, which writes the old name of store 31 back and silently undoes the Type 1 rename from M09-L07. Alternative: leave it and rerun the pipeline later, which would load the old name into the warehouse.
+- **Step 17, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
+- **Step 18, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
 
 ### What the publish does with your files
 
