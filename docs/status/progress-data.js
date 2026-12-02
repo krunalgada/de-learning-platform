@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-02 — Plan 9 merged (PR #11); Plan 10 (M09 warehouse, 17 lessons) written on feat/m09-warehouse, run session next",
   phase: "v0 — Plans 1–9 merged (67 lessons, M00–M08; 56/179 exam skills); real Azure run (Parts A–E) and one lesson sign-off pending; Plan 10 (M09 warehouse, 17 lessons) written, run session next",
-  now: "Plan 10 running (Tasks 1–3 done, M09-L01–L08 written, batch 5 (L09, L10) next).Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
+  now: "Plan 10 running (Tasks 1–3 done, M09-L01–L10 written, batch 6 (L11, L12) next).Plan 10 is written: M09 warehouse and T-SQL serving, 17 lessons, 8 exam skills + 5 Learn modules (rulings W1–W12 open to your override). Next: a new Sonnet run session. Waiting on you: the real run (Parts A–F) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 9, of: 10 },
@@ -191,6 +191,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-02", what: "Plan 10 batch 5: M09-L09 load the fact table (point-in-time join, -1 for walk-ins), M09-L10 views and a function; DP-600 2.1.4, DP-600 2.3.2 and DP-700 2.1.2 gain lessons" },
     { when: "2026-12-02", what: "Plan 10 batch 4: M09-L07 December the source changes (wakes Azure SQL, Paused check), M09-L08 apply the changes (Type 1 + Type 2 history); DP-600 2.3.2 gains L08" },
     { when: "2026-12-02", what: "Plan 10 batch 3: M09-L05 Type 1 dimensions with a stored procedure, M09-L06 Type 2 customer dimension first load; DP-600 2.1.4 + 1 Learn module covered" },
     { when: "2026-12-02", what: "Plan 10 batch 2: M09-L03 design the star (Type 1 vs Type 2 Compare), M09-L04 create the star tables and calendar; DP-700 2.1.2 and DP-600 2.3.2 started (ruling P5), 1 more Learn module covered" },
