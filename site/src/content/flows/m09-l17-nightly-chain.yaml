@@ -1,0 +1,22 @@
+title: "One run loads silver, gold and the warehouse"
+nodes:
+  - { id: m08, label: "M08 steps", x: 70, y: 100 }
+  - { id: dims, label: "dimensions", x: 270, y: 100 }
+  - { id: ranges, label: "range bridge", x: 470, y: 100 }
+  - { id: fact, label: "fact.sales", x: 670, y: 100 }
+edges:
+  - { from: m08, to: dims }
+  - { from: dims, to: ranges }
+  - { from: ranges, to: fact }
+steps:
+  - narration: "The seven M08 activities run first: two dataflows and five notebooks. They rebuild silver and gold in the lakehouse, and nothing in them touches Azure SQL."
+    highlight: [m08]
+  - narration: "When nb_gold_promotions succeeds, three Stored procedure activities run one after another: stores, products, then customers. Each is a MERGE or a version change, so a repeat changes nothing."
+    highlight: [m08, dims]
+    token: { from: m08, to: dims }
+  - narration: "Next the range bridge is rebuilt. It needs dim.product, which is why the products come first. It reads the stg tables that pl_reference_to_warehouse copied earlier."
+    highlight: [dims, ranges]
+    token: { from: dims, to: ranges }
+  - narration: "Last, usp_load_fact_sales empties and refills fact.sales. It looks up keys in the dimensions, so every dimension must be loaded before it starts."
+    highlight: [ranges, fact]
+    token: { from: ranges, to: fact }

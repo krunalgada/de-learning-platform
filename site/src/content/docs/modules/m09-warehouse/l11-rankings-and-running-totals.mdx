@@ -1,0 +1,565 @@
+---
+title: "Rankings and running totals"
+description: Rank FreshMart's stores inside each region, see how three ranking functions treat a tie, and build a running total for one store, all with window functions in the warehouse.
+sidebar:
+  order: 11
+lessonId: M09-L11
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Running a handful of read-only queries in the warehouse uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is created or changed, nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.2" }
+  - { exam: DP-600, skill: "4.2.2" }
+prerequisites: [M09-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will rank FreshMart's stores inside each region, find the top store per region, and build a running total of one store's sales, using [window functions](/glossary/#window-function).
+- You will see how `ROW_NUMBER`, `RANK` and `DENSE_RANK` treat a tie.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. Every query only reads, and nothing keeps running.
+:::
+
+**Why this matters:** "Which store is first in its region?" and "how much has this store sold so far this month?" are two of the most common report questions. `GROUP BY` collapses rows, so it cannot answer them. A window function keeps every row and adds a number beside it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M09-L10 done: the fact table `fact.sales` is loaded in the warehouse `{{WAREHOUSE}}`, with `dim.store` and `dim.calendar`, and the function `rpt.fn_store_day_sales` exists (step 9 calls it).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Every query here is a `SELECT`: it reads data and writes nothing, so there is nothing to clean up afterwards.
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="A CTE, a window function and a running total">
+
+New T-SQL, all made from FreshMart's October sales:
+
+- A [common table expression](/glossary/#common-table-expression-cte) (**CTE**) is a named query written at the top of a statement with `WITH name AS ( ... )`. The rest of the statement reads it like a table. It exists only for that one statement, and it saves you from nesting one `SELECT` inside another. `WITH store_month AS (...)` is "the October total per store".
+- A [window function](/glossary/#window-function) calculates a value for each row by looking at a group of related rows (its **window**), and keeps every row. `GROUP BY` returns one row per group. A window function returns every row, with an extra column.
+- `OVER ( ... )` says which window. `PARTITION BY region` splits the rows into one window per region, and the calculation restarts in each. `ORDER BY sales_amount DESC` sorts the rows inside each window, biggest first.
+- `RANK()` numbers each row by its position in that order: 1 for the biggest, 2 for the next, and so on. Ties are covered in step 7, where you compare it with two more ranking functions.
+- A [running total](/glossary/#running-total) is a sum that grows row by row: day 1, then days 1 and 2 together, then days 1 to 3. It is written `SUM(sales_amount) OVER (ORDER BY calendar_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`. The part after `ROWS BETWEEN` is the **frame**: the rows to add up. `UNBOUNDED PRECEDING` means "from the first row", and `CURRENT ROW` means "up to this row".
+
+</ConceptBridge>
+
+Here is how the "top store per region" query is built, layer by layer:
+
+<Flow id="m09-l11-ranking-layers" />
+
+### Part 1: rank the stores
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- Several items have the same name: pick the one whose type is **Warehouse**.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="2. Paste the script with all three queries">
+
+Paste this into the editor. Do not run it yet. It holds three separate queries, one after the other, each ending in `;`. You will run them one at a time by selecting their lines. The editor shows line numbers in its left margin; the steps below use them.
+
+```sql title="m09-warehouse/queries/store-rankings.sql"
+-- October 2026 sales per store, then three kinds of rank inside each region.
+-- RANK leaves a gap after a tie, DENSE_RANK does not, ROW_NUMBER never ties.
+WITH store_month AS
+(
+    SELECT
+        st.region,
+        st.store_id,
+        st.store_name,
+        SUM(f.line_amount) AS sales_amount
+    FROM fact.sales AS f
+    INNER JOIN dim.store AS st ON st.store_key = f.store_key
+    INNER JOIN dim.calendar AS cal ON cal.date_key = f.date_key
+    WHERE cal.year = 2026
+      AND cal.month_number = 10
+    GROUP BY st.region, st.store_id, st.store_name
+)
+SELECT
+    region,
+    store_id,
+    store_name,
+    sales_amount,
+    RANK() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS sales_rank,
+    DENSE_RANK() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS sales_dense_rank,
+    ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS sales_row_number
+FROM store_month
+ORDER BY region, sales_rank, store_id;
+
+-- The top store in each region: rank first, then keep rank 1.
+WITH store_month AS
+(
+    SELECT
+        st.region,
+        st.store_id,
+        st.store_name,
+        SUM(f.line_amount) AS sales_amount
+    FROM fact.sales AS f
+    INNER JOIN dim.store AS st ON st.store_key = f.store_key
+    INNER JOIN dim.calendar AS cal ON cal.date_key = f.date_key
+    WHERE cal.year = 2026
+      AND cal.month_number = 10
+    GROUP BY st.region, st.store_id, st.store_name
+),
+ranked AS
+(
+    SELECT
+        region,
+        store_id,
+        store_name,
+        sales_amount,
+        RANK() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS sales_rank
+    FROM store_month
+)
+SELECT region, store_id, store_name, sales_amount
+FROM ranked
+WHERE sales_rank = 1
+ORDER BY region;
+
+-- Store 7: sales per day from 2026-10-01 to 2026-10-15, with a running total.
+WITH store_day AS
+(
+    SELECT
+        cal.calendar_date,
+        SUM(f.line_amount) AS sales_amount
+    FROM fact.sales AS f
+    INNER JOIN dim.store AS st ON st.store_key = f.store_key
+    INNER JOIN dim.calendar AS cal ON cal.date_key = f.date_key
+    WHERE st.store_id = 7
+      AND cal.calendar_date BETWEEN '2026-10-01' AND '2026-10-15'
+    GROUP BY cal.calendar_date
+)
+SELECT
+    calendar_date,
+    sales_amount,
+    SUM(sales_amount) OVER (ORDER BY calendar_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total
+FROM store_day
+ORDER BY calendar_date;
+```
+
+You should now see: the script in the editor, starting with the comment line `-- October 2026 sales per store, then three kinds of rank inside each region.`
+
+</Step>
+
+<Troubleshoot>
+
+- Only part of the script appears, or the text looks garbled: select all (Ctrl+A), delete, and paste again. Use the copy button at the top right of the code block.
+- Line numbers should show in the left margin. If yours do not, count lines from the top: the first query starts at the line `WITH store_month AS` (line 3). If your count differs, select from the `WITH` line to the `;` that ends that query.
+
+</Troubleshoot>
+
+<Step id="run-ranks" title="3. Run the first query: three ranks per region">
+
+Select lines 3 to 26 (click at the start of line 3, hold Shift, and click at the end of line 26, the line `ORDER BY region, sales_rank, store_id;`), then select **Run**. The CTE `store_month` adds up October's sales per store. The `SELECT` under it puts three rank columns beside each store, restarting in every region.
+
+You should now see: the rows grouped by region in this order: London, Midlands, North, Scotland, South, Wales. The first London row is store **23**, `FreshMart London Central`, with `sales_amount` **540.27** and a 1 in all three rank columns. The first row of every other region also has a 1 in all three.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near ...`, or a message that a `WITH` must follow a `;`: the selection started or ended in the wrong place. Click once so nothing is selected, then select from line 3 to line 26 only, and run again.
+- Rows from two queries mixed together, or only the last query's rows: the whole script ran. Select only lines 3 to 26 before you select **Run**.
+- `Invalid object name 'fact.sales'`: the query ran in the lakehouse tab or an earlier lesson did not finish. Check that the editor belongs to `{{WAREHOUSE}}`, and that M09-L09 loaded the fact table.
+- Zero rows: `fact.sales` is empty or has no October rows. Run M09-L09's load again.
+
+</Troubleshoot>
+
+<Step id="run-top" title="4. Run the second query: the top store per region">
+
+Select lines 29 to 56 (from the line `WITH store_month AS` in the second query down to `ORDER BY region;`) and select **Run**. This query makes the rank in a second CTE, `ranked`, and then keeps only rows with `sales_rank = 1`. The rank has to be made first because a window function cannot sit in a `WHERE` clause.
+
+You should now see: one row for each region:
+
+| region | store_id | store_name | sales_amount |
+|---|---|---|---|
+| London | 23 | FreshMart London Central | 540.27 |
+| Midlands | 14 | FreshMart Leicester Market | 633.93 |
+| North | 3 | FreshMart Manchester Central | 525.26 |
+| Scotland | 33 | FreshMart Aberdeen Central | 637.19 |
+| South | 19 | FreshMart Brighton Central | 578.48 |
+| Wales | 36 | FreshMart Cardiff Market | 634.39 |
+
+</Step>
+
+<Troubleshoot>
+
+- You see the long list from step 3 and not one row per region: the selection covered the first query. Select only lines 29 to 56.
+- `Invalid object name 'ranked'`: the selection stopped before the end of the second CTE. Select down to `ORDER BY region;` (line 56).
+- A different store or amount for a region: `fact.sales` was loaded twice or not at all. Run M09-L09's checks: the table must hold **5790** rows.
+
+</Troubleshoot>
+
+### Part 2: ties
+
+<Step id="open-second-tab" title="5. Open a second query tab">
+
+In the ribbon select **New SQL query** again. The first tab keeps the script, so you can come back to it in step 8.
+
+You should now see: a second tab with an empty T-SQL editor, still on `{{WAREHOUSE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new tab is on the lakehouse: close it, open `{{WAREHOUSE}}` from the workspace list, and select **New SQL query** there.
+
+</Troubleshoot>
+
+<Step id="paste-tie" title="6. Paste a tiny tie example">
+
+Paste this into the second tab. October's real data has no tie for first place in any region, so this uses three made-up amounts (not real FreshMart sales) to make one. The `UNION ALL` lines stack three rows into one small table, `made_up`: two stores on the same amount, and one lower.
+
+```sql
+WITH made_up AS
+(
+    SELECT 1 AS store_id, 100.00 AS sales_amount
+    UNION ALL SELECT 2, 100.00
+    UNION ALL SELECT 3, 80.00
+)
+SELECT
+    store_id,
+    sales_amount,
+    RANK() OVER (ORDER BY sales_amount DESC) AS sales_rank,
+    DENSE_RANK() OVER (ORDER BY sales_amount DESC) AS sales_dense_rank,
+    ROW_NUMBER() OVER (ORDER BY sales_amount DESC) AS sales_row_number
+FROM made_up
+ORDER BY sales_row_number;
+```
+
+You should now see: the query in the second tab.
+
+</Step>
+
+<Troubleshoot>
+
+- Text looks garbled: select all (Ctrl+A), delete, and paste again.
+
+</Troubleshoot>
+
+<Step id="run-tie" title="7. Run it and compare the three columns">
+
+Select **Run**. There is no `PARTITION BY`, so all three rows form one window.
+
+You should now see: three rows. Two rows have `sales_amount` **100.00**, and one has **80.00**. For the two tied rows, `sales_rank` and `sales_dense_rank` are both **1**, and `sales_row_number` is **1** and **2**. For the **80.00** row, `sales_rank` is **3** (it skips 2), `sales_dense_rank` is **2** (no gap) and `sales_row_number` is **3**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near 'UNION'`: a line was lost when pasting. Select all, delete, and paste the whole block again.
+- Store 1 and store 2 swap places in `sales_row_number`: that is normal. When rows tie, `ROW_NUMBER` may number them in either order, and the course never depends on which one gets 1.
+
+</Troubleshoot>
+
+### Part 3: the running total
+
+<Step id="run-running" title="8. Run the third query: store 7's running total">
+
+Go back to the first tab, the one with the script. Select lines 59 to 76 (from `WITH store_day AS` to `ORDER BY calendar_date;`) and select **Run**. The CTE adds up store 7's sales per day. The window function then adds each day to all the days before it.
+
+You should now see: one row per day on which store 7 sold something, from 2026-10-01 to 2026-10-15. On the first row, `running_total` equals `sales_amount`. On the last row, `calendar_date` is **2026-10-15**, `sales_amount` is **23.15** and `running_total` is **161.29**.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the three-rank list or the top-store list: the selection began at the wrong line. Select only lines 59 to 76.
+- An error such as `ROWS or RANGE requires ORDER BY`: the `ORDER BY calendar_date` inside `OVER` is missing. Add it, or paste the script again from step 2.
+- `running_total` is the same on every row: the `OVER` is empty (`SUM(sales_amount) OVER ()`, no `ORDER BY` and no frame), so every row's window is the whole result. Paste the script again from step 2.
+- The last `running_total` is not **161.29**: `fact.sales` differs from M09-L09 (it must hold **5790** rows). Reload it with M09-L09.
+
+</Troubleshoot>
+
+<Step id="check-function" title="9. Check the last row against the function from M09-L10">
+
+Go to the second tab, select all (Ctrl+A), paste this over the old text and select **Run**. The function `rpt.fn_store_day_sales` gives one store's sales for one day. Its answer for 15 October must equal the last day of the running total, because both come from the same fact table.
+
+```sql
+SELECT store_id, calendar_date, sales_amount
+FROM rpt.fn_store_day_sales(7, '2026-10-15');
+```
+
+You should now see: one row: `store_id` **7**, `calendar_date` **2026-10-15**, `sales_amount` **23.15**. That is the `sales_amount` on the last row in step 8.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'rpt.fn_store_day_sales'`: M09-L10 did not finish. Create the function there (its steps 6 and 7), then run this step again.
+
+</Troubleshoot>
+
+<Step id="check-unchanged" title="10. Check that nothing changed">
+
+In the second tab, select all, paste this over the old text and select **Run**. It counts the rows in the fact table. Every query in this lesson only read data, so the count must be the one M09-L09 gave you.
+
+```sql
+SELECT COUNT(*) AS lines FROM fact.sales;
+```
+
+You should now see: `lines` **5790**.
+
+</Step>
+
+<Troubleshoot>
+
+- A different number: something outside this lesson changed the table. Run `etl.usp_load_fact_sales` again (M09-L09 step 6). The load empties the table first, so it is safe to run twice.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: nothing new. The two tabs are only unsaved text; you do not have to save them. The ideas are not Fabric-only: the same `OVER (PARTITION BY ... ORDER BY ...)` T-SQL runs on Azure SQL Database, which is where the DP-800 exam asks about it, and this lesson's queries would run there unchanged on a table of the same shape. The next lesson moves to the Azure SQL source database.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between `GROUP BY store_id` and `PARTITION BY region` inside `OVER`?">
+
+`GROUP BY` collapses the rows: you get one row per group. `PARTITION BY` only splits the rows into windows for the calculation and keeps every row, adding a column. That is why step 3 could show each store with its rank beside it.
+
+</QA>
+
+<QA q="Two stores tie for first place. What do RANK, DENSE_RANK and ROW_NUMBER give the store below them?">
+
+With sales of 100, 100 and 80: `RANK` gives 1, 1, 3 (it skips 2), `DENSE_RANK` gives 1, 1, 2 (no gap) and `ROW_NUMBER` gives 1, 2, 3 (it never ties, but which tied store gets 1 is not guaranteed).
+
+</QA>
+
+<QA q="Why does the top-store query need two CTEs and not just `WHERE RANK() OVER (...) = 1`?">
+
+A window function is only allowed in the `SELECT` list and the `ORDER BY`, not in `WHERE`. So the rank is made first, in the CTE `ranked`, and the outer query filters on the finished column `sales_rank`.
+
+</QA>
+
+<QA q="Why does the running total in step 8 end at 161.29 on 15 October, when store 7 sold only 23.15 on that day?">
+
+The frame `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` adds the current day and every earlier day. So the last row holds store 7's total for 1 to 15 October, and 23.15 is only that day's part of it.
+
+</QA>
+
+<QA q="What happens to the running total if you leave out the `ORDER BY` inside `OVER`?">
+
+With the `ROWS BETWEEN ...` frame still there, T-SQL raises an error, because a frame needs an order to say which rows come "before" the current one. If you remove the frame too (`OVER ()`), there is no error, but every row's window is the whole result, so every row shows the same total and nothing runs.
+
+</QA>
+
+<QA q="In step 9 the function and the running total agreed on 23.15. Why was that a useful check?">
+
+They are two different queries over the same fact table. If a join in either had lost or doubled lines, the numbers would differ. Agreement shows the window query reads the same data as the function.
+
+</QA>
+
+<QA q="Would the script from step 2 also run on the Azure SQL database from M05?">
+
+Yes, if the tables exist there. `WITH`, `RANK`, `DENSE_RANK`, `ROW_NUMBER` and `SUM(...) OVER (... ROWS BETWEEN ...)` are standard T-SQL and work the same in Azure SQL Database and the Fabric warehouse. The DP-800 exam asks about them on Azure SQL.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+You need SwiftShip's M09-L10 done: `fact.parcels` is loaded in `{{WAREHOUSE}}`, with `dim.depot`, `dim.route` and `dim.calendar`.
+
+<Cleanup>
+
+Cleanup means finding out what your SwiftShip warehouse and repo already hold, so you do not mistake an earlier try for a new result. This lesson's queries only read, so nothing here deletes anything.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+2. Paste this, select **Run** and write the number down. It counts the rows in `fact.parcels`.
+
+   ```sql
+   SELECT COUNT(*) AS parcel_rows FROM fact.parcels;
+   ```
+
+   You should now see: **2746**. If you see **0** or a different number, `etl.usp_load_fact_parcels` has not finished. Do M09-L09 first.
+3. In VS Code, open `{{REPO}}`, then the folder `m09-warehouse`, then the folder `queries`. Look for a file named `route-rankings.sql`.
+
+   You should now see: the file if an earlier try saved it, or not. Either way is fine: if it exists, open it, select all, and replace its text with your new work in the submit steps.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations team wants to know which routes carry the most shipments from each depot, and how one route's shipments build up during a month. Write three queries over `fact.parcels` for September 2026.
+
+- Count shipments per route with `COUNT(DISTINCT f.shipment_id)`, for each starting depot (`dim.depot` is the depot a parcel leaves from), inside a CTE. Then show, per depot, three columns beside each route: `RANK`, `DENSE_RANK` and `ROW_NUMBER`, each ordered by shipments, biggest first.
+- The top route from each depot: rank first in a second CTE, then keep rank 1. Show `depot_id`, `route_id` and `shipments`.
+- Route 4 only: shipments per day from 2026-09-01 to 2026-09-15, with a running total column.
+- Find the routes by their natural keys (`depot_id`, `route_id`), not by surrogate keys.
+- Save all three queries in one file, `m09-warehouse/queries/route-rankings.sql`, in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: every depot has a top route, one depot shows a tie, and route 4's running total grows from the first day to the fifteenth.
+
+<details>
+<summary>Numbers to check against (open after you have run all three queries)</summary>
+
+- Top route for depot 6: route **7**, with **36** shipments.
+- Depot 12 shows **two** routes at rank 1, route **4** and route **22**, each with **21** shipments. That is a tie, not a mistake: in your first query both routes have `shipment_rank` 1 there, and the next route down has a different `shipment_rank` and `shipment_dense_rank`.
+- Route 4's running total reaches **9** on 2026-09-15.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Swap the store for the depot, the product line total for a shipment count, and October for September.
+- Counting shipments, not parcel rows: one shipment can have several parcels, so a plain `COUNT(*)` can give a larger number.
+- `PARTITION BY depot_id` restarts the rank in each depot. `ORDER BY shipments DESC` puts the busiest route first.
+- A window function cannot go in `WHERE`: make the rank in one CTE and filter on it in the query below.
+- For the running total, the CTE gives one row per day, and the window function adds them up with `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+- Select only one query's lines before you select **Run**, as in steps 3, 4 and 8.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`, then the folder `queries`. Create a file by right-clicking the folder, choosing **New File**, and naming it `route-rankings.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your three queries into the file and save it (Ctrl+S).
+
+   You should now see: the file with your queries and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L11: SwiftShip route rankings"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L11
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L11` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L11 - SwiftShip rankings
+     [PASS] route-rankings.sql exists
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the folder is `m09-warehouse/queries` and the name is exactly `route-rankings.sql`, and run it again.
+
+The check only tests that the file exists. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run all three queries in your warehouse.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [OVER clause](https://learn.microsoft.com/en-us/sql/t-sql/queries/select-over-clause-transact-sql?view=fabric) (the page applies to the Fabric warehouse, the SQL analytics endpoint and Azure SQL Database; it says ranking functions take no `ROWS` or `RANGE`, and that with an `ORDER BY` and no frame the default is `RANGE ... UNBOUNDED PRECEDING AND CURRENT ROW`) and [T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) (CTEs are supported), checked 2026-12-02. The Learn module [Query data in a Microsoft Fabric warehouse](https://learn.microsoft.com/en-us/training/modules/query-data-warehouse-microsoft-fabric/) covers querying a warehouse with SQL and the visual query editor. These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button
+- that **Run** runs only the selected lines in the Fabric editor (the course relied on it in M09-L10 too)
+- that the editor shows line numbers in the left margin by default
+- that the result grid shows `sales_amount` with exactly two decimal places
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the star lives there. Alternative: reuse an old tab. It works, but old text can run by accident.
+- **Step 2, paste all three queries.** What: one file with three queries. Why: you save one file in the repo and run it in pieces. Alternative: one file per query, which is tidier but gives you three files to track.
+- **Step 3, three ranks per region.** What: October totals per store in a CTE, then three rank columns. Why: you see the ranks side by side before choosing one. Alternative: only `RANK`. Then you would not see how the three differ.
+- **Step 4, the top store.** What: rank in one CTE, filter in the next query level. Why: `WHERE` cannot hold a window function. Alternative: Learn lists a `QUALIFY` clause as supported in the Fabric warehouse, which filters on a window function directly. This course keeps the CTE form because it works the same on Azure SQL, and the exam asks about Azure SQL; check that `QUALIFY` is available there before relying on it.
+- **Steps 5 to 7, a made-up tie.** What: three invented amounts with two equal. Why: the real October data has no tie for first place, so only an example you control makes the three functions differ. Alternative: search the real data for a tie. It may not exist, and then you learn nothing.
+- **Step 8, the running total.** What: a daily total per store, then `SUM ... OVER (ORDER BY ... ROWS ...)`. Why: it adds each day to the days before it, keeping every day visible. Alternative: a self-join of the table to itself, which is longer and slower.
+- **Step 9, the cross-check.** What: the L10 function for the last day. Why: two routes to the same number is the quickest sanity check. Alternative: skip it. A wrong join would then go unnoticed.
+- **Step 10, the row count.** What: `COUNT(*)` on the fact table. Why: it shows that reading never changed the data. Alternative: trust that `SELECT` is harmless. That is true, but a check makes it visible.
+
+### Which ranking function, for which job
+
+<Compare id="m09-l11-rank-functions" />
+
+### ROWS or RANGE in the frame
+
+The default frame (an `ORDER BY` inside `OVER`, no `ROWS` or `RANGE`) is `RANGE`, and `RANGE` treats rows with the same `ORDER BY` value as one step: they all get the same running total. `ROWS` counts physical rows, one at a time. Store 7's days are all different dates, so both would give the same totals in this lesson. This course writes `ROWS` anyway, so the intent is in the code and the result stays correct if two rows ever share a date.
+
+### Same T-SQL on Azure SQL
+
+The queries use no Fabric-only features, so they also run on an Azure SQL Database that holds tables of the same shape. DP-800 skill 1.3.2 tests exactly this on Azure SQL: rankings and running totals over windows of rows. In M09-L13 you meet Azure SQL again for recursion, the one thing the Fabric warehouse cannot do.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants the top store in every region, and a region with two stores tied for first must show both. Which function?">
+
+`RANK()` (or `DENSE_RANK()`) with `PARTITION BY region`, then filter on rank 1. Both give tied rows the same rank. `ROW_NUMBER()` would show only one of the tied stores. [DP-800 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst needs each route's shipments so far in September, growing day by day. Which clause makes the total run?">
+
+`SUM(shipments) OVER (ORDER BY calendar_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`. The `ORDER BY` gives the order, and the frame adds every earlier day plus the current one. [DP-800 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="Sales per store are 100, 100 and 80. What does DENSE_RANK() return for the third store, and what does RANK() return?">
+
+`DENSE_RANK()` returns 2 and `RANK()` returns 3. Both give the two tied stores 1, but `RANK` skips a number after a tie and `DENSE_RANK` does not. [DP-800 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="Which two tools can you use to run a ranking query against a Fabric warehouse?">
+
+The SQL query editor (T-SQL, as in this lesson) and the visual query editor, which builds a query by dragging tables onto a canvas. A ranking with `OVER` is written in the SQL editor. [DP-600 4.2.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 1.3.2 (rankings and running totals over windows of rows), run on the Fabric warehouse, with a note that the same T-SQL works on Azure SQL where the exam tests it. It also adds to DP-600 4.2.2 (query a warehouse with SQL), first taught in M09-L02. See which lessons cover which skills on the [Exam Map](/exam-map/).

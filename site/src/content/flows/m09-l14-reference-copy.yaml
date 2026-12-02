@@ -1,0 +1,22 @@
+title: "The category tree travels from Azure SQL to the warehouse"
+nodes:
+  - { id: source, label: "Azure SQL", x: 70, y: 100 }
+  - { id: pipeline, label: "pipeline", x: 250, y: 100 }
+  - { id: stg, label: "stg tables", x: 430, y: 100 }
+  - { id: dims, label: "dim.product", x: 620, y: 100 }
+edges:
+  - { from: source, to: pipeline }
+  - { from: pipeline, to: stg }
+  - { from: stg, to: dims }
+steps:
+  - narration: "In Azure SQL, the view dbo.v_category_paths already holds the walked tree (M09-L13), and the two range tables hold the ranges (M09-L12). The warehouse cannot walk the tree itself."
+    highlight: [source]
+  - narration: "The pipeline pl_reference_to_warehouse wakes the database and reads three sources, one after the other: the view, then the two range tables."
+    highlight: [source, pipeline]
+    token: { from: source, to: pipeline }
+  - narration: "A Copy activity writes each result into a table in the stg schema of the warehouse. A pre-copy script empties the table first, so a second run does not double the rows."
+    highlight: [pipeline, stg]
+    token: { from: pipeline, to: stg }
+  - narration: "The stg tables are only a waiting place. Later lessons read them to give each product a department and to build the range bridge. Nothing reads them from Azure SQL again."
+    highlight: [stg, dims]
+    token: { from: stg, to: dims }

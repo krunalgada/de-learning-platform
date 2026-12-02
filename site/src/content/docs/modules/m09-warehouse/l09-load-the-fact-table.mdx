@@ -1,0 +1,568 @@
+---
+title: "Load the fact table"
+description: Create the stored procedure that fills FreshMart's sales fact table from silver, looks up every dimension key, picks the customer version that was true on each order date, and gives walk-ins the unknown member.
+sidebar:
+  order: 9
+lessonId: M09-L09
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Creating one stored procedure and loading the fact table in the warehouse uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+  - { exam: DP-700, skill: "2.1.2" }
+prerequisites: [M09-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will create one [stored procedure](/glossary/#stored-procedure), `etl.usp_load_fact_sales`, that fills the sales fact table from silver, and run it twice.
+- Every order line gets its store, product and customer keys. A walk-in has no customer, so it gets the [unknown member](/glossary/#unknown-member) `-1`.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** until now the star had dimensions and an empty fact table. The fact table is where the numbers live, and every report adds them up. This lesson loads it, and shows what Type 2 was for: the sales made before December still point at the customer version that was true at the time.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M09-L08 done: `dim.store`, `dim.product` and `dim.customer` are loaded, and `dim.customer` has its December versions. The empty `fact.sales` and `dim.calendar` come from [M09-L04](/modules/m09-warehouse/l04-create-the-star-tables/). The procedure reads the lakehouse table `silver.sales_lines` in `{{LAKEHOUSE}}` (M08), in the same workspace `{{WORKSPACE}}` as the warehouse `{{WAREHOUSE}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). One procedure and two loads take seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+### The idea in one picture
+
+A **fact table** holds the numbers a business wants to add up, one row per event. FreshMart's `fact.sales` has one row per order line (its [grain](/glossary/#grain)). Each row holds two kinds of columns:
+
+- **Keys** that point at the dimensions: `date_key`, `store_key`, `product_key`, `customer_key`. They answer who, what, where and when.
+- **Measures**: `quantity`, `unit_price` and `line_amount`. These are the numbers that reports add up.
+
+`order_id` and `line_no` are neither keys nor measures. Together they name the order line, so they stay in the fact table as a **degenerate dimension**: a label that identifies the event and has no dimension table of its own.
+
+The load turns each silver order line into one fact row. For each line it looks up four keys, the way you look a name up in a phone book.
+
+<Flow id="m09-l09-fact-load-flow" />
+
+<ConceptBridge lang="tsql" title="TRUNCATE, ISNULL and a join with BETWEEN">
+
+The procedure uses three T-SQL pieces. All use FreshMart's sales data:
+
+- `TRUNCATE TABLE fact.sales;` removes every row from the table in one go and keeps the table itself. A plain `DELETE` also removes rows. `TRUNCATE` is the quick way to empty a whole table. Learn lists it as supported in the warehouse. Here it empties only a **fact** table. A dimension is never truncated, because the warehouse would then hand out new surrogate keys and every fact row would point at the wrong member.
+- `ISNULL(cu.customer_key, -1)` means: "use `cu.customer_key`; if it is `NULL` (nothing was found), use `-1`". A walk-in order has no customer, so the lookup finds nothing, and the fact row points at the unknown member.
+- A [left outer join](/glossary/#left-outer-join) keeps every row from the left table even when the right table has no match, and fills the right side with `NULL`. An `INNER JOIN` would drop those rows. The customer join uses the left kind, because dropping walk-in sales would lose money. It also uses `ON ... AND l.order_date BETWEEN cu.valid_from AND cu.valid_to`, which picks the customer version that was valid on the order date. That is the **point-in-time** join: each sale finds the version that was true on the day of the sale.
+
+</ConceptBridge>
+
+### Part 1: create the procedure
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- No `fact.sales` table in the Explorer: do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="count-before" title="2. Count the rows in the fact table before the load">
+
+Paste this into the editor and select **Run**. `COUNT(*)` counts the rows of the table.
+
+```sql
+SELECT COUNT(*) AS fact_rows_before FROM fact.sales;
+```
+
+You should now see: one column `fact_rows_before` with the value **0**. The table exists and is empty.
+
+</Step>
+
+<Troubleshoot>
+
+- A number above 0: you loaded it in an earlier try. That is fine: the procedure empties the table first, so carry on.
+- `Invalid object name 'fact.sales'`: the query ran against the wrong item, or M09-L04 did not finish. Select `{{WAREHOUSE}}` in the workspace list and open a new query there.
+
+</Troubleshoot>
+
+<Step id="paste-proc" title="3. Paste the procedure script">
+
+Select all in the editor (Ctrl+A) and paste this whole script over the old text. Read how it works in the next section; you run it in steps 4 and 5.
+
+```sql title="m09-warehouse/08-usp-load-fact-sales.sql"
+-- The fact table is rebuilt every run: empty it, then fill it from silver.sales_lines. Same result each time.
+-- (Only fact tables are emptied. A dimension is never truncated: its surrogate keys must stay the same.)
+-- Each line gets the customer version that was true on the order date. A walk-in has no customer: key -1.
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_fact_sales;
+
+CREATE PROCEDURE etl.usp_load_fact_sales
+AS
+BEGIN
+    DECLARE @rows_loaded int;
+
+    TRUNCATE TABLE fact.sales;
+
+    INSERT INTO fact.sales (date_key, store_key, product_key, customer_key, order_id, line_no, quantity, unit_price, line_amount)
+    SELECT
+        cal.date_key,
+        st.store_key,
+        pr.product_key,
+        ISNULL(cu.customer_key, -1),
+        CAST(l.order_id AS int),
+        CAST(l.line_no AS int),
+        CAST(l.quantity AS int),
+        CAST(l.unit_price AS decimal(10, 2)),
+        CAST(l.line_amount AS decimal(12, 2))
+    FROM {{LAKEHOUSE}}.silver.sales_lines AS l
+    INNER JOIN dim.calendar AS cal
+        ON cal.calendar_date = l.order_date
+    INNER JOIN dim.store AS st
+        ON st.store_id = l.store_id
+    INNER JOIN dim.product AS pr
+        ON pr.product_id = l.product_id
+    LEFT JOIN dim.customer AS cu
+        ON cu.customer_id = l.customer_id
+       AND l.order_date BETWEEN cu.valid_from AND cu.valid_to;
+
+    SET @rows_loaded = @@ROWCOUNT;
+
+    SELECT
+        @rows_loaded AS rows_loaded,
+        COUNT(*) AS fact_sales_rows,
+        SUM(CASE WHEN customer_key = -1 THEN 1 ELSE 0 END) AS unknown_customer_rows,
+        SUM(line_amount) AS total_sales
+    FROM fact.sales;
+END;
+```
+
+You should now see: the script in the editor, starting with the line `DROP PROCEDURE IF EXISTS etl.usp_load_fact_sales;`.
+
+</Step>
+
+Now what the script does. A stored procedure is a saved set of statements that you run by name.
+
+- `DROP PROCEDURE IF EXISTS ...` deletes an older copy of the procedure if there is one, so you can paste the lesson again without an error. It must run on its own because Fabric wants `CREATE PROCEDURE` to start its own batch (a **batch** is the group of statements sent to the warehouse in one go).
+- `TRUNCATE TABLE fact.sales;` empties the fact table. This is what makes a second run safe: the table starts empty every time, so nothing is added twice.
+- The `INSERT ... SELECT` reads every line of `silver.sales_lines` and writes one fact row. The three `INNER JOIN`s look up the date, store and product keys, one row each. If a line had a store or product that is missing from the dimension, the inner join would drop the line. You check for that in step 7.
+- `CAST(... AS int)` and `CAST(... AS decimal(10, 2))` change the type of a value. Silver columns can be text, and the fact table has exact types, so the load converts them on the way in.
+- The `LEFT JOIN` to `dim.customer` is the point-in-time lookup from the picture above. A walk-in has no `customer_id`, finds no row, and `ISNULL` turns that into `-1`.
+- `@@ROWCOUNT` holds how many rows the `INSERT` wrote. The procedure copies it into `@rows_loaded` straight away, because the next statement overwrites it.
+- The last `SELECT` reports how many rows were loaded, how many are in the table, how many point at the unknown customer, and the total sales amount.
+
+<Step id="run-drop" title="4. Run the DROP line on its own">
+
+In the editor, select only the line `DROP PROCEDURE IF EXISTS etl.usp_load_fact_sales;` (triple-click it), then select **Run**.
+
+You should now see: a message that the commands completed successfully. Only the selected line ran.
+
+</Step>
+
+<Troubleshoot>
+
+- The whole script ran and stopped with an error such as `'CREATE PROCEDURE' must be the first statement in a query batch`: the selection did not work. Click once in the editor so nothing is selected, then select the DROP line again and run only that.
+- `Invalid schema name 'etl'`: the schemas are missing. Do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="run-create" title="5. Run the CREATE PROCEDURE block">
+
+In the editor, click at the start of the line `CREATE PROCEDURE etl.usp_load_fact_sales`, hold Shift and press Ctrl+End to select down to the end of the script, then select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near 'BEGIN'` or near `END`: the selection missed the last line, or part of the paste was lost. Select from `CREATE PROCEDURE` to the final `END;` and run again, or paste the script again from step 3.
+- `Invalid object name` on `fact.sales`, `dim.store`, `dim.product` or `dim.calendar`: M09-L04 did not complete. Run its `02-tables.sql` first.
+- `Invalid object name` on the `silver.sales_lines` line: the lakehouse name or workspace is wrong. The lakehouse must be in the same workspace as the warehouse, spelled as in My Names (M09-L02), and M08 must have built `silver.sales_lines`.
+
+</Troubleshoot>
+
+### Part 2: the load
+
+<Step id="exec-first" title="6. Run the procedure for the first time">
+
+Select all, paste this over the old text and select **Run**. `EXEC` (short for `EXECUTE`) runs a stored procedure by name.
+
+```sql
+EXEC etl.usp_load_fact_sales;
+```
+
+You should now see: one row with four columns. `rows_loaded` is **5790** and `fact_sales_rows` is **5790**. `unknown_customer_rows` is **1810** (the walk-in lines) and `total_sales` is **38505.36**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name '{{LAKEHOUSE}}.silver.sales_lines'`: the warehouse cannot see the lakehouse table. Check the workspace and the name (M09-L02), and that M08 built `silver.sales_lines`.
+- `rows_loaded` is smaller than **5790**: some lines found no store or product in the dimension, and the inner join dropped them. Run `EXEC etl.usp_load_dim_store;` and `EXEC etl.usp_load_dim_product;`, then run this step again. Step 7 checks the same thing.
+- `rows_loaded` is **0**: silver `sales_lines` is empty, or `dim.calendar` is. Run `pl_bronze_to_gold` from M08 again, or do M09-L04's calendar step, then repeat this step.
+
+</Troubleshoot>
+
+<Step id="check-silver" title="7. Check that no line was dropped, and one day's total">
+
+Select all, paste this over the old text and select **Run**. The first query counts the lines in silver, to compare with the fact table. The second adds up one day's sales through the fact table and the calendar, to compare with the number you saw in M09-L02.
+
+```sql
+SELECT COUNT(*) AS silver_lines FROM {{LAKEHOUSE}}.silver.sales_lines;
+
+SELECT SUM(f.line_amount) AS all_stores_sales
+FROM fact.sales AS f
+INNER JOIN dim.calendar AS d
+    ON d.date_key = f.date_key
+WHERE d.calendar_date = '2026-10-15';
+```
+
+You should now see: two results. `silver_lines` is **5790**, the same number as `fact_sales_rows` in step 6, so every silver line became one fact row. `all_stores_sales` is **500.17**, the same as M09-L02 and M08, so the star gives the same answer as the lakehouse.
+
+</Step>
+
+<Troubleshoot>
+
+- `silver_lines` is larger than `fact_sales_rows`: lines were dropped by an inner join. See the second bullet in step 6.
+- `silver_lines` is **0** or an error: silver is empty or unreachable. Run `pl_bronze_to_gold` from M08 again.
+- `all_stores_sales` is not **500.17**: the fact table, `dim.calendar` or silver differs from M09-L02. If `silver_lines` is right, check that `dim.calendar` has 365 rows (M09-L04) and run step 6 again.
+
+</Troubleshoot>
+
+<Step id="check-nulls" title="8. Check that no key is empty">
+
+Select all, paste this over the old text and select **Run**. `IS NULL` is true when a value is missing. The query counts the fact rows that have any key missing.
+
+```sql
+SELECT COUNT(*) AS null_key_rows
+FROM fact.sales
+WHERE date_key IS NULL
+   OR store_key IS NULL
+   OR product_key IS NULL
+   OR customer_key IS NULL;
+```
+
+You should now see: `null_key_rows` **0**. The key columns are also declared `NOT NULL`, so a missing key would have stopped the load with an error. This query proves it.
+
+</Step>
+
+<Step id="check-walkins" title="9. Count the walk-in lines">
+
+Select all, paste this over the old text and select **Run**. The key `-1` is the unknown member, the only key you may type by hand.
+
+```sql
+SELECT COUNT(*) AS walk_in_lines
+FROM fact.sales
+WHERE customer_key = -1;
+```
+
+You should now see: `walk_in_lines` **1810**, the same as `unknown_customer_rows` in step 6. These are order lines with no customer, so they point at the unknown member.
+
+</Step>
+
+<Troubleshoot>
+
+- `walk_in_lines` is **0**: the fact load ran before silver had its walk-in lines. Run `pl_bronze_to_gold` from M08 again if silver looks empty, then repeat step 6 and this step.
+
+</Troubleshoot>
+
+<Step id="check-expired" title="10. Count the lines that kept an old customer version">
+
+Select all, paste this over the old text and select **Run**. It joins each fact row to the customer version it points at, and counts the rows whose version is no longer current. `is_current = 0` means the version was closed in M09-L08.
+
+```sql
+SELECT COUNT(*) AS lines_on_old_versions
+FROM fact.sales AS f
+INNER JOIN dim.customer AS c
+    ON c.customer_key = f.customer_key
+WHERE c.is_current = 0;
+```
+
+You should now see: `lines_on_old_versions` **61**. These sales were made in September to November, while the eight December changes had not happened yet. Their customers' old versions are kept, so those sales still count under the loyalty tier and city the customer had then. That is the point of Type 2.
+
+</Step>
+
+<Troubleshoot>
+
+- **0**: either `dim.customer` has no expired versions (do M09-L08 first, and then run the fact load again), or the fact table was loaded before M09-L08 and still points at the current rows. Run `EXEC etl.usp_load_fact_sales;` again, then repeat this step.
+
+</Troubleshoot>
+
+### Part 3: run it again
+
+<Step id="exec-again" title="11. Run the procedure again">
+
+Select all, paste this over the old text and select **Run**. It is the same `EXEC`: a load that can be run twice must give the same table both times.
+
+```sql
+EXEC etl.usp_load_fact_sales;
+```
+
+You should now see: the same four numbers as step 6: `rows_loaded` **5790**, `fact_sales_rows` **5790**, `unknown_customer_rows` **1810** and `total_sales` **38505.36**. The table was emptied and filled again, so nothing doubled.
+
+</Step>
+
+<Troubleshoot>
+
+- `fact_sales_rows` is about double the first run: the `TRUNCATE TABLE` line was lost from the procedure. Paste the script from step 3 again (run the DROP line on its own first), then run the procedure once more.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `fact.sales` holds one row per FreshMart order line, each with its date, store, product and customer keys. Nothing is running and nothing costs money. The next lesson builds views and a function on top of this star for the report.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does the procedure start with TRUNCATE TABLE fact.sales, and why is that safe for a fact table but not for a dimension?">
+
+It empties the table so the load starts from nothing, and a second run gives the same result instead of doubling the rows. A fact table holds only keys and numbers that the load can rebuild. A dimension hands out surrogate keys, and the fact rows point at them: truncating a dimension would give new keys to the same members and leave every fact row pointing at the wrong one.
+
+</QA>
+
+<QA q="Step 6 shows `unknown_customer_rows` 1810. What are those rows, and why is the count not 0?">
+
+They are order lines with no customer: walk-in orders, where nobody scanned a loyalty card. The customer join finds nothing for them, and `ISNULL` turns that into `-1`, the unknown member. The count is not 0 because walk-ins are a normal part of the sales.
+
+</QA>
+
+<QA q="Why is the customer join a LEFT JOIN, while the store and product joins are INNER JOINs?">
+
+A walk-in line has no customer match, and a left join keeps it (with `NULL`, which `ISNULL` turns into `-1`). An inner join would drop it and lose its sales. Every line must have a store and a product, so an inner join is right there, and a missing match is something you want to notice (step 7).
+
+</QA>
+
+<QA q="What does `l.order_date BETWEEN cu.valid_from AND cu.valid_to` do, and what does step 10 show about it?">
+
+It makes each sale join to the one customer version that was valid on the order date. Step 10 shows 61 fact lines on versions that are now expired: they were made before the December change, so they keep the old tier and city.
+
+</QA>
+
+<QA q="A colleague finds that `rows_loaded` is smaller than `silver_lines`. What does that mean and what do you do first?">
+
+Some lines were dropped, almost certainly because an inner join found no store or product for them. Check that `dim.store` and `dim.product` are fully loaded (run their procedures), then run the fact load again and compare the counts again.
+
+</QA>
+
+<QA q="What proves the fact load is safe to run twice, and which numbers do you compare?">
+
+Run it a second time and compare `rows_loaded`, `fact_sales_rows`, `unknown_customer_rows` and `total_sales`. All four are the same as the first run. If `fact_sales_rows` doubled, the `TRUNCATE` is missing.
+
+</QA>
+
+<QA q="In `fact.sales`, why are `order_id` and `line_no` kept even though they are not keys to any dimension?">
+
+Together they name one order line, which is the grain of the table. A label that identifies the event and has no dimension of its own is called a degenerate dimension. Keeping it lets you trace a fact row back to the source order line and gives the table its primary key.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+You need SwiftShip's M09-L08 done (`dim.depot`, `dim.route` and `dim.customer` loaded, with the December versions) and the empty `fact.parcels` from M09-L04 in `{{WAREHOUSE}}`.
+
+<Cleanup>
+
+Cleanup means finding out what your SwiftShip warehouse already holds, so you do not mistake an earlier try for a new result. Nothing here deletes anything. The load you write empties the table by itself.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+2. Paste this, select **Run** and write the number down. It counts the rows in `fact.parcels`.
+
+   ```sql
+   SELECT COUNT(*) AS parcel_rows FROM fact.parcels;
+   ```
+
+   You should now see: **0** if you have not loaded it yet. A larger number means an earlier try loaded it. Both are fine.
+
+   If you get `Invalid object name 'fact.parcels'`, do M09-L04 for SwiftShip first.
+3. In the **Explorer** pane, select the refresh icon, then expand `{{WAREHOUSE}}`, **Schemas**, `etl`, **Stored Procedures**. Look for `usp_load_fact_parcels`.
+
+   You should now see: the procedure in the list if an earlier try made it, or not. Either way, your new script starts with a `DROP ... IF EXISTS` line, so it replaces the old one.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's parcels need their own fact load. The silver table is `silver.parcel_shipments` in `{{LAKEHOUSE}}`, with one row per parcel. Write the procedure that loads `fact.parcels` from it, the same way you loaded FreshMart's sales.
+
+- Name it `etl.usp_load_fact_parcels` and start the script with a `DROP ... IF EXISTS` line, then `CREATE PROCEDURE`.
+- Empty `fact.parcels` first, then insert one row per parcel with these columns: `date_key`, `depot_key` (the depot the parcel leaves from), `route_key`, `customer_key`, `shipment_id`, `parcel_id`, `weight_kg` and `is_delivered`.
+- Look up the date from the booking date. Look up the depot from the from-depot, and the route from the route id.
+- Find the customer version that was valid on the booking date. If no customer is found, use the unknown member.
+- Finish with a `SELECT` that reports the rows loaded, the rows in the table, the rows on the unknown customer and the total weight.
+- Run it, run it again, and run these checks: the silver row count, the count of rows with a missing key, and the count of parcels on expired customer versions.
+- Save the script as `m09-warehouse/08-usp-load-fact-parcels.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the load reports the numbers in the list below, the checks match, and the second run gives the same numbers as the first.
+
+<details>
+<summary>Numbers to check against (open after you have run it twice)</summary>
+
+- First run and second run: `rows_loaded` **2746** and `fact_parcels_rows` **2746**. `unknown_customer_rows` is **0**.
+- Silver `parcel_shipments` has **2746** rows, the same as the fact table.
+- Rows with a missing key: **0**.
+- Parcels on expired customer versions: **40**.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change the schema and table names, the silver table, the key columns and the measure columns.
+- The SwiftShip fact table has `depot_key` where FreshMart has `store_key`, and `route_key` where FreshMart has `product_key`. The date comes from the booking date.
+- Join the dimensions on their natural keys (`depot_id`, `route_id`, `customer_id`), never on the surrogate key.
+- The customer join has to keep parcels that find no customer, and use a date range on the customer's `valid_from` and `valid_to`.
+- Run the DROP line on its own first, then the CREATE block.
+- If the count of rows is higher after the second run, check that your script empties `fact.parcels` before the insert.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`. Create a file by right-clicking the folder, choosing **New File**, and naming it `08-usp-load-fact-parcels.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your script into the file and save it (Ctrl+S).
+
+   You should now see: the file with your script and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L09: SwiftShip fact load procedure"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L09
+   ```
+
+   `check.py` looks in your repo's `m09-warehouse` folder for a `CREATE PROCEDURE` with the name from the brief and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L09` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L09 - SwiftShip fact load
+     [PASS] The fact load procedure is defined
+
+   1 passed, 0 failed
+   ```
+
+If the procedure is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the script is in `m09-warehouse` and that the name is exactly `usp_load_fact_parcels`, and run it again.
+
+The check only tests that the procedure is defined in your files. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run the load twice.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [Modeling fact tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-fact-tables) (dimension keys, `NOT NULL` keys, special members, degenerate dimensions, transaction fact tables) and [T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) (`TRUNCATE TABLE` is supported), checked 2026-12-02. The Learn module [Load data into a Microsoft Fabric data warehouse](https://learn.microsoft.com/en-us/training/modules/load-data-into-microsoft-fabric-data-warehouse/) covers the same loading ideas with other tools. These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button
+- that the Fabric warehouse shows `total_sales` with exactly two decimal places in the result grid
+- that a three-part name reads the lakehouse table as soon as silver is refreshed (the lakehouse's SQL analytics endpoint can lag by a short time after a refresh)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the procedure lives in the warehouse, and a query opened on the lakehouse cannot create it. Alternative: reuse an old query tab. It works, but old text can run by accident.
+- **Step 2, count before.** What: the fact table is empty. Why: you know the start, so the count after the load is yours and not left over from before. Alternative: skip it and trust the load count. That works, but you cannot tell a first load from a rerun.
+- **Step 3, the script.** What: the procedure text. Why: a saved procedure is run by name every time, from a pipeline or by hand, with the same result. Alternative: run the `INSERT` as loose text. That works once, but each run needs the same careful copy and paste.
+- **Steps 4 and 5, DROP, then CREATE.** What: two runs. Why: Fabric wants `CREATE PROCEDURE` to start a new batch. Alternative: Learn lists `CREATE OR ALTER`, but this course keeps the DROP-then-CREATE form, which also works when a procedure is replaced.
+- **Step 6, the first run.** What: all four numbers at once. Why: the row count, the walk-ins and the total are quick signs that the load went through. Alternative: only look at the count. A count can be right with the wrong keys.
+- **Step 7, compare with silver and with one day.** What: silver's line count, then one day's total read through the fact table and the calendar. Why for the total: it is the same figure M08 and M09-L02 gave, so a join that quietly dropped or doubled lines shows up as a different amount. Why for the count: an inner join silently drops a line with no match, with no error, and this is the only place a dropped line shows. Alternative for the total: compare the whole table's total. A bug that moves sales between days would hide there. Alternative: use a `LEFT JOIN` for every dimension and map misses to `-1`. That hides the problem as an unknown member instead of showing it.
+- **Step 8, null keys.** What: count rows with a missing key. Why: a fact row with a blank key matches nothing, not even another blank, so it quietly drops out of every report. Alternative: nothing, because `NOT NULL` already stops it. The check is cheap and proves it.
+- **Step 9, walk-ins.** What: rows on `-1`. Why: you see that "no customer" became the unknown member and not a blank. Alternative: leave them out of the fact table. Then walk-in sales vanish from the totals.
+- **Step 10, old versions.** What: lines whose customer version is closed. Why: it shows that Type 2 pays off: old sales stay with the old tier. Alternative: look up the customer by its current row only. Then a December change would rewrite last quarter's report.
+- **Step 11, run again.** What: the safety test. Why: pipelines retry and people rerun; a load that adds rows on every run corrupts the fact table.
+
+### Why the old sales kept the old customer version
+
+Every FreshMart order is from September to November 2026. The December changes happened after that, so the date of each sale is before the new version's `valid_from`. The join `order_date BETWEEN valid_from AND valid_to` therefore finds the old version, and the new version has no sales of its own yet. That is the point of Type 2: a report that groups sales by loyalty tier shows each sale under the tier the customer had when buying. A later order, from December, would find the new version.
+
+### Rebuild or add only the new rows
+
+<Compare id="m09-l09-fact-load" />
+
+Learn advises loading incrementally where you can, because a big fact table is expensive to rebuild. FreshMart's table is small, so this course rebuilds it each time, because a rebuild is the simplest load to get right and the easiest to rerun. Loading only new and changed rows with a pipeline comes in M15. This choice is only for facts: dimensions are never emptied.
+
+### Why the keys are bigint and the unknown member is -1
+
+Dimension keys are `bigint` surrogate keys that the warehouse hands out, so you never type one. The one exception is `-1`, the unknown member. Learn lists a special member for missing data as a normal design. Without it, a fact row with no customer would need a `NULL` key or would drop out of the join.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip parcel has no customer in the source. How should the load handle its `customer_key`?">
+
+Point it at the unknown member (key `-1`) with a left join and `ISNULL`, so the row stays in the table and joins to a real dimension row. A `NULL` key would match nothing. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A fact load joins a customer dimension that keeps old versions. Which condition makes each FreshMart sale pick the version that was true on the order date?">
+
+`order_date BETWEEN valid_from AND valid_to` in the join to the customer dimension. Without it, a sale would match every version of the customer and be counted more than once. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A fact table row holds `order_id` and `line_no`, which do not point at any dimension. What are they called, and what do they do?">
+
+A degenerate dimension: an identifier that names the event (the order line) and has no dimension table of its own. It keeps the fact row traceable to its source line. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+<QA q="Which load is safer to rerun for a small fact table: add the lines that are not there yet, or empty the table and fill it again?">
+
+Emptying and refilling gives the same table on every run, whatever the table held before. Adding new rows only is faster for a big table, but you must be able to tell which rows are new, and the rerun can double rows if that test is wrong. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.3.2 (build a star schema): loading a fact table with dimension key lookups, the unknown member and a point-in-time join. It also covers part of DP-700 2.1.2 (design and implement a dimensional model): fact table structure, grain, measures and the degenerate dimension. See which lessons cover which skills on the [Exam Map](/exam-map/).

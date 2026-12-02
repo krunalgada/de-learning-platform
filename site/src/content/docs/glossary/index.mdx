@@ -7,6 +7,12 @@ sidebar:
 
 Terms are in A to Z order. Each is its own heading, so a link like `/glossary/#entity` jumps straight to it.
 
+## @@ROWCOUNT
+
+A value T-SQL sets after each statement: how many rows that statement affected. After a `MERGE` it is the rows inserted plus updated.
+
+**FreshMart example:** after `etl.usp_load_dim_store` runs the first time it shows the stores copied in; on the second run it is 0.
+
 ## Activator
 
 The Fabric item that holds rules such as 'when this event arrives, run this pipeline'.
@@ -127,6 +133,12 @@ One line of history inside a [repository](/glossary/#repository). A new reposito
 
 **FreshMart example:** all five of your FreshMart commits sit on the branch `main`.
 
+## Bridge table
+
+A small table that links two dimensions when each can match many rows of the other. It holds one row for each pair of surrogate keys, so a product in two ranges has two rows. Also called a join table. It is the star-schema name for a link table.
+
+**FreshMart example:** `dim.product_range_bridge` holds a `range_key` and a `product_key` for each product in each range.
+
 ## Bronze
 
 The first [medallion](/glossary/#medallion-architecture) layer. Data is kept exactly as it arrived, mistakes included.
@@ -210,6 +222,12 @@ An index that stores chosen columns separately and compressed. It makes queries 
 One saved snapshot of your whole project in [Git](/glossary/#git), with a short message. Each commit points back to the one before it, so together they are the project's history.
 
 **FreshMart example:** "Add three store names so the team can see which stores we start with".
+
+## Common table expression (CTE)
+
+A named query written at the top of a statement with `WITH name AS ( ... )`. The rest of the statement reads it like a table. It lasts for that one statement only.
+
+**FreshMart example:** `WITH store_month AS (...)` adds up October's sales per store, and the query below it ranks those totals.
 
 ## Composite key
 
@@ -425,6 +443,12 @@ A label in Fabric that groups workspaces by business area, so people can find an
 
 **FreshMart example:** the FreshMart domain holds the FreshMart workspace.
 
+## Double count
+
+A total that counts the same amount more than once, because a row matches several rows on the other side of a many-to-many link. Each range total is right on its own, but adding them counts the sales of a product in two ranges twice.
+
+**FreshMart example:** the five range totals add up to 8270.46, while the sales of products in any range are 7137.67.
+
 ## Duplicate row
 
 A row that appears more than once with the same values, by mistake.
@@ -508,6 +532,12 @@ A Spark function that turns a column holding a list into one row per item, copyi
 An add-on that gives a program a new ability. VS Code has extensions for Python and SQL, for example.
 
 **FreshMart example:** the Python extension lets VS Code colour and run FreshMart's Python files.
+
+## EXCEPT
+
+A T-SQL set operator: it keeps the rows of the first SELECT that are not in the second, and treats two NULLs as equal.
+
+**FreshMart example:** the store load updates a row only when the new values `EXCEPT` the old values returns a row, so an unchanged store is skipped.
 
 ## Fabric trial
 
@@ -653,6 +683,18 @@ A storage account setting that gives real folders instead of just long file name
 
 **FreshMart example:** because it is on, `supplier_price_lists/2026/11` is a real folder that can be renamed or secured in one step.
 
+## Hierarchy
+
+A set of items where each one sits under another one, like folders in folders. The top item has no parent and is called the root; an item nothing sits under is a leaf. A table can hold one by giving each row a column with its parent's key.
+
+**FreshMart example:** `product_categories` holds 12 categories; Fruit's parent is Produce, and All products, the root, has `NULL` as its parent.
+
+## Idempotent load
+
+A load you can run twice and get the same result as running it once. The lessons call it safe to run twice.
+
+**FreshMart example:** running `etl.usp_load_dim_store` again leaves `dim.store` unchanged, with 0 rows changed.
+
 ## Import (Python)
 
 A Python line that borrows a ready-made toolbox (a module) so your code can use it. `from pyspark.sql import functions as F` borrows Spark's column functions and gives them the short name `F`, like a table alias.
@@ -664,6 +706,12 @@ A Python line that borrows a ready-made toolbox (a module) so your code can use 
 A load that copies only the rows that are new since the last run and adds them to the destination, instead of copying everything again.
 
 **FreshMart example:** the 200 orders from 1 to 7 November are appended to bronze.orders, not the whole table.
+
+## IDENTITY column
+
+A column the warehouse fills with a unique number when a row is inserted. In a Fabric warehouse it must be `bigint`, and the numbers have gaps and no order.
+
+**FreshMart example:** `customer_key bigint IDENTITY` gives every customer version its own key.
 
 ## Index
 
@@ -749,6 +797,12 @@ The list of phases a piece of work passes through, from start to finish. This co
 
 **FreshMart example:** the project life cycle starts at "initiate" and ends at "handover".
 
+## Link table
+
+A table that joins two lists when each item can appear on either side many times. It holds one row per pair, and its primary key is the two columns together. Also called a many-to-many table.
+
+**FreshMart example:** `product_range_members` has one row per `(range_id, product_id)` pair, so one product can be in both the Breakfast and the Lunchbox range.
+
 ## List comprehension
 
 A one-line Python loop that builds a new list: `[<what to make> for c in <list>]`. The part before `for` is like SQL's `SELECT`, and the part after it is like `FROM`.
@@ -796,6 +850,12 @@ A sign-in that Azure creates for a resource, such as a SQL server, so it can tal
 What you earn on a sale after paying for the goods: selling price minus cost.
 
 **FreshMart example:** a loaf sells for 2.00 and costs 1.20 from the supplier, so the margin is 0.80.
+
+## MAXRECURSION
+
+A query hint, written `OPTION (MAXRECURSION n)` after a query, that limits how many rounds a recursive CTE may run. When the limit is reached the query stops with an error. The default is 100, and 0 means no limit. It cannot be written inside a view.
+
+**FreshMart example:** `SELECT ... FROM dbo.v_category_paths OPTION (MAXRECURSION 1)` stops with an error, because the category tree is deeper than one round.
 
 ## Medallion architecture
 
@@ -917,6 +977,12 @@ A rule about how well or how safely the system works, not about what it does: co
 
 **FreshMart example:** every change must pass dev and test and be approved before prod.
 
+## Natural key
+
+The id a row already has in the source system.
+
+**FreshMart example:** `store_id` 7 in the source stores table, kept in `dim.store` so you can find the row by it.
+
 ## Nonclustered index
 
 The plain kind of index: sorted values of one or a few columns, each pointing back to its full row. A table can have many.
@@ -964,6 +1030,12 @@ Running on computers that your own organisation owns and looks after, in its own
 Fabric's single storage place for all the data in an organisation. Every Fabric tool reads and writes it, so data is stored once and shared.
 
 **FreshMart example:** the FreshMart lakehouse tables are stored in OneLake.
+
+## Orchestration
+
+Running many jobs in a set order, and stopping or reporting when one fails. In Fabric a pipeline is the orchestrator: it calls dataflows, notebooks and stored procedures and links each to the one before it.
+
+**FreshMart example:** `pl_bronze_to_gold` rebuilds silver and gold, then loads the warehouse dimensions, then the fact table, in one run.
 
 ## Overwrite mode
 
@@ -1133,11 +1205,23 @@ In a partition function, each boundary value starts a new slice, so the boundary
 
 **FreshMart example:** an order paid at 07:00 on 1 October 2026 lands in the October slice.
 
+## Ragged hierarchy
+
+A hierarchy whose branches go down to different depths, so it has no fixed number of levels. Reports cannot group by a level that is not always there, so a dimensional model usually flattens it: one chosen level is copied onto each row as a plain column.
+
+**FreshMart example:** the category tree goes three levels below the top under Fresh food (Produce, then Fruit) but fewer under the other branches, so M09-L15 copies each product's department onto `dim.product`.
+
 ## Rate card
 
 A price list from a supplier. For a carrier it says what one parcel costs, by weight band.
 
 **SwiftShip example:** CAR-A charges 6.92 pounds for a parcel up to 5 kg.
+
+## Recursive CTE
+
+A common table expression whose query reads its own name, so it can repeat. It has an anchor member (runs once and gives the starting rows) and a recursive member (runs again and again on the rows the last round added), joined by `UNION ALL`. It stops when a round returns no rows. Azure SQL runs it; the Fabric warehouse does not.
+
+**FreshMart example:** the view `dbo.v_category_paths` starts at All products and adds one level of categories per round, so Fruit appears with depth 3 and the path `All products > Fresh food > Produce > Fruit`.
 
 ## Reference data
 
@@ -1198,6 +1282,12 @@ A folder-like container in Azure that holds resources which belong together, suc
 A rule that says: this person (or app) has this role in this place. It names who, which role and which scope.
 
 **FreshMart example:** you are given Storage Blob Data Contributor on FreshMart's storage account.
+
+## Running total
+
+A sum that grows row by row: the first row, then the first two rows together, then the first three. In T-SQL it is `SUM(x) OVER (ORDER BY d ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`.
+
+**FreshMart example:** store 7's sales added up day by day from 1 to 15 October, reaching 161.29 on 15 October.
 
 ## Scalar function
 
@@ -1271,6 +1361,12 @@ The middle [medallion](/glossary/#medallion-architecture) layer. Data is cleaned
 
 **FreshMart example:** supplier dates written as 01/11/2026 are changed to 2026-11-01.
 
+## Slowly changing dimension
+
+A dimension whose rows change over time, plus the rule for handling a change. Type 1 overwrites the old value; Type 2 keeps the old row, closes it with an end date and adds a new row.
+
+**FreshMart example:** a customer moves from Silver tier to None: `loyalty_tier` is Type 2 (a new row), a spelling fix in `first_name` is Type 1 (overwrite).
+
 ## Small-file problem
 
 A table split into many tiny files reads slowly, because opening each file costs time whatever its size. Too many partitions on a small table is a common cause; `OPTIMIZE` rewrites small files into bigger ones.
@@ -1325,17 +1421,35 @@ A folder of `.sql` files that describes a database: one file per table, view or 
 
 **FreshMart example:** a file for the `stores` table and a file for the `orders` table.
 
+## SQL query editor
+
+The text window in Fabric where you type T-SQL and select Run. In a lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) it can read tables but not change them.
+
+**FreshMart example:** a query on `gold.daily_store_sales` for store 7 on 2026-10-15 returns 23.15.
+
 ## Staging area
 
 The waiting area between your files and the next [commit](/glossary/#commit). `git add` puts changes in it, and `git commit` saves everything in it.
 
 **FreshMart example:** you stage the stores note, then commit it as its own snapshot.
 
+## Staging table
+
+A plain copy of data from somewhere else, kept in the warehouse only so later steps can read it. It is not shaped for reports. In the warehouse the course keeps them in the schema `stg`.
+
+**FreshMart example:** `stg.category_paths` holds the 12 walked categories copied from Azure SQL, so the product load in M09-L15 can look up each product's department.
+
 ## Stakeholder
 
 A person or group who uses the result, pays for it, or is affected by it.
 
 **FreshMart example:** store managers, the buyer and the finance lead.
+
+## Star schema
+
+A table layout for reports: one narrow fact table in the middle, joined to small dimension tables around it. Drawn out, it looks like a star.
+
+**FreshMart example:** `fact.sales` in the middle, with `dim.calendar`, `dim.store`, `dim.product` and `dim.customer` around it.
 
 ## Stock-out
 
@@ -1366,6 +1480,12 @@ Data that arrives continuously, event by event, instead of in a file once a day.
 A `SELECT` written inside another query, in brackets; the outer query uses its result.
 
 **FreshMart example:** a query on `customers` that shows each customer's latest order time with `(SELECT MAX(o.order_ts) FROM dbo.orders AS o WHERE ...)`.
+
+## Surrogate key
+
+A number the warehouse hands out to name a dimension row, with no meaning of its own.
+
+**FreshMart example:** `store_key` in `dim.store`, as against the source's `store_id`.
 
 ## Synthetic data
 
@@ -1427,6 +1547,12 @@ Raises an error. `THROW 50001, 'text', 1;` makes your own, and `THROW;` alone in
 
 **FreshMart example:** `THROW 50001, N'Product not found or no longer sold.', 1;`.
 
+## Three-part name
+
+A name written `database.schema.table`. In Fabric the database can be another item in the same workspace, such as a lakehouse.
+
+**FreshMart example:** `lh_freshmart.gold.daily_store_sales` read from the warehouse.
+
 ## Till (point of sale)
 
 The checkout where a shopper pays. The system there records each sale.
@@ -1462,6 +1588,12 @@ Signing in with two proofs: something you know (your password) and something you
 A rule, written with the word `UNIQUE`, that no two rows may share a value in a column that is not the [primary key](/glossary/#primary-key). Unlike a primary key it allows one empty value.
 
 **FreshMart example:** a UNIQUE rule on `store_name` would stop two stores having the same name.
+
+## Unknown member
+
+A ready-made dimension row with key `-1`, used when a fact row has no match.
+
+**FreshMart example:** a walk-in order points at the unknown customer.
 
 ## Upsert
 
@@ -1499,6 +1631,12 @@ Visual Studio Code, a free editor from Microsoft for text, code and diagrams. It
 
 **FreshMart example:** you open the FreshMart folder in VS Code and edit its files there.
 
+## Visual query editor
+
+A canvas in Fabric where you drag a table in and click steps such as Filter rows and Group by. It writes a read-only T-SQL SELECT for you, and it can show you that T-SQL.
+
+**FreshMart example:** dragging `silver.sales_lines` in, filtering to store 7 and grouping by day gives the same 23.15.
+
 ## Walk-in shopper
 
 A shopper who pays without a loyalty card, so the sale has no customer attached.
@@ -1522,6 +1660,12 @@ The highest value already loaded, such as the newest timestamp, so the next run 
 The Windows package manager. You type one command and it downloads and installs a program for you.
 
 **FreshMart example:** `winget install --id Git.Git -e --source winget` installs Git for FreshMart's project.
+
+## Window function
+
+A function that calculates a value for each row by looking at a group of related rows (its window), and keeps every row. `OVER (PARTITION BY ... ORDER BY ...)` says which rows form the window. `GROUP BY` returns one row per group; a window function returns all rows with an extra column.
+
+**FreshMart example:** `RANK() OVER (PARTITION BY region ORDER BY sales_amount DESC)` puts each store's position inside its region beside the store.
 
 ## Work or school account
 

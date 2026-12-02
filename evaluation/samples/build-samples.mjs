@@ -1,6 +1,6 @@
 // Builds two sample learner repos (one good, one broken) with real Git history.
 // Used by tests and by humans: node evaluation/samples/build-samples.mjs <outDir>
-import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -59,6 +59,16 @@ const M08_FILES = [
 ];
 const m08Files = (skip = []) =>
   Object.fromEntries(M08_FILES.filter((f) => !skip.includes(f)).map((f) => [M08 + f, readFileSync(join(REFERENCE_TR, f), 'utf8')]));
+
+// ... and so are the M09 warehouse scripts, queries and notes (the SwiftShip star), found by walking the folder.
+const REFERENCE_WH = join(HERE, '..', 'reference', 'swiftship', 'm09-warehouse');
+const M09 = 'm09-warehouse/';
+const walkFiles = (dir, prefix = '') =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walkFiles(join(dir, e.name), prefix + e.name + '/') : [prefix + e.name],
+  );
+const m09Files = (skip = []) =>
+  Object.fromEntries(walkFiles(REFERENCE_WH).filter((f) => !skip.includes(f)).map((f) => [M09 + f, readFileSync(join(REFERENCE_WH, f), 'utf8')]));
 
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
@@ -196,6 +206,8 @@ function buildGood(dir) {
   commit(dir, 'M07: add the SwiftShip workspace notes and pipeline notes', m07Files());
   // M08: the notebooks and the dataflow and pipeline notes are copies of the reference answer.
   commit(dir, 'M08: add the SwiftShip notebooks and dataflow and pipeline notes', m08Files());
+  // M09: the warehouse scripts, queries and notes are copies of the reference answer.
+  commit(dir, 'M09: add the SwiftShip warehouse scripts, queries and notes', m09Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -228,12 +240,14 @@ function buildBroken(dir) {
   // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
   // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
+  // M09: every script, query and note is there except 08-usp-load-fact-parcels.sql (so M09-L09 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
     [M06 + 'landing-plan.md']: readFileSync(join(REFERENCE_LZ, 'landing-plan.md'), 'utf8'),
     ...m07Files(['pl_sql_full_to_bronze.md']),
     ...m08Files(['nb_gold_daily_routes.ipynb']),
+    ...m09Files(['08-usp-load-fact-parcels.sql']),
   });
   // No context-diagram.md, no branch, no merge.
 }

@@ -1,0 +1,528 @@
+---
+title: "A department roll-up"
+description: Add a department column to FreshMart's product dimension, replace the product load so it fills the column from the category tree you copied into the warehouse, run it twice, and total sales by department.
+sidebar:
+  order: 15
+lessonId: M09-L15
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. One column is added and one procedure reads a few dozen rows from the warehouse and a few more from the lakehouse. It runs on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Azure SQL is not used, so there is nothing to put back to sleep. Nothing keeps running afterwards. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.1.2" }
+  - { exam: DP-600, skill: "2.3.2" }
+prerequisites: [M09-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a `department` column to `dim.product`, replace the load procedure `etl.usp_load_dim_product` with a version that fills the column from `stg.category_paths`, run it twice, and total FreshMart's sales by department.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running. Azure SQL is not touched.
+:::
+
+**Why this matters:** FreshMart's category tree is uneven: some branches go two levels below the top, and Fresh food goes three. A manager asks "how much did Fresh food sell?", and a report should not have to walk a tree to answer. You flatten the tree into one plain column on the product dimension, so a report only groups by it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the warehouse `{{WAREHOUSE}}` with `dim.product` loaded ([M09-L05](/modules/m09-warehouse/l05-type-1-dimensions/)), `fact.sales` loaded ([M09-L09](/modules/m09-warehouse/l09-load-the-fact-table/)), and the staging table `stg.category_paths` ([M09-L14](/modules/m09-warehouse/l14-copy-the-tree-into-the-warehouse/)). The lakehouse `{{LAKEHOUSE}}` must be in the Explorer, as in M09-L05.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). The Azure SQL database is not used: the tree already sits in the warehouse as `stg.category_paths`. Nothing keeps running afterwards.
+
+</CostNote>
+
+Here is the route a department takes. Press **Next** to step through it.
+
+<Flow id="m09-l15-department-travels" />
+
+<ConceptBridge lang="tsql" title="ALTER TABLE ... ADD, and what NULL means for a new column">
+`ALTER TABLE dim.product ADD department varchar(50) NULL;` changes a table that already exists. `ALTER TABLE` names the table, `ADD` says you want a new column, then come the column's name and type, here text of up to 50 characters.
+
+The new column is added after the existing ones, and the 121 rows already there get [NULL](/glossary/#null) in it. NULL means "no value yet", so nothing breaks. The Fabric warehouse only allows a new column to be nullable: its `ADD` has no `NOT NULL` and no `DEFAULT`. That is why the statement ends in `NULL`.
+
+Adding a column does not change the values of the other columns, and it does not touch the unknown member row.
+</ConceptBridge>
+
+<ConceptBridge lang="tsql" title="A ragged tree, flattened to one column, and a LEFT JOIN to find it">
+A [hierarchy](/glossary/#hierarchy) is **[ragged](/glossary/#ragged-hierarchy)** when its branches go down to different depths. FreshMart's tree has the top, then Fresh food, Cupboard and Home, then categories under them, and Fresh food goes one level deeper again (Produce, then Fruit). Reports cannot easily group by a tree like that.
+
+**Flattening** it means picking the one level people care about and copying its name onto every product row, as one ordinary column. The warehouse's dimension then holds a plain `department`, whatever the depth of the product's category. This is called shaping data for a dimensional model: the product dimension gets the words reports group by, in one flat place (see [denormalize](/glossary/#denormalize)).
+
+The new procedure finds each product's department with a `LEFT JOIN` to `stg.category_paths`: a [left outer join](/glossary/#left-outer-join) keeps every product, and gives it a NULL department when no category matches. An `INNER JOIN` would silently drop such a product from the load. The join compares the product's `category` text with the tree's `category_name`.
+
+Everything else in the procedure is the `MERGE` you wrote in [M09-L05](/modules/m09-warehouse/l05-type-1-dimensions/): a new `department` is added to the columns it compares, updates and inserts.
+</ConceptBridge>
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button, and `{{WAREHOUSE}}` in the **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- The Explorer does not list `dim.product` or `stg.category_paths`: do M09-L04 and M09-L14 first.
+
+</Troubleshoot>
+
+<Step id="paste-alter" title="2. Paste the ALTER TABLE script">
+
+Select inside the editor and paste this.
+
+```sql title="m09-warehouse/10-add-department.sql"
+-- Add a column to an existing table. NULL means "no value yet", so the rows already there stay valid.
+ALTER TABLE dim.product ADD department varchar(50) NULL;
+```
+
+You should now see: the two lines in the editor.
+
+</Step>
+
+<Step id="run-alter" title="3. Run the ALTER TABLE script">
+
+Do not select any text, then select **Run**.
+
+You should now see: a message that the commands completed successfully. `dim.product` now has one more column, still empty.
+
+</Step>
+
+<Troubleshoot>
+
+- an error saying the column name `department` is specified more than once: you ran this step already. The column is there and holds nothing yet. Go on to step 4.
+- `Invalid object name 'dim.product'`: do M09-L04 first.
+- You tried `NOT NULL` or a `DEFAULT`, and Fabric refused: the warehouse allows only a nullable new column. Use the script exactly as written.
+- You want to change the type of a column that already exists: this `ADD` cannot do that. The course leaves existing columns alone.
+
+</Troubleshoot>
+
+<Step id="paste-proc" title="4. Paste the new product procedure">
+
+Select all in the editor (Ctrl+A) and paste this over the old text. It replaces the version from M09-L05.
+
+```sql title="m09-warehouse/06-usp-load-dim-product.sql"
+-- Type 1 dimension, with the department from the category tree (needs 10-add-department.sql and stg.category_paths).
+-- Safe to run twice: the second run changes 0 rows.
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;
+
+CREATE PROCEDURE etl.usp_load_dim_product
+AS
+BEGIN
+    DECLARE @rows_changed int;
+
+    MERGE dim.product AS t
+    USING
+    (
+        SELECT
+            CAST(p.product_id AS int)            AS product_id,
+            CAST(p.product_name AS varchar(100)) AS product_name,
+            CAST(p.category AS varchar(30))      AS category,
+            CAST(p.is_active AS bit)             AS is_active,
+            CAST(cp.department AS varchar(50))   AS department
+        FROM {{LAKEHOUSE}}.silver.products AS p
+        LEFT JOIN stg.category_paths AS cp
+            ON cp.category_name = p.category
+    ) AS s
+        ON t.product_id = s.product_id
+    WHEN MATCHED AND EXISTS (SELECT s.product_name, s.category, s.is_active, s.department EXCEPT SELECT t.product_name, t.category, t.is_active, t.department) THEN
+        UPDATE SET
+            t.product_name = s.product_name,
+            t.category = s.category,
+            t.is_active = s.is_active,
+            t.department = s.department
+    WHEN NOT MATCHED BY TARGET THEN
+        INSERT (product_id, product_name, category, is_active, department)
+        VALUES (s.product_id, s.product_name, s.category, s.is_active, s.department);
+
+    SET @rows_changed = @@ROWCOUNT;
+
+    SELECT @rows_changed AS rows_changed, COUNT(*) AS dim_product_rows FROM dim.product;
+END;
+```
+
+What changed from M09-L05: the silver table is now `AS p`, the `LEFT JOIN` to `stg.category_paths AS cp` supplies `cp.department`, and `department` appears in the `EXCEPT` test, the `UPDATE` and the `INSERT`. The `EXISTS ... EXCEPT` test is still how a row is updated only when a value differs, so a rerun changes nothing.
+
+You should now see: the script in the editor, starting with the comment lines and then `DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;` on line 4.
+
+</Step>
+
+<Troubleshoot>
+
+Lines are missing or joined: select all (Ctrl+A) in the editor, delete, and paste again.
+
+</Troubleshoot>
+
+<Step id="run-drop" title="5. Run only the DROP line">
+
+Select line 4 only: click at the start of `DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;`, then hold Shift and press End. Then select **Run**. This deletes the M09-L05 version.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+Fabric ran the whole script and an error says `CREATE PROCEDURE` must be the only statement in its batch: the selection was ignored, so nothing ran and the old M09-L05 procedure still exists. Select all, delete, paste only `DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;` and select **Run**. Then paste the `CREATE` block from step 4 (from the line `CREATE PROCEDURE` to the end) and select **Run**. That creates the procedure, so skip step 6.
+
+</Troubleshoot>
+
+<Step id="run-create" title="6. Run the CREATE PROCEDURE block">
+
+Select from the word `CREATE` (line 6) down to the end of the script: click before `CREATE`, then press Ctrl+Shift+End. Then select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'stg.category_paths'`: M09-L14 did not finish, or the table landed in `dbo`. The error may come in step 7 instead of here. Fix it, then run steps 5 and 6 again if the procedure was not created.
+- `Invalid column name 'department'`: step 3 did not complete. Run the `ALTER TABLE` script again.
+- `Invalid object name '{{LAKEHOUSE}}.silver.products'`: add the lakehouse to the Explorer, as in M09-L05 step 4.
+- `Incorrect syntax near ...` near `EXCEPT`: replace the whole `WHEN MATCHED AND EXISTS (...) THEN` line with this one. The plain `<>` test from M09-L05 is not enough here, because `department` starts as `NULL`, and `NULL <> 'Fresh food'` is unknown, not true, so the row would never update: `WHEN MATCHED AND (t.product_name <> s.product_name OR t.category <> s.category OR t.is_active <> s.is_active OR ISNULL(t.department,'') <> ISNULL(s.department,'')) THEN`.
+
+</Troubleshoot>
+
+<Step id="exec-first" title="7. Run the new load">
+
+Select all in the editor (Ctrl+A), paste this one line over the old text, and select **Run**. `EXEC` runs the saved procedure by name.
+
+```sql
+EXEC etl.usp_load_dim_product;
+```
+
+You should now see: one result. `rows_changed` is **120**: every product got a department, so every product row was updated. `dim_product_rows` is **121** (the products plus the unknown member).
+
+</Step>
+
+<Troubleshoot>
+
+- `Could not find stored procedure 'etl.usp_load_dim_product'`: step 6 did not complete. Run it again.
+- `rows_changed` is 0: the new procedure did not replace the old one, or the departments were already filled. Run the check in step 9. If `with_department` is 0, run steps 5 and 6 again.
+- `dim_product_rows` is more than 121: the table held rows from an earlier try. Stop and check M09-L05 step 9 before you delete anything, because `fact.sales` may already point at them. Never delete the `-1` row.
+
+</Troubleshoot>
+
+<Step id="exec-again" title="8. Run the load again">
+
+Select **Run** again. Nothing in the editor needs changing.
+
+You should now see: `rows_changed` is **0** and `dim_product_rows` is still **121**. The second run did not touch a row.
+
+</Step>
+
+<Troubleshoot>
+
+`rows_changed` is not 0: run it once more. If it stays above 0, a product's category appears twice in `stg.category_paths`, so the `LEFT JOIN` returns two rows for it. Run `SELECT category_name, COUNT(*) FROM stg.category_paths GROUP BY category_name HAVING COUNT(*) > 1;`, and run M09-L14 again, which empties the table before it copies.
+
+</Troubleshoot>
+
+<Step id="check-departments" title="9. Count the products that have a department">
+
+Select all (Ctrl+A), paste this over the old text, and select **Run**. `COUNT(*)` counts every row, and `COUNT(department)` counts only the rows where `department` is not NULL.
+
+```sql
+SELECT COUNT(*) AS products,
+       COUNT(department) AS with_department,
+       SUM(CASE WHEN department IS NULL THEN 1 ELSE 0 END) AS without_department
+FROM dim.product;
+```
+
+You should now see: one row. `products` is **121**, `with_department` is **120**, and `without_department` counts the rows with no department: that is the unknown member, which has no category.
+
+</Step>
+
+<Troubleshoot>
+
+- `with_department` is 0: `stg.category_paths` may be empty, or step 7 ran before the new procedure existed. Run `SELECT COUNT(*) FROM stg.category_paths;`. If it is not 12 (the count M09-L14 showed), run M09-L14 again. Then run the load again (step 7).
+- `with_department` is below 120: a product's category does not match a category name. Run `SELECT DISTINCT category FROM dim.product WHERE department IS NULL AND product_id > 0;` and compare the spelling with `stg.category_paths`.
+
+</Troubleshoot>
+
+<Step id="sales-by-department" title="10. Total the sales by department">
+
+Select all (Ctrl+A), paste this over the old text, and select **Run**. It joins each sales line to its product, then adds up `line_amount` for each department.
+
+```sql title="m09-warehouse/queries/sales-by-department.sql"
+-- Sales by department, using the department column on dim.product. The unknown product has no department.
+SELECT
+    pr.department,
+    SUM(f.line_amount) AS sales_amount
+FROM fact.sales AS f
+INNER JOIN dim.product AS pr ON pr.product_key = f.product_key
+GROUP BY pr.department
+ORDER BY pr.department;
+```
+
+You should now see: three rows, in this order. **Cupboard** 6755.20, **Fresh food** 22097.73 and **Home** 9652.43. Added together they make the total sales of 38505.36 that you saw in M09-L09.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'fact.sales'`: do M09-L09 first.
+- A fourth row with a department of NULL: some sales lines point at the unknown product, or a product has no department. Run step 9 and compare.
+- No rows: `fact.sales` is empty. Run `EXEC etl.usp_load_fact_sales;` from M09-L09.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one new column on `dim.product`, one replaced procedure, and a department on 120 products. All free, and nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="Why is the new `department` column added with `NULL` and no `NOT NULL`?">
+
+The Fabric warehouse only lets you add a nullable column to an existing table. The 121 rows already there get NULL in it, which means "no value yet", and the next load fills it in.
+
+</QA>
+
+<QA q="The new procedure uses a `LEFT JOIN` to `stg.category_paths`. What would an `INNER JOIN` have done to a product whose category is not found?">
+
+It would have dropped that product from the load, silently. With a `LEFT JOIN` the product is kept and its department is NULL, so you can see the gap.
+
+</QA>
+
+<QA q="The first run of the new procedure shows `rows_changed` 120, and the second shows 0. Why?">
+
+The first run found 120 products whose `department` differed (NULL against a real value), so it updated them. The second run found no difference, so the `EXCEPT` test was false for every row and nothing was updated. The unknown member is not in the source, so it is never touched.
+
+</QA>
+
+<QA q="What is a ragged hierarchy, and what does flattening it do?">
+
+It is a tree whose branches go to different depths, like FreshMart's categories. Flattening picks one level (here the department) and copies its name onto every row of the dimension as one plain column, so reports group by that column and never walk the tree.
+
+</QA>
+
+<QA q="Why does the product load read `stg.category_paths` in the warehouse, and not the view in Azure SQL?">
+
+The warehouse cannot run a recursive query, but Azure SQL already did, and M09-L14 copied the finished rows into a plain table. Reading it in the warehouse needs only an ordinary join, and the load does not wake the Azure SQL database.
+
+</QA>
+
+<QA q="You see a fourth row in the sales by department result, with NULL as the department. What does it tell you?">
+
+Some sales are linked to a product that has no department: the unknown member or a product whose category did not match. The three real departments should add up to the total, so a NULL row shows part of the total is unassigned.
+
+</QA>
+
+<QA q="Does a report that groups by `dim.product.department` need the category tree at report time?">
+
+No. The department is already stored on each product row, so one join from the fact table to `dim.product` is enough. That is the point of flattening.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+You need SwiftShip's M09-L14 done, so that `stg.area_paths` is in the warehouse, and its parcels loaded in M09-L09.
+
+<Cleanup>
+
+Cleanup means finding out what your SwiftShip warehouse already holds, so you do not run a script that fails because something is already there. Nothing here deletes anything.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor, with `{{WAREHOUSE}}` in the Explorer.
+2. Paste this and select **Run**. It asks the warehouse's column list whether `dim.depot` has an `area` column yet.
+
+   ```sql
+   SELECT COUNT(*) AS area_columns
+   FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_SCHEMA = 'dim' AND TABLE_NAME = 'depot' AND COLUMN_NAME = 'area';
+   ```
+
+   You should now see: **0** (no column yet) or **1** (a column from an earlier try). If it is 1, skip the `ALTER TABLE` and go on to the procedure.
+3. Paste this and select **Run**. It counts the rows in the copied tree.
+
+   ```sql
+   SELECT COUNT(*) AS area_rows FROM stg.area_paths;
+   ```
+
+   You should now see: **19**. If you get `Invalid object name` or a different number, finish M09-L14 for SwiftShip first.
+4. Write down in a note what you found.
+
+   You should now see: your note, even if it says "nothing yet".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip depots sit in cities, and the cities sit in a tree of areas (England, Scotland, Wales). Operations want parcels counted by area. Do the same as FreshMart: add the area to the depot dimension, and load it from the tree. Depot plays the part of product, and area the part of department.
+
+Do these things in a new SQL query in `{{WAREHOUSE}}`:
+
+- Add a nullable `area` column of type `varchar(50)` to `dim.depot`. Save the statement as `m09-warehouse/10-add-area.sql` in your SwiftShip repo `{{REPO}}`.
+- Replace `etl.usp_load_dim_depot` with a version that also fills `area`. It reads the area from `stg.area_paths`, joined on the depot's city (`area_name`). Keep the match on `depot_id`, and update a row only when a value differs. Save it over `m09-warehouse/05-usp-load-dim-depot.sql`.
+- Run it with `EXEC`, then again. The second run must change nothing.
+- Count the depots that have an area.
+- Write a query that counts parcels by area, using `fact.parcels` and `dim.depot`. Save it as `m09-warehouse/queries/parcels-by-area.sql`.
+- Run `python check.py M09-L15` in `{{REPO}}`.
+
+Done looks like: counts that match the list below, a rerun with 0 rows changed, and `10-add-area.sql` in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your procedure twice)</summary>
+
+- 12 depots have an area; the unknown depot has none.
+- Parcels by area: England 1580, Scotland 642, Wales 524.
+- On the second run, `rows_changed` is 0 and `dim.depot` has 13 rows.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart procedure is the pattern. Change the table and column names, not the structure.
+- The tree's columns are `area_name` and `area`. The depot's city is the text to look up.
+- A `LEFT JOIN` keeps every depot. An `INNER JOIN` would drop a depot with no matching area.
+- Add `area` in four places: the select, the `EXCEPT` test, the `UPDATE` and the `INSERT`. If `EXCEPT` gives a syntax error, the test must wrap `area` in `ISNULL(..., '')` on both sides, because `area` starts as `NULL` and a plain `<>` never sees a change from `NULL`.
+- The column must be added before the procedure runs, and it must allow NULL.
+- A `CREATE PROCEDURE` must run on its own: run the `DROP PROCEDURE IF EXISTS` line first, then the `CREATE` block.
+- Counting parcels by area is the FreshMart sales query with `COUNT(*)` instead of `SUM`, and `dim.depot` instead of `dim.product`.
+- A fourth row with a NULL area means some parcels point at a depot with no area.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then the folder `m09-warehouse`. Create the file `10-add-area.sql` by right-clicking the folder and choosing **New File**, paste your statement and save it (Ctrl+S).
+
+   You should now see: the file with your statement and no dot or circle on its tab.
+2. Open `05-usp-load-dim-depot.sql`, replace its text with your new procedure and save it. In the `queries` folder, create `parcels-by-area.sql` the same way.
+
+   You should now see: both files saved, with no dot or circle on their tabs.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L15: SwiftShip area column and roll-up"
+   git push
+   ```
+
+   - `git add` puts the new and changed files in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L15
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L15` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L15 - SwiftShip area roll-up
+     [PASS] 10-add-area.sql exists
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the folder is `m09-warehouse` and the name is exactly `10-add-area.sql`, and run it again.
+
+The check only tests that the file exists. It cannot see Fabric, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The choices were read on [ALTER TABLE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql?view=fabric), [T-SQL surface area in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) and [MERGE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql?view=fabric) (checked 2026-12-02). Learn gives the Fabric form of `ALTER TABLE ... ADD` as a column name, a type, an optional collation and an optional `NULL`, with no `NOT NULL` and no `DEFAULT`. It lists `ALTER COLUMN` as a preview feature. It documents no row-count limit for `ADD`, and says that any `ALTER TABLE` takes a lock that can block, or be blocked by, other work on the table. These could not be confirmed on a real screen:
+
+- that adding a column to a table that already holds 121 rows works as the syntax suggests (the page does not state a limit, and the lesson did not see it run)
+- that the Explorer shows the new column without a refresh
+- that `INFORMATION_SCHEMA.COLUMNS` is available in the warehouse (used only in the SwiftShip cleanup; `sys.columns` is the other way to check)
+- that selecting text and then **Run** runs only that text, as in M09-L05
+- whether Fabric checks `stg.category_paths` when the procedure is created or only when it runs (the Troubleshoot after step 6 covers both)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, the query.** What: a T-SQL editor on the warehouse. Why: all the work is T-SQL. Alternative: the VS Code connection from M09-L02.
+- **Steps 2 and 3, the column.** What: a nullable `department` on `dim.product`. Why: the dimension needs a place for the flat value, and the warehouse only adds nullable columns. Alternative: drop and recreate `dim.product`. That would lose the surrogate keys the facts point at.
+- **Steps 4 to 6, the new procedure.** What: `DROP` then `CREATE`, with the `LEFT JOIN` and `department` in the `MERGE`. Why: the old procedure had no department. It is replaced, not added to, so the product load stays one procedure with one name, which M09-L17 will call. Alternative: a second procedure that only sets the department. That would work, but then two procedures write the same table.
+- **Step 7, the first run.** What: every product row is updated once, so `rows_changed` is 120. Why: the department changed from NULL to a name, and the `EXCEPT` test sees that.
+- **Step 8, the second run.** What: `rows_changed` 0. Why: the rule from M09-L05 that every `etl.` procedure must be safe to run twice. A change in the source (for example, a product moving category) would show as a real change.
+- **Step 9, the count.** What: 120 of 121 have a department. Why: it proves the join found a department for every real product. The row without one is the unknown member.
+- **Step 10, sales by department.** What: three totals. Why: it is the payoff, a roll-up from the fact table through the dimension. The three add up to the total sales you loaded in M09-L09, so no sales line is lost or counted twice.
+
+### Where should the department live?
+
+<Compare id="m09-l15-where-department-lives" />
+
+The lesson uses the first choice. It keeps reports to one join and gives every author the same answer. The second, a separate category table, is called a snowflake: it saves a little repeated text and costs an extra join in every report. M10's semantic model can also use a hierarchy built on flat columns, such as department then category, and that works from what you built here.
+
+### Shaping data for a dimensional model
+
+A dimension should hold the words people group by, in one row per member, in flat columns. Source systems often store those words as a tree, with a pointer to a parent. Flattening is a shaping step: you decide which level the reports need, and you copy that level's name down onto the rows. The load does that work once, so every query afterwards is simple. It is also why a Type 1 column is a good fit: if a category moves to another department, the next load overwrites the old value.
+
+### Why a plain column and not a recursive query in the warehouse
+
+The warehouse cannot run recursion ([T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area)). The walk happened in Azure SQL in M09-L13, and M09-L14 copied the finished rows. A lookup on `category_name` is then a plain join. If your tree were a fixed depth, you could also write one self-join per level.
+
+### Why not CREATE OR ALTER
+
+As in M09-L05, `CREATE OR ALTER PROCEDURE` is supported in Fabric. The course keeps `DROP ... IF EXISTS` plus `CREATE` because its scripts are tested in that form.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart stores product categories as a tree with a parent id. Reports want to group sales by department. Which design choice shapes the data for a dimensional model?">
+
+Flatten the tree: copy the department name onto each row of the product dimension as one column, so reports group by that column without walking the tree. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+<QA q="You must add a column to a dimension that already holds rows in a Fabric warehouse. What must be true of the new column?">
+
+It must be nullable. The warehouse's `ALTER TABLE ... ADD` allows only a nullable column, and the existing rows get NULL. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip load joins depots to an area table with an INNER JOIN, and two depots disappear from the dimension. What is the fix?">
+
+Use a `LEFT JOIN`, so each depot stays in the load and its area is NULL when no area matches. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 2.1.2 (shape source data so it fits a dimensional model) by flattening a ragged category tree into one dimension column, and DP-600 2.3.2 (build a star schema) by changing a dimension and its load. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [ALTER TABLE](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql?view=fabric) page explains the statement used in step 2.

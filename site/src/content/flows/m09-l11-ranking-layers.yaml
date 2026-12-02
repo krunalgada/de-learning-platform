@@ -1,0 +1,22 @@
+title: "A ranking query, one layer at a time"
+nodes:
+  - { id: fact, label: "fact.sales", x: 70, y: 100 }
+  - { id: month, label: "store_month", x: 260, y: 100 }
+  - { id: ranked, label: "ranked", x: 450, y: 100 }
+  - { id: top, label: "rank 1 only", x: 640, y: 100 }
+edges:
+  - { from: fact, to: month }
+  - { from: month, to: ranked }
+  - { from: ranked, to: top }
+steps:
+  - narration: "The raw material is fact.sales: one row per order line, joined to the store and the calendar."
+    highlight: [fact]
+  - narration: "The first CTE, store_month, keeps October 2026 and adds up line_amount per store. One row per store comes out."
+    highlight: [fact, month]
+    token: { from: fact, to: month }
+  - narration: "The second CTE, ranked, adds sales_rank. RANK() OVER (PARTITION BY region ORDER BY sales_amount DESC) restarts the count in every region."
+    highlight: [month, ranked]
+    token: { from: month, to: ranked }
+  - narration: "The last SELECT keeps only rows where sales_rank = 1. You cannot put a window function in WHERE, which is why the rank is made in a CTE first."
+    highlight: [ranked, top]
+    token: { from: ranked, to: top }

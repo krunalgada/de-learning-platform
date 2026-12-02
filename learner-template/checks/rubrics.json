@@ -2169,6 +2169,593 @@
       }
     ]
   },
+  "M09-L01": {
+    "lessonId": "M09-L01",
+    "title": "SwiftShip lakehouse checks",
+    "checks": [
+      {
+        "id": "lakehouse-checks-exist",
+        "label": "lakehouse-checks.sql exists",
+        "hint": "Save the two SQL checks you ran against the lakehouse SQL analytics endpoint as m09-warehouse/queries/lakehouse-checks.sql.",
+        "section": "M09-L01 Stage 1, step 12",
+        "type": "file_exists",
+        "path": "m09-warehouse/queries/lakehouse-checks.sql"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "same-total-two-ways",
+        "question": "How do you know the gold table and the silver table agree for one store on one day?",
+        "goodExample": "FreshMart store 7 on 2026-10-15 gives the same total from gold.daily_store_sales and from silver.sales_lines with GROUP BY"
+      },
+      {
+        "id": "endpoint-read-only",
+        "question": "What happened when you tried CREATE TABLE in the SQL analytics endpoint, and why?",
+        "goodExample": "The FreshMart lakehouse endpoint refused CREATE TABLE with a read-only error, because the endpoint can read tables but not change them"
+      }
+    ]
+  },
+  "M09-L02": {
+    "lessonId": "M09-L02",
+    "title": "SwiftShip first warehouse query",
+    "checks": [
+      {
+        "id": "first-query-exists",
+        "label": "first-warehouse-query.sql exists",
+        "hint": "Save your first cross-database query as m09-warehouse/queries/first-warehouse-query.sql.",
+        "section": "M09-L02 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/queries/first-warehouse-query.sql"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "three-part-name",
+        "question": "What are the three parts of the name you used to read the lakehouse from the warehouse?",
+        "goodExample": "The FreshMart query read lakehouse.gold.daily_store_sales: database, schema, table"
+      },
+      {
+        "id": "endpoint-vs-warehouse",
+        "question": "Why did the course need a warehouse when the lakehouse already has a SQL analytics endpoint?",
+        "goodExample": "The FreshMart endpoint is read-only for tables, while the warehouse lets you create and change your own tables"
+      }
+    ]
+  },
+  "M09-L03": {
+    "lessonId": "M09-L03",
+    "title": "SwiftShip star schema diagram",
+    "checks": [
+      {
+        "id": "star-exists",
+        "label": "star-schema.md exists",
+        "hint": "Put your star schema diagram in m09-warehouse/star-schema.md.",
+        "section": "M09-L03 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/star-schema.md"
+      },
+      {
+        "id": "star-entities",
+        "label": "Star diagram has the dimensions and the fact",
+        "hint": "Add one entity for the fact and one for every dimension the brief lists.",
+        "section": "M09-L03 Stage 3, brief",
+        "type": "mermaid_entities",
+        "path": "m09-warehouse/star-schema.md",
+        "diagram": "erDiagram",
+        "entities": [
+          "CALENDAR",
+          "DEPOT",
+          "ROUTE",
+          "CUSTOMER",
+          "FACT_PARCELS"
+        ]
+      },
+      {
+        "id": "star-relationships",
+        "label": "Every dimension is linked to the fact",
+        "hint": "Join each dimension to the fact table with a relationship line.",
+        "section": "M09-L03 Stage 3, brief",
+        "type": "mermaid_relationships",
+        "path": "m09-warehouse/star-schema.md",
+        "pairs": [
+          [
+            "CALENDAR",
+            "FACT_PARCELS"
+          ],
+          [
+            "DEPOT",
+            "FACT_PARCELS"
+          ],
+          [
+            "ROUTE",
+            "FACT_PARCELS"
+          ],
+          [
+            "CUSTOMER",
+            "FACT_PARCELS"
+          ]
+        ]
+      },
+      {
+        "id": "star-keys",
+        "label": "Every table in the star has a primary key",
+        "hint": "Give each entity an attribute marked PK.",
+        "section": "M09-L03 Stage 3, brief",
+        "type": "mermaid_keys",
+        "path": "m09-warehouse/star-schema.md",
+        "entities": [
+          "CALENDAR",
+          "DEPOT",
+          "ROUTE",
+          "CUSTOMER",
+          "FACT_PARCELS"
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "grain-stated",
+        "question": "What is the grain of your fact table, in one sentence?",
+        "goodExample": "The FreshMart fact table has one row per order line"
+      },
+      {
+        "id": "surrogate-vs-natural",
+        "question": "Why does each dimension have its own surrogate key as well as the source id?",
+        "goodExample": "FreshMart dim.customer needs a new key for each version of a customer, which the source customer_id cannot give"
+      }
+    ]
+  },
+  "M09-L04": {
+    "lessonId": "M09-L04",
+    "title": "SwiftShip star tables",
+    "checks": [
+      {
+        "id": "star-tables-defined",
+        "label": "The five star tables are defined in the warehouse scripts",
+        "hint": "Write one CREATE TABLE for the calendar, each dimension and the fact, using the names the brief gives.",
+        "section": "M09-L04 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "table",
+            "name": "calendar"
+          },
+          {
+            "kind": "table",
+            "name": "depot"
+          },
+          {
+            "kind": "table",
+            "name": "route"
+          },
+          {
+            "kind": "table",
+            "name": "customer"
+          },
+          {
+            "kind": "table",
+            "name": "parcels"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "calendar-rerun",
+        "question": "You ran the calendar script a second time. How many rows does dim.calendar have, and why?",
+        "goodExample": "FreshMart dim.calendar still has 365 rows, because the script only adds days that are missing"
+      },
+      {
+        "id": "unknown-member",
+        "question": "What does the -1 row in each dimension do?",
+        "goodExample": "A FreshMart walk-in order has no customer, so its fact row points at the unknown customer with key -1"
+      }
+    ]
+  },
+  "M09-L05": {
+    "lessonId": "M09-L05",
+    "title": "SwiftShip Type 1 dimension procedures",
+    "checks": [
+      {
+        "id": "type1-procs-defined",
+        "label": "Both Type 1 load procedures are defined",
+        "hint": "Write one stored procedure per dimension, named as in the brief.",
+        "section": "M09-L05 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "procedure",
+            "name": "usp_load_dim_depot"
+          },
+          {
+            "kind": "procedure",
+            "name": "usp_load_dim_route"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "rerun-zero",
+        "question": "You ran a load procedure a second time. What did it report, and why?",
+        "goodExample": "FreshMart etl.usp_load_dim_store reported 0 rows changed the second time, because no value differed"
+      },
+      {
+        "id": "counts-seen",
+        "question": "How many rows did each FreshMart dimension have after the first load?",
+        "goodExample": "dim.store had 41 rows and dim.product had 121, each including the unknown member"
+      }
+    ]
+  },
+  "M09-L06": {
+    "lessonId": "M09-L06",
+    "title": "SwiftShip Type 2 customer procedure",
+    "checks": [
+      {
+        "id": "type2-proc-defined",
+        "label": "The Type 2 customer procedure is defined",
+        "hint": "Write the customer load procedure, named as in the brief.",
+        "section": "M09-L06 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "procedure",
+            "name": "usp_load_dim_customer"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "first-load",
+        "question": "After the first run, how many customer rows are there, and what are their valid_from dates?",
+        "goodExample": "FreshMart dim.customer had 501 rows, every one current with valid_from 1900-01-01"
+      },
+      {
+        "id": "why-three-statements",
+        "question": "Why does the load use three statements rather than one MERGE?",
+        "goodExample": "One MERGE cannot both expire a FreshMart customer row and insert a new row for the same customer_id"
+      }
+    ]
+  },
+  "M09-L07": {
+    "lessonId": "M09-L07",
+    "title": "SwiftShip December change note",
+    "checks": [
+      {
+        "id": "december-note-exists",
+        "label": "december-changes.md exists",
+        "hint": "Write what you ran, what you checked and the Paused check in m09-warehouse/december-changes.md.",
+        "section": "M09-L07 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/december-changes.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "what-changed",
+        "question": "Which customer showed a new tier after the pipeline and dataflow ran, and where did you check it?",
+        "goodExample": "FreshMart customer 476 showed tier None in silver.customers, checked in the SQL analytics endpoint"
+      },
+      {
+        "id": "paused-check",
+        "question": "How did you make sure the Azure SQL database was left paused?",
+        "goodExample": "I looked at the FreshMart database status in the portal and it said Paused"
+      }
+    ]
+  },
+  "M09-L08": {
+    "lessonId": "M09-L08",
+    "title": "SwiftShip customer history",
+    "checks": [
+      {
+        "id": "customer-history-exists",
+        "label": "customer-history.sql exists",
+        "hint": "Save your history query as m09-warehouse/queries/customer-history.sql.",
+        "section": "M09-L08 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/queries/customer-history.sql"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "type1-vs-type2",
+        "question": "In the history of one customer, which column shows Type 1 and which shows Type 2?",
+        "goodExample": "FreshMart customer 476: the first name is the new spelling in both versions (Type 1), while the loyalty tier differs between them (Type 2)"
+      },
+      {
+        "id": "customer-count",
+        "question": "How many rows does dim.customer have after December, and how many are current?",
+        "goodExample": "FreshMart dim.customer has 509 rows: 501 current and 8 expired"
+      }
+    ]
+  },
+  "M09-L09": {
+    "lessonId": "M09-L09",
+    "title": "SwiftShip fact load",
+    "checks": [
+      {
+        "id": "fact-proc-defined",
+        "label": "The fact load procedure is defined",
+        "hint": "Write the fact load procedure, named as in the brief.",
+        "section": "M09-L09 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "procedure",
+            "name": "usp_load_fact_parcels"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "rerun-same-count",
+        "question": "You ran the fact load again. How many rows are there, and why the same?",
+        "goodExample": "FreshMart fact.sales still has 5790 rows, because the load empties the fact table first and then fills it"
+      },
+      {
+        "id": "null-keys",
+        "question": "How do you check that no fact row lost a dimension key?",
+        "goodExample": "A count of FreshMart fact.sales rows with a NULL key returns 0"
+      }
+    ]
+  },
+  "M09-L10": {
+    "lessonId": "M09-L10",
+    "title": "SwiftShip view and function",
+    "checks": [
+      {
+        "id": "view-function-defined",
+        "label": "The report view and the function are defined",
+        "hint": "Write one CREATE VIEW and one CREATE FUNCTION, named as in the brief.",
+        "section": "M09-L10 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "view",
+            "name": "v_parcels"
+          },
+          {
+            "kind": "function",
+            "name": "fn_route_day_shipments"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "function-matches",
+        "question": "Does the function give the same number as your earlier check for one day?",
+        "goodExample": "FreshMart rpt.fn_store_day_sales(7, '2026-10-15') gave 23.15, the same as the gold table"
+      },
+      {
+        "id": "view-in-endpoint",
+        "question": "Can the lakehouse SQL analytics endpoint hold a view, and can it hold a table?",
+        "goodExample": "The FreshMart lakehouse endpoint accepted CREATE VIEW but refused CREATE TABLE"
+      }
+    ]
+  },
+  "M09-L11": {
+    "lessonId": "M09-L11",
+    "title": "SwiftShip rankings",
+    "checks": [
+      {
+        "id": "rankings-exist",
+        "label": "route-rankings.sql exists",
+        "hint": "Save your ranking and running total queries as m09-warehouse/queries/route-rankings.sql.",
+        "section": "M09-L11 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/queries/route-rankings.sql"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "rank-vs-dense",
+        "question": "What is the difference between RANK, DENSE_RANK and ROW_NUMBER when two rows tie?",
+        "goodExample": "If two SwiftShip routes tie for first at a depot, both get rank 1; the next route gets rank 3 with RANK and 2 with DENSE_RANK, while ROW_NUMBER still gives 1 and 2"
+      },
+      {
+        "id": "running-total",
+        "question": "What number does the running total for route 4 reach on 2026-09-15?",
+        "goodExample": "The SwiftShip route 4 running total reached 9 shipments on 2026-09-15"
+      }
+    ]
+  },
+  "M09-L12": {
+    "lessonId": "M09-L12",
+    "title": "SwiftShip network tables",
+    "checks": [
+      {
+        "id": "network-tables-defined",
+        "label": "The three reference tables are defined in the SQL project",
+        "hint": "Add one .sql file per table to the SQL project, named as in the brief.",
+        "section": "M09-L12 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
+          {
+            "kind": "table",
+            "name": "network_areas"
+          },
+          {
+            "kind": "table",
+            "name": "route_groups"
+          },
+          {
+            "kind": "table",
+            "name": "route_group_members"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "project-builds",
+        "question": "Did the project still build after you added the tables?",
+        "goodExample": "dotnet build for the FreshMart project finished with 0 errors after I added the three merchandising tables"
+      },
+      {
+        "id": "row-count",
+        "question": "Did your three tables hold the rows from the data files after publishing, and did the portal show Paused afterwards?",
+        "goodExample": "FreshMart showed 12 categories, 5 ranges and 34 range members after publishing, and the portal later said Paused"
+      }
+    ]
+  },
+  "M09-L13": {
+    "lessonId": "M09-L13",
+    "title": "SwiftShip area paths view",
+    "checks": [
+      {
+        "id": "area-view-defined",
+        "label": "The recursive view is defined in the SQL project",
+        "hint": "Add the view to the SQL project, named as in the brief.",
+        "section": "M09-L13 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m05-source-db",
+        "objects": [
+          {
+            "kind": "view",
+            "name": "v_area_paths"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "descendants",
+        "question": "How many categories are under Fresh food, and how did you get them?",
+        "goodExample": "FreshMart has 6 categories under Fresh food, found with a recursive CTE that follows parent_category_id"
+      },
+      {
+        "id": "maxrecursion",
+        "question": "What does MAXRECURSION protect you from?",
+        "goodExample": "It stops a FreshMart recursive query whose join is written wrongly from running forever; the default limit is 100 rounds"
+      }
+    ]
+  },
+  "M09-L14": {
+    "lessonId": "M09-L14",
+    "title": "SwiftShip reference pipeline note",
+    "checks": [
+      {
+        "id": "reference-note-exists",
+        "label": "pl_reference_to_warehouse.md exists",
+        "hint": "Write the pipeline note in m09-warehouse/pl_reference_to_warehouse.md.",
+        "section": "M09-L14 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/pl_reference_to_warehouse.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "staging-counts",
+        "question": "How many rows did your area staging table hold after the second run?",
+        "goodExample": "stg.area_paths held 19 rows after the second run, the same as after the first"
+      },
+      {
+        "id": "separate-pipeline",
+        "question": "Why is this a separate pipeline from the daily one?",
+        "goodExample": "It wakes the FreshMart Azure SQL database, which the daily pipeline must not do"
+      }
+    ]
+  },
+  "M09-L15": {
+    "lessonId": "M09-L15",
+    "title": "SwiftShip area roll-up",
+    "checks": [
+      {
+        "id": "add-area-exists",
+        "label": "10-add-area.sql exists",
+        "hint": "Save your ALTER TABLE script as m09-warehouse/10-add-area.sql.",
+        "section": "M09-L15 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/10-add-area.sql"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "department-count",
+        "question": "After the new load, how many products have a department?",
+        "goodExample": "120 FreshMart products have a department; the unknown product has none"
+      },
+      {
+        "id": "sales-by-department",
+        "question": "Do the department totals add up to the total sales?",
+        "goodExample": "The three FreshMart department totals add up to the total of all sales lines"
+      }
+    ]
+  },
+  "M09-L16": {
+    "lessonId": "M09-L16",
+    "title": "SwiftShip route groups bridge",
+    "checks": [
+      {
+        "id": "bridge-defined",
+        "label": "The group tables and the load procedure are defined",
+        "hint": "Write the two tables and the load procedure, named as in the brief.",
+        "section": "M09-L16 Stage 3, brief",
+        "type": "sql_defines",
+        "path": "m09-warehouse",
+        "objects": [
+          {
+            "kind": "table",
+            "name": "route_group"
+          },
+          {
+            "kind": "table",
+            "name": "route_group_bridge"
+          },
+          {
+            "kind": "procedure",
+            "name": "usp_load_route_groups"
+          }
+        ]
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "double-count",
+        "question": "Why is the sum of the range totals larger than the real sales of those products?",
+        "goodExample": "A FreshMart product in two ranges is counted once in each range, so adding the range totals counts its sales twice"
+      },
+      {
+        "id": "bridge-count",
+        "question": "How many rows are in the product range bridge?",
+        "goodExample": "The FreshMart product_range_bridge had 34 rows"
+      }
+    ]
+  },
+  "M09-L17": {
+    "lessonId": "M09-L17",
+    "title": "SwiftShip orchestration note",
+    "checks": [
+      {
+        "id": "orchestration-exists",
+        "label": "orchestration.md exists",
+        "hint": "Write the pipeline note in m09-warehouse/orchestration.md.",
+        "section": "M09-L17 Stage 3, brief",
+        "type": "file_exists",
+        "path": "m09-warehouse/orchestration.md"
+      }
+    ],
+    "selfCheck": [
+      {
+        "id": "counts-unchanged",
+        "question": "After the pipeline ran, were the counts the same as after your manual runs?",
+        "goodExample": "FreshMart fact.sales still had 5790 rows and dim.customer 509 after the pipeline run"
+      },
+      {
+        "id": "order",
+        "question": "Why do the dimension procedures run before the fact procedure?",
+        "goodExample": "The FreshMart fact load looks up dimension keys, so the dimensions must be loaded first"
+      }
+    ]
+  },
   "M99-L01": {
     "lessonId": "M99-L01",
     "title": "Demo lesson page",

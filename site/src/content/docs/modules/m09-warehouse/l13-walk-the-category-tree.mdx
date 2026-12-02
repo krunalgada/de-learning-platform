@@ -1,0 +1,610 @@
+---
+title: "Walk the category tree"
+description: Write a plain CTE and a recursive CTE over FreshMart's category tree, save the recursive one as a view in the SQL project, publish it to the free Azure SQL database, list everything under Fresh food, and make sure the database goes back to sleep.
+sidebar:
+  order: 13
+lessonId: M09-L13
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. The publish and the queries wake the free Azure SQL database for a few minutes and use a few of its 100,000 free vCore seconds each month. If those seconds ever run out, the database pauses until next month and nothing is billed. Open connections keep it awake, so you disconnect, and the last step checks it sleeps again. The Fabric warehouse is not used in this lesson. Dev only: test and prod come later through pipelines with approvals (M14).'
+lastVerified: 2026-12-02
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.1" }
+prerequisites: [M09-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a recursive query that walks FreshMart's category tree from the top down, save it as the view `dbo.v_category_paths` in your SQL project, publish it, and list everything under Fresh food.
+- Time: about 25 minutes, plus waits that are not counted: about 1 minute while the paused database wakes during the publish, and 15 minutes before the Paused check. Your SwiftShip turn: about 25 more minutes.
+- Cost: a few free vCore seconds. Nothing is billed. Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** M09-L12 put FreshMart's category tree in the shop database, one row per category with a pointer to its parent. To ask "everything under Fresh food" you must follow those pointers more than once. That is what a recursive query does. The Fabric warehouse cannot run one, so you build it here, in Azure SQL, and M09-L14 carries its finished result across.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart folder `{{REPO}}` open in VS Code, the project `fm_source` with the three merchandising tables from M09-L12 already published, and the free database `{{SQL_DB}}` on `{{SQL_SERVER}}`. The warehouse is not used in this lesson.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning. This lesson works in VS Code and Azure, so there are no Fabric screens.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause): it switches off after 15 minutes with no connections. Your publish wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month.
+
+Every open connection keeps it awake and spending those seconds. Step 15 disconnects and step 16 checks it is asleep.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="A recursive CTE: anchor, recursive member, depth and path">
+
+Two ideas, both shown on FreshMart's category tree:
+
+- A [common table expression](/glossary/#common-table-expression-cte) (**CTE**) is a named query at the top of a statement, written `WITH name AS ( ... )`. You met it in M09-L11. It works in Azure SQL and in the Fabric warehouse.
+- A [recursive CTE](/glossary/#recursive-cte) is a CTE whose query reads **its own name**, so it can repeat. It has two parts joined by `UNION ALL`. `UNION ALL` stacks the rows of two `SELECT` statements, one under the other, and keeps every row.
+- The **anchor member** is the first part. It runs once and gives the starting rows. Here: the one category with no parent, All products.
+- The **recursive member** is the second part. It joins the table to the rows found in the round before, to find their children. It runs again and again, each round on only the rows the last round added. It stops when a round finds no rows.
+- Two columns grow as it goes. `depth` starts at 0 for the top and gets `+ 1` each round. `path` starts as the name and gets ` > ` and the child's name added each round, such as `All products > Fresh food > Produce`.
+- `department` is the name of a row's ancestor on depth 1 (Fresh food, Cupboard or Home). The anchor leaves it empty. Round 1 sets it to the row's own name. Later rounds copy it down.
+- The repeat limit is [`MAXRECURSION`](/glossary/#maxrecursion), written `OPTION (MAXRECURSION n)` after the query: at most `n` rounds, then an error. The default is 100 rounds, and `0` means no limit.
+
+</ConceptBridge>
+
+Here is the walk, one round at a time. Press **Next** to step through it.
+
+<Flow id="m09-l13-recursion-rounds" />
+
+### Part 1: write the view
+
+<Step id="create-file" title="1. Create the view file">
+
+In the Explorer, right-click the folder `m05-source-db`, click **New File...**, type `Views/v_category_paths.sql` and press **Enter**. The slash puts the file in the `Views` folder that already holds `v_daily_store_sales.sql` from M05.
+
+You should now see: an empty editor tab named `v_category_paths.sql`, and the file under `m05-source-db/Views` in the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+- `m05-source-db` is not in the Explorer: the wrong folder is open. Click **File**, **Open Folder...**, pick your FreshMart folder `{{REPO}}` and click **Select Folder**.
+- VS Code says the file already exists: you made it in an earlier try. Click the file in the Explorer and use **Ctrl+A** then **Delete** to empty it, then go on to step 2.
+
+</Troubleshoot>
+
+<Step id="paste-view" title="2. Paste the view and save">
+
+Paste this into the empty tab, then press **Ctrl+S**. It is the walk from the Flow above, saved under a name: `CREATE VIEW dbo.v_category_paths AS` puts a name on the query. Read the two comments that start with `--`: one marks the anchor, one marks the recursive member.
+
+```sql title="m05-source-db/Views/v_category_paths.sql"
+-- v_category_paths: every category with its depth, its full path and its department (the depth-1 ancestor).
+-- This is a recursive CTE: the anchor row is the top of the tree, the recursive member adds one level per pass.
+-- OPTION (MAXRECURSION n) cannot go inside a view; add it to the query that reads the view (default limit: 100 levels).
+CREATE VIEW dbo.v_category_paths
+AS
+WITH tree AS
+(
+    -- Anchor: the top of the tree (no parent), depth 0
+    SELECT
+        category_id,
+        category_name,
+        0                                       AS depth,
+        CAST(category_name AS nvarchar(400))    AS path,
+        CAST(NULL AS nvarchar(50))              AS department
+    FROM dbo.product_categories
+    WHERE parent_category_id IS NULL
+
+    UNION ALL
+
+    -- Recursive member: the children of the rows found so far
+    SELECT
+        c.category_id,
+        c.category_name,
+        t.depth + 1,
+        CAST(t.path + N' > ' + c.category_name AS nvarchar(400)),
+        CASE WHEN t.depth = 0 THEN c.category_name ELSE t.department END
+    FROM dbo.product_categories AS c
+    INNER JOIN tree AS t ON c.parent_category_id = t.category_id
+)
+SELECT category_id, category_name, depth, path, department
+FROM tree;
+```
+
+You should now see: the tab `v_category_paths.sql` with no unsaved-changes dot, and no red squiggles.
+
+</Step>
+
+### Part 2: build and publish
+
+<Step id="open-terminal" title="3. Open a terminal in your repo">
+
+In VS Code, click **Terminal** in the menu, then **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your FreshMart folder name (the folder `{{REPO}}`).
+
+</Step>
+
+<Step id="build" title="4. Build the project">
+
+Type this into the terminal and press **Enter**. `dotnet build` checks the project files and packs them into a [dacpac](/glossary/#dacpac), the file a publish uses. It changes nothing in Azure.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj
+```
+
+You should now see: `Build succeeded.` near the end of the output, then `0 Error(s)`.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that names a file and a line: open that file, compare it with the block in step 2, fix it, save and build again. The first error is the one that matters.
+- A message that `dbo.product_categories` cannot be found: the table file from M09-L12 is missing. Check `m05-source-db/Tables/product_categories.sql` exists, or do M09-L12 first.
+- `The term 'dotnet' is not recognized`: close the terminal and open a new one (step 3), because a terminal only learns about new tools when it starts. If it still fails, do M05-L01 again.
+
+</Troubleshoot>
+
+<Step id="start-publish" title="5. Start the publish">
+
+Click the **Database Projects** icon in the left bar, right-click `fm_source`, click **Publish**, then click **Publish to an existing SQL server**.
+
+You should now see: prompts for a server name, a sign-in method and a database name.
+
+</Step>
+
+<Troubleshoot>
+
+If asked about a publish profile, click **Don't use profile**. Your screen may show prompts one after the other or one form. Fill the same four values and match labels by meaning.
+
+</Troubleshoot>
+
+<Step id="publish-connection" title="6. Enter the connection details">
+
+Give it these four values:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication:** the [Microsoft Entra ID](/glossary/#microsoft-entra-id) option (older versions call it **Azure Active Directory**), never a SQL login
+- **Account:** your work user
+- **Database name:** `{{SQL_DB}}`
+
+You should now see: a choice between publishing now and generating a script to look at first.
+
+</Step>
+
+<Step id="choose-publish" title="7. Choose to publish now">
+
+Click the option that publishes now, not **Generate Script**.
+
+You should now see: a sign-in window for your work user, or a progress message.
+
+</Step>
+
+<Step id="sign-in-wait" title="8. Finish the sign-in and wait for the publish">
+
+Finish the sign-in and your [MFA](/glossary/#mfa) code if asked. Then wait up to a minute: a paused database needs that long to wake.
+
+You should now see: a notice such as "Publish succeeded" or "Deployment succeeded" (your version may word it differently).
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and publish again. Publishing is safe to repeat.
+- A dialog says your IP address is not allowed: add your own address from **Set server firewall** in the portal. You made that rule in M05-L03.
+- An error that points at a line in `PostDeployment.sql`: your seed script from M09-L12 has a typo. Compare it with M09-L12, step 7.
+- The publish says it would drop or change something that holds data: stop. It should only be adding one view.
+
+</Troubleshoot>
+
+### Part 3: walk the tree
+
+<Step id="open-editor" title="9. Open a query editor on the database">
+
+Click the **MSSQL** icon in the left bar, then in **Object Explorer** right-click `{{SQL_DB}}` and click **New Query**.
+
+You should now see: an empty query editor tab.
+
+</Step>
+
+<Troubleshoot>
+
+- If `{{SQL_DB}}` is not in the list, click `{{SQL_SERVER}}.database.windows.net` in the connection list and sign in if asked. If the list is empty, click **Add Connection** and fill it in as you did in M05-L03, with `{{SQL_DB}}` as the database.
+- A connected server shows a green mark in **Object Explorer**.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="10. Paste the four queries">
+
+Paste this into the editor. Do not run it yet. It holds four separate queries, each ending in `;`, and you will run them in pieces by selecting their lines. VS Code shows line numbers in the left margin; the next steps use them.
+
+```sql
+-- A: a plain CTE. It finds only the direct children of Fresh food.
+WITH fresh_food AS
+(
+    SELECT category_id
+    FROM dbo.product_categories
+    WHERE category_name = N'Fresh food'
+)
+SELECT c.category_id, c.category_name
+FROM dbo.product_categories AS c
+INNER JOIN fresh_food AS f ON c.parent_category_id = f.category_id
+ORDER BY c.category_id;
+
+-- B: the view. Every category with its depth, path and department.
+SELECT category_id, category_name, depth, path, department
+FROM dbo.v_category_paths
+ORDER BY path;
+
+-- C: everything under Fresh food, at any depth (not Fresh food itself).
+SELECT category_id, category_name, depth, path
+FROM dbo.v_category_paths
+WHERE department = N'Fresh food' AND depth > 1
+ORDER BY path;
+
+-- D: the safety limit. Allow only 1 round of the recursive member.
+SELECT category_id, category_name, depth, path
+FROM dbo.v_category_paths
+OPTION (MAXRECURSION 1);
+```
+
+You should now see: 27 numbered lines, the first reading `-- A: a plain CTE. It finds only the direct children of Fresh food.`
+
+</Step>
+
+<Step id="run-plain" title="11. Run query A, the plain CTE">
+
+Select lines 1 to 11: click at the start of line 1, hold **Shift**, click at the end of line 11 (the line `ORDER BY c.category_id;`), then click **Run**. Your screen may word this differently; look for a **Run** (play) button above the editor. The CTE `fresh_food` finds the one row named Fresh food. The `SELECT` under it joins the table to that row to find the categories whose parent it is. That is a single step down: no repeating.
+
+You should now see: a result table with the names `Produce`, `Chilled` and `Bakery`. `Fruit`, `Vegetables` and `Dairy` are missing, because they sit one level lower.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near ...`: the selection started or ended in the wrong place. Click once so nothing is selected, then select from line 1 to line 11 only, and run again.
+- `Invalid object name 'dbo.product_categories'`: the tables are missing. Check the name next to the green mark is `{{SQL_DB}}`, then do M09-L12 again.
+- Nothing is selected, so all four queries run: you get several result tables. Scroll to the first. Select the lines and run again.
+
+</Troubleshoot>
+
+<Step id="run-view" title="12. Run queries B and C, the recursive walk">
+
+Select lines 13 to 22 (from `-- B: the view, ...` down to the second `ORDER BY path;`), then click **Run**. Query B reads the whole view. Query C keeps the rows whose `department` is `Fresh food` and whose `depth` is above 1, so everything under Fresh food at any level, but not Fresh food itself.
+
+You should now see: two result tables. The first has 12 rows. Its first row is `All products` with `depth` 0 and `NULL` in `department`, and its second is the path `All products > Cupboard` at depth 1. The second has six rows: `Bakery`, `Chilled`, `Dairy`, `Produce`, `Fruit` and `Vegetables`. `Dairy`, `Fruit` and `Vegetables` have depth 3.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dbo.v_category_paths'`: the view was not published. Look for an error in step 8, fix it and publish again.
+- The second table is empty: check the spelling of `Fresh food` in line 21, with a capital F and a lowercase f.
+- Fewer rows than 12 in the first table: a category row is missing or has the wrong parent. Compare the table with M09-L12, step 14.
+
+</Troubleshoot>
+
+<Step id="run-limit" title="13. Run query D, the safety limit">
+
+Select lines 24 to 27 (from `-- D: ...` to `OPTION (MAXRECURSION 1);`), then click **Run**. `MAXRECURSION 1` allows only one round of the recursive member. The tree needs more than that, so the database stops the query on purpose.
+
+You should now see: an error message such as `The maximum recursion 1 has been exhausted before statement completion.` Your version may word it differently, and some rows may show above it. Ignore them: the query did not finish.
+
+</Step>
+
+<Troubleshoot>
+
+If query D returns a full result and no error, the `OPTION` line was cut off. Select line 27 as well and run again.
+
+</Troubleshoot>
+
+<Step id="restore-december" title="14. Put the December change back">
+
+Every publish runs the seed script from M05-L09, and its `MERGE` puts store 31 back to its old name. That undoes the rename from M09-L07, and a later pipeline run would copy the old name into the warehouse and reverse your Type 1 change. Run the December script again to fix it. It is safe to run twice.
+
+In **Object Explorer**, right-click `{{SQL_DB}}` and click **New Query**, then repeat M09-L07 steps 2 to 5 (open the script in the browser, copy it, paste it, click **Run**).
+
+You should now see: ten `UPDATE` lines run with no red error, and several `1 row affected` lines.
+
+</Step>
+
+<Step id="disconnect" title="15. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. If a second server entry also has a green mark (a publish can leave its own), disconnect it the same way. If VS Code asks about the open query tab, click **Don't Save**.
+
+You should now see: no green mark next to any server, and a **Connect** item (not **Disconnect**) when you right-click again.
+
+</Step>
+
+<Step id="check-paused" title="16. After 15 idle minutes, check Paused">
+
+After at least 15 minutes, open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page.
+
+</Troubleshoot>
+
+What is now in Azure and what it costs: one new view, `dbo.v_category_paths`, on top of the category table. It stores no data and is free. The database is paused again. Keep the lesson open: M09-L14 copies the view's rows into the warehouse.
+
+## Stage 2 — Check yourself
+
+<QA q="In the recursive CTE, what is the anchor member and what is the recursive member?">
+
+The anchor member runs once and gives the starting rows: here, the category with no parent (All products, depth 0). The recursive member runs again and again, joining the table to the rows found in the round before to find their children, until a round finds nothing.
+
+</QA>
+
+<QA q="Query A used a plain CTE and did not find Fruit, Vegetables or Dairy. Why?">
+
+It joins the table to the Fresh food row once, so it finds only direct children: Produce, Chilled and Bakery. Fruit and Vegetables sit under Produce, and Dairy under Chilled, one level further down. A plain CTE cannot repeat. The recursive one does, round after round.
+
+</QA>
+
+<QA q="What do the columns depth and path add to the result, and how does each get its value?">
+
+`depth` is 0 in the anchor and `t.depth + 1` in every round, so it counts the levels below the top. `path` is the name in the anchor, and in each round it adds ` > ` and the child's name to the parent's path, so a row shows the whole route from the top.
+
+</QA>
+
+<QA q="What does MAXRECURSION do, what is its default, and why is it not written inside the view?">
+
+It limits how many rounds the recursive member may run, and the query stops with an error when the limit is reached. The default is 100 rounds, and `0` means no limit. A view's `SELECT` cannot contain an `OPTION` clause, so you add `OPTION (MAXRECURSION n)` to the query that reads the view.
+
+</QA>
+
+<QA q="Suppose a bad edit makes Produce's parent Fruit while Fruit's parent is still Produce. Does the recursive view loop forever?">
+
+No. The walk starts at the row with no parent and only follows children. Produce and Fruit would point only at each other, so no round ever reaches them, and they silently vanish from the view. So does everything underneath them, such as Vegetables. The limit guards against a recursive member that is itself written wrongly. The way to notice the vanished rows is the count: the view should return 12.
+
+</QA>
+
+<QA q="Why does the Fabric warehouse get a copy of the view's rows and not the view itself?">
+
+The Fabric warehouse does not support recursive queries, so it cannot run `v_category_paths`. Azure SQL runs the walk, and M09-L14 copies the finished rows (id, name, depth, path, department) into the warehouse as a plain table. A plain CTE, like query A, runs in both.
+
+</QA>
+
+<QA q="Why does the lesson end with a check that the database shows Paused?">
+
+The free database pauses itself only after 15 minutes with no connections. A connection left open in VS Code keeps it awake and keeps using the free vCore seconds. Looking at the status proves it is sleeping.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from an earlier try, or from the FreshMart work, gets in the way. You delete only your own half-finished try, and only if it exists. Nothing in the database is deleted.
+
+1. In VS Code, click the **MSSQL** icon and look at the server list.
+
+   You should now see: either no green mark next to `{{SQL_SERVER}}.database.windows.net`, or a green mark if you are still connected.
+2. If there is a green mark, right-click the server and click **Disconnect**. If VS Code asks about an open query tab, click **Don't Save**. If you skip this, a connected database stays awake and spends free seconds.
+
+   You should now see: no green mark. If there was none, skip this step.
+3. Click **File**, then **Open Folder...**, pick your SwiftShip repo `{{REPO}}` and click **Select Folder**. This only changes which folder VS Code shows. It deletes nothing.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer, with a folder `m05-source-db` inside it.
+4. In the Explorer, open `m05-source-db`, then `Tables`, and look for `network_areas.sql`.
+
+   You should now see: that file. If it is missing, stop and do M09-L12 first. The view needs that table.
+5. Open `m05-source-db`, then `Views`, and look for `v_area_paths.sql`.
+
+   You should now see: `v_daily_depot_bookings.sql` from M05, and either no `v_area_paths.sql` or one from an earlier try.
+6. If `v_area_paths.sql` is there, click it, press **Ctrl+A** (select everything), press **Delete**, then **Ctrl+S**. You will write it again below. If it was not there, skip this step.
+
+   You should now see: an empty `v_area_paths.sql` tab with no unsaved-changes dot.
+
+Nothing in Azure needs cleaning. If an earlier try already published a view, the next publish updates it to match your file.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's network is a tree too: the UK network at the top, then England, Scotland and Wales, then regions, then depot cities. M09-L12 stored it in `dbo.network_areas`, with `area_id`, `area_name` and `parent_area_id`. Write a recursive view that lists every area with its depth and full path, the same way FreshMart's view did.
+
+Do these things:
+
+- Create `m05-source-db/Views/v_area_paths.sql` holding `CREATE VIEW dbo.v_area_paths AS ...`, a recursive CTE over `dbo.network_areas`.
+- The view returns exactly these columns, in this order: `area_id`, `area_name`, `depth`, `path`, `area`. The top area has depth 0. `path` joins the names from the top with ` > `. `area` is the name of the area at depth 1 above the row (England, Scotland or Wales), and is empty for the top row.
+- Build with `dotnet build m05-source-db/ss_source.sqlproj` until it says `Build succeeded.`.
+- Publish `ss_source` to the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, signing in with Microsoft Entra. Never use a SQL login.
+- Connect and read the whole view in order of `path`.
+- Read everything under England, at any depth, without England itself.
+- Run a query on the view with `OPTION (MAXRECURSION 1)` and read the error. This shows the limit working.
+- Publishing runs your seed script, which puts depot 12 back to its old name. Run `customers_2026-12-changes.sql` again, as you did in M09-L07, so the December rename stays.
+- **Disconnect** every server entry that shows a green mark.
+- After at least 15 minutes, check the portal shows the database as **Paused**.
+- Run `python check.py M09-L13` in `{{REPO}}`.
+
+Done looks like: the view lists every area from a publish alone, the England query matches the numbers below, no server shows a green mark, the database reads **Paused**, and the check ends with `1 passed, 0 failed`.
+
+<details>
+<summary>Numbers to check against (open after you have looked at your own results)</summary>
+
+- 19 rows in the whole view.
+- 12 areas under England, at any depth.
+- The deepest area is at depth 3.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Work from FreshMart's view: same shape, with SwiftShip's column names. Change the table, the id columns and the name of the depth-1 column.
+- The anchor picks the one row whose `parent_area_id` is `NULL`. Give it depth 0 and its own name as the path.
+- The recursive member joins `dbo.network_areas` to the CTE, matching each row's parent to the CTE's id, and adds 1 to the depth.
+- The anchor and the recursive member must return the same columns in the same order, and the two must be joined by `UNION ALL`.
+- The path text grows each round, so cast the anchor's path to a long enough text type, as FreshMart's view does. The type must match in both members.
+- For `area`: the anchor leaves it empty. A row directly under the top copies its own name. Deeper rows copy the value from the row above.
+- A view cannot contain `OPTION (MAXRECURSION ...)`. Put it on the `SELECT` that reads the view.
+- A query that starts with `WITH` must follow a semicolon if anything comes before it.
+- Under England means rows whose `area` is England and whose depth is above 1.
+- The first publish after a pause can fail once. Wait a minute and run it again.
+- If the portal says **Online** after 15 minutes, something is still connected. Disconnect VS Code and wait again.
+
+</details>
+
+### How to submit
+
+1. Open a terminal (**Terminal**, **New Terminal**) in `{{REPO}}` and run these three commands one at a time:
+
+   ```powershell
+   git add m05-source-db
+   git commit -m "M09-L13: SwiftShip area paths view"
+   git push
+   ```
+
+   - `git add` puts the new and changed files in `m05-source-db` on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+2. Run the check script:
+
+   ```powershell
+   python check.py M09-L13
+   ```
+
+   `check.py` looks in your SQL project for the view and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L13` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L13 - SwiftShip area paths view
+     [PASS] The recursive view is defined in the SQL project
+
+   1 passed, 0 failed
+   ```
+
+If the view is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the view is defined in the project. It cannot see Azure, so tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The T-SQL was read on Microsoft's [WITH common_table_expression](https://learn.microsoft.com/en-us/sql/t-sql/queries/with-common-table-expression-transact-sql), [Query hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-query), [CREATE VIEW](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-view-transact-sql) and [T-SQL surface area in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) pages (checked 2026-12-02). They say:
+
+- A recursive CTE needs an anchor member and a recursive member, joined by `UNION ALL`, and stops when the recursive member returns no rows.
+- The recursive member may use `INNER JOIN` but not `LEFT`, `RIGHT` or `OUTER JOIN`, and not `DISTINCT`, `GROUP BY`, `TOP` or a subquery.
+- Each column must have the same data type in both members.
+- `MAXRECURSION` takes `0` to `32767`, the default is 100, and `0` means no limit. When the limit is reached the query ends with an error.
+- A view's `SELECT` cannot include an `OPTION` clause.
+- The Fabric warehouse and SQL analytics endpoint support CTEs, but list recursive queries as not supported.
+
+The publish steps follow M09-L12 and M05-L05. These could not be confirmed from a real screen:
+
+- the wording of the publish prompts and notices in steps 5 to 8
+- the sign-in labels in step 6
+- that **Run** runs only the selected lines in the VS Code query editor
+- the exact wording of the maximum-recursion error in step 13
+- the wording of the **Status** line in the Azure portal
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, the empty view file.** What: a new file in `Views`. Why: the project is an SDK-style one, so a `.sql` file in its folders joins it without editing `fm_source.sqlproj`. Alternative: the **Add View** item in the Database Projects view.
+- **Step 2, the view.** What: you saved one `CREATE VIEW` over a recursive CTE. Why: a view gives the walk a name, so every later query reads `dbo.v_category_paths` like a table, and the file in Git is the source of truth. Alternative: paste the recursive query into every report. It works, but the logic would be copied everywhere.
+- **Step 3, the terminal.** What: a terminal in the repo folder. Why: the next command uses a path that starts at the repo folder. Alternative: the **Build** item in the Database Projects view.
+- **Step 4, the build.** What: `dotnet build` made the dacpac. Why: it checks the view's `SELECT` against the table files before Azure sees it, so a typo is caught on your laptop. Alternative: skip it and let the publish build first. You would see the same error, a step later.
+- **Steps 5 to 8, the publish.** What: the same publish as M09-L12. Why: it adds the view to the database. The tables did not change, so nothing is dropped. Alternative: **Generate Script** shows the change without running it, and SqlPackage does the same from a pipeline (M14).
+- **Step 9, the query editor.** What: a new query connected to `{{SQL_DB}}`. Why: this is the first moment the database wakes for querying, and one editor serves all four queries. Alternative: a query tab per query. It works, but costs more clicks.
+- **Step 10, the four queries.** What: one script, four queries. Why: you run pieces by selecting lines, so you can compare A with B and C. Alternative: four separate files. Tidier, but four files to track.
+- **Step 11, the plain CTE.** What: one step down the tree. Why: it shows what a plain CTE can and cannot do, so the recursive one has something to beat. Alternative: skip it, but then the need for recursion is only a claim.
+- **Step 12, the whole view, then Fresh food.** What: all 12 rows with depth and path, then the six under Fresh food. Why: the rows prove the walk, and the six rows are the answer to "everything under Fresh food". Alternative: write a new recursive query that starts at Fresh food. That is fine too, but the view already carries `department`.
+- **Step 13, the safety limit.** What: a limit lower than the tree is deep. Why: you see the error on purpose, so it is not a surprise later. Alternative: set `MAXRECURSION 0`, which turns the limit off. Only do that when you are sure the query ends.
+- **Step 14, the December change.** What: you ran the December script again. Why: each publish runs the seed `MERGE`, which writes the old name of store 31 back and silently undoes the Type 1 rename from M09-L07. Alternative: leave it and rerun the pipeline later, which would load the old name into the warehouse.
+- **Step 15, the disconnect.** What: you ended every session. Why: Microsoft says open connections keep the free database awake and use its vCore seconds.
+- **Step 16, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### How to walk a tree
+
+<Compare id="m09-l13-walk-a-tree" />
+
+FreshMart's tree is only three levels deep today, but categories get added. The recursive form does not care how deep the tree is, and that is why the course uses it.
+
+### Why the view has these casts and joins
+
+- **The `CAST` on `path` in the anchor.** The recursive member adds text to `path` each round. Both members must give a column the same data type, so the anchor casts its path to `nvarchar(400)`, long enough for every round. The same cast sits in the recursive member for the same reason.
+- **`CAST(NULL AS nvarchar(50))` for `department`.** A bare `NULL` in the anchor has no type, so the cast gives it one that matches the recursive member.
+- **`INNER JOIN`.** A recursive member allows an inner join but not an outer one.
+- **`CASE WHEN t.depth = 0`.** At depth 0 the row's parent is the top, so the row *is* the department. Deeper rows copy the department from their parent.
+- **`UNION ALL`.** It is the only combiner allowed between the anchor and the recursive member, and it stacks every round into one result.
+
+### What the repeat limit really protects you from
+
+A recursive member runs again as long as the last round produced rows. If you write the join wrongly, for example matching a category to itself, each round produces rows again and the query never ends. `MAXRECURSION` stops it with an error. Without a limit given, the default of 100 rounds applies.
+
+It does **not** protect against a loop in the data, because this walk starts at the top row. A loop in the parent pointers is out of reach from the top, so its rows are left out of the view without any error. Count the rows to spot that.
+
+### Why the Fabric warehouse cannot do this, and what we do instead
+
+Microsoft's T-SQL surface area page lists recursive queries as not supported in the Fabric warehouse and the lakehouse SQL analytics endpoint. Standard and sequential CTEs work there, and nested CTEs are in preview. You ran a plain CTE in the warehouse in M09-L11, and query A would run there too.
+
+So the course does the walk where it works. Azure SQL computes the rows (`category_id`, `category_name`, `depth`, `path`, `department`) and M09-L14 copies that flat result into the warehouse as an ordinary table. The warehouse never needs recursion, and the department column is ready for the product dimension in M09-L15.
+
+Microsoft's `CREATE VIEW` page shows `CREATE OR ALTER VIEW` for Azure SQL Database and for the Fabric warehouse. The SQL project does not need it: you write a plain `CREATE VIEW`, and the publish works out whether to create or change the view.
+
+A view that holds a recursive CTE cannot be used to change data. This one is for reading only.
+
+### How the exam asks about this
+
+This lesson covers DP-800 skill 1.3.1 (named intermediate result sets, including recursive forms). The Microsoft Learn module Write advanced SQL code (`write-advanced-sql-code`) covers the same ground. Here are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A recursive CTE over product_categories runs forever. The anchor is right. What is the first thing to check in the recursive member, and how do you stop a runaway query while you fix it?">
+
+Check the join: the recursive member must match each category's `parent_category_id` to the CTE's `category_id`. A join that matches the wrong columns keeps producing rows. While you fix it, add `OPTION (MAXRECURSION n)` to the outer `SELECT`, so the query ends with an error after `n` rounds.
+
+</QA>
+
+<QA q="SwiftShip's network_areas tree is read with a recursive CTE. The anchor selects the area with no parent. Which part of the query produces the areas directly under England, and how many times does it run?">
+
+The recursive member. The anchor gives the UK network (depth 0). Round 1 finds England, Scotland and Wales. Round 2 finds the regions directly under England. The recursive member keeps running, one round per level, until a round returns no rows.
+
+</QA>
+
+<QA q="A colleague wants FreshMart's recursive view in the Fabric warehouse. What do you tell them and what do you offer instead?">
+
+The Fabric warehouse does not support recursive queries. Run the view in Azure SQL and copy its flat result (id, name, depth, path, department) into a warehouse table, or write one self-join per level in the warehouse if the depth is fixed.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.3.1 (use named intermediate result sets, including recursive forms): a plain CTE and a recursive CTE, run on Azure SQL, with a note that the Fabric warehouse cannot run the recursive form. Window functions, the other half of DP-800 1.3, are in M09-L11. See which lessons cover which skills on the [Exam Map](/exam-map/).

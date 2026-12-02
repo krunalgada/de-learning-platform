@@ -1,0 +1,28 @@
+title: "How should FreshMart's load fill fact.sales when new orders arrive?"
+options:
+  - id: rebuild
+    name: "Empty it, then fill it again"
+    summary: "TRUNCATE TABLE fact.sales, then one INSERT from silver.sales_lines. Every run gives the same table, whatever the table held before. This is what etl.usp_load_fact_sales does."
+    goodFor:
+      - "A small fact table, like FreshMart's one order line per row"
+      - "A rerun that cannot double anything, because the table starts empty each time"
+    watchOut:
+      - "It reads every silver line on every run, so it gets slow as the table grows"
+      - "Only ever for fact tables: never empty a dimension, because its surrogate keys would change"
+  - id: append-new
+    name: "Add only the new rows"
+    summary: "Each run inserts only the order lines that are not in fact.sales yet, found with a date or a key. Old rows are not touched."
+    goodFor:
+      - "A large fact table where rebuilding takes too long"
+      - "Facts that never change after they are loaded"
+    watchOut:
+      - "You need a reliable way to tell which lines are new"
+      - "If the source corrects an old line, the fact table never hears about it"
+  - id: merge
+    name: "MERGE new and changed rows"
+    summary: "One MERGE inserts lines that are new and updates lines that changed, matched on order_id and line_no."
+    goodFor:
+      - "Facts that can be corrected after they are loaded"
+    watchOut:
+      - "More to write and more to test than a rebuild"
+      - "Slower per row than a plain insert on a big table"

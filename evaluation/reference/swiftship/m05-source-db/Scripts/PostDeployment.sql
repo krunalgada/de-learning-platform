@@ -77,3 +77,103 @@ WHEN NOT MATCHED BY TARGET THEN
     INSERT (route_id, from_depot_id, to_depot_id, distance_km)
     VALUES (s.route_id, s.from_depot_id, s.to_depot_id, s.distance_km);
 GO
+
+-- Plan 10 (M09): merchandising reference data, loaded the same way as the tables above.
+
+-- network_areas: 19 rows, identical to network_areas.csv
+MERGE dbo.network_areas AS t
+USING (VALUES
+    (1, N'UK network', NULL),
+    (2, N'England', 1),
+    (3, N'Scotland', 1),
+    (4, N'Wales', 1),
+    (5, N'North England', 2),
+    (6, N'Midlands', 2),
+    (7, N'South England', 2),
+    (8, N'Leeds', 5),
+    (9, N'Manchester', 5),
+    (10, N'Newcastle', 5),
+    (11, N'Sheffield', 5),
+    (12, N'Birmingham', 6),
+    (13, N'Nottingham', 6),
+    (14, N'Bristol', 7),
+    (15, N'London', 7),
+    (16, N'Southampton', 7),
+    (17, N'Glasgow', 3),
+    (18, N'Edinburgh', 3),
+    (19, N'Cardiff', 4)
+) AS s (area_id, area_name, parent_area_id)
+    ON t.area_id = s.area_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.area_name, s.parent_area_id EXCEPT SELECT t.area_name, t.parent_area_id) THEN
+    UPDATE SET
+        t.area_name = s.area_name,
+        t.parent_area_id = s.parent_area_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (area_id, area_name, parent_area_id)
+    VALUES (s.area_id, s.area_name, s.parent_area_id);
+GO
+
+-- route_groups: 4 rows, identical to route_groups.csv
+MERGE dbo.route_groups AS t
+USING (VALUES
+    (1, N'Night trunk'),
+    (2, N'Scotland link'),
+    (3, N'Coastal'),
+    (4, N'Express corridor')
+) AS s (group_id, group_name)
+    ON t.group_id = s.group_id
+-- Only touch a row when some value really differs (EXCEPT treats NULL = NULL as equal).
+WHEN MATCHED AND EXISTS (SELECT s.group_name EXCEPT SELECT t.group_name) THEN
+    UPDATE SET
+        t.group_name = s.group_name
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (group_id, group_name)
+    VALUES (s.group_id, s.group_name);
+GO
+
+-- route_group_members: 36 rows, identical to route_group_members.csv
+MERGE dbo.route_group_members AS t
+USING (VALUES
+    (1, 2),
+    (1, 6),
+    (1, 11),
+    (1, 14),
+    (1, 16),
+    (1, 19),
+    (1, 22),
+    (1, 24),
+    (1, 25),
+    (1, 26),
+    (1, 29),
+    (1, 30),
+    (2, 2),
+    (2, 6),
+    (2, 7),
+    (2, 8),
+    (2, 10),
+    (2, 18),
+    (2, 24),
+    (2, 26),
+    (2, 30),
+    (3, 5),
+    (3, 12),
+    (3, 15),
+    (3, 17),
+    (3, 20),
+    (3, 21),
+    (3, 23),
+    (3, 25),
+    (3, 29),
+    (4, 5),
+    (4, 7),
+    (4, 9),
+    (4, 18),
+    (4, 20),
+    (4, 21)
+) AS s (group_id, route_id)
+    ON t.group_id = s.group_id AND t.route_id = s.route_id
+WHEN NOT MATCHED BY TARGET THEN
+    INSERT (group_id, route_id)
+    VALUES (s.group_id, s.route_id);
+GO

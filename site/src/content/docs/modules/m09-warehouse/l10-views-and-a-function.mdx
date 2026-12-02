@@ -1,0 +1,551 @@
+---
+title: "Views and a function for the report"
+description: Save FreshMart's sales star as one readable view and one parameter function in the warehouse, check both against known numbers, and see that the lakehouse's SQL analytics endpoint can hold a view too.
+sidebar:
+  order: 10
+lessonId: M09-L10
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Creating one view and one function in the warehouse, and one short-lived view in the lakehouse endpoint, uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.1.4" }
+prerequisites: [M09-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will create one [view](/glossary/#view), `rpt.v_sales`, and one [table-valued function](/glossary/#table-valued-function), `rpt.fn_store_day_sales`, so the report never has to write the star joins itself.
+- You will check both against numbers you already know, then create and drop a view in the lakehouse's SQL analytics endpoint.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** the star has keys and several tables. A report writer wants one table with names such as `store_name` and `loyalty_tier`, and a quick way to ask "what did store 7 sell on 15 October?". A view and a function give them both, written once, in the warehouse.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M09-L09 done: the fact table `fact.sales` is loaded in the warehouse `{{WAREHOUSE}}`, and the dimensions `dim.calendar`, `dim.store`, `dim.product` and `dim.customer` hold their rows. The last part reads the lakehouse `{{LAKEHOUSE}}` in `{{WORKSPACE}}` (M09-L01).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Creating two small objects and running a few queries takes seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="A view, an inline function and a parameter">
+
+Two new objects, both made from FreshMart's sales star:
+
+- A **view** is a saved `SELECT` with a name. It stores no rows. Each time you read it, the warehouse runs the saved query. `rpt.v_sales` is the sales fact joined to the calendar, store, product and customer tables, so one line of a report can ask for `store_name` without a join.
+- A **table-valued function** is a view that takes values. An **inline** one has a body of a single `SELECT` and returns rows, so you use it in a `FROM` clause. `rpt.fn_store_day_sales (@store_id int, @day date)` returns one store's sales on one day.
+- `@store_id` and `@day` are **parameters**: named slots for values the caller fills in, written `rpt.fn_store_day_sales(7, '2026-10-15')`. The `int` and `date` after each name say what kind of value it holds.
+- `RETURNS TABLE AS RETURN ( SELECT ... )` is how an inline function says "my answer is this one query".
+- `rpt` is the schema (the named folder) for objects made for reports. Views and functions are `CREATE`d like tables, but hold no data of their own.
+
+</ConceptBridge>
+
+### Part 1: the view
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- Part 3 of this lesson is the only place you use the lakehouse. Everything before it runs in the warehouse.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="2. Paste the script for both objects">
+
+Paste this into the editor. Do not run it yet. It holds the view and the function, each with a `DROP ... IF EXISTS` line above it. `DROP VIEW IF EXISTS` deletes an older copy if there is one, so you can paste the lesson again without an error. You will run the file in pieces.
+
+```sql title="m09-warehouse/09-report-objects.sql"
+-- Objects for the report. A view is a saved query; this function is a view that takes parameters.
+-- Run each DROP line on its own first, then run the CREATE block under it.
+DROP VIEW IF EXISTS rpt.v_sales;
+
+CREATE VIEW rpt.v_sales
+AS
+SELECT
+    f.order_id,
+    f.line_no,
+    cal.calendar_date,
+    cal.year,
+    cal.month_number,
+    cal.month_name,
+    cal.day_name,
+    cal.is_weekend,
+    st.store_id,
+    st.store_name,
+    st.region,
+    pr.product_id,
+    pr.product_name,
+    pr.category,
+    cu.customer_id,
+    cu.first_name,
+    cu.loyalty_tier,
+    f.quantity,
+    f.unit_price,
+    f.line_amount
+FROM fact.sales AS f
+INNER JOIN dim.calendar AS cal ON cal.date_key = f.date_key
+INNER JOIN dim.store AS st ON st.store_key = f.store_key
+INNER JOIN dim.product AS pr ON pr.product_key = f.product_key
+INNER JOIN dim.customer AS cu ON cu.customer_key = f.customer_key;
+
+-- Run this DROP line on its own first, then the CREATE block.
+DROP FUNCTION IF EXISTS rpt.fn_store_day_sales;
+
+-- Inline function: one RETURN with a single SELECT. It gives one store's sales on one day.
+CREATE FUNCTION rpt.fn_store_day_sales (@store_id int, @day date)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT
+        st.store_id,
+        cal.calendar_date,
+        SUM(f.line_amount) AS sales_amount,
+        COUNT(DISTINCT f.order_id) AS orders
+    FROM fact.sales AS f
+    INNER JOIN dim.store AS st ON st.store_key = f.store_key
+    INNER JOIN dim.calendar AS cal ON cal.date_key = f.date_key
+    WHERE st.store_id = @store_id
+      AND cal.calendar_date = @day
+    GROUP BY st.store_id, cal.calendar_date
+);
+
+-- Try it: store 7 on 2026-10-15.
+SELECT store_id, calendar_date, sales_amount, orders
+FROM rpt.fn_store_day_sales(7, '2026-10-15');
+```
+
+You should now see: the script in the editor, starting with the line `DROP VIEW IF EXISTS rpt.v_sales;`.
+
+</Step>
+
+<Troubleshoot>
+
+- Only part of the script appears, or the text looks garbled: select all (Ctrl+A), delete, and paste again. Use the copy button at the top right of the code block.
+
+</Troubleshoot>
+
+<Step id="run-drop-view" title="3. Run the DROP VIEW line on its own">
+
+In the editor, select only the line `DROP VIEW IF EXISTS rpt.v_sales;` (triple-click it), then select **Run**. Fabric wants `CREATE VIEW` to be the first statement in its group of statements (a **batch**: what the warehouse receives in one go), so the DROP must run separately.
+
+You should now see: a message such as **Commands completed successfully**, even though there was nothing to drop.
+
+</Step>
+
+<Troubleshoot>
+
+- The whole script ran and stopped with an error such as `'CREATE VIEW' must be the first statement in a query batch`: the selection did not work. Click once in the editor so nothing is selected, then select the DROP line again and run only that.
+- `Invalid object name 'fact.sales'` or `Invalid schema or object name 'rpt'`: the query ran in the wrong item, or an earlier lesson did not finish. Check that the editor belongs to `{{WAREHOUSE}}`. The `rpt` schema comes from M09-L04.
+
+</Troubleshoot>
+
+<Step id="create-view" title="4. Create the view">
+
+Select from the line `CREATE VIEW rpt.v_sales` down to the first `;` after `f.customer_key` (about 30 lines), then select **Run**. The view joins each sales line to its calendar day, store, product and customer. `INNER JOIN` keeps a line only when the other table has a match, and every sales line has one, because walk-in customers point at the [unknown member](/glossary/#unknown-member).
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near ...`: the selection missed the first or last line. Select from `CREATE VIEW` to the final `;` and run again.
+- `There is already an object named 'v_sales'`: the DROP in step 3 did not run. Run it on its own first, then this step again.
+- `Invalid column name 'is_weekend'` (or another column): `dim.calendar` or `dim.customer` differs from M09-L04. Open that lesson's script and compare the column names.
+
+</Troubleshoot>
+
+<Step id="check-view" title="5. Check the view against the fact table">
+
+In the ribbon select **New SQL query** again to open a second tab, so the script stays untouched in the first tab. Paste this into the second tab and select **Run**. It counts every line the view returns and adds up their amounts. A view that joins wrongly would lose or double lines, so the numbers are the proof.
+
+```sql
+SELECT COUNT(*) AS lines, SUM(line_amount) AS total_amount
+FROM rpt.v_sales;
+```
+
+You should now see: `lines` **5790** and `total_amount` **38505.36**. These are the numbers M09-L09 loaded into `fact.sales`: the view lost nothing and doubled nothing.
+
+</Step>
+
+<Troubleshoot>
+
+- `lines` is **0**: `fact.sales` is empty. Do M09-L09 first, then run this step again.
+- `lines` is smaller than **5790**: an inner join dropped lines because a dimension had no matching row, usually the unknown member (key `-1`). Run M09-L04's unknown-member script and M09-L09's fact load again.
+- `lines` is larger than **5790**: a dimension has two rows for the same key. That means an earlier try left duplicates. Use the two-statement fix in the first Troubleshoot box of M09-L08 step 7 (it removes today's versions and reopens yesterday's), then run the load steps again. Do not delete and reload the whole dimension after December: silver holds only the new values, so the old versions, and the history, are gone, and numbers that depend on them (M09-L09 shows 0 lines on old versions) will differ.
+- `Invalid object name 'rpt.v_sales'`: step 4 did not finish. Paste the script again from step 2 and repeat steps 3 and 4.
+
+</Troubleshoot>
+
+### Part 2: the function
+
+<Step id="drop-function" title="6. Run the DROP FUNCTION line on its own">
+
+Go back to the first tab, the one with the script from step 2. Select only the line `DROP FUNCTION IF EXISTS rpt.fn_store_day_sales;` and select **Run**. Same reason as step 3: `CREATE FUNCTION` must start its own batch.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- The whole script ran and stopped with an error like `'CREATE ...' must be the first statement in a query batch`: nothing was changed. Click once so nothing is selected, then select only the DROP FUNCTION line and run it.
+
+</Troubleshoot>
+
+<Step id="create-function" title="7. Create the function">
+
+In the script tab, select from `CREATE FUNCTION rpt.fn_store_day_sales (@store_id int, @day date)` down to the `);` that ends the block, then select **Run**. The `WHERE` line uses the two parameters, so one store and one day come back as one row. `COUNT(DISTINCT f.order_id)` counts each order once, even when it has several lines.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near ')'` or near `RETURN`: the selection missed a line. Select from `CREATE FUNCTION` to the final `);` and run again.
+- `There is already an object named 'fn_store_day_sales'`: step 6 did not run. Run the DROP on its own first.
+
+</Troubleshoot>
+
+<Step id="call-function" title="8. Call the function for store 7 on 15 October">
+
+In the script tab, select only the last two lines of the script (from `SELECT store_id, calendar_date, sales_amount, orders` to `FROM rpt.fn_store_day_sales(7, '2026-10-15');`) and select **Run**. This is the same question the gold table `daily_store_sales` answered in M09-L01: store 7, 2026-10-15.
+
+You should now see: one row. `store_id` is **7**, `calendar_date` is **2026-10-15**, `sales_amount` is **23.15**, and `orders` is a whole number (the count of different orders that day).
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: either the fact is not loaded (step 5 showed 0) or the date was typed wrongly. Dates are written `'YYYY-MM-DD'` in single quotes.
+- `sales_amount` differs from **23.15**: the dimension store 7 has two rows, or `fact.sales` was loaded twice. Run step 5: `lines` must be **5790**.
+- `Invalid object name 'rpt.fn_store_day_sales'` when it is called with brackets: step 7 did not finish. Repeat steps 6 and 7.
+
+</Troubleshoot>
+
+### Part 3: a view in the lakehouse
+
+<Step id="open-endpoint" title="9. Open a new query in the lakehouse's SQL analytics endpoint">
+
+Open `{{WORKSPACE}}`, select the item named `{{LAKEHOUSE}}` whose type is **SQL analytics endpoint**, then on the **Home** tab select **New SQL query**. The [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) is the read-only door to the lakehouse's tables (M09-L01).
+
+You should now see: an empty T-SQL editor whose tab belongs to `{{LAKEHOUSE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- The list shows three items with the same name: a **Lakehouse**, a **SQL analytics endpoint** and a **Semantic model**. Pick the one whose type is **SQL analytics endpoint**.
+
+</Troubleshoot>
+
+<Step id="create-endpoint-view" title="10. Create a view over the gold table">
+
+Paste this and select **Run**. `CREATE TABLE` was refused here in M09-L01, but a view stores no rows, so the endpoint allows it. The view is a saved `SELECT` over `gold.daily_store_sales`, which M08 built.
+
+```sql
+CREATE VIEW gold.v_store_day_sales
+AS
+SELECT store_id, order_date, sales_amount, orders
+FROM gold.daily_store_sales;
+```
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'gold.daily_store_sales'`: you are in the warehouse tab, or M08-L12's gold table is missing. Check that the tab belongs to `{{LAKEHOUSE}}`, and rebuild gold with `pl_bronze_to_gold` (M08) if it is missing.
+- `There is already an object named 'v_store_day_sales'`: an earlier try left it. Run step 12 first, then this step again.
+
+</Troubleshoot>
+
+<Step id="query-endpoint-view" title="11. Read the view">
+
+Select all, paste this over the old text and select **Run**.
+
+```sql
+SELECT store_id, order_date, sales_amount, orders
+FROM gold.v_store_day_sales
+WHERE store_id = 7
+  AND order_date = '2026-10-15';
+```
+
+You should now see: one row with `sales_amount` **23.15**: the same number as the warehouse function gave in step 8, found through two different front doors.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows or a different amount: the gold table was not rebuilt after M08. Run `pl_bronze_to_gold` (M08), then try again.
+
+</Troubleshoot>
+
+<Step id="drop-endpoint-view" title="12. Drop the lakehouse view">
+
+Select all, paste this and select **Run**. Tidying up: the view was only for the lesson, and the lakehouse stays as M08 left it. `DROP VIEW IF EXISTS` removes the view if it is there and does nothing if it is not.
+
+```sql
+DROP VIEW IF EXISTS gold.v_store_day_sales;
+```
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- The error names `gold`, such as `Invalid schema name 'gold'`: you are in the warehouse tab. Switch to the `{{LAKEHOUSE}}` endpoint tab you opened in step 9 and run it there.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `rpt.v_sales` and `rpt.fn_store_day_sales` in `{{WAREHOUSE}}`, and the lakehouse exactly as before. Nothing is running and nothing costs money. The next lesson ranks stores and adds running totals, reading `fact.sales` and the dimensions.
+
+## Stage 2 — Check yourself
+
+<QA q="A view stores no rows. So what happens when someone selects from `rpt.v_sales`?">
+
+The warehouse runs the saved query again, joining `fact.sales` to the dimensions, and returns the result. The view always shows the current data in the tables. The cost is that the joins run on every read: Fabric Warehouse has no materialized views, which would store the result.
+
+</QA>
+
+<QA q="In step 5 the view returned 5790 lines and 38505.36. What did that prove?">
+
+That the joins neither lost nor doubled any sales line: the numbers equal what M09-L09 loaded into `fact.sales`. If a dimension had been missing a matching row, an inner join would have returned fewer lines.
+
+</QA>
+
+<QA q="What does `rpt.fn_store_day_sales(7, '2026-10-15')` give that the view does not?">
+
+The values go inside the function: the store and the day are parameters, and the function adds the `WHERE` itself. The view has no parameters, so the caller adds the filter. The function returned 23.15 for store 7 on that day.
+
+</QA>
+
+<QA q="Why can you write `SELECT ... FROM rpt.fn_store_day_sales(7, '2026-10-15')` but not `SELECT ... FROM etl.usp_load_dim_customer`?">
+
+An inline table-valued function returns a table, so it can sit in a `FROM` clause. A stored procedure is run with `EXEC`, and its result cannot be used as a table in `FROM`. A procedure can also change data, which a function cannot.
+
+</QA>
+
+<QA q="Why did the DROP lines have to run on their own, before the CREATE blocks?">
+
+Fabric wants `CREATE VIEW` and `CREATE FUNCTION` to be the first statement in their batch. A `DROP` above them in the same run puts the CREATE second and gives an error. Selecting just the DROP line and running it sends it as its own batch.
+
+</QA>
+
+<QA q="The lakehouse endpoint refused CREATE TABLE in M09-L01 but accepted CREATE VIEW in step 10. Why?">
+
+The endpoint is read-only for table data: it cannot make tables or change rows. A view holds no data, only a saved query over tables the lakehouse already has, so it is allowed. Functions and stored procedures are allowed there too.
+
+</QA>
+
+<QA q="Why does step 12 drop the lakehouse view?">
+
+The view was only there to show that views work in the endpoint. Leaving it would put an extra object in the lakehouse that M08 never created, and the next lesson that lists the lakehouse would show it. Dropping it leaves the lakehouse as it was.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+You need SwiftShip's M09-L09 done: `fact.parcels` loaded in `{{WAREHOUSE}}`, with the dimensions `dim.calendar`, `dim.depot`, `dim.route` and `dim.customer`.
+
+<Cleanup>
+
+Cleanup means finding out what your SwiftShip warehouse already holds, so you do not mistake an earlier try for a new result. Nothing here deletes anything.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+2. In the **Explorer** pane, select the refresh icon.
+
+   You should now see: the Explorer list reloads, with `{{WAREHOUSE}}` at the top.
+3. Expand **Schemas**, then `rpt`, then **Views** and **Functions**.
+
+   You should now see: either empty lists, or `v_parcels` and `fn_route_day_shipments` from an earlier try. Either is fine: the `DROP ... IF EXISTS` lines in your script remove an old copy.
+4. Paste this, select **Run** and write the number down. It counts the rows in `fact.parcels`.
+
+   ```sql
+   SELECT COUNT(*) AS parcel_rows FROM fact.parcels;
+   ```
+
+   You should now see: **2746**. If you see **0** or a different number, `etl.usp_load_fact_parcels` has not finished. Do M09-L09 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's report writers want the same two things as FreshMart's: one readable table, and a quick answer for one route on one day. Create both in the schema `rpt`.
+
+- A view `rpt.v_parcels` that has one row per parcel. It joins `fact.parcels` to the calendar, depot, route and customer dimensions, and returns the readable names and attributes (for example depot name, route distance, the customer's account type) and the measures `weight_kg` and `is_delivered`, not the surrogate keys.
+- An inline function `rpt.fn_route_day_shipments (@route_id int, @day date)` that returns one row for the route and day with `route_id`, `calendar_date`, `shipments` (the number of different shipments) and `parcels` (the number of parcel rows).
+- Check the view with a count, and the function with route 4 on 2026-09-01.
+- Save both objects in one file, `m09-warehouse/09-report-objects.sql`, in the SwiftShip repo `{{REPO}}`, with a `DROP ... IF EXISTS` line above each `CREATE`.
+
+Done looks like: the view returns the number of parcels in the fact table, the function returns one row for route 4 on the day, and the script is saved with both objects.
+
+<details>
+<summary>Numbers to check against (open after you have created both objects)</summary>
+
+- `SELECT COUNT(*) FROM rpt.v_parcels` returns **2746**: the same as `fact.parcels`.
+- `rpt.fn_route_day_shipments(4, '2026-09-01')` returns one row with `shipments` **1**.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Swap `fact.sales` for `fact.parcels`, the store for the depot, the product for the route, and `loyalty_tier` for `account_type`.
+- Look at the columns each dimension has before you write the view: select the first 5 rows of `dim.depot` and `dim.route`.
+- The fact joins each dimension on its key column, the same way FreshMart's did.
+- The function's `WHERE` filters on the route's natural key (`route_id`), not on a surrogate key.
+- `DROP VIEW IF EXISTS` and `DROP FUNCTION IF EXISTS` must run on their own, before each `CREATE`.
+- If the count is lower than 2746, an inner join dropped parcels: check the join columns.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`. Create a file by right-clicking the folder, choosing **New File**, and naming it `09-report-objects.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your two objects into the file and save it (Ctrl+S).
+
+   You should now see: the file with your script and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L10: SwiftShip report view and function"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L10
+   ```
+
+   `check.py` looks in your repo's `m09-warehouse` folder for a `CREATE VIEW` and a `CREATE FUNCTION` with the names in the brief, and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L10` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L10 - SwiftShip view and function
+     [PASS] The report view and the function are defined
+
+   1 passed, 0 failed
+   ```
+
+If an object is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the names are exactly `v_parcels` and `fn_route_day_shipments` and that each has a `CREATE`, and run it again.
+
+The check only tests that the two objects are defined in your files. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run both objects in the warehouse.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [T-SQL surface area in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area) (views, functions and procedures are supported; the endpoint can have views, functions and procedures but no table changes; materialized views are not supported), checked 2026-12-02. These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button and of the **Explorer** folder names **Views** and **Functions**
+- that `DROP VIEW IF EXISTS` works in the SQL analytics endpoint exactly as in the warehouse
+- the wording of the success message, shown here as **Commands completed successfully**
+- that the endpoint shows a newly created view straight away, without a refresh
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the view reads warehouse tables, so it must be created there. Alternative: reuse an old tab. It works, but old text can run by accident.
+- **Step 2, paste the whole script.** What: both objects in one file. Why: you save one file in the repo and run it in pieces. Alternative: one file per object. It is tidier for big projects, but the course keeps one numbered script per lesson.
+- **Steps 3 and 4, view DROP then CREATE.** What: remove the old copy, then create. Why: re-pasting never fails with "already exists", and `CREATE VIEW` starts its own batch. Alternative: `CREATE OR ALTER` in one go. Learn lists it for Fabric, and the course keeps `DROP ... IF EXISTS` then `CREATE` because the scripts are tested in that form (ruling P1).
+- **Step 5, the check.** What: a count and a total through the view. Why: the numbers must equal the fact table, or a join lost or doubled lines. Alternative: only look at the first rows. A missing 100 lines would not show.
+- **Steps 6 and 7, function DROP then CREATE.** What: the same two moves. Why: same reasons as the view.
+- **Step 8, call the function.** What: the same answer that M09-L01 read from the gold table. Why: it ties the warehouse, built from silver, to the gold you trusted before. Alternative: call it for another store. It shows it works, but without a number you already know.
+- **Steps 9 to 12, a view in the endpoint.** What: create, read and drop one view. Why: DP-600 skill 2.1.4 says views and functions can live in a lakehouse or a warehouse, and you now have seen both. Alternative: only read about it. You would not know where the boundary is.
+
+### Why a view and not a copy of the data
+
+A view saves the query, not the answer, so it can never be out of date: change a store's name in `dim.store` and `rpt.v_sales` shows the new name straight away. The cost is that every read does the joins again. This is the right choice while FreshMart's tables are small. Learn lists materialized views, which would store the result, as not supported in Fabric Warehouse today.
+
+### Which object, for which job
+
+<Compare id="m09-l10-view-function-procedure" />
+
+### Reports and surrogate keys
+
+`rpt.v_sales` returns `store_name`, `loyalty_tier` and `customer_id`, and not `store_key`. A report writer should never have to know a surrogate key, and the keys can change if a dimension is rebuilt. The natural key and the readable name are what people read. This also fits the Type 2 rule from M09-L06: the view shows the version of the customer that each sale was joined to, so a sale made while a customer was Silver still says Silver.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="SwiftShip analysts need one flat table of parcels with depot and route names, and they must not see surrogate keys. What do you create in the warehouse?">
+
+A view that joins `fact.parcels` to the dimensions and returns only the readable columns. It stores no data and can be granted to the analysts. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart wants a saved query that returns one store's sales for any day the caller chooses, and that can sit in a FROM clause. Which object?">
+
+An inline table-valued function with `@store_id` and `@day` parameters. A view cannot take parameters, and a stored procedure's result cannot be used in `FROM`. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+<QA q="Can you create a view in a lakehouse's SQL analytics endpoint? Can you create a table there?">
+
+A view: yes. Views, functions and stored procedures can be created over the lakehouse tables. A table: no. Creating, altering and dropping tables and inserting, updating or deleting rows are supported only in a warehouse. [DP-600 2.1.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.1.4 (create views, functions and stored procedures in a lakehouse or warehouse): a view and an inline function in the warehouse, and a view in the lakehouse endpoint. Stored procedures were taught in M09-L05 and M09-L06. See which lessons cover which skills on the [Exam Map](/exam-map/).

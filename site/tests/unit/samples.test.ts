@@ -96,6 +96,19 @@ describe('repo layout (one template, two repos)', () => {
       for (const c of rubrics[l].checks) expect(c.path, l).toMatch(/^m08-transform\//);
     }
   });
+  it('all seventeen M09 lessons have a rubric with at least one self-check; L03 checks the star diagram and the rest check one file or one script group', () => {
+    const ids = Array.from({ length: 17 }, (_, i) => 'M09-L' + String(i + 1).padStart(2, '0'));
+    for (const l of ids) {
+      expect(rubrics[l], l).toBeDefined();
+      expect(rubrics[l].selfCheck.length, l).toBeGreaterThanOrEqual(1);
+    }
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    expect(types('M09-L03')).toEqual(['file_exists', 'mermaid_entities', 'mermaid_relationships', 'mermaid_keys']);
+    const sqlLessons = ['M09-L04', 'M09-L05', 'M09-L06', 'M09-L09', 'M09-L10', 'M09-L12', 'M09-L13', 'M09-L16'];
+    for (const l of sqlLessons) expect(types(l), l).toEqual(['sql_defines']);
+    for (const l of ids.filter((x) => x !== 'M09-L03' && !sqlLessons.includes(x))) expect(types(l), l).toEqual(['file_exists']);
+    for (const l of ['M09-L12', 'M09-L13']) expect(rubrics[l].checks[0].path, l).toBe('m05-source-db');
+  });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
       expect(rubrics[l], l).toBeDefined();
@@ -202,6 +215,21 @@ describe('good sample', () => {
     expect(names.length).toBe(11);
     for (const f of names) expect(readFileSync(join(good, 'm08-transform', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
+  it('check.py M09 passes everything', () => {
+    const r = py(['M09'], good);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+    expect(r.out).toContain('[PASS] ' + label('M09-L09', 'fact-proc-defined'));
+    expect(r.code).toBe(0);
+  }, 60_000);
+  it('good sample M09 files are the reference scripts, queries and notes', () => {
+    const walk = (d: string, pre = ''): string[] =>
+      readdirSync(join(d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
+    const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm09-warehouse');
+    const names = walk(dir);
+    expect(names.length).toBe(21);
+    for (const f of names) expect(readFileSync(join(good, 'm09-warehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+  });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
     expect(log).toContain('M04: write the SwiftShip naming plan');
@@ -289,6 +317,17 @@ describe('broken sample M08', () => {
     expect(r.out).toContain('[PASS] ' + label('M08-L15', 'bronze-to-gold-note-exists'));
     expect(failLine(r.out, 'M08-L12', 'daily-routes-notebook-exists'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M08 failure
+  }, 60_000);
+});
+
+describe('broken sample M09', () => {
+  it('M09 passes the files it has and fails only the missing fact load procedure', () => {
+    const r = py(['M09'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M09-L01', 'lakehouse-checks-exist'));
+    expect(r.out).toContain('[PASS] ' + label('M09-L17', 'orchestration-exists'));
+    expect(failLine(r.out, 'M09-L09', 'fact-proc-defined'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L09 is the only M09 failure
   }, 60_000);
 });
 

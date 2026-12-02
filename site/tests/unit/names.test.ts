@@ -8,6 +8,7 @@ describe('names', () => {
     expect(n.SQL_SERVER).toBe('sql-fm-ab-dev');
     expect(n.STORAGE).toBe('stfmabdev');
     expect(n.LAKEHOUSE).toBe('lh_fm');
+    expect(n.WAREHOUSE).toBe('wh_fm');
     expect(n.REPO).toBe('fm-data-platform');
   });
   it('base change flows into derived', () => {
@@ -31,6 +32,8 @@ describe('names', () => {
     expect(validateName('RG', 'rg.')).toEqual(expect.any(String));
     expect(validateName('SQL_DB', '   ')).toEqual(expect.any(String));
     expect(validateName('RG', 'a{{b')).toEqual(expect.any(String));
+    expect(validateName('WAREHOUSE', '1wh')).toEqual(expect.any(String));
+    expect(validateName('WAREHOUSE', 'wh_fm')).toBeNull();
     expect(validateName('LEARNER', 'kp')).toBeNull();
     expect(validateName('SQL_SERVER', 'sql-fm-ab-dev')).toBeNull();
   });

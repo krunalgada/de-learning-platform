@@ -140,4 +140,11 @@ describe('checkContent', () => {
   it('accepts the {{WORKSPACE}} and {{LAKEHOUSE}} tokens and bare prefixes in an M07 lesson', () => {
     expect(run('valid-m07.mdx')).toEqual([]);
   });
+  it('flags a literal warehouse name (wh_fm, wh_ss and variants) in an M09 lesson and accepts {{WAREHOUSE}}', () => {
+    const p = run('hardcoded-warehouse-m09.mdx');
+    for (const lit of ['wh_fm', 'wh_ss_prod']) {
+      expect(p.some((x) => x.problem.includes(`"${lit}"`) && x.problem.includes('{{WAREHOUSE}}')), lit).toBe(true);
+    }
+    expect(p.length).toBe(2);
+  });
 });

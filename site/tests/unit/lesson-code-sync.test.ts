@@ -295,3 +295,40 @@ describe('M08 lessons quote the FreshMart reference notebooks exactly', () => {
     expect(orphanProblems(mdx(), STAGES, 'm08-transform', ['python', 'sql'], 'm08-transform')).toEqual([]);
   });
 });
+
+describe('sql blocks titled m09-warehouse/ in M09 lessons (fixture)', () => {
+  const FIX = join(SITE, 'tests', 'fixtures', 'warehouse-sql', 'sync');
+  const ref = join(FIX, 'ref');
+  const stages = join(FIX, 'stages');
+  const m09 = (files: string[]) => syncProblems(files, ref, stages, 'sql', 'm09-warehouse', 'm09-warehouse');
+
+  it('passes a block equal to its reference script', () => {
+    expect(m09([join(FIX, 'lesson-good.mdx')])).toEqual({ problems: [], checked: 1 });
+  });
+  it('uses the stage script under stages/<lessonId>/m09-warehouse/ for that lesson', () => {
+    expect(m09([join(FIX, 'lesson-stage.mdx')])).toEqual({ problems: [], checked: 1 });
+  });
+  it('fails a titled block that differs from its reference script', () => {
+    const r = m09([join(FIX, 'lesson-differs.mdx')]);
+    expect(r.problems).toHaveLength(1);
+    expect(r.problems[0]).toContain('block differs from queries/first.sql');
+  });
+});
+
+describe('M09 lessons quote the FreshMart warehouse scripts exactly', () => {
+  const REF_WH = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm09-warehouse');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m09-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference warehouse folder exists', () => {
+    expect(existsSync(REF_WH)).toBe(true);
+  });
+  it('every titled sql block matches its reference script (zero blocks passes)', () => {
+    expect(syncProblems(mdx(), REF_WH, STAGES, 'sql', 'm09-warehouse', 'm09-warehouse').problems).toEqual([]);
+  });
+  it('every M09 stage script is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm09-warehouse', ['sql'], 'm09-warehouse')).toEqual([]);
+  });
+});

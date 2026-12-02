@@ -25,7 +25,7 @@ test('DP-700 skill rows show status, module name and Learn links', async ({ page
   await expect(planned).toContainText(/M\d\d — \S/);
   const learn = planned.getByRole('link').first();
   await expect(learn).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//);
-  await expect(page.locator('[id="DP-700-2.1.2"]')).toContainText('M09 — Warehouse and T-SQL serving');
+  await expect(page.locator('[id="DP-700-2.1.2"]')).toContainText('M09-L03');
   await expect(page.locator('[id="DP-700-2.2.2"]')).toContainText('M08-L07');
   await expect(page.locator('[id="DP-700-1.1.1"]')).toContainText('Covered');
 });

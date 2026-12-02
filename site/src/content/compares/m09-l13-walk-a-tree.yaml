@@ -1,0 +1,28 @@
+title: "How should FreshMart walk its category tree?"
+options:
+  - id: recursive-cte
+    name: "A recursive CTE, saved as a view in Azure SQL"
+    summary: "One query that starts at the top and repeats a join until no new rows appear. Saved as dbo.v_category_paths."
+    goodFor:
+      - "Any depth: Bakery two levels down and Fruit three both work, and a new level needs no change"
+      - "One definition that every other query reads like a table"
+      - "Runs on Azure SQL, where the exam tests it"
+    watchOut:
+      - "The Fabric warehouse cannot run it, so the warehouse gets the finished rows by copy (M09-L14)"
+      - "A badly written join can loop, so the repeat limit (MAXRECURSION) matters"
+  - id: self-joins
+    name: "One self-join per level"
+    summary: "Join product_categories to itself once for each level you want."
+    goodFor:
+      - "Plain joins: no new syntax, and it runs in the Fabric warehouse too"
+    watchOut:
+      - "FreshMart's tree is three levels deep today. A fourth level means editing every query"
+      - "Uneven branches leave empty columns"
+  - id: stored-path
+    name: "Store the path as text on each row"
+    summary: "Each category carries text such as Fresh food > Produce > Fruit."
+    goodFor:
+      - "Showing a path needs no query at all"
+    watchOut:
+      - "Renaming Produce means editing the text on every row below it"
+      - "Nothing checks that the names in the path exist"

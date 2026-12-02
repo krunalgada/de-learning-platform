@@ -1,0 +1,445 @@
+---
+title: "Your first warehouse, and a cross-database query"
+description: Create the warehouse for FreshMart's star schema, read the lakehouse gold table from it with a three-part name, and build the same question again in the visual query editor.
+sidebar:
+  order: 2
+lessonId: M09-L02
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'The warehouse runs on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). An empty warehouse and a few small queries cost nothing, and nothing keeps running afterwards. When the trial ends, your items stay but queries stop until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "4.2.2" }
+prerequisites: [M09-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create the [warehouse](/glossary/#warehouse) `{{WAREHOUSE}}`, read FreshMart's gold table `gold.daily_store_sales` from it with a three-part name, and ask one of the same questions again in the visual query editor.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's analysts want a proper star of their own tables (M09-L03 and on), and the lakehouse's SQL door cannot create tables. A warehouse can. Before you build anything in it, you check that it can see the gold sales you already made.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `gold.daily_store_sales` (1520 rows, M08-L12), and M09-L01 done (it taught the SQL query window and the visual query editor on the lakehouse).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+First, which tool for what. This is a real choice, so pick it with the Compare box. Its first card is the read-only [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) from [M07-L03](/modules/m07-fabric-lakehouse/l03-onelake-and-your-lakehouse/).
+
+<Compare id="m09-l02-endpoint-vs-warehouse" />
+
+Two new terms:
+
+- A **warehouse** is a Fabric item of its own, made for SQL. Unlike the lakehouse's endpoint, you can create, fill and change its tables with [T-SQL](/glossary/#t-sql) (Microsoft's SQL dialect).
+- A **three-part name** is `database.schema.table`. In Fabric, the "database" is another item in the same workspace, such as your lakehouse. So `{{LAKEHOUSE}}.gold.daily_store_sales` means "the table `daily_store_sales`, in the `gold` [schema](/glossary/#schema), of the lakehouse". A query that uses one is a **cross-database query**: it reads another item without copying it.
+
+The plan:
+
+```mermaid
+flowchart LR
+  W["{{WAREHOUSE}}<br/>new, empty<br/>read and write"] -->|"three-part name<br/>read only"| L["{{LAKEHOUSE}}<br/>gold.daily_store_sales<br/>1520 rows"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). No query here keeps running after it finishes, and no schedule is made.
+
+</CostNote>
+
+### Part 1: create the warehouse
+
+<Step id="open-new-item" title="1. Open the New item list">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com` (the same workspace that holds `{{LAKEHOUSE}}`), then select **New item**.
+
+You should now see: a list of item types you can create, with a search box.
+
+</Step>
+
+<Step id="create-warehouse" title="2. Create the warehouse">
+
+Find the **Warehouse** card (type `warehouse` in the search box if you cannot see it; the **Sample warehouse** card next to it is not the one you want). Select **Warehouse**. In the dialog, fill in:
+
+- **Name**: `{{WAREHOUSE}}`
+
+Then select **Create**.
+
+You should now see: the new warehouse open, with the name `{{WAREHOUSE}}` at the top, an **Explorer** pane on the left, and no tables yet.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Warehouse** card, or a message about capacity: the workspace is not on your trial capacity. Open the workspace settings (M07-L02) and check its license type is **Trial**.
+- A message that the name is taken or not allowed: use letters, digits and underscores only, starting with a letter, and not the name of an item you already have.
+- The warehouse opens in a different workspace than the lakehouse: go back, check the workspace name at the top, and create it again in `{{WORKSPACE}}`. A warehouse in another workspace cannot see your lakehouse (step 6).
+
+</Troubleshoot>
+
+### Part 2: read the lakehouse from the warehouse
+
+<Step id="add-lakehouse" title="3. Add the lakehouse to the Explorer">
+
+In the **Explorer** pane, select **+ Warehouses** (the name may differ slightly, for example **Add warehouses**). Choose `{{LAKEHOUSE}}` from the list and confirm.
+
+You should now see: `{{LAKEHOUSE}}` listed in the **Explorer** under `{{WAREHOUSE}}`, with its schemas, including **gold**, under **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{LAKEHOUSE}}` is not in the list: the list shows only items in the same workspace as the warehouse. Check the workspace name at the top, and the lakehouse name on the My Names page.
+- The list has a similar name such as `{{LAKEHOUSE}}_copy`: pick the one you filled in on the My Names page.
+
+</Troubleshoot>
+
+Why this step is needed: the **Explorer** list is what the query window can see. A lakehouse that is not added there cannot be named in a query. The Fabric docs say cross-database queries work only inside the current workspace.
+
+<Step id="new-sql-query" title="4. Open a new SQL query">
+
+In the ribbon, select **New SQL query**.
+
+You should now see: a new tab with an empty editor for T-SQL, named like **SQL query 1**, and a **Run** button above it.
+
+</Step>
+
+<ConceptBridge lang="tsql" title="TOP and a three-part name">
+
+Two things in the query below are new:
+
+- `SELECT TOP 5 ...` keeps only the first five rows of the result. T-SQL writes it as `TOP 5` after `SELECT`, where other SQL dialects write `LIMIT 5` at the end. It goes with `ORDER BY ... DESC` so the five are the biggest sales.
+- `{{LAKEHOUSE}}.gold.daily_store_sales` is the three-part name from above. In your own version `{{LAKEHOUSE}}` is already filled in with your name.
+
+Both queries read, and neither changes anything.
+
+</ConceptBridge>
+
+<Step id="paste-query" title="5. Paste the query">
+
+Select inside the editor and paste this.
+
+```sql title="m09-warehouse/queries/first-warehouse-query.sql"
+-- Run this in your warehouse. {{LAKEHOUSE}}.gold.daily_store_sales is a three-part name:
+-- database (the lakehouse), schema, table. It reads the lakehouse without copying it.
+SELECT TOP 5 store_id, order_date, sales_amount, orders
+FROM {{LAKEHOUSE}}.gold.daily_store_sales
+WHERE order_date = '2026-10-15'
+ORDER BY sales_amount DESC;
+
+-- All stores on that day, added up.
+SELECT SUM(sales_amount) AS all_stores_sales
+FROM {{LAKEHOUSE}}.gold.daily_store_sales
+WHERE order_date = '2026-10-15';
+```
+
+You should now see: two `SELECT` statements in the editor, with `{{LAKEHOUSE}}` shown as your lakehouse's name.
+
+</Step>
+
+What the two queries do:
+
+- The first lists the five biggest store-days of 15 October 2026. `WHERE order_date = '2026-10-15'` keeps one day, and `ORDER BY sales_amount DESC` puts the biggest first.
+- The second adds up every store's sales for that same day with `SUM`.
+
+<Step id="run-query" title="6. Run the query">
+
+Select **Run**.
+
+You should now see: a results area under the editor with 5 rows and the columns `store_id`, `order_date`, `sales_amount` and `orders`, and a second result with one column `all_stores_sales` and the value **500.17**. Two results may appear as two tabs.
+
+</Step>
+
+<Troubleshoot>
+
+- Fabric asks to save the query first: select **Save**, then **Run** again.
+- `Invalid object name '{{LAKEHOUSE}}.gold.daily_store_sales'` (shown with your name in it): the warehouse cannot see the lakehouse. Check three things, in order. (1) The warehouse and the lakehouse are in the same workspace. (2) The name in the query is exactly the lakehouse name from the My Names page. (3) Step 3 was done: `{{LAKEHOUSE}}` must appear in the Explorer.
+- The error names `gold` or `daily_store_sales` instead: the table is missing. Open the lakehouse, check that **gold** holds `daily_store_sales`, and rerun M08-L12 if it does not.
+- The table exists but the warehouse cannot see it yet: the SQL side of a lakehouse can lag behind a new table for a short while. Wait a minute, then select **Run** again.
+- Another number than 500.17: the gold table was built from different silver data. Check `silver.sales_lines` has 5790 rows (M08-L11), then rerun M08-L12.
+
+</Troubleshoot>
+
+You just read one item from another. Nothing was copied: the warehouse asked the lakehouse each time, and the lakehouse stayed read-only to it.
+
+### Part 3: the same question without typing SQL
+
+The **[visual query editor](/glossary/#visual-query-editor)** builds a read-only query from clicks and drag and drop, then shows you the SQL it made. You build one question: how much did Store 7 sell on 15 October? It is [FreshMart's R2](/use-cases/freshmart/requirements/).
+
+<Step id="new-visual-query" title="7. Open a new visual query">
+
+In the ribbon, select **New visual query**.
+
+You should now see: a new tab with an empty canvas, and a hint to add tables from the **Explorer**.
+
+</Step>
+
+<Step id="drag-table" title="8. Add the gold table to the canvas">
+
+In the **Explorer**, expand `{{LAKEHOUSE}}`, then **gold**, then **Tables**. Select and hold `daily_store_sales` until it lifts, and drag it onto the canvas. (Or open its **...** menu and select **Insert to canvas**.)
+
+You should now see: a box named `daily_store_sales` on the canvas, and under it a preview of its rows with the columns `store_id`, `order_date`, `sales_amount` and more.
+
+</Step>
+
+<Step id="filter-two" title="9. Keep one day and one store">
+
+Open the **Filter rows** screen (from the filter menu of the `order_date` column, or the toolbar). Fill in these two conditions:
+
+- `order_date` **Equals** `2026-10-15`
+- `store_id` **Equals** `7`
+
+Then confirm with **OK**.
+
+You should now see: one row: store 7 on 2026-10-15 with `sales_amount` **23.15**.
+
+</Step>
+
+<Troubleshoot>
+
+- The screen offers only one condition at a time: do this step twice. Filter on `order_date` and select **OK**, then open the filter menu of `store_id`, filter on it and select **OK**.
+- No column menu: select the `daily_store_sales` box first, then look for the filter arrow in the column header.
+- The date box rejects your text: use the picker or write the date as year, dash, month, dash, day.
+
+</Troubleshoot>
+
+<Step id="view-sql" title="10. Look at the SQL it wrote">
+
+In the visual query's toolbar, select **View query** (**View SQL** on some screens).
+
+You should now see: a T-SQL `SELECT` that names `{{LAKEHOUSE}}`, `gold` and `daily_store_sales`, and a `WHERE` that mentions `order_date` and `store_id`. **Edit SQL script** would open it as an ordinary query.
+
+</Step>
+
+<Troubleshoot>
+
+- A banner says the query cannot be shown as SQL: some steps cannot be turned into SQL. You only used two filters, so remove any extra step from the step list on the canvas and look again.
+- No **View query**, or an empty result: select the `daily_store_sales` box on the canvas, then try **View query** again.
+
+</Troubleshoot>
+
+The visual query editor can only read (`SELECT`). It is another way to write the same T-SQL, so it is the same skill as in M09-L01, on the warehouse layer instead of the lakehouse one.
+
+What is now in Fabric, and what it costs: the warehouse `{{WAREHOUSE}}`, empty, with `{{LAKEHOUSE}}` added to its Explorer, and two saved queries (a SQL query and a visual query). Nothing is running and nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="What are the three parts of `{{LAKEHOUSE}}.gold.daily_store_sales`, and what does each name?">
+
+Database, schema, table. The database part is the lakehouse (another item in the same workspace), `gold` is the schema inside it, and `daily_store_sales` is the table.
+
+</QA>
+
+<QA q="You run the query and get `Invalid object name`. Name the first two things you check.">
+
+That the warehouse and the lakehouse are in the same workspace, and that the lakehouse name in the query matches the My Names page. Then check that the lakehouse was added in the Explorer.
+
+</QA>
+
+<QA q="Did the first query copy the 1520 gold rows into the warehouse? How do you know?">
+
+No. The warehouse has no tables yet, and the rows were read from the lakehouse at query time. A cross-database query reads another item in place.
+
+</QA>
+
+<QA q="Why did FreshMart need a warehouse, when the lakehouse already has a SQL analytics endpoint?">
+
+The endpoint is read-only for tables, so nobody can create their own tables there. The warehouse can create and change tables with T-SQL, and the star schema in M09-L03 onwards needs that.
+
+</QA>
+
+<QA q="Can the visual query editor do anything the SQL query window cannot, and what can it not do?">
+
+No. It writes the same kind of `SELECT` and shows it with View query. It can only read, so it cannot run DDL (such as `CREATE TABLE`) or DML (such as `INSERT`), which the SQL query window can run in a warehouse.
+
+</QA>
+
+<QA q="The Store 7 visual query ended with 23.15. Where else could you confirm that number?">
+
+In the lakehouse: run the same filter on `gold.daily_store_sales` through its SQL analytics endpoint or in a notebook cell. The same 23.15 shows the warehouse reads the same gold table, so later numbers can be trusted.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you are in SwiftShip's own workspace and that you do not end up with two warehouses. A second warehouse is harmless but confusing, and one made in another workspace cannot see your lakehouse. Cleanup costs nothing.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` in the item list.
+2. Look through the item list for a warehouse named `{{WAREHOUSE}}`.
+
+   You should now see: either no such warehouse, or one from an earlier try. If there is none, go to the brief.
+3. Only if one is there: keep it. Do not delete it, because later lessons build tables in it. Open it and go on with the brief, skipping the creation.
+
+   You should now see: the warehouse open, with its **Explorer** pane.
+4. If you see a warehouse with another name that you made by mistake and that has no tables in it, hover over it, select its three dots (**...**), choose **Delete**, read the box and confirm only if it names that warehouse.
+
+   You should now see: the item gone, and `{{LAKEHOUSE}}` still in the list. If you are not sure it is empty, leave it.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers ask for shipments by route and day ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)). Before you build SwiftShip's star, check that a warehouse can read the gold table you made in M08-L12.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a warehouse named `{{WAREHOUSE}}` (skip this if cleanup found it), and add `{{LAKEHOUSE}}` to its Explorer.
+- Open a new SQL query and write a cross-database query on `gold.daily_route_shipments`, using a three-part name, with these columns: `route_id`, `booked_date`, `shipments`, `parcels`.
+  - The first query lists the five routes with the most shipments on 2026-09-01, biggest first.
+  - The second query adds up `shipments` for all routes on 2026-09-01.
+- Run the query and check the numbers below.
+- Open a new visual query that shows route 4 on 2026-09-01 and open its SQL with **View query**.
+- Save the two SQL statements (not the visual query) as a file `m09-warehouse/queries/first-warehouse-query.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the warehouse `{{WAREHOUSE}}` in the SwiftShip workspace, the two numbers from your queries matching the list below, and the `.sql` file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- `gold.daily_route_shipments`: 1161 rows (from M08-L12).
+- Your first query: 5 rows.
+- All routes on 2026-09-01: 34 shipments.
+- Route 4 on 2026-09-01: 1 shipment.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart query is the pattern. Only the table, the columns, the date and the count column change.
+- The name has three parts joined by dots: the lakehouse, the schema (`gold`) and the table.
+- `Invalid object name` is almost always the workspace, the lakehouse name, or the Explorer step.
+- Add the table to the visual query with a drag from the Explorer, then use two filters, one per column.
+- To keep the SQL: select inside the SQL query tab, select all (Ctrl+A) and copy (Ctrl+C), then paste it into a new file in VS Code.
+- The lakehouse name inside the file can be written as a token like `{{LAKEHOUSE}}`, or as your real name. The check only tests that the file exists.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse` (made in M09-L01). Right-click the `queries` folder (create it if missing) and choose **New File**, named `first-warehouse-query.sql`.
+
+   You should now see: an empty `first-warehouse-query.sql` open in an editor tab.
+2. Paste your two SQL statements into the file and save it (Ctrl+S).
+
+   You should now see: the file with your two statements and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse/queries/first-warehouse-query.sql
+   git commit -m "M09-L02: SwiftShip first warehouse query"
+   git push
+   ```
+
+   - `git add` puts the new file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L02
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L02` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L02 - SwiftShip first warehouse query
+     [PASS] first-warehouse-query.sql exists - found m09-warehouse/queries/first-warehouse-query.sql
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m09-warehouse/queries/first-warehouse-query.sql` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your results, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run your queries.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Create a Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/create-warehouse), [Query the Warehouse or SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/data-warehouse/query-warehouse) and [Query using the visual query editor](https://learn.microsoft.com/en-us/fabric/data-warehouse/visual-query-editor) (all checked 2026-12-02). These could not be confirmed from Learn:
+
+- the exact text of the **Explorer** button that adds the lakehouse (Learn says **+ Warehouses**)
+- whether the dialog for a new warehouse asks only for a name, or has more fields
+- whether two result sets from one **Run** show as two tabs or one after the other
+- the date filter's wording and where its menu sits in the visual query editor
+- whether **View query** is the button on your screen (Learn also calls the feature View SQL)
+- that a table written a moment ago may take a short while to show on the lakehouse's SQL side (a known behaviour, but not read on a Learn page today)
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 and 2, create the warehouse.** What: an empty warehouse in the lakehouse's workspace. Why: it is where M09-L04 onwards puts the star. The same workspace is what makes the three-part name work. Alternative: the **Sample warehouse** card loads Microsoft's taxi data, which is not FreshMart, so it is no use here.
+- **Step 3, add the lakehouse.** What: put it in the Explorer. Why: the editor can only name what the Explorer lists. Alternative: none; without it the query fails.
+- **Steps 4 to 6, the first query.** What: a read of one table, by its three-part name. Why: it proves the warehouse sees gold before any star is built on top. Alternative: right-click a table in the Explorer and choose **Select TOP 100 rows**, which writes a similar query for you.
+- **Steps 7 to 10, the visual query.** What: the same kind of question, no SQL typed, then its SQL. Why: DP-600 4.2.2 names the visual query editor next to SQL. Alternatives: **Save as view** keeps a visual query as a view, and **Save as table** keeps its result as a table. Both are left for later lessons.
+
+### Endpoint or warehouse
+
+The Compare box in Stage 1 has the full table. The short version is this: the endpoint reads, the warehouse reads and writes, and the notebook writes lakehouse tables. In M09 the warehouse is where the star lives.
+
+DP-600 4.2.1 and 4.2.2 are one SQL skill on two layers: the lakehouse endpoint in M09-L01, and the warehouse here. If you can write the query in one, you can write it in the other. The differences are what you may change (nothing in the endpoint's tables, anything in your own warehouse tables) and what you may name (a three-part name works from both).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A FreshMart analyst in warehouse `{{WAREHOUSE}}` wants to join gold.daily_store_sales in lakehouse `{{LAKEHOUSE}}` to a warehouse table. Both items are in the same workspace. What must be done first and how is the table named?">
+
+Add the lakehouse to the warehouse's Explorer. Then name the table with three parts, such as `{{LAKEHOUSE}}.gold.daily_store_sales`, in an ordinary T-SQL query. [DP-600 4.2.2](/exam-map/).
+
+</QA>
+
+<QA q="Which can you do in a visual query: a SELECT with a filter, an INSERT, or a CREATE TABLE?">
+
+Only the SELECT with a filter. The visual query editor supports read-only `SELECT` statements, not DDL or DML. [DP-600 4.2.2](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip wants to insert rows into a table with T-SQL. Which item do you use: the lakehouse SQL analytics endpoint or a warehouse?">
+
+A warehouse. The endpoint is read-only for tables. [DP-600 4.2.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 4.2.2 (query a warehouse with T-SQL and the visual query editor, including across items in a workspace). DP-600 4.2.1 is the same skill on the lakehouse layer in M09-L01. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Get started with data warehouses in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/get-started-data-warehouse/) covers the same ground.

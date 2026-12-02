@@ -1,0 +1,526 @@
+---
+title: "Design the FreshMart star"
+description: Decide what one row of FreshMart's sales fact table stands for, which tables go around it, which keys join them, and which customer columns keep history. Write the design down as a diagram and a column table, then commit it.
+sidebar:
+  order: 3
+lessonId: M09-L03
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'This lesson is design only: you write a Markdown file in VS Code. It uses no Fabric item and no Azure resource, so it costs nothing and nothing keeps running. Dev only.'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.1.2" }
+prerequisites: [M09-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will design FreshMart's [star schema](/glossary/#star-schema): one sales table in the middle and four small tables around it. You write it as a diagram and a column table in `star-schema.md`, then commit the file.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. No Fabric or Azure item is used.
+:::
+
+**Why this matters:** FreshMart's analysts want to slice sales by day, store, product and customer. Before you create a single table in `{{WAREHOUSE}}` (M09-L04), you decide what the tables are, what one row means, and how they join. Changing a design after the tables are loaded is slow and risky.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need VS Code with your repo `{{REPO}}` open, and M09-L02 done. You do not need Fabric open: this lesson is design on paper, saved as a file.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+### The idea in four terms
+
+A star schema is a way to lay out tables for reports. Four terms are enough to start:
+
+- A **fact table** stores events you count or add up. Here, one row per sold order line, with numbers such as `quantity` and `line_amount`. Those numbers are called **measures**.
+- A **dimension table** stores the things you slice by: a day, a store, a product, a customer. Each one has plain-text columns such as `store_name`.
+- The **[grain](/glossary/#grain)** of the fact table is what one row stands for. You decide it first, in one sentence, because everything else follows from it. FreshMart's is: one row per order line.
+- Drawn with the fact table in the middle and a dimension on each side, the picture looks like a star. That is the name.
+
+The tables you already have are shaped differently: `silver.sales_lines` repeats the store and product details on every line (you made it wide on purpose in M08-L11, and [denormalized](/glossary/#denormalize) it). A star keeps one narrow fact table and moves each store, product and customer to its own small table, stored once.
+
+### The keys in four more terms
+
+- A **natural key** is the id the source already has, such as `store_id`. A **surrogate key** is a new whole number the warehouse hands out, such as `store_key`. It has no meaning, and its values have gaps, so you never look a row up by it. You look it up by the natural key. The one exception is the date: `date_key` is the date written as a number (`20261015` means 15 October 2026).
+- Facts point at dimensions by the surrogate key. The reason matters for customers (below): one customer can have several rows over time, and the source `customer_id` cannot tell them apart.
+- An **unknown member** is a row added to a dimension on purpose, with the key `-1`, for facts that have no real match. FreshMart has walk-in shoppers with no `customer_id`. Their lines point at the unknown customer instead of being dropped or left empty.
+- A **degenerate dimension** is an id that names the event but has nothing else to say about it. `order_id` and `line_no` are examples: they stay in the fact table and get no table of their own.
+
+The plan for this lesson:
+
+```mermaid
+flowchart LR
+  S["silver tables<br/>(M08)"] -->|"this lesson:<br/>design"| D["star-schema.md<br/>diagram + column table"]
+  D -->|"M09-L04"| T["tables in {{WAREHOUSE}}"]
+```
+
+<CostNote>
+
+**This lesson costs nothing.** You write one text file. No Fabric item is created and nothing is left running.
+
+</CostNote>
+
+### Part 1: write the design
+
+<Step id="create-file" title="1. Create the file">
+
+In VS Code, open `{{REPO}}`. In the **Explorer** pane, select **New File**, type the whole path `m09-warehouse/star-schema.md` and press **Enter**.
+
+You should now see: an empty tab named `star-schema.md`, inside the folder `m09-warehouse`.
+
+</Step>
+
+<Troubleshoot>
+
+- VS Code does not make the folders from the path: create `m09-warehouse` first with **New Folder** (it may exist from M09-L01), then make the file inside it.
+- The file opens in the wrong folder: drag it into `m09-warehouse`, or delete it and make it again with the full path.
+
+</Troubleshoot>
+
+<Step id="write-grain" title="2. Write the grain">
+
+Paste this into the empty file.
+
+```markdown
+# FreshMart star schema
+
+Grain: one row in `fact.sales` is one order line.
+```
+
+You should now see: a heading and one sentence that names the grain, with the fact table `fact.sales`.
+
+</Step>
+
+Stating the grain first is the rule of star design. If you cannot say it in one sentence, the fact table is not ready to build.
+
+<Step id="paste-diagram" title="3. Paste the diagram">
+
+Press **Enter** twice at the end of the file, then paste the diagram below. The five names in capitals are tables. Each line near the top is a [relationship](/glossary/#relationship): `||--o{` reads "exactly one on the left, many on the right", so one store appears on many sales lines. `PK` marks a [primary key](/glossary/#primary-key) and `FK` marks a [foreign key](/glossary/#foreign-key), a column that holds another table's key.
+
+````text
+```mermaid
+erDiagram
+    CALENDAR ||--o{ FACT_SALES : "sold on"
+    STORE ||--o{ FACT_SALES : "sold at"
+    PRODUCT ||--o{ FACT_SALES : "sold as"
+    CUSTOMER ||--o{ FACT_SALES : "bought by"
+    CALENDAR {
+        int date_key PK
+        date calendar_date
+        smallint year
+        smallint month_number
+        varchar month_name
+        varchar day_name
+        bit is_weekend
+    }
+    STORE {
+        bigint store_key PK
+        int store_id
+        varchar store_name
+        varchar city
+        varchar region
+        date opened_on
+    }
+    PRODUCT {
+        bigint product_key PK
+        int product_id
+        varchar product_name
+        varchar category
+        bit is_active
+    }
+    CUSTOMER {
+        bigint customer_key PK
+        int customer_id
+        varchar first_name
+        varchar city
+        varchar loyalty_tier
+        date valid_from
+        date valid_to
+        bit is_current
+    }
+    FACT_SALES {
+        int date_key FK
+        bigint store_key FK
+        bigint product_key FK
+        bigint customer_key FK
+        int order_id PK
+        int line_no PK
+        int quantity
+        decimal unit_price
+        decimal line_amount
+    }
+```
+````
+
+You should now see: the text in the file, from the line with three backticks and the word `mermaid` down to the closing three backticks.
+
+</Step>
+
+<Troubleshoot>
+
+- Your paste has lost its indentation or lines are joined: select all in the file, delete, and paste again from step 2.
+- The three backticks at the start are missing: they must be on their own line, followed by the word `mermaid`, or the preview in the next step shows plain text.
+
+</Troubleshoot>
+
+<Step id="preview-diagram" title="4. Look at the diagram">
+
+With the `star-schema.md` tab selected, press **Ctrl+Shift+V**.
+
+You should now see: a new tab "Preview star-schema.md" with the heading "FreshMart star schema", the grain sentence, and five boxes: `FACT_SALES` in the middle joined by lines to `CALENDAR`, `STORE`, `PRODUCT` and `CUSTOMER`, each listing its columns.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the code as plain text, no boxes: your VS Code is too old to draw Mermaid (it needs 1.121 or newer, as in M03-L02). Select **Help**, **Check for Updates**, restart, and try again.
+- The drawing shows an error: compare with step 3. The usual cause is a missing `}` or a missing space in a relationship line.
+- Nothing opens: click inside the `star-schema.md` tab first, then press the keys again.
+
+</Troubleshoot>
+
+What the design says, in short:
+
+- Every dimension has its surrogate key as `PK` (`store_key`) and its natural key beside it (`store_id`). The fact table has the four foreign keys, the two ids that name the line, and three measures.
+- The primary key of `fact.sales` is `order_id` plus `line_no` together (a [composite key](/glossary/#composite-key)): together they name one line.
+- Fabric lets you declare primary keys, but it does not check them. They are `NOT ENFORCED`: the load you write in M09-L09 must keep them unique.
+
+<Step id="paste-mapping" title="5. Paste the silver-to-star table">
+
+Click at the very end of the file, press **Enter** twice, and paste this table. Each row says where one star column comes from. The star is filled from the silver tables you built in M08 (`silver.sales_lines`, `silver.stores`, `silver.products`, `silver.customers`).
+
+```markdown
+## Silver column to star column
+
+| Silver column | Star column |
+|---|---|
+| `silver.sales_lines.order_date` | `fact.sales.date_key` (through `dim.calendar`) |
+| `silver.sales_lines.store_id` | `fact.sales.store_key` (through `dim.store`) |
+| `silver.sales_lines.product_id` | `fact.sales.product_key` (through `dim.product`) |
+| `silver.sales_lines.customer_id` | `fact.sales.customer_key` (the version true on the order date; walk-ins get `-1`) |
+| `silver.sales_lines.order_id`, `line_no` | `fact.sales.order_id`, `line_no` (degenerate dimension) |
+| `silver.sales_lines.quantity`, `unit_price`, `line_amount` | the same names in `fact.sales` (measures) |
+| `silver.stores.store_name`, `city`, `region`, `opened_on` | `dim.store` attributes |
+| `silver.products.product_name`, `category`, `is_active` | `dim.product` attributes |
+| `silver.customers.first_name`, `city`, `loyalty_tier` | `dim.customer` attributes |
+```
+
+You should now see: a heading and a table with two columns, `Silver column` and `Star column`, and nine rows.
+
+</Step>
+
+The first four rows turn an id into a key. In M09-L09 you will look each id up in its dimension to find the surrogate key. `store_name`, `region` and `category` no longer sit on every sales line: they live once in their dimension.
+
+<Step id="paste-keys" title="6. Paste the key notes">
+
+Press **Enter** twice at the end of the file and paste these notes.
+
+```markdown
+## Keys
+
+- Natural key: the source id (`store_id`, `product_id`, `customer_id`). Surrogate key: a number the warehouse hands out. Find rows by the natural key, never by a surrogate value.
+- Unknown member: every dimension except the calendar gets one row with key `-1`. Walk-in lines (no `customer_id`) point at it.
+- Primary keys are declared `NOT ENFORCED`: the warehouse does not check them, so the load must keep them unique.
+```
+
+You should now see: a heading `Keys` and three bullets, the last starting with `Primary keys are declared`.
+
+</Step>
+
+Next, the part of the design where customers differ from stores. A store changes its name now and then, but a customer changes in ways the business may want to remember. The Compare below is a design choice you make for each customer column.
+
+<Compare id="m09-l03-scd-types" />
+
+The two choices have names. A **[slowly changing dimension](/glossary/#slowly-changing-dimension)** (SCD) is a dimension whose rows change over time, and the type says how you handle the change. **Type 1** overwrites the old value. **Type 2** keeps the old row, closes it with an end date and adds a new row. That is why `dim.customer` has `valid_from`, `valid_to` and `is_current`, and why it needs a surrogate key: the same `customer_id` will appear more than once.
+
+<Step id="choose-scd" title="7. Choose a type for each customer column">
+
+Apply the Compare to each of the three columns that can change, by answering its two questions for each one:
+
+- `loyalty_tier`: when a customer moves from Silver to a different tier, should last month's sales stay with the old tier?
+- `city`: when a customer moves house, should last month's sales stay with the old city?
+- `first_name`: when the source fixes a spelling (for example `Yusuf` corrected to `Yousuf`), should the old spelling be kept?
+
+You should now see: your three answers. The Compare points to Type 2 for the two columns the business groups sales by, and to Type 1 for a typo fix.
+
+</Step>
+
+<Step id="paste-scd" title="8. Write the choices down">
+
+Press **Enter** twice at the end of the file and paste this.
+
+```markdown
+## Slowly changing dimensions
+
+- `dim.customer.loyalty_tier` and `city`: Type 2 (keep the old row, add a new one). Sales stay with the tier and city the customer had on the order date.
+- `dim.customer.first_name`: Type 1 (overwrite in every version). A corrected spelling applies to all of that customer's rows.
+- `dim.store` and `dim.product`: Type 1.
+```
+
+You should now see: a heading `Slowly changing dimensions` and three bullets.
+
+</Step>
+
+<Step id="save-file" title="9. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: the dot on the `star-schema.md` tab turns into an **x**, which means the file is saved. The open preview shows all four sections: the diagram, the table, `Keys` and `Slowly changing dimensions`.
+
+</Step>
+
+<Step id="commit-file" title="10. Commit the file">
+
+Open a terminal in VS Code (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+```powershell
+git add m09-warehouse/star-schema.md
+git commit -m "M09-L03: FreshMart star schema design"
+git push
+```
+
+- `git add` puts the new file on the list for the next commit. Git saves only what you add.
+- `git commit` saves that list as one snapshot in the history of your repo, with a message that says what changed.
+- `git push` sends the commit to your GitHub repo, so the design is backed up.
+
+You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `git push` asks you to sign in to GitHub: sign in in the window that opens (M02-L02), then run `git push` again.
+- `nothing to commit`: the file is not saved. Press **Ctrl+S** in the `star-schema.md` tab and run `git add` again.
+- `fatal: not a git repository`: the terminal is not in your repo. Select **File**, **Open Folder**, choose `{{REPO}}`, then open a new terminal.
+
+</Troubleshoot>
+
+What you have now: one file, `m09-warehouse/star-schema.md`, saved and pushed. It holds the grain, the diagram, the column table, the key notes and the type for each customer column. Nothing was created in Fabric and nothing is running. In M09-L04 you turn this diagram into real tables.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the grain of FreshMart's fact table, and why is it decided first?">
+
+One row per order line. The grain says what one row means, so it settles which keys the table has and which measures can be added up. Choose it wrongly and every total is wrong.
+
+</QA>
+
+<QA q="`silver.sales_lines` already has the store name on every line. Why does the star move it into `dim.store`?">
+
+A star stores each fact once and each thing once. The store name sits in one row of `dim.store`, so a rename is a single change, and the fact table stays narrow. The wide silver table repeats the name on thousands of lines.
+
+</QA>
+
+<QA q="Why does each dimension have a surrogate key as well as the source id?">
+
+The surrogate key is a number the warehouse controls. It does not depend on the source, and it can tell versions of one thing apart. `dim.customer` may hold several rows for one `customer_id`, so the source id alone cannot name one row.
+
+</QA>
+
+<QA q="Walk-in shoppers have no `customer_id`. What does the fact table do with their lines, and what key do they get?">
+
+Their lines stay in the fact table and point at the unknown member of `dim.customer`, which has the key `-1`. This keeps every line (nothing is dropped) and keeps the key column filled in.
+
+</QA>
+
+<QA q="A customer moves from Silver tier to a lower tier, and later the source fixes a spelling in their first name. Which type handles each, and why?">
+
+The tier change is Type 2: the old row is closed and a new current row is added, so past sales stay with the old tier. The spelling fix is Type 1: it overwrites the name in every row of that customer, because the old spelling was only a mistake.
+
+</QA>
+
+<QA q="What is `order_id` doing in `fact.sales`, and why is it not a table of its own?">
+
+It is a degenerate dimension: an id that names the event itself and has no other columns to describe it. Keeping it in the fact table is simpler than a table with one column.
+
+</QA>
+
+<QA q="The primary keys in the warehouse are declared NOT ENFORCED. What follows from that for the load?">
+
+Fabric does not check them, so it will not stop a duplicate key. The load procedure has to keep every key unique itself, which is why you run each load twice and check the counts do not change.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you do not end up with two copies of the same design file, one of them out of date. This one costs nothing and uses no Fabric item.
+
+1. In VS Code, open `{{REPO}}`, the SwiftShip repo. In the **Explorer** pane, look for the folder `m09-warehouse`.
+
+   You should now see: either the folder `m09-warehouse` with your earlier files in it, or no such folder.
+2. If the folder is missing, select **New Folder** and name it `m09-warehouse`.
+
+   You should now see: an empty `m09-warehouse` folder in the list.
+3. Look inside `m09-warehouse` for a file named `star-schema.md`.
+
+   You should now see: either that file, or none. If it is there from an earlier try, keep it and open it. You will replace its text. If it is not there, go on to the brief.
+4. If you find a file with a similar name, such as `star-schema-old.md`, that you made by mistake, right-click it, choose **Delete**, and confirm only if the name matches what you expect.
+
+   You should now see: the folder holding only the files you want.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers want parcels counted and added up by day, depot, route and customer ([SwiftShip's requirements](/use-cases/swiftship/requirements/)). Design the star the same way you did FreshMart's.
+
+Do these things:
+
+- Create the file `m09-warehouse/star-schema.md` in `{{REPO}}`, with a first line that states the grain of `fact.parcels` as one sentence.
+- Add one Mermaid `erDiagram` with these five tables: `CALENDAR`, `DEPOT`, `ROUTE`, `CUSTOMER` and `FACT_PARCELS`.
+  - Join each of the four dimensions to `FACT_PARCELS` with a relationship line.
+  - Mark a primary key on every table.
+  - Give each dimension a surrogate key and the natural key from the source, then the columns it needs from `silver.depots`, `silver.routes` and `silver.customers`.
+  - Give `FACT_PARCELS` its dimension keys, the ids that name a parcel, and its measures from `silver.parcel_shipments`.
+- Add a table headed `Silver column to star column` that says where each `fact.parcels` column comes from.
+- Add a short section that names which `dim.customer` columns are Type 1 and which are Type 2, in one line each.
+- Commit and push the file.
+
+Done looks like: `star-schema.md` previews as a diagram with five tables joined as a star, and the file is pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart file is the pattern. SwiftShip's tables mirror it: a depot plays the part of a store, a route plays the part of a product, and a parcel plays the part of an order line.
+- Ask the same question as in FreshMart: what does one row of the fact table stand for? Write that sentence first.
+- Ask the Compare's question for each customer column that can change: must past parcels stay with the old value?
+- Copy the shape of one relationship line from your FreshMart file and change the table names. Write one for every dimension.
+- Keys can be on separate lines. A key column is written like `bigint store_key PK` in your FreshMart file.
+- Preview with **Ctrl+Shift+V**. If you see plain text, the first line of the diagram block must be three backticks followed by `mermaid`.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}` and check that `m09-warehouse/star-schema.md` is saved (no dot on its tab).
+
+   You should now see: the file with your diagram, and an **x** on its tab.
+2. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse/star-schema.md
+   git commit -m "M09-L03: SwiftShip star schema"
+   git push
+   ```
+
+   - `git add` puts the file on the list for the next commit.
+   - `git commit` saves that list as one snapshot, with a message.
+   - `git push` sends the commit to GitHub, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+3. Run the check script:
+
+   ```powershell
+   python check.py M09-L03
+   ```
+
+   `check.py` looks in your repo for the files and diagram parts this lesson asks for, and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L03` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L03 - SwiftShip star schema diagram
+     [PASS] star-schema.md exists - found m09-warehouse/star-schema.md
+     [PASS] Star diagram has the dimensions and the fact - found all 5 in m09-warehouse/star-schema.md
+     [PASS] Every dimension is linked to the fact - found all 4 relationships in m09-warehouse/star-schema.md
+     [PASS] Every table in the star has a primary key - every listed entity has a PK in m09-warehouse/star-schema.md
+
+   4 passed, 0 failed
+   ```
+
+If a check fails you see `[FAIL]` with what is missing, and a `Next step` line. Fix the file and run the check again. If the wording of a passing line differs from the sample, the pass or fail is what matters.
+
+Two questions the script cannot judge are yours to answer. Tick each box below that is true for you.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The design terms were read on Microsoft Learn's [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables) and [Modeling fact tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-fact-tables) (both checked 2026-12-02). The Mermaid notation (relationship symbols, `PK` and `FK` marks) is on the Mermaid page [Entity Relationship Diagrams](https://mermaid.js.org/syntax/entityRelationshipDiagram.html). This lesson uses no Fabric screen, so there are no unconfirmed Fabric labels. These could not be confirmed:
+
+- the exact version of VS Code that draws Mermaid in the preview (M03-L02 says 1.121 or newer)
+- the message text of `git push` on your own laptop (it varies with your branch name)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, create the file.** What: an empty Markdown file in the repo. Why: the design is evidence you keep next to the SQL files from M09-L04 on. Alternative: draw it on paper, but a file can be checked and versioned.
+- **Step 2, the grain.** What: one sentence saying what a fact row is. Why: Learn ties the grain to the dimension keys in the fact table, and a wrong grain cannot be fixed later by clever queries. Alternative: none; it is the first decision.
+- **Steps 3 and 4, the diagram.** What: five tables, four relationships, keys marked. Why: a picture shows a gap (a dimension with no line, a table with no key) faster than a list. Alternative: a plain `CREATE TABLE` script, which M09-L04 writes from this picture.
+- **Steps 5 and 6, the column table and the notes.** What: where every star column comes from, and the rules for keys. Why: the load procedures in M09-L05 to L09 read from silver and write to these columns, so the mapping is the work plan. Alternative: write it as comments in the SQL later.
+- **Steps 7 and 8, the customer types.** What: a Type 1 or Type 2 choice for each changing column. Why: it decides what `dim.customer` must hold (the validity columns and a surrogate key) before any rows exist. Alternative: Type 2 for every column. Learn warns against that: too many versions are hard to read.
+- **Steps 9 and 10, save and commit.** What: the file saved and pushed. Why: the commit is a snapshot you can return to. Alternative: skip the push until the whole module is done, with the risk of losing the file.
+
+### Why the date key is the one meaningful key
+
+Learn says to avoid giving meaning to surrogate key values, with one accepted exception: the date dimension, whose key is the date as a whole number (`YYYYMMDD`). It is easy to read, sorts in date order, and avoids a lookup when you filter by date.
+
+### Why a surrogate key even when a natural key looks fine
+
+Learn lists several reasons. The one FreshMart needs is Type 2: with versions, the source `customer_id` repeats. The others are also useful: facts stay narrow (a single small number per dimension) and the warehouse stays safe from changes in how the source numbers things.
+
+### Other SCD types, and when not to use Type 2
+
+- **Type 3** keeps limited history in extra columns (for example the previous tier). It is rarely used, and Learn suggests thinking hard about Type 2 first. M09 does not build it.
+- A column that changes very often is a poor Type 2 candidate. Learn suggests moving it into the fact table instead.
+
+### The unknown member
+
+Learn lists a few special keys for missing or unknown members: `0` for missing, `-1` for unknown (a lookup failure during a fact load), `-2` for not applicable and `-3` for error. M09 uses only `-1`. It also suggests keeping the fact table's dimension keys `NOT NULL`, so a lookup that fails gets the unknown member instead of an empty key.
+
+### Fact table types and measures
+
+`fact.sales` is a **transaction fact table**: one row per business event, never changed after it is loaded, with measures that can be added up across every dimension. Learn also describes periodic and accumulating snapshots and factless fact tables, which are named on the exam but not built here. Learn's example fact table has no primary key because the dimension keys already identify a row. M09 declares one anyway (unenforced) so that the checks in later lessons have something to compare.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's sales fact table has one row per order line. A report needs total sales per store. Is a new fact table needed?">
+
+No. Sum `line_amount` and group by the store in `dim.store`. The grain is finer than store level, so any coarser grouping can be calculated from it. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip customer changes from a personal account to a business account. The business wants last quarter's parcels to stay under the personal account. Which slowly changing dimension type, and what must `dim.customer` hold?">
+
+Type 2. It must hold several rows per `customer_id`, so it needs a surrogate key, plus validity dates and a current flag so each parcel can find the version that was true on the booking date. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart fact load cannot find a customer for a line. How should the line be stored?">
+
+Point it at the unknown member of `dim.customer` (key `-1`), so the line is kept and the key column is never empty. [DP-700 2.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers the design half of DP-700 2.1.2 (shape source data so it fits a dimensional model): the grain, the fact and dimension tables, the keys and the slowly changing dimension types. The loads that fill the model are taught in M09-L04 to L09, and M09-L09 returns to this skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Design dimensional models for analytics in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/design-dimensional-models-fabric/) covers the same ground.

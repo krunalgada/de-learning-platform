@@ -25,15 +25,22 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   budget plus M05-L01–L05. Part B goes up to M05-L18. Part C is M06-L01–L04.
   Part D is M07-L01–L12 on the Fabric trial. Lessons say "Checked against docs
   only" until it is done. See `docs/handoff/2026-11-25-after-plan-8.md`.
-- **Plan 9 (PR open, owner merges):** M08 Transform ×15 (notebooks in
+- **Plan 9 (merged, PR #11, `9bd9073`):** M08 Transform ×15 (notebooks in
   PySpark and Spark SQL, Dataflow Gen2, `pl_bronze_to_gold`; four lessons were
   split for time, rulings P7, P9, P11, P13), each with a `lesson-reviewer`
   PASS and an Opus whole-branch review. 56 of 179 exam skills covered.
   See `docs/handoff/2026-12-02-after-plan-9.md`.
 - **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
   trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
-- **Next:** Plan 10 — M09 (warehouse and serving). A plan session (Opus,
-  high effort) writes it after Plan 9 is merged.
+- **Plan 10 (finished, PR open on branch `feat/m09-warehouse`, waiting for the
+  owner to merge):** M09 Warehouse and T-SQL serving ×17, each with a
+  `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
+  8 new exam skills + 5 Learn modules; 64 of 179 skills covered, 84 lessons.
+  Rulings W1–W12 and P1–P5 are in `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
+  Recursion is taught in Azure SQL because the Fabric warehouse can't run it
+  (W3). Real-run Part F is M09-L01–L17. See
+  `docs/handoff/2026-12-02-after-plan-10.md`.
+- **Next:** the owner merges the PR; then a Plan 11 plan session (Opus, high) for M10.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -207,6 +214,15 @@ Writers must get these right the first time; `lesson-author` and
   - A `.sql` cell starts with `%%sql`; a `.py` cell has no `%` magics and parses.
   - Cells name only the T5 tables (`bronze.`/`silver.`/`gold.` plus a listed name), never write to bronze, never append (`mode("append")`, `INSERT INTO`): overwrite or `MERGE`. Every `saveAsTable` names `silver.` or `gold.`, so nothing lands in `dbo`.
   - Bronze columns may be strings: every silver cell casts explicitly, and two-format dates use `coalesce(to_date(col, 'yyyy-MM-dd'), to_date(col, 'dd/MM/yyyy'))` with a "0 NULL dates" check.
+- **Warehouse lessons (Plan 10):**
+  - Warehouse T-SQL is tested code: a titled `sql` block `m09-warehouse/<path>` equals `evaluation/reference/freshmart/m09-warehouse/`, or its stage snapshot under `stages/<lessonId>/m09-warehouse/`. Scripts run in the warehouse in number order (W2). The token is `{{WAREHOUSE}}` (`wh_{{PROJECT}}`); never write `wh_fm`.
+  - Recursion runs in Azure SQL only (`dbo.v_category_paths`, W3): the Fabric warehouse has no recursive queries. A plain CTE works in both.
+  - Star columns follow W5 and Type 2 follows W6. Never quote a surrogate key value except the unknown member `-1`; find rows by natural key.
+  - Fact load is truncate-and-insert, dimensions are never truncated (W9). Every `etl.` procedure is safe to run twice.
+  - `warehouse-sql.test.ts` rejects `nvarchar`/`datetime`/`money`/`tinyint`/`xml` and friends, `IDENTITY(1,1)` and any `IDENTITY` that is not `bigint`, recursive CTEs, triggers, writes to the lakehouse, `TRUNCATE` of a dimension, an unguarded `INSERT INTO dim.`, and names outside the W4/W5 list.
+  - `CREATE SCHEMA` is wrapped as `IF SCHEMA_ID('x') IS NULL EXEC('CREATE SCHEMA x');` (it must be alone in its batch).
+  - Publishing the SQL project reruns the M05 `MERGE`, which puts December's renamed store (SwiftShip: depot) back; any later lesson that publishes reruns `customers_2026-12-changes.sql`.
+  - Glossary anchors are the heading slug (`#common-table-expression-cte`); a wrong one fails the link check.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

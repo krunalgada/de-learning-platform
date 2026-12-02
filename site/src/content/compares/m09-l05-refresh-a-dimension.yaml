@@ -1,0 +1,29 @@
+title: "How should FreshMart's load refresh dim.store when the source stores change?"
+options:
+  - id: merge-differs
+    name: "MERGE, update only when a value differs"
+    summary: "One MERGE adds new stores and overwrites a store only when at least one of its values is different. This is what etl.usp_load_dim_store does."
+    goodFor:
+      - "A Type 1 dimension: the new value simply replaces the old one"
+      - "A rerun that reports 0 rows changed, so you can see nothing moved"
+      - "Keeping the surrogate keys that facts already point at"
+    watchOut:
+      - "The match must use the natural key (store_id), or the same store is added twice"
+      - "It does not keep history: the old city or name is gone"
+  - id: merge-always
+    name: "MERGE, update every matched row"
+    summary: "The same MERGE, but without the check for a difference. Every store that exists in both places is rewritten on every run."
+    goodFor:
+      - "A quick first version when the table is tiny and nobody reads the row counts"
+    watchOut:
+      - "A rerun reports every store as changed, so the count can no longer tell you whether anything really changed"
+      - "It rewrites rows that did not change, which is work the warehouse does not need to do"
+  - id: delete-reload
+    name: "Empty the table and load it again"
+    summary: "Delete every row of dim.store, then insert all the stores fresh. Simple, and fine for some tables, but not for a dimension."
+    goodFor:
+      - "A staging table that nothing else points at"
+    watchOut:
+      - "The surrogate keys are handed out again, so fact rows that hold the old keys now point at the wrong stores or at nothing"
+      - "It also removes the unknown member, key -1, unless you add it back"
+      - "The course lint test rejects TRUNCATE on a dimension for this reason"

@@ -1,0 +1,564 @@
+---
+title: "Copy the tree into the warehouse"
+description: Build a small pipeline that copies FreshMart's walked category tree and its two range tables from the Azure SQL source into staging tables in the warehouse, make the copy safe to repeat, count the rows, and make sure the database goes back to sleep.
+sidebar:
+  order: 14
+lessonId: M09-L14
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. The pipeline run wakes the free Azure SQL database for a few minutes and uses a few of its 100,000 free vCore seconds each month. The few dozen rows involved are tiny. If those seconds ever run out, the database pauses until next month and nothing is billed. The warehouse runs on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is scheduled and nothing keeps running after the run. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.2.2" }
+prerequisites: [M09-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build a pipeline, `pl_reference_to_warehouse`, that copies three things from Azure SQL into the warehouse: the category tree you walked in M09-L13, and the two product-range tables from M09-L12.
+- You will run it, count the rows, make it safe to run twice, run it again, and check the database goes back to sleep.
+- Time: about 25 minutes, plus waits that are not counted: a minute or two for each run, and 15 minutes before the Paused check. Your SwiftShip turn: about 20 more minutes, plus the same 15-minute wait.
+- Cost: a few free vCore seconds. Nothing is billed. Sign-in is your Microsoft Entra work account. No SQL passwords, no keys.
+:::
+
+**Why this matters:** the warehouse cannot walk a tree (M09-L13), but Azure SQL already did, and saved the answer as a view. This lesson moves that finished answer, and the range tables, into the warehouse. M09-L15 and M09-L16 read them from there.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the warehouse `{{WAREHOUSE}}` with its `stg` schema (M09-L04), the connection `{{SQL_DB}}-entra` and the server setting from M07-L06, the view `dbo.v_category_paths` from M09-L13, and the tables `dbo.product_ranges` and `dbo.product_range_members` from M09-L12, all in `{{SQL_DB}}`. You have built a pipeline with a ForEach and a Copy before, in M07-L07. The steps here are the same shape.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Six words first, one line each:
+
+- A [pipeline](/glossary/#pipeline) is a saved list of jobs. Each job is an [activity](/glossary/#activity). A **Copy data** activity copies from a source to a destination.
+- A [ForEach activity](/glossary/#foreach-activity) runs the same job once for every name in a list. [Dynamic content](/glossary/#dynamic-content) is a small formula Fabric works out when the pipeline runs: `@item()` means "the name the loop is on now".
+- A [staging table](/glossary/#staging-table) is a plain copy of data from somewhere else, kept in the warehouse only so later steps can read it. The schema `stg` holds them.
+- **Auto create table** makes the destination table for you, with columns that match the source, if it does not exist yet.
+- **Write behavior Insert** adds the copied rows to whatever is already in the table. It does not replace them.
+- A **pre-copy script** is one SQL statement the Copy runs before it writes any rows. You will use it to empty the table first.
+
+<CostNote>
+
+**Free, if the database goes back to sleep.** The database uses [auto-pause](/glossary/#auto-pause). Each pipeline run wakes it, which can take up to a minute, and uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month. The few dozen rows involved are tiny. The last step checks that it sleeps again.
+
+The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). You run the pipeline by hand, twice, and no schedule or trigger is created. This is the dev setup only. Test and prod come later, with approvals (M14).
+
+</CostNote>
+
+Here is the route the data takes. Press **Next** to step through it.
+
+<Flow id="m09-l14-reference-copy" />
+
+### Part 1: build the pipeline
+
+<Step id="new-pipeline" title="1. Create the pipeline">
+
+Go to `https://app.fabric.microsoft.com` and open `{{WORKSPACE}}`. Select **New item**, choose **Pipeline** (also called Data pipeline), type the name `pl_reference_to_warehouse` and select **Create**.
+
+You should now see: an empty pipeline canvas with the name `pl_reference_to_warehouse` at the top and a row of **Activities**.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Pipeline** in the list: type `pipeline` in the search box of the **New item** window.
+- A pipeline with this name already exists: you made one earlier. Open it from the item list, and delete its activities (select the box, then the bin icon) before you go on, so you start clean. Do not touch `pl_bronze_to_gold` from M08.
+
+</Troubleshoot>
+
+<Step id="add-foreach" title="2. Add a ForEach activity">
+
+In the **Activities** row, search for **ForEach**, and select it.
+
+You should now see: a ForEach box on the canvas.
+
+</Step>
+
+<Step id="foreach-settings" title="3. Set the loop to one at a time, with three names">
+
+Select the ForEach box. Under the canvas, open the **Settings** tab and set these two things:
+
+- Tick **Sequential**. The loop does one name, then the next.
+- In **Items**, choose **Add dynamic content**, paste the formula below, then select **OK**.
+
+```text
+@createArray('category_paths','product_ranges','product_range_members')
+```
+
+You should now see: **Sequential** ticked and the formula in the **Items** box. It builds a list of three names. They are the names of the three `stg` tables you are about to make.
+
+</Step>
+
+<Troubleshoot>
+
+If the **Items** box only accepts plain text, type the three names separated by commas, and keep `@item()` below. Learn says Items may be a comma-separated list or dynamic content.
+
+</Troubleshoot>
+
+<Step id="add-copy" title="4. Go inside the loop and add Copy data">
+
+On the ForEach box, select the pencil icon (or the **Activities** pane), select **+**, then choose **Copy data**.
+
+You should now see: the inside of the loop, with one **Copy data** box.
+
+</Step>
+
+<Step id="source" title="5. Set the source: the database">
+
+Select the Copy box and open the **Source** tab. Set these things:
+
+- **Connection:** choose `{{SQL_DB}}-entra`.
+- Under **Table**, tick **Edit**.
+- In the schema box, type `dbo`. That is the schema the source tables and the view sit in.
+- In the table-name box, choose **Add dynamic content**, paste the formula below, then select **OK**.
+
+```text
+@if(equals(item(),'category_paths'),'v_category_paths',item())
+```
+
+You should now see: the connection name, schema `dbo`, and the formula as the table. `if(test, a, b)` gives `a` when the test is true, and `b` when it is not. So when the loop is on `category_paths`, the source is the view `v_category_paths`. For the other two names, the source is the table with that same name.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{SQL_DB}}-entra` is not in the list: select **Refresh**. If it is still missing, finish M07-L06 first.
+- The table box has no **Add dynamic content** choice: click inside it, and look for the small link under the box.
+- A red mark on the formula: check every quote is a straight single quote `'`, and that the brackets match.
+
+</Troubleshoot>
+
+<Step id="destination" title="6. Set the destination: the warehouse">
+
+Open the **Destination** tab. Set these things:
+
+- **Connection:** choose `{{WAREHOUSE}}` from the list of data warehouses.
+- **Table option:** choose **Auto create table**.
+- In the table boxes, put schema `stg`, and for the table name choose **Add dynamic content**, paste `@item()` and select **OK**.
+- **Write behavior:** leave **Insert**.
+
+You should now see: the warehouse name, **Auto create table**, schema `stg` and table `@item()`. In each turn of the loop, the rows land in `stg.` plus the name the loop is on.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{WAREHOUSE}}` is not in the list: it sits in the same workspace, so select **Refresh**, or choose the option that browses the workspace. If it is still missing, check you are in `{{WORKSPACE}}` and that M09-L02 made the warehouse.
+- There is no schema box, only one table box: type `stg.` in front of the name, so the formula becomes `@concat('stg.', item())`. Check below that the table did not land in `dbo`.
+
+</Troubleshoot>
+
+<Step id="save" title="7. Save the pipeline">
+
+Select **Save** in the **Home** tab.
+
+You should now see: a Saved message, or the Save button no longer highlighted. If you see no message, move on.
+
+</Step>
+
+### Part 2: the first run
+
+<Step id="run-first" title="8. Run the pipeline and wait for Succeeded">
+
+Select **Run**. If asked, confirm. Watch the status list under the canvas, and select the refresh icon if it does not move. The first request wakes the database, so allow a few minutes.
+
+You should now see: the status **In progress**, and later **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- If the error mentions COPY, staging or a storage location, this is the cause: the warehouse may need an interim storage place for this copy. Open the Copy's **Settings** tab, tick **Enable staging**, choose **Workspace**, and run again. Learn describes this option for a warehouse destination.
+- Fabric says it is blocked, or the database is not available: it was asleep. Wait a few minutes and run again, and check M07-L06 steps 3 and 4.
+- **Failed**: select the speech-bubble next to the failed row and read the message. A message that names an object `dbo.v_category_paths` that does not exist means M09-L13 did not finish its publish.
+- A message about permissions in the warehouse: check you are Admin or Contributor in `{{WORKSPACE}}` (M07-L01), and that the workspace is on the trial capacity.
+- To see how many rows each turn copied: open the run's details and select the glasses icon next to a row. You expect 12 for `category_paths`, 5 for `product_ranges` and 34 for `product_range_members`.
+
+</Troubleshoot>
+
+### Part 3: count the rows in the warehouse
+
+<Step id="open-query" title="9. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list, and try again.
+
+</Troubleshoot>
+
+<Step id="paste-count" title="10. Paste the count query">
+
+Paste this. The first `SELECT` counts the rows in each of the three `stg` tables (`COUNT(*)` counts rows). The second lists the 12 categories with their full path and department.
+
+```sql
+SELECT (SELECT COUNT(*) FROM stg.category_paths) AS category_paths,
+       (SELECT COUNT(*) FROM stg.product_ranges) AS product_ranges,
+       (SELECT COUNT(*) FROM stg.product_range_members) AS product_range_members;
+
+SELECT category_id, category_name, depth, path, department
+FROM stg.category_paths
+ORDER BY path;
+```
+
+You should now see: the query in the editor.
+
+</Step>
+
+<Step id="run-count" title="11. Run the count query">
+
+Do not select any text, so **Run** runs both statements. Select **Run**.
+
+You should now see: two result tables. The first has one row: `category_paths` 12, `product_ranges` 5, `product_range_members` 34. The second has 12 rows, with **All products** among them and `NULL` as its `department`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'stg.category_paths'`: the table was not made, or it landed in `dbo`. Run `SELECT name FROM sys.tables WHERE name = 'category_paths'`, and look at the pipeline's Destination tab for the schema.
+- A count that is 0 or missing: read the Copy's run details (see the Troubleshoot after step 8).
+- Counts that are higher than 12, 5 and 34: you ran the pipeline twice already. The next steps fix it.
+
+</Troubleshoot>
+
+### Part 4: make it safe to run twice
+
+Write behavior **Insert** adds rows. A second run would put every row in again. You fix that by emptying each table first.
+
+<Step id="pre-copy" title="12. Add a pre-copy script">
+
+Go back to the pipeline, select the Copy box inside the loop and open the **Destination** tab. Open **Advanced**, and in **Pre-copy script** choose **Add dynamic content**, paste the formula below, then select **OK**. `concat` joins pieces of text, and `TRUNCATE TABLE` removes every row from a table and keeps the table.
+
+```text
+@concat('TRUNCATE TABLE stg.', item())
+```
+
+You should now see: the formula in the **Pre-copy script** box.
+
+</Step>
+
+<Troubleshoot>
+
+If you do not see **Pre-copy script**, look under the **Advanced** heading on the Destination tab, and expand it. If Fabric offers only a plain text box, the script cannot use `item()`: add one Copy per table with fixed names (the tree's source is `v_category_paths`), each with its own `TRUNCATE TABLE stg.<name>` script, and drop the ForEach.
+
+</Troubleshoot>
+
+<Step id="save-again" title="13. Save the pipeline">
+
+Select **Save** in the **Home** tab.
+
+You should now see: a Saved message, or the Save button no longer highlighted. If you see no message, move on.
+
+</Step>
+
+<Step id="run-second" title="14. Run the pipeline again and wait for Succeeded">
+
+Select **Run**. Watch the status list. The database is awake after the first run, so it may be quicker.
+
+You should now see: **In progress**, then **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+A message that `stg.category_paths` does not exist: the first run did not make it. Check step 8 reached **Succeeded** before you added the script.
+
+</Troubleshoot>
+
+<Step id="run-count-again" title="15. Run the count query again">
+
+Go back to the query tab from step 11, and select **Run**. Nothing in the editor needs changing.
+
+You should now see: the same numbers as before: `category_paths` 12, `product_ranges` 5, `product_range_members` 34. A second run did not double anything.
+
+</Step>
+
+<Troubleshoot>
+
+The numbers are higher than 12, 5 and 34 and stay that way: the pre-copy script did not run, or it ran after the copy. Check step 12 saved, run the pipeline once more, and count again. The script empties each table before it writes, so one more run fixes the doubles.
+
+</Troubleshoot>
+
+### Part 5: let the database sleep
+
+<Step id="check-paused" title="16. Wait 15 minutes, and check Paused">
+
+Close any Fabric page that previews source data, and disconnect VS Code from the server if it is connected (M05-L03, step 10). Wait at least 15 minutes. Open `{{SQL_DB}}` in the Azure portal and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. Your screen may word this differently; look for a status line. Paused means no compute and no free seconds used.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code, any other tool, a Fabric preview left open), wait another 15 minutes, and refresh the page. A pipeline stuck **In progress** also keeps it awake: cancel it from the run list.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: one pipeline `pl_reference_to_warehouse`, and three `stg` tables in `{{WAREHOUSE}}` holding 12 category rows, 5 ranges and 34 range members. All free. The database is paused again. Keep the lesson open: M09-L15 reads `stg.category_paths` to give every product a department.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does the pipeline copy the view v_category_paths instead of the table product_categories?">
+
+The view has already walked the tree: each row carries its depth, its full path and its department. The warehouse cannot run a recursive query, so it could not make that result itself. Copying the finished result gives the warehouse the answer without the recursion.
+
+</QA>
+
+<QA q="What does @item() mean in this pipeline, and why did the source table need an if?">
+
+`@item()` is the name the loop is on right now: `category_paths`, then `product_ranges`, then `product_range_members`. The two range tables have the same name in the source and the warehouse. The tree does not: the source is the view `v_category_paths`, and the warehouse table is `category_paths`. The `if` picks the view for that one name.
+
+</QA>
+
+<QA q="You ran the pipeline a second time before adding the pre-copy script. What would the counts be, and why?">
+
+Twice as many rows in each table. The write behavior is **Insert**, which adds rows to what is already there, so every row went in again.
+
+</QA>
+
+<QA q="Why was the pre-copy script added after the first run and not before it?">
+
+On the first run the `stg` tables do not exist yet: **Auto create table** makes them. A `TRUNCATE TABLE` on a table that does not exist would fail. Once the tables exist, the script is safe. (Learn does not say whether Fabric creates the table before it runs the script, so this lesson does not depend on it.)
+
+</QA>
+
+<QA q="The Copy ran with your Organizational account. Where was a password or key stored?">
+
+Nowhere. The source uses the saved connection from M07-L06, which signs in with Microsoft Entra, and the destination is a warehouse in the same workspace. No SQL login, key or SAS token is involved.
+
+</QA>
+
+<QA q="Why does the lesson end with a Paused check, when the pipeline has finished?">
+
+The free database pauses itself only after 15 minutes with no connections. A pipeline left running, or a preview left open, keeps it awake and keeps using the free vCore seconds. Looking at the status proves it is sleeping.
+
+</QA>
+
+<QA q="Which of the three pieces you copied is a result, and which are tables of facts someone typed in?">
+
+`stg.category_paths` is a result: it was worked out by a recursive query in Azure SQL. `stg.product_ranges` and `stg.product_range_members` are copies of tables as they are. All three are plain tables in the warehouse by the end.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus the same 15-minute wait before the Paused check.
+
+You need SwiftShip's M09-L12 and M09-L13 done: the tables `network_areas`, `route_groups` and `route_group_members`, and the view `v_area_paths`, are in `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+<Cleanup>
+
+Cleanup means making sure you are about to work in SwiftShip's workspace, and that no half-made pipeline or copied table from an earlier try is left behind. Deleting the wrong thing here could remove FreshMart's work, so we look before we delete.
+
+If you skip this, you might build the pipeline in FreshMart's workspace, or get double rows in your tables.
+
+1. In Fabric, open the workspace list in the left menu, and open `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: the SwiftShip workspace name in the header.
+2. Look at the item list for a pipeline named `pl_reference_to_warehouse`.
+
+   You should now see: either no such pipeline, or one from an earlier try.
+3. If one is there, hover over it, select its three dots, and choose **Delete**. Read the name in the confirm box. It must say `pl_reference_to_warehouse`, and you must be in the SwiftShip workspace. Confirm. Never delete `pl_bronze_to_gold`.
+
+   You should now see: the pipeline gone from the list. If there was none, skip this step.
+4. Open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+5. Paste this and select **Run**. It lists any `stg` tables from an earlier try (`sys.tables` is the warehouse's own list of tables).
+
+   ```sql
+   SELECT name FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'stg';
+   ```
+
+   You should now see: no rows, or the names of tables from an earlier try, such as `area_paths`. Leave them: your new run will empty and refill them, so there is nothing to delete.
+6. Select the **Settings** gear, then **Manage connections and gateways**, and check that the connection `{{SQL_DB}}-entra` from M07-L06 is in the list.
+
+   You should now see: the connection. If it is missing, finish M07-L06 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's walked area tree and its route-group tables are in Azure SQL. Build a pipeline that copies them into staging tables in the SwiftShip warehouse, and prove it is safe to run twice. Use Microsoft Entra sign-in only.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create the pipeline `pl_reference_to_warehouse` with one ForEach and one Copy inside it. It copies the view `dbo.v_area_paths` to `stg.area_paths`, and the tables `dbo.route_groups` and `dbo.route_group_members` to `stg.route_groups` and `stg.route_group_members`. Use the connection `{{SQL_DB}}-entra`, and let the warehouse tables be created for you.
+- Make a second run safe: the rows must not double. Run it twice.
+- In the warehouse, count the rows of the three `stg` tables. Self-check against the numbers below.
+- After at least 15 minutes, check the database reads **Paused**.
+- Write a short note in `m09-warehouse/pl_reference_to_warehouse.md` in the SwiftShip repo `{{REPO}}`. Give it a heading, the activities in order, the key settings (source, destination, table option, pre-copy script), and the row counts you saw.
+- Run `python check.py M09-L14` in `{{REPO}}`.
+
+Done looks like: three `stg` tables with the right counts after two runs, the database **Paused**, and the note file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run the pipeline twice)</summary>
+
+- `stg.area_paths` holds 19 rows, as many as `network_areas`.
+- `stg.route_groups` holds 4 rows.
+- `stg.route_group_members` holds 36 rows.
+- The counts are the same after the second run as after the first.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart pipeline is the pattern. The three names in the loop are the three warehouse table names.
+- The source for one of the three names is a view with a different name. Think about what you used in FreshMart to switch the source for that one name.
+- The warehouse table is made for you on the first run, so a script that empties it cannot be there for that run.
+- The pre-copy script uses the same name as the table it empties, so it can use the loop's name too.
+- Counts that are double mean the pre-copy script was missing or did not save.
+- If the run fails with a message about staging, open the Copy's **Settings** tab, tick **Enable staging**, choose **Workspace**, and run again.
+- If Fabric says it is blocked, or the database is not available, wait a few minutes and try again, and check the server setting from M07-L06.
+- Row counts per table are in the run details, behind the glasses icon.
+- The note is plain Markdown. Two or three lines per section is enough.
+
+</details>
+
+### How to submit
+
+Fabric results are self-check only for now. The `--online` checks do not cover Fabric. Git integration in M14 will let `check.py` read them. Until then, `check.py` only checks that your note exists.
+
+1. In the SwiftShip repo `{{REPO}}`, create the file `m09-warehouse/pl_reference_to_warehouse.md`, write your note and save it (Ctrl+S).
+
+   You should now see: the file with your note and no dot or circle on its tab.
+2. Open a terminal (**Terminal**, **New Terminal**) in the repo folder and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L14: SwiftShip reference pipeline note"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+3. Run the check script:
+
+   ```powershell
+   python check.py M09-L14
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L14` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L14 - SwiftShip reference pipeline note
+     [PASS] pl_reference_to_warehouse.md exists
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the folder is `m09-warehouse` and the name is exactly `pl_reference_to_warehouse.md`, and run it again.
+
+The check only tests that the note exists. It cannot see Fabric, so tick each box below that is true for you, only after you have looked at the screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Configure a warehouse in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-data-warehouse-copy-activity), [Configure Azure SQL Database in a copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/connector-azure-sql-database-copy-activity) and [ForEach activity](https://learn.microsoft.com/en-us/fabric/data-factory/foreach-activity) (checked 2026-12-02). They say the warehouse destination has **Table option** with **Use existing** and **Auto create table**, a **Write behavior** of **Insert** (append) or **Upsert**, a **Pre-copy script** under **Advanced**, and optional staging with a **Workspace** choice. The Azure SQL source takes a connection, a table (type it after ticking **Edit**) or a query. Screen labels can change, so match them by meaning. These could not be confirmed on a real screen:
+
+- that the Azure SQL source accepts a view name in the table box (Learn shows tables; a view is read like a table, but the lesson did not see it run)
+- that the destination table and the pre-copy script boxes accept dynamic content such as `@item()` (Learn describes both for other connectors)
+- the separate schema box on the destination, and the **Add dynamic content** link
+- the column types the auto-created tables get. The warehouse has no `nvarchar`, so text columns from the view are made as `varchar`, and Learn says you can pick the type and length on the **Mapping** tab. The lesson does not depend on the length
+- whether the copy needs **Enable staging** for an Azure SQL source and a warehouse destination (step 8 Troubleshoot covers it)
+- the glasses icon and the wording of the **Rows copied** label in run details
+- whether the table is made before the pre-copy script runs, which is why the script is added after the first run
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, the pipeline.** What: a new pipeline with the fixed name `pl_reference_to_warehouse`. Why: a separate pipeline keeps this copy apart from the daily load (see below). Alternative: add the activities to `pl_bronze_to_gold`.
+- **Step 2, the ForEach.** What: a loop activity. Why: three copies share the same settings, so one loop with three names replaces three nearly identical Copy boxes. Alternative: three Copy activities.
+- **Step 3, Sequential and the three names.** What: one at a time, names equal to the `stg` table names. Why: one at a time is gentle on the small free database, and names that equal the destination let `@item()` name the destination too. Alternative: leave Sequential off and set **Batch count**.
+- **Step 4, the Copy inside the loop.** What: one Copy data activity. Why: it runs once per name. Alternative: a Copy job item (a separate item type for copying), which is not the same as the pipeline's Copy activity.
+- **Step 5, the source.** What: the saved Entra connection, schema `dbo`, and a table name chosen by the loop. Why: no secret is stored, and the `if` swaps in the view for the one name that differs. Alternative: a query such as `SELECT * FROM dbo.v_category_paths`, one Copy for each source.
+- **Step 6, the destination.** What: the warehouse, **Auto create table**, schema `stg`, **Insert**. Why: the warehouse tables do not exist yet, and the copy makes them from the source columns. Alternative: create the three tables first with `CREATE TABLE` and choose **Use existing**. That gives you control of the column types, at the cost of three scripts.
+- **Step 7, save.** What: the pipeline is stored. Why: Run uses the saved version.
+- **Step 8, the first run.** What: the pipeline woke the database and wrote the tables. Why: you need rows to check. Alternative: **Schedule**. No schedule is made in this module.
+- **Steps 9 to 11, the counts.** What: a query counted each table and listed the tree. Why: a copy that finishes without an error can still have lost rows. The counts 12, 5 and 34 are the source counts from M09-L12. Alternative: the run details show rows copied per turn.
+- **Steps 12 to 15, the pre-copy script and the second run.** What: you saw that Insert appends, then added `TRUNCATE TABLE` per table, ran again and counted again. Why: a copy you can safely run twice is called [idempotent](/glossary/#idempotent-load). Alternative: **Upsert** with key columns. It needs a key per table, and the view and the two tables have different keys, so one loop cannot set them.
+- **Step 16, the Paused check.** What: you looked at the portal status after 15 idle minutes. Why: it proves the free database is sleeping and spending nothing.
+
+### Why a separate pipeline
+
+`pl_bronze_to_gold` (M08) is the daily load. It should work without waking Azure SQL, because it only reads files and tables inside Fabric. This copy has to read the source database, and the tree and the ranges change rarely. So it is its own pipeline, run by hand when merchandising changes something. M09-L17 reuses `pl_bronze_to_gold` and runs it once by hand, without this one inside it.
+
+### Why the warehouse got a flat copy of the tree
+
+The warehouse's T-SQL does not support recursive queries. Learn lists it under limitations on [T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area). Azure SQL does support them, so M09-L13 walked the tree there and saved the result as a view. This lesson carries that result across, and your warehouse queries then join to a plain table. A plain CTE (not recursive) does work in the warehouse.
+
+### Which way to copy
+
+<Compare id="m09-l14-copy-ways" />
+
+A pipeline is the right choice here: it is the lightest way to move a few finished results, and the exam asks you to choose between these three. Mirroring (M07-L11) is another way to bring a database into Fabric, and is meant for keeping whole tables in step over time, which is more than three small reference results need.
+
+### Truncate and insert
+
+Emptying a table and refilling it is the simplest way to stay correct when the source is small. It is the same idea as the fact load in M09-L09: no row is ever updated, so nothing can drift. It is wasteful for a large table, and anyone reading the table during the run can see it empty for a moment. Neither matters for a few dozen rows.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart needs three small results from Azure SQL copied into a warehouse, by hand, with no transformation. Which of a dataflow, a notebook and a pipeline is the lightest choice?">
+
+A pipeline with a Copy data activity. It needs only a source, a destination and settings, and it can be reused later in a bigger pipeline. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip pipeline copies a table into a warehouse table with write behavior Insert. After the second run, the warehouse has twice the rows. What is the smallest change that makes the pipeline safe to repeat?">
+
+Add a pre-copy script that empties the destination table before each write, such as `TRUNCATE TABLE stg.route_groups`. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+<QA q="A Copy activity must create its warehouse table the first time it runs. Which table option does that?">
+
+**Auto create table**. The other choice, **Use existing**, needs the table to exist already. [DP-600 2.2.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.2.2 (choose between a dataflow, a notebook and a pipeline), by using a pipeline's Copy activity to load a warehouse. M07-L05 and M08-L04 and M08-L08 teach the other two ways. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity) page explains the choices in this lesson.
