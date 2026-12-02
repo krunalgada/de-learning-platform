@@ -1,0 +1,454 @@
+---
+title: "Apply the changes: Type 1 and Type 2 side by side"
+description: Run FreshMart's two dimension procedures after the December changes, and see one customer's history show a Type 1 overwrite and a Type 2 new version in the same two rows.
+sidebar:
+  order: 8
+lessonId: M09-L08
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Running two stored procedures and a few small queries in the warehouse uses a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). The Azure SQL database is not used in this lesson, and nothing keeps running afterwards. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+prerequisites: [M09-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+
+:::tip[TL;DR]
+- You will run the two dimension procedures you already built, now that FreshMart's December changes are in silver.
+- One store is renamed in place (a [Type 1](/glossary/#slowly-changing-dimension) change). Eight customers get a new version and keep the old one (a [Type 2](/glossary/#slowly-changing-dimension) change).
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** until now the dimensions only had a first load. A dimension earns its keep when the source changes. In this lesson one customer's tier changes and the same customer's first name is corrected, and you will see in two rows which change kept history and which did not.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M09-L07 done: the December changes ran in the source, `pl_sql_full_to_bronze` ran, and `df_silver_reference` was refreshed. You also need the procedures `etl.usp_load_dim_store` (M09-L05) and `etl.usp_load_dim_customer` (M09-L06) in the warehouse `{{WAREHOUSE}}`. The warehouse reads the lakehouse `{{LAKEHOUSE}}` in `{{WORKSPACE}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Two procedures and a few small queries take seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+### Part 1: check that silver has the changes
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list and try again.
+- No `etl.usp_load_dim_customer` in the Explorer: do M09-L06 first.
+
+</Troubleshoot>
+
+<Step id="check-silver" title="2. Check that silver already has the new values">
+
+Paste this into the editor and select **Run**. It reads customer 476 straight from the lakehouse table `silver.customers`. A customer is found by `customer_id`, the key from the source (the [natural key](/glossary/#natural-key)); the warehouse's own made-up number is the [surrogate key](/glossary/#surrogate-key), which you never rely on.
+
+```sql
+SELECT customer_id, first_name, city, loyalty_tier
+FROM {{LAKEHOUSE}}.silver.customers
+WHERE customer_id = 476;
+```
+
+You should now see: one row. `first_name` is **Yousuf** (it was Yusuf) and `loyalty_tier` is **None** (it was Silver). The city is Croydon.
+
+</Step>
+
+<Troubleshoot>
+
+- `first_name` is still **Yusuf** and the tier still **Silver**: silver was not refreshed after the December changes. Go back to M09-L07 and repeat steps 3 to 6 (run the changes script, run `pl_sql_full_to_bronze`, then **Refresh now** on `df_silver_reference`), including its Paused check. The changes script is safe to run again. If you carry on from here anyway, the procedures find nothing to change and step 7 shows **0**, not 8.
+- `Invalid object name` on `{{LAKEHOUSE}}.silver.customers`: the lakehouse name or workspace is wrong. It must be in the same workspace as the warehouse, spelled as in My Names (M09-L02).
+
+</Troubleshoot>
+
+### Part 2: the store (Type 1)
+
+<Step id="store-before" title="3. Compare the store name in silver and in the warehouse">
+
+Select all (Ctrl+A), paste this over the old text and select **Run**. It puts the silver name and the warehouse name of store 31 side by side. `INNER JOIN` keeps a row only when both tables have store 31. One query, one job: it only compares the two names.
+
+```sql
+SELECT s.store_name AS silver_name, t.store_name AS warehouse_name
+FROM {{LAKEHOUSE}}.silver.stores AS s
+INNER JOIN dim.store AS t
+    ON t.store_id = s.store_id
+WHERE s.store_id = 31;
+```
+
+You should now see: one row. `silver_name` is **FreshMart Glasgow Central Plus** and `warehouse_name` is **FreshMart Glasgow Central**. The warehouse is one step behind.
+
+</Step>
+
+<Step id="exec-store" title="4. Run the store procedure">
+
+Select all, paste this and select **Run**. `EXEC` (short for `EXECUTE`) runs a stored procedure by name. This one is the `MERGE` from M09-L05: it overwrites a store only when a value differs.
+
+```sql
+EXEC etl.usp_load_dim_store;
+```
+
+You should now see: `rows_changed` **1** and `dim_store_rows` **41** (the 40 stores plus the [unknown member](/glossary/#unknown-member), the key `-1` row that stands for "no store"). The store count did not grow: no new row was added.
+
+</Step>
+
+<Troubleshoot>
+
+- `rows_changed` is **0** and step 3 showed two different names: silver changed after you looked, or the procedure text was edited. Run step 3 again, and if the names still differ, paste the M09-L05 script again.
+- `Could not find stored procedure 'etl.usp_load_dim_store'`: M09-L05 did not finish. Do its steps first.
+
+</Troubleshoot>
+
+<Step id="store-after" title="5. Check the store name again">
+
+Select all, paste the query from step 3 again and select **Run**.
+
+You should now see: both columns say **FreshMart Glasgow Central Plus**. The old name is gone from the warehouse, and that is what Type 1 means: overwrite, keep no history.
+
+</Step>
+
+### Part 3: the customer (Type 1 and Type 2)
+
+<Step id="history-before" title="6. Look at customer 476 before the load">
+
+Select all, paste this and select **Run**. It lists every version of customer 476 in the warehouse, oldest first. You will run the same query again in step 8.
+
+```sql title="m09-warehouse/queries/customer-history.sql"
+-- The versions of one customer (customer 476): after the December change you should see two rows.
+SELECT customer_id, first_name, city, loyalty_tier, valid_from, valid_to, is_current
+FROM dim.customer
+WHERE customer_id = 476
+ORDER BY valid_from;
+```
+
+You should now see: one row. `first_name` is **Yusuf**, `loyalty_tier` is **Silver**, `valid_from` is `1900-01-01`, `valid_to` is `9999-12-31` and `is_current` is `1` (some screens show `True`).
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dim.customer'`: the query ran against the wrong item. Select `{{WAREHOUSE}}` in the workspace list, not `{{LAKEHOUSE}}`, and open a new query there.
+- Zero rows: `dim.customer` is empty, so the first load has not run. Do M09-L06 first.
+
+</Troubleshoot>
+
+<Step id="exec-customer" title="7. Run the customer procedure">
+
+Select all, paste this and select **Run**. The procedure takes an optional date, `@load_date`, which is today's date (UTC) when you give none. So the changes are recorded as happening today.
+
+```sql
+EXEC etl.usp_load_dim_customer;
+```
+
+You should now see: `names_fixed` **1**, `versions_expired` **8**, `versions_added` **8** and `dim_customer_rows` **509**. The name fix is a Type 1 overwrite. The eight expired and added versions are the Type 2 changes: six tier changes and two city moves.
+
+</Step>
+
+<Troubleshoot>
+
+- All three counts are **0** and `dim_customer_rows` is **501**: silver was not refreshed. Go back to M09-L07 steps 3 to 6 (including its Paused check), then run this step again. Nothing is damaged: the procedure is safe to run any number of times.
+- `dim_customer_rows` is larger than **509**: you ran an unfinished earlier try. Use the delete-and-reload fix in the Troubleshoot box of M09-L06 step 10, then run M09-L06 step 7 and this step again.
+
+</Troubleshoot>
+
+<Step id="history-after" title="8. Look at customer 476 again">
+
+Select all, paste the query from step 6 again and select **Run**.
+
+You should now see: two rows, both with `first_name` **Yousuf**. The first has `loyalty_tier` **Silver**, `valid_from` `1900-01-01`, a `valid_to` of yesterday's date and `is_current` `0`. The second has `loyalty_tier` **None**, `valid_from` of today's date, `valid_to` `9999-12-31` and `is_current` `1`.
+
+</Step>
+
+<Troubleshoot>
+
+- Only one row, with `Yousuf` and `None`: the old row was overwritten, not closed. Re-create the procedure from M09-L06 step 2 (run the DROP line on its own first), use the delete-and-reload fix in the Troubleshoot box of M09-L06 step 10, then repeat steps 7 and 8.
+- The dates differ from the ones described: the dates depend on the day you run it. What matters is that the first row ends the day before the second one starts.
+
+</Troubleshoot>
+
+<Step id="count-check" title="9. Count current and expired versions">
+
+Select all, paste this and select **Run**. It counts all rows, the current ones and the expired ones in the whole dimension. One query, one job: three counts of the same table.
+
+```sql
+SELECT
+    COUNT(*) AS all_rows,
+    SUM(CASE WHEN is_current = 1 THEN 1 ELSE 0 END) AS current_rows,
+    SUM(CASE WHEN is_current = 0 THEN 1 ELSE 0 END) AS expired_rows
+FROM dim.customer;
+```
+
+You should now see: `all_rows` **509**, `current_rows` **501** and `expired_rows` **8**. The current rows equal the count from the first load (M09-L06): the old versions are kept next to them, not instead of them.
+
+</Step>
+
+### Part 4: run it again
+
+<Step id="exec-customer-again" title="10. Run the customer procedure again">
+
+Select all, paste this and select **Run**. It is the same `EXEC`: a load that can be run twice must change nothing the second time.
+
+```sql
+EXEC etl.usp_load_dim_customer;
+```
+
+You should now see: `names_fixed` **0**, `versions_expired` **0**, `versions_added` **0** and `dim_customer_rows` still **509**.
+
+</Step>
+
+<Troubleshoot>
+
+- `dim_customer_rows` grew: the procedure text was changed so that statement 3 lost its `WHERE NOT EXISTS`. Paste the script from M09-L06 step 2 again (run the DROP line on its own first), then see the delete-and-reload fix in M09-L06 step 10.
+
+</Troubleshoot>
+
+<Step id="exec-store-again" title="11. Run the store procedure again">
+
+Select all, paste this and select **Run**.
+
+```sql
+EXEC etl.usp_load_dim_store;
+```
+
+You should now see: `rows_changed` **0** and `dim_store_rows` **41**.
+
+</Step>
+
+What is now in Fabric, and what it costs: `dim.store` with store 31 renamed in place, and `dim.customer` with eight old versions kept next to the current ones. Nothing is running and nothing costs money. The next lesson loads the sales facts, and each sale will pick the customer version that was true on its order date.
+
+## Stage 2 — Check yourself
+
+<QA q="In the history of customer 476, which column shows a Type 1 change and which shows a Type 2 change?">
+
+`first_name` shows Type 1: both rows say Yousuf, because the fixed spelling overwrote the old one everywhere. `loyalty_tier` shows Type 2: the first row keeps Silver and the second row says None.
+
+</QA>
+
+<QA q="After the December load, how many rows does `dim.customer` have, how many are current and how many are expired?">
+
+`dim_customer_rows` is 509. 501 are current (including the unknown member) and 8 are expired. The eight closed versions stay in the table next to the new current ones.
+
+</QA>
+
+<QA q="You run `EXEC etl.usp_load_dim_customer;` right after M09-L06 and see 0 for all three counts and 501 rows. What most likely happened?">
+
+Silver was not refreshed after the December changes, so the warehouse had nothing new to compare with. Repeat M09-L07 steps 3 to 6 (changes script, pipeline run, refresh the dataflow), then run the procedure again. It is safe to run any number of times.
+
+</QA>
+
+<QA q="Store 31 was renamed. Why did `dim.store` stay at 41 rows while `dim.customer` grew by 8?">
+
+The store is a Type 1 dimension: the name is overwritten in the same row. The customer's tier and city are Type 2: the old row is closed and a new row is added, so the table grows.
+
+</QA>
+
+<QA q="What does the second run of each procedure prove, and which counts do you look at?">
+
+It proves the load is safe to run twice. For the store, `rows_changed` is 0. For the customer, `names_fixed`, `versions_expired` and `versions_added` are all 0, and `dim_customer_rows` is the same as before.
+
+</QA>
+
+<QA q="Why does the query in step 6 find customer 476 with `WHERE customer_id = 476` and not by the surrogate key?">
+
+`customer_id` is the natural key from the source, so it finds every version of the customer. The surrogate key is a number the warehouse hands out, with gaps and no order, so you never rely on a particular value. Only `-1`, the unknown member, is fixed.
+
+</QA>
+
+<QA q="In step 8 the old row ends yesterday and the new row starts today. Why not leave a gap or let them overlap?">
+
+A sale on any day must find exactly one version. If a day belonged to no version, a sale on it would find nothing. If it belonged to two, the sale would be counted twice. The procedure sets `valid_to` to the day before `@load_date`, so the days join with no gap and no overlap.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+You need SwiftShip's M09-L07 done (changes script run, `pl_sql_full_to_bronze` run, `df_silver_reference` refreshed) and the procedures `etl.usp_load_dim_depot` (M09-L05) and `etl.usp_load_dim_customer` (M09-L06) in `{{WAREHOUSE}}`.
+
+<Cleanup>
+
+Cleanup means finding out what your SwiftShip warehouse already holds, so you do not mistake an earlier try for a new result. Nothing here deletes anything.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+2. Paste this, select **Run** and write the number down. It counts the rows in `dim.customer`.
+
+   ```sql
+   SELECT COUNT(*) AS customer_rows FROM dim.customer;
+   ```
+
+   You should now see: **401** if you have not applied the December changes yet. **409** means you already did, and your first run below will show 0 changes. Both are fine.
+
+   If you see a different number, `etl.usp_load_dim_customer` has not had its first load yet. Do M09-L06 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's December changes are in silver: one depot is renamed, six customers moved from a personal account to a business account, two customers moved city, and one customer's first name was corrected. All six account changes are "personal to business". Apply them to the warehouse.
+
+- Run `etl.usp_load_dim_depot` and check the renamed depot.
+- Run `etl.usp_load_dim_customer` and check the counts.
+- Write a query for customer 216 that lists every version, oldest first, with `customer_id`, `first_name`, `city`, `account_type`, `valid_from`, `valid_to` and `is_current`. Run it before and after the customer load.
+- Run both procedures a second time and check that nothing changes.
+- Save the query as `m09-warehouse/queries/customer-history.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the customer procedure shows the counts in the list below, the history query shows two rows for customer 216 (the account type changed between them, the first name is the new spelling in both), and the second runs show 0 changes.
+
+<details>
+<summary>Numbers to check against (open after you have run both procedures)</summary>
+
+- Depot: `rows_changed` **1** and `dim_depot_rows` **13**. Depot 12 is now named **SwiftShip Sheffield Hub**.
+- Customer, first run: `names_fixed` **1**, `versions_expired` **8**, `versions_added` **8**, `dim_customer_rows` **409**. 401 are current and 8 are expired.
+- Customer 216: first name **Sophia** (it was Sofia) in both rows. The first row has `account_type` **personal**, the second has **business**.
+- Second runs: `rows_changed` **0**, and `names_fixed`, `versions_expired` and `versions_added` all **0**, with `dim_customer_rows` still **409**.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart history query is the pattern. Change the table to the SwiftShip customer table, the key to `216` and `loyalty_tier` to `account_type`.
+- A procedure is run with `EXEC schema.name;`.
+- Order the rows with `ORDER BY valid_from`, so the old version comes first.
+- Counts of 0 on the first customer run mean silver was not refreshed: repeat M09-L07 for SwiftShip.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`, then the folder `queries`. Create a file by right-clicking the folder, choosing **New File**, and naming it `customer-history.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your history query into the file and save it (Ctrl+S).
+
+   You should now see: the file with your query and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L08: SwiftShip customer history query"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L08
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L08` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L08 - SwiftShip customer history
+     [PASS] customer-history.sql exists
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the folder is `m09-warehouse/queries` and the name is exactly `customer-history.sql`, and run it again.
+
+The check only tests that the file exists. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run both procedures twice.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables) (Type 1, Type 2 and Type 3, validity columns), checked 2026-12-02. These could not be confirmed from Learn:
+
+- the exact wording of the **New SQL query** button
+- that the Fabric warehouse shows `is_current` as `1` and not `True`
+- that a three-part name reads the lakehouse table as soon as silver is refreshed (the lakehouse's SQL analytics endpoint can lag by a short time after a refresh)
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the procedures live in the warehouse, and a query opened on the lakehouse cannot run them. Alternative: reuse an old query tab. It works, but old text can run by accident.
+- **Step 2, check silver first.** What: read the lakehouse table. Why: if silver is not refreshed, the procedures find nothing and you would think they were broken. Alternative: skip it and look at the procedure counts. That works, but "0 changes" then has two possible causes.
+- **Steps 3 to 5, the store.** What: compare, run, compare. Why: you see the before, the after and the Type 1 rule in the same query. Alternative: only look at the counts. You would trust the number without seeing the name.
+- **Steps 6 to 8, one customer.** What: the same query before and after. Why: the same two rows show Type 1 (name, in both rows) and Type 2 (tier, one per row). Alternative: look only at the totals in step 9. They show the counts but not the meaning.
+- **Step 9, counts.** What: all, current and expired. Why: current rows equal the first-load count and the expired rows are the eight closed versions: a quick check that nothing was lost or doubled.
+- **Steps 10 and 11, run again.** What: the safety test. Why: pipelines retry and people rerun; a load that adds rows on every run corrupts the dimension.
+
+### Why the first name was overwritten in both rows
+
+The first name is a Type 1 column: the source fixed a spelling. If the old row kept the old spelling, a report by name would show the same person under two spellings. Statement 1 of the procedure updates every version, so both rows agree. The tier is different: the old row must keep Silver, because the sales made while the customer was Silver belong to Silver.
+
+### Which type, for which column
+
+<Compare id="m09-l08-scd-types" />
+
+### Type 3 in one paragraph
+
+A **Type 3** change keeps limited history in extra columns of the same row. For example, `dim.customer` could have `loyalty_tier` and `previous_loyalty_tier`: when the tier changes, the old value moves to `previous_loyalty_tier` and the new one goes into `loyalty_tier`. The table stays at one row per customer, but it remembers only one step back. Learn says Type 3 is not common, partly because it is hard to use in a semantic model, and suggests thinking carefully about whether Type 2 fits better. This course uses Type 1 and Type 2 only.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip customer's account type changes from personal to business and old parcels must keep personal. Which slowly changing dimension type, and what happens to the existing row?">
+
+Type 2. The existing row is closed (an end date is set and the current flag is turned off) and a new current row is added. Overwriting would be Type 1. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart customer's first name was spelled wrongly in the source and is corrected. Should the warehouse add a new version?">
+
+No. A spelling fix is a correction, not a change in the customer's life, so the new spelling overwrites the old one in every version (Type 1). A dimension can use Type 1 for some columns and Type 2 for others. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A dimension keeps only the current and the previous value of one column, in two columns of the same row. Which type is this?">
+
+Type 3: limited history in extra columns. It keeps one row per member but remembers only one step back. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-600 2.3.2 (build a star schema): applying Type 1 and Type 2 changes to dimensions and checking the history. The fact join comes in M09-L09. See which lessons cover which skills on the [Exam Map](/exam-map/).
