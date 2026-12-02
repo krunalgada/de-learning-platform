@@ -1,0 +1,638 @@
+---
+title: "A bridge table"
+description: Link FreshMart's products to its five product ranges with a bridge table in the warehouse, load it with a stored procedure you can run twice, and see why adding up the range totals counts some sales twice.
+sidebar:
+  order: 16
+lessonId: M09-L16
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Two small tables and one stored procedure in the warehouse use a very small part of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing keeps running afterwards, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.3.3" }
+prerequisites: [M09-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+
+:::tip[TL;DR]
+- You will build a **bridge table**: a small table that links each FreshMart product to every product range it belongs to. You will load it with a [stored procedure](/glossary/#stored-procedure) and run that twice.
+- You will add up sales by range, and see that the range totals add up to more than the real sales. Some products sit in two ranges, so their sales are counted twice.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** until now every fact row pointed at exactly one product. Merchandising also sorts products into ranges such as Breakfast, and a product can be in more than one. One column cannot hold that. A bridge table can, and the exam asks for it by name.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M09-L15 done. That means the star is loaded: `fact.sales` and `dim.product` (M09-L09, M09-L15), and the staging tables `stg.product_ranges` and `stg.product_range_members`, which the pipeline in [M09-L14](/modules/m09-warehouse/l14-copy-the-tree-into-the-warehouse/) copied from Azure SQL. Everything runs in the warehouse `{{WAREHOUSE}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). Creating two tables and loading a few dozen rows takes seconds, and nothing keeps running afterwards.
+
+</CostNote>
+
+### The idea in one picture
+
+Merchandising has five **ranges**: Breakfast, Lunchbox, Healthy choice, Baking and Cleaning. Each range holds several products, and a few products are in two ranges.
+
+That is a **many-to-many relationship**: one range has many products, and one product can be in many ranges. A column in `dim.product` cannot hold it, because a product would need two range values in one cell. So you add a third table in the middle, called a **bridge table**. It is the dimensional-model name for a [link table](/glossary/#link-table): one row for each pair of range and product. A product in two ranges has two rows.
+
+Here are the five tables involved, and how a range reaches the sales. Press **Next** to step through it.
+
+<Flow id="m09-l16-bridge-join" />
+
+Both new tables follow the rules from M09-L04: `bigint IDENTITY` surrogate keys, primary keys that are `NOT ENFORCED`, and an unknown member with key `-1` in the range dimension. The bridge table holds only the two [surrogate keys](/glossary/#surrogate-key) and nothing else.
+
+<ConceptBridge lang="tsql" title="HAVING and EXISTS, with FreshMart's ranges">
+
+Two T-SQL pieces appear in this lesson:
+
+- `GROUP BY` puts rows into groups, and `COUNT(*)` counts the rows in each group. `HAVING COUNT(*) > 1` then keeps only the groups with more than one row. It is like `WHERE`, but it filters the groups after counting. You use it to find the products that sit in more than one range.
+- `EXISTS (SELECT 1 FROM ... WHERE ...)` is true when the inner query finds at least one row, and false when it finds none. It does not matter what the inner query selects, only whether a row comes back. You use it to ask: does this sales line's product appear anywhere in the bridge?
+
+</ConceptBridge>
+
+### Part 1: create the tables and the procedure
+
+<Step id="open-query" title="1. Open a new SQL query in the warehouse">
+
+Open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty T-SQL editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+You see `{{LAKEHOUSE}}` and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` in the workspace list, and try again.
+
+</Troubleshoot>
+
+<Step id="check-inputs" title="2. Check that the inputs are there">
+
+Paste this and select **Run**. `COUNT(*)` counts the rows of a table. The query counts the two staging tables and the fact table.
+
+```sql
+SELECT (SELECT COUNT(*) FROM stg.product_ranges) AS stg_ranges,
+       (SELECT COUNT(*) FROM stg.product_range_members) AS stg_members,
+       (SELECT COUNT(*) FROM fact.sales) AS fact_rows;
+```
+
+You should now see: one row. `stg_ranges` is **5**, `stg_members` is **34** and `fact_rows` is **5790**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'stg.product_ranges'`: the pipeline from M09-L14 did not finish. Go back to it, run it, and check the counts there.
+- `stg_ranges` or `stg_members` is higher than expected: the pipeline ran twice without its pre-copy script. Do M09-L14 steps 12 to 15, then come back.
+- `fact_rows` is **0**: run `EXEC etl.usp_load_fact_sales;` (M09-L09), then repeat this step.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="3. Paste the script">
+
+Select all in the editor (Ctrl+A) and paste this whole script over the old text. Read how it works below; you run it in pieces in steps 4 to 6.
+
+```sql title="m09-warehouse/11-ranges-bridge.sql"
+-- A product can be in many ranges and a range holds many products, so we need a bridge table between them.
+-- Run the CREATE TABLE and ALTER TABLE statements once.
+CREATE TABLE dim.product_range
+(
+    range_key  bigint IDENTITY NOT NULL,
+    range_id   int         NOT NULL,
+    range_name varchar(50) NOT NULL
+);
+
+CREATE TABLE dim.product_range_bridge
+(
+    range_key   bigint NOT NULL,
+    product_key bigint NOT NULL
+);
+
+ALTER TABLE dim.product_range ADD CONSTRAINT pk_dim_product_range PRIMARY KEY NONCLUSTERED (range_key) NOT ENFORCED;
+ALTER TABLE dim.product_range_bridge ADD CONSTRAINT pk_dim_product_range_bridge PRIMARY KEY NONCLUSTERED (range_key, product_key) NOT ENFORCED;
+
+-- The unknown range (key -1), safe to run twice.
+SET IDENTITY_INSERT dim.product_range ON;
+INSERT INTO dim.product_range (range_key, range_id, range_name)
+SELECT -1, -1, 'Unknown'
+WHERE NOT EXISTS (SELECT 1 FROM dim.product_range WHERE range_key = -1);
+SET IDENTITY_INSERT dim.product_range OFF;
+
+DBCC CHECKIDENT('dim.product_range', RESEED);
+
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_product_ranges;
+
+-- The ranges are merged (a dimension is never emptied). The bridge only holds keys, so it is rebuilt each run.
+CREATE PROCEDURE etl.usp_load_product_ranges
+AS
+BEGIN
+    DECLARE @ranges_changed int;
+    DECLARE @bridge_rows int;
+
+    MERGE dim.product_range AS t
+    USING
+    (
+        SELECT
+            CAST(range_id AS int)          AS range_id,
+            CAST(range_name AS varchar(50)) AS range_name
+        FROM stg.product_ranges
+    ) AS s
+        ON t.range_id = s.range_id
+    WHEN MATCHED AND EXISTS (SELECT s.range_name EXCEPT SELECT t.range_name) THEN
+        UPDATE SET t.range_name = s.range_name
+    WHEN NOT MATCHED BY TARGET THEN
+        INSERT (range_id, range_name)
+        VALUES (s.range_id, s.range_name);
+
+    SET @ranges_changed = @@ROWCOUNT;
+
+    TRUNCATE TABLE dim.product_range_bridge;
+
+    INSERT INTO dim.product_range_bridge (range_key, product_key)
+    SELECT r.range_key, p.product_key
+    FROM stg.product_range_members AS m
+    INNER JOIN dim.product_range AS r ON r.range_id = m.range_id
+    INNER JOIN dim.product AS p ON p.product_id = m.product_id;
+
+    SET @bridge_rows = @@ROWCOUNT;
+
+    SELECT @ranges_changed AS ranges_changed, @bridge_rows AS bridge_rows, COUNT(*) AS dim_product_range_rows
+    FROM dim.product_range;
+END;
+```
+
+You should now see: the script in the editor. The editor shows line numbers on the left. Line 3 reads `CREATE TABLE dim.product_range`.
+
+</Step>
+
+Now what the script does:
+
+- `dim.product_range` is the range dimension: one row for each range, with its own surrogate key `range_key`, the source id `range_id` and the `range_name`. This is the dimension on the "one" side.
+- `dim.product_range_bridge` has only `range_key` and `product_key`. Its primary key is the two columns together, so one pair can appear only once. Fabric does not check that (`NOT ENFORCED`), so the procedure has to avoid writing the same pair twice.
+- The two `ALTER TABLE ... ADD CONSTRAINT` lines add those primary keys.
+- The `SET IDENTITY_INSERT` block adds the unknown range with key `-1`, only if it is not there yet (`NOT EXISTS`), then `DBCC CHECKIDENT ... RESEED` tells the warehouse to carry on numbering from the highest key. M09-L04 explained both.
+- `DROP PROCEDURE IF EXISTS` removes an older copy of the procedure, so you can paste again later without an error.
+- The procedure does two jobs. The `MERGE` keeps `dim.product_range` in step with `stg.product_ranges`: it updates a name only when the name differs, and adds ranges that are new. A dimension is never emptied. Then it empties the bridge with `TRUNCATE TABLE` and fills it again with an `INSERT ... SELECT`. That is safe because the bridge holds no keys of its own: it only copies keys that live in the two dimensions, and nothing else points at it.
+- The fill joins `stg.product_range_members` (which holds the source ids) to the range dimension on `range_id`, and to `dim.product` on `product_id`. Those joins swap each source id for the surrogate key.
+- `@@ROWCOUNT` holds how many rows the last statement affected. The procedure copies it into a variable straight away, because the next statement overwrites it. The last `SELECT` reports the numbers.
+
+<Step id="run-tables" title="4. Run the lines that create the tables">
+
+Select lines 3 to 26: click at the start of line 3, then hold Shift and click at the end of line 26 (the line `DBCC CHECKIDENT('dim.product_range', RESEED);`). Select **Run**.
+
+You should now see: a message that the commands completed successfully. In the **Explorer** pane, select the three dots next to `dim`, then **Refresh**: `dim` lists `product_range` and `product_range_bridge`.
+
+</Step>
+
+<Troubleshoot>
+
+- `There is already an object named 'product_range' in the database`: an earlier try made the tables. Empty the slate with this, then repeat the step. It removes only these two tables: first the bridge, then the range dimension.
+
+  ```sql
+  DROP TABLE IF EXISTS dim.product_range_bridge;
+  DROP TABLE IF EXISTS dim.product_range;
+  ```
+
+  To run it, paste it into a new query tab, select **Run**, then go back to your script tab.
+- `Invalid schema name 'dim'`: do M09-L04 first.
+- Fabric complains about the batch, or only part of the script ran: select lines 3 to 17 and run them, then select lines 20 to 26 and run those.
+- The selection did not work and the whole script ran: you will see an error on `CREATE PROCEDURE`, and the tables may already exist. Use the `DROP TABLE` fix above, click once in the editor so nothing is selected, and select the lines again.
+
+</Troubleshoot>
+
+<Step id="run-drop" title="5. Run the DROP line on its own">
+
+Select line 29 only: click at the start of `DROP PROCEDURE IF EXISTS etl.usp_load_product_ranges;`, then hold Shift and press End. Select **Run**.
+
+You should now see: a message that the commands completed successfully. Nothing exists to drop yet, and that is fine.
+
+</Step>
+
+<Troubleshoot>
+
+- Fabric says `CREATE PROCEDURE` must be the first statement in a batch: your editor ignored the selection and ran everything. Click once so nothing is selected, then select line 29 again.
+- `Invalid schema name 'etl'`: do M09-L04 first.
+
+</Troubleshoot>
+
+<Step id="run-create" title="6. Run the CREATE PROCEDURE block">
+
+Click at the start of line 32 (`CREATE PROCEDURE etl.usp_load_product_ranges`), then press Ctrl+Shift+End to select down to the end of the script. Select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near 'BEGIN'` or `END`: the selection missed the last line, or part of the paste was lost. Select from `CREATE PROCEDURE` to the final `END;` and run again, or paste the script again from step 3.
+- `Invalid object name 'dim.product_range'`: step 4 did not finish. Run step 4 again.
+- `Incorrect syntax near 'EXCEPT'` on the `WHEN MATCHED` line: see the first Stage 4 note for a replacement test.
+
+</Troubleshoot>
+
+### Part 2: load the bridge
+
+<Step id="exec-first" title="7. Run the procedure for the first time">
+
+Select all, paste this over the old text and select **Run**. `EXEC` (short for `EXECUTE`) runs a stored procedure by name.
+
+```sql
+EXEC etl.usp_load_product_ranges;
+```
+
+You should now see: one row. `ranges_changed` is **5**, the five ranges that were added. `bridge_rows` is **34**, one row for every pair of a range and a product. `dim_product_range_rows` is **6**: the five ranges and the unknown member.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'stg.product_range_members'`: M09-L14 did not finish. Run the pipeline there first.
+- `bridge_rows` is **0**: the staging tables are empty (check step 2), or `dim.product` is empty. Run `EXEC etl.usp_load_dim_product;` and repeat this step.
+- `bridge_rows` is smaller than **34**: some members found no product in `dim.product`, so the inner join dropped them. Run `EXEC etl.usp_load_dim_product;`, then repeat this step.
+- `ranges_changed` is **0** on this first run: an earlier try already filled the range dimension. That is fine. Check that `bridge_rows` is **34**.
+
+</Troubleshoot>
+
+<Step id="check-pairs" title="8. Find the products that sit in two ranges">
+
+Select all, paste this over the old text and select **Run**. It counts the bridge rows of each product and keeps only the products with more than one.
+
+```sql
+SELECT p.product_name, COUNT(*) AS ranges_for_product
+FROM dim.product_range_bridge AS b
+INNER JOIN dim.product AS p ON p.product_key = b.product_key
+GROUP BY p.product_key, p.product_name
+HAVING COUNT(*) > 1
+ORDER BY p.product_name;
+```
+
+You should now see: **6** rows. Each has `ranges_for_product` of 2 or more. These are the products that make the relationship many-to-many.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the bridge is empty. Repeat step 7 and read its `bridge_rows`.
+- `Invalid column name 'product_name'`: your `dim.product` was made differently from M09-L04. Run `SELECT TOP 5 * FROM dim.product;` and use the column that holds the product's name.
+
+</Troubleshoot>
+
+### Part 3: sales by range, and the double count
+
+<Step id="paste-queries" title="9. Paste the range queries">
+
+Select all (Ctrl+A) and paste this over the old text. It holds two queries. The first adds up sales for each range. The second compares the sum of the range totals with the real sales of the products that are in a range.
+
+```sql title="m09-warehouse/queries/range-sales.sql"
+-- Sales by range, through the bridge. A product in two ranges is counted once in each range.
+SELECT
+    r.range_name,
+    SUM(f.line_amount) AS sales_amount
+FROM fact.sales AS f
+INNER JOIN dim.product_range_bridge AS b ON b.product_key = f.product_key
+INNER JOIN dim.product_range AS r ON r.range_key = b.range_key
+GROUP BY r.range_name
+ORDER BY r.range_name;
+
+-- The double count: adding the range totals gives more than the real sales of those products.
+WITH by_range AS
+(
+    SELECT
+        r.range_name,
+        SUM(f.line_amount) AS sales_amount
+    FROM fact.sales AS f
+    INNER JOIN dim.product_range_bridge AS b ON b.product_key = f.product_key
+    INNER JOIN dim.product_range AS r ON r.range_key = b.range_key
+    GROUP BY r.range_name
+)
+SELECT
+    SUM(sales_amount) AS sum_of_range_sales,
+    (
+        SELECT SUM(f.line_amount)
+        FROM fact.sales AS f
+        WHERE EXISTS (SELECT 1 FROM dim.product_range_bridge AS b WHERE b.product_key = f.product_key)
+    ) AS sales_in_any_range
+FROM by_range;
+```
+
+You should now see: the queries in the editor. The first query ends on line 9. The second starts on line 12 with `WITH by_range AS`.
+
+</Step>
+
+<Step id="run-by-range" title="10. Run the sales-by-range query">
+
+Select lines 1 to 9: click at the start of line 1, then hold Shift and click at the end of line 9. Select **Run**. The query joins each sales line to the bridge on `product_key`, then to the range, and `SUM` adds the line amounts for each range name.
+
+You should now see: five rows, one for each range name, in alphabetical order, each with a `sales_amount`.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the bridge is empty. Repeat step 7.
+- The second query ran too, and you see two result tables: that is fine. The first is the one for this step.
+- Fewer than five rows: a range has no members in the bridge. Check `stg_members` in step 2 and `bridge_rows` in step 7.
+
+</Troubleshoot>
+
+<Step id="run-double" title="11. Run the double-count query">
+
+Click at the start of line 12 (`WITH by_range AS`), then press Ctrl+Shift+End. Select **Run**. `WITH by_range AS (...)` is a plain [CTE](/glossary/#cte): a named result you use once, as in [M09-L13](/modules/m09-warehouse/l13-walk-the-category-tree/). The query adds up the five range totals, and next to that it adds up the real sales lines of products that are in at least one range, each line once (that is the `EXISTS` part).
+
+You should now see: one row. `sum_of_range_sales` is **8270.46** and `sales_in_any_range` is **7137.67**. The first number is larger.
+
+</Step>
+
+<Troubleshoot>
+
+- The numbers differ from these: check `fact_rows` in step 2 is **5790** and `bridge_rows` in step 7 is **34**. A bridge loaded twice would make the first number even larger.
+- An error about the name `by_range`: the selection started below line 12. Select again from `WITH`.
+
+</Troubleshoot>
+
+Why the two numbers differ: a sales line for a product in two ranges meets two bridge rows, so it is counted once under each range. The sum of the range totals therefore adds some sales twice. The real sales of those products are the smaller number. This is called a [double count](/glossary/#double-count), and it is not a bug in the bridge. A bridge cannot avoid it: the data really is in two places. The rule is to read each range total on its own, and never add range totals together.
+
+### Part 4: run it again
+
+<Step id="exec-again" title="12. Run the procedure again">
+
+Select all, paste this over the old text and select **Run**. It is the same `EXEC`: a load that can run twice must leave the same tables.
+
+```sql
+EXEC etl.usp_load_product_ranges;
+```
+
+You should now see: `ranges_changed` **0**, because every range is already there and no name changed. `bridge_rows` is **34** again and `dim_product_range_rows` is **6**. The bridge was emptied and refilled, so nothing doubled.
+
+</Step>
+
+<Troubleshoot>
+
+- `bridge_rows` is about double: the `TRUNCATE TABLE` line was lost from the procedure. Paste the script from step 3, run line 29 on its own, run the `CREATE PROCEDURE` block, then run the procedure once more.
+- `dim_product_range_rows` is higher than **6**: the `MERGE` added ranges again, so its `ON` join on `range_id` was altered. Paste the script from step 3 again and repeat steps 5 and 6.
+
+</Troubleshoot>
+
+What is now in Fabric, and what it costs: `dim.product_range` with the five ranges and the unknown member, `dim.product_range_bridge` with a row for each pair of a range and a product, and the procedure `etl.usp_load_product_ranges`. Nothing is running and nothing costs money. M09-L17 puts this procedure in the nightly pipeline.
+
+## Stage 2 — Check yourself
+
+<QA q="Why can't dim.product hold the ranges in one column, and what does the bridge table do instead?">
+
+A product can be in more than one range, and one cell cannot hold two range keys cleanly. The bridge table has one row for each pair of range and product, so a product in two ranges has two rows. The relationship is many-to-many, and the bridge turns it into two ordinary one-to-many links.
+
+</QA>
+
+<QA q="The bridge table has only two columns. Which two, and why those and not the range name and the product name?">
+
+`range_key` and `product_key`, the surrogate keys of the two dimensions. Names are held once in the dimensions. The bridge only says which key goes with which key, so a renamed range or product needs no change in the bridge.
+
+</QA>
+
+<QA q="Why is TRUNCATE TABLE fine on the bridge when a dimension is never truncated?">
+
+The bridge holds no surrogate keys of its own and no other table points at it. It only copies keys that live in the dimensions, so emptying it and refilling it from those keys gives the same result every time. A dimension hands out its surrogate keys, and fact rows point at them, so emptying one would break every fact row.
+
+</QA>
+
+<QA q="Step 11 gave two numbers. Which is larger, and why?">
+
+`sum_of_range_sales` (8270.46) is larger than `sales_in_any_range` (7137.67). A sales line for a product in two ranges is counted once under each range, so adding the range totals counts it twice. `sales_in_any_range` counts each line once.
+
+</QA>
+
+<QA q="A report shows sales for each range and a grand total under it that adds the rows. A colleague says the grand total is wrong. What do you tell them?">
+
+The rows are right and the sum is not: a product in two ranges sits in both rows, so the sum counts some sales twice. The real total of those products is the number that counts each line once. A per-range table should not get a total that adds its rows.
+
+</QA>
+
+<QA q="You run etl.usp_load_product_ranges a second time and bridge_rows is the same as the first time. What makes that true?">
+
+The procedure empties the bridge with `TRUNCATE TABLE` before it fills it, and the fill reads the same staging tables. The `MERGE` on the range dimension updates only rows whose name differs and adds only ranges that are missing, so it finds nothing to do on the second run and `ranges_changed` is 0.
+
+</QA>
+
+<QA q="The primary key on the bridge is (range_key, product_key), but Fabric does not enforce it. What could go wrong, and what protects you?">
+
+The same pair could be written twice, and a sale would then be counted twice under that range. Fabric would not stop it. What protects you is the load: it empties the bridge first and fills it from a list that has one row for each pair. If the source listed a pair twice, you would check the counts against the source (step 2 and step 7).
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+You need SwiftShip's M09-L14 and M09-L15 done in `{{WAREHOUSE}}`: the staging tables `stg.route_groups` and `stg.route_group_members`, the loaded `dim.route` and the loaded `fact.parcels`.
+
+<Cleanup>
+
+Cleanup means finding out which of this lesson's objects an earlier try already made, so the new script does not fail on a name that exists. Deleting the wrong table would lose work, so we look first and delete only the two tables named below, and only if they are there.
+
+If you skip this, `CREATE TABLE` stops with an error that the table already exists.
+
+1. In Fabric, open the SwiftShip workspace `{{WORKSPACE}}`, then open the warehouse `{{WAREHOUSE}}` and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor, with `{{WAREHOUSE}}` shown as the item.
+2. Paste this and select **Run**. `sys.tables` is the warehouse's own list of tables.
+
+   ```sql
+   SELECT name FROM sys.tables WHERE name IN ('route_group', 'route_group_bridge');
+   ```
+
+   You should now see: no rows, or the names of tables from an earlier try.
+3. If no rows came back, skip to the brief. If a table came back, paste this and select **Run**. It removes only the bridge and the group dimension, and nothing else. The bridge goes first because it points at the other one.
+
+   ```sql
+   DROP TABLE IF EXISTS dim.route_group_bridge;
+   DROP TABLE IF EXISTS dim.route_group;
+   ```
+
+   You should now see: a message that the commands completed successfully.
+4. Run the query from step 2 again.
+
+   You should now see: no rows.
+
+The procedure itself needs no cleanup: your script will start with a `DROP PROCEDURE IF EXISTS` line.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depots run **route groups**: named sets of routes, such as a night trunk service. A route can be in more than one group. Link routes to groups with a bridge table, load it with a procedure, and show the double count in parcels.
+
+- Create `dim.route_group` with `group_key` (a `bigint` identity), `group_id` and `group_name`, and `dim.route_group_bridge` with `group_key` and `route_key`. Give each a primary key, not enforced, and add the unknown group with key `-1` to the group dimension, the same way as FreshMart.
+- Write the procedure `etl.usp_load_route_groups`. It merges `stg.route_groups` into `dim.route_group`, then empties the bridge and fills it from `stg.route_group_members`, joining to `dim.route_group` and `dim.route` on their natural keys. It finishes with a `SELECT` of the group rows changed, the bridge rows and the group dimension row count.
+- Run it, then run it again.
+- Count the routes that are in more than one group.
+- Write a query that counts parcels for each group through the bridge, and a second one that compares the sum of the group totals with the parcels on routes that are in at least one group.
+- Save the script as `m09-warehouse/11-groups-bridge.sql` in the SwiftShip repo `{{REPO}}`.
+
+Done looks like: the numbers below, with the second run matching the first except for the groups changed.
+
+<details>
+<summary>Numbers to check against (open after you have run it twice)</summary>
+
+- First run: `dim_route_group_rows` **5** (the four groups and the unknown member) and `bridge_rows` **36**.
+- Second run: `groups_changed` **0**, and `bridge_rows` and `dim_route_group_rows` the same as the first run.
+- Routes in more than one group: **12**.
+- `sum_of_group_parcels` **3354** and `parcels_in_any_group` **2204**. The first number is larger.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change the names: range becomes group, product becomes route, and sales become parcels.
+- The count of parcels is `COUNT(*)` from `fact.parcels`, not a `SUM`: there is one row for each parcel.
+- The bridge fill joins the staging members to the group dimension on `group_id` and to `dim.route` on `route_id`. Never join on a surrogate key.
+- Run the `CREATE TABLE` and `ALTER TABLE` lines once. Run the `DROP PROCEDURE` line on its own, then the `CREATE PROCEDURE` block.
+- If `bridge_rows` is not the same after the second run, check that the bridge is emptied before it is filled.
+- If the group count goes up on the second run, check the `MERGE` joins on `group_id`.
+- To keep a script: select all (Ctrl+A) in the query tab, copy (Ctrl+C), then paste it into a new file in VS Code.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}`, then open the folder `m09-warehouse`. Create a file by right-clicking the folder, choosing **New File**, and naming it `11-groups-bridge.sql`.
+
+   You should now see: an empty file open in a tab.
+2. Paste your script into the file and save it (Ctrl+S).
+
+   You should now see: the file with your script and no dot or circle on its tab.
+3. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse
+   git commit -m "M09-L16: SwiftShip route group bridge"
+   git push
+   ```
+
+   - `git add` puts the new file in the `m09-warehouse` folder on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+4. Run the check script:
+
+   ```powershell
+   python check.py M09-L16
+   ```
+
+   `check.py` looks in your repo's `m09-warehouse` folder for the two tables and the procedure named in the brief, and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L16` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L16 - SwiftShip route groups bridge
+     [PASS] The group tables and the load procedure are defined
+
+   1 passed, 0 failed
+   ```
+
+If something is missing you see `[FAIL]` and the line `0 passed, 1 failed`. Read the `Next step` line, check the script is in `m09-warehouse` and that the names are exactly `route_group`, `route_group_bridge` and `usp_load_route_groups`, and run it again.
+
+The check only tests that the objects are defined in your files. It does not look at your warehouse, and the `--online` checks do not cover Fabric. Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have run the load twice.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The ideas were read on [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables), under the heading about multivalued dimensions (a bridge table stores a many-to-many relationship), and on [Table constraints](https://learn.microsoft.com/en-us/fabric/data-warehouse/table-constraints) (primary keys exist but are not enforced), checked 2026-12-02. `TRUNCATE TABLE`, `MERGE` and `@@ROWCOUNT` are covered on [T-SQL surface area](https://learn.microsoft.com/en-us/fabric/data-warehouse/tsql-surface-area). Learn writes "bridge table" and also "join table". Screen labels can change, so match them by meaning. These could not be confirmed on a real screen:
+
+- that `WHEN MATCHED AND EXISTS (SELECT ... EXCEPT SELECT ...)` is accepted in a Fabric `MERGE` (M09-L05 has the same note). If it fails, replace that line with `WHEN MATCHED AND t.range_name <> s.range_name THEN`. That is safe here because both columns are `NOT NULL`. If you change it, change the `MERGE` in both bridge scripts the same way
+- that `@@ROWCOUNT` after a `MERGE` that changed nothing reads 0
+- that the editor shows line numbers and selects across them as the steps describe. If it does not, run the script in the three pieces named in the steps by selecting them with the mouse
+- the exact wording of the **New SQL query** button
+- the three-dots **Refresh** choice next to a schema in the Explorer
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, a new query in the warehouse.** What: a fresh editor on `{{WAREHOUSE}}`. Why: the tables and procedure live in the warehouse, and a query opened on the lakehouse cannot create them. Alternative: reuse an old query tab, but old text can run by accident.
+- **Step 2, check the inputs.** What: three counts. Why: the bridge is built from the staging tables, and the later numbers only make sense if they are right. Alternative: skip it and read the result of step 7, but then a wrong input looks like a wrong procedure.
+- **Step 3, the script.** What: the whole file, pasted once. Why: it is the file you keep. The tables run once, and the procedure can be pasted again. Alternative: paste each piece when you need it, which is more pasting for the same result.
+- **Step 4, the tables.** What: two tables, two primary keys and the unknown range. Why: the bridge needs two real dimensions to point at. Alternative: one table with a range-name column. That repeats every range name on every pair, and a renamed range then needs many updates.
+- **Step 5, the DROP line.** What: it removed an older procedure if there was one. Why: Fabric wants `CREATE PROCEDURE` to start its own batch (a **batch** is the group of statements sent to the warehouse in one go), so the drop must run on its own. Alternative: Learn lists `CREATE OR ALTER`, but this course keeps the DROP-then-CREATE form.
+- **Step 6, the procedure.** What: a saved load you run by name. Why: a pipeline can call it by name in M09-L17. Alternative: loose `INSERT` statements, which need careful copy and paste every time.
+- **Step 7, the first run.** What: five ranges and 34 pairs loaded. Why: you need rows to check. Alternative: nothing: this is the load.
+- **Step 8, products in two ranges.** What: a `HAVING` query on the bridge. Why: it shows the many-to-many shape in the data, not just in the story. Alternative: count rows in the staging table. That shows pairs, but not which products repeat.
+- **Steps 9 to 11, the sales queries.** What: sales for each range, and the comparison of two totals. Why: the double count is the one thing every report on a bridge must handle, and seeing it in numbers makes it stick. Alternative: reason about it on paper. The numbers are more convincing.
+- **Step 12, run again.** What: the safety test. Why: pipelines retry and people rerun. A load that adds rows on every run corrupts the bridge. The `MERGE` finds no changes, and the bridge is rebuilt from the same keys.
+
+### Why a bridge, and not something simpler
+
+<Compare id="m09-l16-link-products-to-ranges" />
+
+The bridge costs one extra join. In return, a new range is just a new row, a product can join or leave a range by changing rows only, and every report can filter by range with ordinary relationships. Flags and lists only look simpler: they put the many-to-many into the shape of the dimension, so every query pays for it.
+
+### The double count, and what comes next
+
+A bridge makes the join fan out: each fact row can meet several bridge rows. That is correct, and it means a sum across ranges is not a real total. The fix is never in the bridge. It is in how the numbers are used: show sales for each range on its own, and compute a real total from the fact table without the bridge in the way. M10 builds the semantic model on this star. There you set up the relationships through the bridge and see how a report behaves on the same data. The numbers you saw here are the ones to check it against: `sales_in_any_range` is the honest total for products that are in a range.
+
+### Two details that are easy to miss
+
+The bridge has no row for the unknown range. The range dimension has the unknown member (key `-1`) for the same reason every other dimension has one, but nothing points at it yet. A product in no range has no bridge row, and it is left out of `sales_in_any_range` on purpose.
+
+The same pattern works in a lakehouse: a bridge is just a small table of two key columns, and a notebook from M08 could write it as a Delta table. This lesson builds it in the warehouse, which is where the dimensions you link to live.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip route can belong to several route groups, and each group has several routes. Which table design models this in a warehouse star schema?">
+
+A bridge table between the route dimension and the group dimension, with one row for each pair of route key and group key. [DP-600 2.3.3](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart report adds the sales shown for each product range and gets more than total sales. The bridge table was loaded once. What explains it?">
+
+Some products are in more than one range, so their sales appear under each range and the sum counts them more than once. The bridge is working as designed. [DP-600 2.3.3](/exam-map/).
+
+</QA>
+
+<QA q="Which two columns does a bridge table between a range dimension and a product dimension normally hold?">
+
+The surrogate keys of the two dimensions: the range key and the product key. Together they are its primary key. [DP-600 2.3.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.3 (implement bridge tables for a lakehouse or a warehouse), built in a warehouse and described for a lakehouse. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Modeling dimension tables in Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/dimensional-modeling-dimension-tables) page describes multivalued dimensions and bridge tables.

@@ -1,0 +1,27 @@
+title: "How should FreshMart link each product to its ranges?"
+options:
+  - id: bridge
+    name: "A bridge table (dim.product_range_bridge)"
+    summary: "One small table with one row per pair of range key and product key. A product in two ranges has two rows. This is what etl.usp_load_product_ranges builds."
+    goodFor:
+      - "Any number of ranges for any product, with no change to dim.product when a range is added"
+      - "Each range is one row in its own dimension, so a report can filter and group by range"
+    watchOut:
+      - "A query through the bridge counts a product's sales once under every range it is in, so range totals add up to more than the real total"
+      - "The primary key is not enforced in Fabric, so the load must not write the same pair twice"
+  - id: flag-columns
+    name: "One yes/no column per range on dim.product"
+    summary: "Columns such as is_breakfast and is_lunchbox, each a bit. A product in two ranges has two of them set."
+    goodFor:
+      - "Few ranges that never change, and a quick filter on one range"
+    watchOut:
+      - "Every new range needs a new column and a change to every query that lists them"
+      - "Grouping sales by range means writing one query for each column, then stacking the results"
+  - id: list-column
+    name: "One text column holding a list of ranges"
+    summary: "A column such as ranges that holds Breakfast,Lunchbox for a product in two ranges."
+    goodFor:
+      - "Showing the ranges next to a product on a report, as plain text"
+    watchOut:
+      - "You cannot group or filter by one range without cutting the text apart in every query"
+      - "Nothing stops a spelling mistake in a range name"

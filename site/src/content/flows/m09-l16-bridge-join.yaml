@@ -1,0 +1,27 @@
+title: "A range reaches the sales through the bridge"
+nodes:
+  - { id: stg, label: "stg tables", x: 70, y: 100 }
+  - { id: ranges, label: "product_range", x: 270, y: 40 }
+  - { id: products, label: "dim.product", x: 270, y: 160 }
+  - { id: bridge, label: "range bridge", x: 480, y: 100 }
+  - { id: fact, label: "fact.sales", x: 670, y: 100 }
+edges:
+  - { from: stg, to: ranges }
+  - { from: ranges, to: bridge }
+  - { from: products, to: bridge }
+  - { from: bridge, to: fact }
+steps:
+  - narration: "M09-L14 copied the ranges and their members into the stg schema. The members table has one row for each pair of a range and a product, written with the source's own ids."
+    highlight: [stg]
+  - narration: "The procedure merges the five ranges into dim.product_range. Each range gets its own surrogate key. A range is a small dimension, so it is never emptied."
+    highlight: [stg, ranges]
+    token: { from: stg, to: ranges }
+  - narration: "dim.product already holds the surrogate keys of the products (M09-L05). The procedure swaps each source id for the key in the dimension, with a join on the natural key."
+    highlight: [products, bridge]
+    token: { from: products, to: bridge }
+  - narration: "The bridge keeps one row for each pair of range key and product key. A product in two ranges has two rows. The bridge holds only keys, so it is emptied and refilled on every run."
+    highlight: [ranges, products, bridge]
+    token: { from: ranges, to: bridge }
+  - narration: "A query joins fact.sales to the bridge on product_key, then to the range. A line for a product in two ranges meets two bridge rows, so it appears once under each range."
+    highlight: [bridge, fact]
+    token: { from: bridge, to: fact }
