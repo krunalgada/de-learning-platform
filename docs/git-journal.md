@@ -247,3 +247,10 @@ later on GitHub as a *pull request*.
 - Same pattern as before: `git add <exact paths>` and `git commit` for each lesson, the navigation change, and the review fix wave (`580e209`). The Opus review found a Critical bug in the schema script, so the fix wave got its own commit and a fresh `verify`.
 - `git push` sent the branch to the private repo after each batch. `gh pr create` opens the pull request that asks GitHub to merge `feat/m09-warehouse` into `main` once `verify` passes. You click Merge; `main` is never pushed to directly.
 - After the merge: `git switch main && git pull` to update your copy, then `git branch -d feat/m09-warehouse` to delete the finished branch locally.
+
+## 2026-12-02 — Plan 10 merged; Plan 11 plan written (M10)
+
+- You merged PR #12 on GitHub (`344fa46`), so `main` now has M09. This session started on an up-to-date, clean `main`.
+- `git switch -c feat/m10-semantic-model` made a new branch for Plan 11 and moved onto it, so `main` stays untouched until the pull request is merged.
+- `git add <exact paths>` staged the plan file, the progress page, `CLAUDE.md` and this journal; `git commit` saved them as the branch's first commit.
+- `git push -u origin feat/m10-semantic-model` sent the branch to GitHub. `-u` remembers the link, so later pushes from this branch need only `git push`.

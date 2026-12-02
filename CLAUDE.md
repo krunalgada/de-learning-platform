@@ -32,15 +32,20 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   See `docs/handoff/2026-12-02-after-plan-9.md`.
 - **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
   trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
-- **Plan 10 (finished, PR open on branch `feat/m09-warehouse`, waiting for the
-  owner to merge):** M09 Warehouse and T-SQL serving ×17, each with a
+- **Plan 10 (merged, PR #12, `344fa46`):** M09 Warehouse and T-SQL serving ×17, each with a
   `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
   8 new exam skills + 5 Learn modules; 64 of 179 skills covered, 84 lessons.
   Rulings W1–W12 and P1–P5 are in `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
   Recursion is taught in Azure SQL because the Fabric warehouse can't run it
   (W3). Real-run Part F is M09-L01–L17. See
   `docs/handoff/2026-12-02-after-plan-10.md`.
-- **Next:** the owner merges the PR; then a Plan 11 plan session (Opus, high) for M10.
+- **Plan 11 (written, branch `feat/m10-semantic-model`):** M10 Semantic model,
+  DAX and Power BI ×19 (14 DP-600 skills, 5 Learn modules). Rulings SM1–SM11
+  are in `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`:
+  Direct Lake on OneLake (SM2); the model lives in a PBIP in Git after L02 (SM4);
+  one new star column each for margin / on-time rate (SM5); `check.py` gains
+  `tmdl_defines` (SM6). Real-run Part G is M10-L01–L19.
+- **Next:** a new Sonnet run session executes Plan 11.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
