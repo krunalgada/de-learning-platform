@@ -1,0 +1,483 @@
+---
+title: Query the lakehouse with SQL and the visual query editor
+description: Open the SQL analytics endpoint of FreshMart's lakehouse, check store 7's sales for one day in gold and again in silver with T-SQL, build the same check in the visual query editor, and see that the endpoint cannot create tables.
+sidebar:
+  order: 1
+lessonId: M09-L01
+module: M09
+useCase: both
+estMinutes: 25
+costNote: 'Free. Queries in the SQL analytics endpoint read tables and leave nothing running. They use a little of the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing here changes bronze, silver or gold, and the Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-02
+whereAmI: lakehouse-gold
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "4.2.1" }
+prerequisites: [M08-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will check store 7's sales on 2026-10-15 two ways with T-SQL (the gold table, then the silver lines added up again), build the same check without typing SQL, and see that the lakehouse refuses to create a table.
+- Time: about 25 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. Queries read tables and leave nothing running.
+:::
+
+**Why this matters:** M08 built FreshMart's gold table in Spark. A report builder, or a manager's analyst, will not open a notebook. They will use SQL. Before you build a warehouse in M09, you learn to ask the lakehouse questions the way they do.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the lakehouse `{{LAKEHOUSE}}` with `silver.sales_lines` and `gold.daily_store_sales` (M08-L12). A Spark session is not needed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four words first, one line each:
+
+- The **[SQL analytics endpoint](/glossary/#sql-analytics-endpoint)** is the door Fabric adds to every lakehouse so you can query its tables with SQL. It can read tables, but cannot change them.
+- **[T-SQL](/glossary/#t-sql)** is Microsoft's version of SQL. Everything you know (`SELECT`, `WHERE`, `GROUP BY`) works in it.
+- The **[SQL query editor](/glossary/#sql-query-editor)** is the text window in Fabric where you type T-SQL and select **Run**.
+- The **[visual query editor](/glossary/#visual-query-editor)** is a canvas where you drag a table in and click steps. Fabric writes the T-SQL for you.
+
+Here is the plan. You ask the same question of two tables and expect the same answer:
+
+<Flow id="m09-l01-endpoint-two-tables" />
+
+<CostNote>
+
+**This lesson costs nothing.** Queries read your tables and finish. Nothing keeps running, and no schedule is created. They use a little of the free trial [capacity](/glossary/#capacity) while they run. When the trial ends, your tables stay but you cannot query them until you have a capacity.
+
+</CostNote>
+
+### Part 1: ask two questions in T-SQL
+
+<Step id="open-endpoint" title="1. Open the SQL analytics endpoint">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, then select the item named `{{LAKEHOUSE}}` whose type is **SQL analytics endpoint**.
+
+You should now see: a page headed `{{LAKEHOUSE}}` with an **Explorer** pane on the left. Under **Schemas** you can open **bronze**, **gold** and **silver**, and under each one **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+- The list shows three items with the same name: a **Lakehouse**, a **SQL analytics endpoint** and a **Semantic model** (M07-L03). Pick the middle one by its type.
+- You can also open the lakehouse and use the switch at the top right (it may read **Lakehouse**) to change to **SQL analytics endpoint**.
+- No **gold** schema or no tables: finish M08-L12 first.
+
+</Troubleshoot>
+
+<Step id="new-sql-query" title="2. Start a new SQL query">
+
+On the **Home** tab, select **New SQL query**.
+
+You should now see: an empty text editor in a tab named like **SQL query 1**, with **Run** in the ribbon above it.
+
+</Step>
+
+<Step id="paste-checks" title="3. Paste the two checks">
+
+Select inside the editor and paste this.
+
+```sql title="m09-warehouse/queries/lakehouse-checks.sql"
+-- Run this in the SQL analytics endpoint of your lakehouse (it can read tables, not change them).
+-- Check 1 (R2): store 7 on 2026-10-15, read from the gold table.
+SELECT store_id, order_date, sales_amount, orders
+FROM gold.daily_store_sales
+WHERE store_id = 7
+  AND order_date = '2026-10-15';
+
+-- Check 2: the same number, added up again from the silver sales lines.
+SELECT store_id, order_date, SUM(line_amount) AS sales_amount, COUNT(DISTINCT order_id) AS orders
+FROM silver.sales_lines
+WHERE store_id = 7
+  AND order_date = '2026-10-15'
+GROUP BY store_id, order_date;
+```
+
+You should now see: the text in the editor, starting with the comment line `-- Run this in the SQL analytics endpoint of your lakehouse`.
+
+</Step>
+
+How to read it:
+
+- A line that starts with `--` is a comment. SQL ignores it. It is there for people.
+- `gold.daily_store_sales` is a **two-part name**: the schema (`gold`), a dot, then the table. It tells the endpoint which layer you mean.
+- Check 1 reads one finished row. The gold table already added things up (M08-L12).
+- Check 2 does the adding itself. `SUM(line_amount)` adds the money of every line. `COUNT(DISTINCT order_id)` counts each order once, even when it has several lines.
+- `GROUP BY` is needed in check 2 because the query mixes plain columns with `SUM`. You know it from basic SQL.
+
+This is [requirement R2](/use-cases/freshmart/requirements/): pick store 7 and 15 October, and the total must be right.
+
+<Troubleshoot>
+
+- The editor is empty after you paste: select inside the editor first, then paste again. Make sure the tab you are in is the **SQL query** tab, not a visual query or a data preview tab.
+- The text looks cut off: scroll in the editor. The whole file is 13 lines.
+
+</Troubleshoot>
+
+<Step id="run-checks" title="4. Run both checks">
+
+On the ribbon, select **Run**.
+
+You should now see: a grid with one row for check 1: `store_id` **7**, `order_date` **2026-10-15**, `sales_amount` **23.15**, and a whole number in `orders`. A **Results** dropdown above the grid switches to check 2, which shows the same row and the same **23.15**. Gold and silver agree.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'gold.daily_store_sales'`: the endpoint has not caught up with the lakehouse yet. Wait a minute, select **Refresh metadata** (it may be in the ribbon or the **...** menu), and run again.
+- The same message after waiting: you are in the wrong item. Check that the page header is `{{LAKEHOUSE}}` and that **gold** has tables. If not, finish M08-L12.
+- No rows: check the date has dashes and quotes, `'2026-10-15'`.
+
+</Troubleshoot>
+
+### Part 2: the endpoint is read-only
+
+<Step id="paste-create" title="5. Paste a CREATE TABLE over the checks">
+
+Select inside the editor, press **Ctrl+A** to select everything, and paste this over it.
+
+```sql
+-- A test: ask the lakehouse endpoint to make a table
+CREATE TABLE gold.daily_store_notes (note_text varchar(100));
+```
+
+You should now see: only these two lines in the editor. Your checks are gone from the editor, but step 3 shows them again and step 12 puts them in a file.
+
+</Step>
+
+<Step id="run-create" title="6. Run it">
+
+Select **Run**.
+
+You should now see: no results grid, and a red error message in the **Messages** area that says the statement is not supported or not allowed (the words may differ). `daily_store_notes` is not in the **gold** list in the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+If no error appears, you are probably in the wrong item. Check the page header. A table made by mistake can be removed with `DROP TABLE gold.daily_store_notes;` in the same editor.
+
+</Troubleshoot>
+
+`CREATE TABLE` asks the endpoint to make a new table. On a normal SQL database that works. Here the refusal is the point: the endpoint reads tables, and tables change only through Spark or pipelines.
+
+What the endpoint does allow is saving a question as an object:
+
+- A **view** is a saved `SELECT` you can query like a table.
+- A **function** is a saved calculation that takes inputs and returns a value or rows.
+- A **stored procedure** is a saved list of SQL statements you start by name.
+
+You make a view in M09-L10. A warehouse (M09-L02) is where T-SQL can change tables.
+
+### Part 3: the same check without typing SQL
+
+<Step id="visual-table" title="7. Start a visual query and drag in the table">
+
+On the **Home** tab, select **New visual query**, then in the **Explorer** pane open **silver**, then **Tables**, and drag `sales_lines` onto the canvas (select and hold it until it lifts).
+
+You should now see: a blank canvas that reads like [Power Query](/glossary/#power-query) from M08, and a box named `sales_lines` on it with a preview of its rows under it.
+
+</Step>
+
+<Troubleshoot>
+
+If the table does not move, hold the mouse button a moment longer before you drag. Learn says you must hold until it is picked up.
+
+</Troubleshoot>
+
+<Step id="filter-store" title="8. Keep only store 7">
+
+On the ribbon select **Filter rows**, choose `store_id` **equals** `7` and select **OK**.
+
+You should now see: a **Filtered rows** step on the canvas, and a preview that shows only store 7's lines.
+
+</Step>
+
+<Step id="filter-date" title="9. Keep only 2026-10-15">
+
+Select **Filter rows** again, choose `order_date` **equals** `2026-10-15` and select **OK**.
+
+You should now see: a second **Filtered rows** step, and a preview that shrinks to store 7's lines on that one day.
+
+</Step>
+
+<Troubleshoot>
+
+- **Filter rows** or **Group by** is not on the ribbon: look under the **Transform** tab, or in the **...** overflow menu, or select the **+** beside the last box on the canvas.
+- If **Filter rows** offers an **Advanced** option, you can put both conditions in one dialog joined by **And**. Then skip step 9.
+- The date will not take: pick the date filter options, or type it as `2026-10-15` with dashes.
+
+</Troubleshoot>
+
+<Step id="group-by" title="10. Add up the sales">
+
+Select **Group by** and fill in the screen:
+
+- **Group by**: `store_id` and `order_date`
+- **New column name**: `sales_amount`
+- **Operation**: **Sum**
+- **Column**: `line_amount`
+
+Then select **OK**.
+
+You should now see: one row, `store_id` **7**, `order_date` **2026-10-15**, `sales_amount` **23.15**, the same number as before.
+
+</Step>
+
+<Troubleshoot>
+
+If the screen has only one **Group by** box, select **Advanced** (or the **+** to add a second column) so both `store_id` and `order_date` are there. A different number means one of the filters is missing: check both **Filtered rows** steps are in the list.
+
+</Troubleshoot>
+
+<Step id="view-sql" title="11. Look at the SQL it wrote">
+
+On the ribbon, select **View query**.
+
+You should now see: a T-SQL `SELECT` with `SUM`, `GROUP BY` and a `WHERE`, close to check 2. You clicked, and Fabric typed.
+
+</Step>
+
+The ribbon's **Edit SQL script** would open this text in the normal SQL editor. The visual query editor can only build `SELECT` queries.
+
+### Part 4: keep the checks in your repo
+
+<Step id="save-file" title="12. Save the query as a file in your repo">
+
+In VS Code, open `{{REPO}}`. In the **Explorer** pane, select **New File**, type the whole path `m09-warehouse/queries/lakehouse-checks.sql` and press **Enter**. Paste the same checks as in step 3, then press **Ctrl+S**.
+
+You should now see: the new file `lakehouse-checks.sql` inside `m09-warehouse` then `queries`, with the two checks in it and no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+If VS Code does not make the folders from the path, create `m09-warehouse` first with **New Folder**, then `queries` inside it, then the file.
+
+</Troubleshoot>
+
+You commit this file the way you did in M02 (`git add`, `git commit`, `git push`). The SwiftShip submit steps in Stage 3 show the three commands again, so you do it once, there.
+
+What is now in Fabric and what it costs: nothing new in the lakehouse. No Spark session and no schedule are running. Your query tabs are only text and cost nothing.
+
+## Stage 2 — Check yourself
+
+<QA q="Check 1 and check 2 both gave 23.15 for store 7 on 2026-10-15. What does that tell you?">
+
+Gold, which was added up by the notebook, agrees with silver added up again by a query. Nothing was lost or doubled between them. It is the R2 test.
+
+</QA>
+
+<QA q="Why does check 2 need a `GROUP BY`, but check 1 does not?">
+
+Check 2 mixes the plain columns `store_id` and `order_date` with `SUM` and `COUNT`. SQL then needs to know which columns make a group. Check 1 reads a finished row and adds nothing up.
+
+</QA>
+
+<QA q="`COUNT(DISTINCT order_id)` and `COUNT(order_id)` on store 7's lines for one day: which gives the number of orders?">
+
+`COUNT(DISTINCT order_id)`. An order with three lines is one order, and `DISTINCT` counts it once. Plain `COUNT` would count three lines.
+
+</QA>
+
+<QA q="You ran `CREATE TABLE` in the lakehouse's SQL analytics endpoint and got an error. Is something broken?">
+
+No. The endpoint is read-only for tables: you query tables with it, but tables are changed with Spark or pipelines. Views, functions and stored procedures are allowed. A warehouse (M09-L02) is where T-SQL can change tables.
+
+</QA>
+
+<QA q="The visual query editor shows the SQL it wrote. How do you see it, and what can it never build?">
+
+Select **View query**. It builds only `SELECT` queries. It cannot build `CREATE`, `INSERT`, `UPDATE` or `DELETE`.
+
+</QA>
+
+<QA q="Two tools gave 23.15: the SQL editor and the visual query editor. Which exam skill covers both?">
+
+DP-600 4.2.1, query a lakehouse using SQL or the visual query editor. DP-600 4.2.2 asks the same for a warehouse. It is one SQL skill on two layers, and you meet the warehouse in M09-L02.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure you are in SwiftShip's own workspace, and that leftover experiments from an earlier try do not confuse you. A saved SQL query is only text, so deleting one removes no table and no data. Skipping this costs no money, but an old query tab named like your new one is easy to mix up.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` in the header, and the lakehouse `{{LAKEHOUSE}}` and its SQL analytics endpoint in the item list.
+2. Open the item named `{{LAKEHOUSE}}` whose type is **SQL analytics endpoint**.
+
+   You should now see: the Explorer pane with the schemas **bronze**, **gold** and **silver**.
+3. In the Explorer, look under **My queries** for queries left from an earlier try.
+
+   You should now see: either an empty folder, or one or more queries. If there are none, you are done with cleanup.
+4. Only if one is there: hover over it, select its three dots (**...**), and choose **Delete**. Read the confirm box. It must name a query, not a table, and the header must show the SwiftShip workspace. Then confirm.
+
+   You should now see: the query gone from **My queries**, and every table still in **gold** and **silver**.
+5. In VS Code, look in `{{REPO}}` for `m09-warehouse/queries/lakehouse-checks.sql` from an earlier try. If it is there, leave it. You will replace its text.
+
+   You should now see: either no such file or one you will overwrite. Nothing needs deleting.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers want shipments by route and day ([SwiftShip's requirement R2](/use-cases/swiftship/requirements/)). Check route 4 on 2026-09-01 in the lakehouse the same way you checked store 7.
+
+Do these things:
+
+- In the SQL analytics endpoint of `{{LAKEHOUSE}}`, start a new SQL query.
+- Check 1: read `route_id`, `booked_date`, `shipments` and `parcels` for route 4 on 2026-09-01 from `gold.daily_route_shipments`.
+- Check 2: work out the same two counts from `silver.parcel_shipments` with `GROUP BY`. Count shipments as different shipments, and parcels as rows.
+- Run both and compare. Then try a `CREATE TABLE` in the endpoint and read the refusal.
+- In a new visual query, build the route 4 check on `silver.parcel_shipments` and use **View query** to read its SQL.
+- Save both checks as `m09-warehouse/queries/lakehouse-checks.sql` in the SwiftShip repo `{{REPO}}`, with the same comment lines as FreshMart's.
+
+Done looks like: both queries giving the same row, a refusal when you tried to create a table, a visual query whose SQL you looked at, and the file in your repo.
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- Route 4 on 2026-09-01: 1 shipment, in gold and in silver.
+- All routes on 2026-09-01: 34 shipments. Try changing check 1 to find it, if you want to.
+
+</details>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart checks are the pattern. The table names, the filter columns and the counts change; the steps do not.
+- The gold table already holds `shipments` and `parcels`. In silver you must work them out from the rows.
+- A shipment with three parcels counts once in `shipments` and three times in `parcels`. One count tool counts different values, the other counts rows.
+- Write the schema in front of every table name: `gold.` or `silver.`.
+- In the visual query editor, drag the table from the Explorer, filter, then use **Group by** with **Count Distinct Rows** or **Count Rows**, as the screen offers.
+- A file name must be exactly `lakehouse-checks.sql` inside `m09-warehouse/queries`.
+
+</details>
+
+### How to submit
+
+1. In VS Code, open `{{REPO}}` and check that `m09-warehouse/queries/lakehouse-checks.sql` is saved.
+
+   You should now see: the file with your two checks and no dot on its tab.
+2. Open a terminal (**Terminal**, **New Terminal**) and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse/queries/lakehouse-checks.sql
+   git commit -m "M09-L01: SwiftShip lakehouse checks"
+   git push
+   ```
+
+   - `git add` puts the file on the list for the next commit. Git saves only what you add.
+   - `git commit` saves that list as one snapshot in your repo's history, with a message that says what changed.
+   - `git push` sends the commit to your GitHub repo, so your work is backed up.
+
+   You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+3. Run the check script:
+
+   ```powershell
+   python check.py M09-L01
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M09-L01` instead.
+
+   You should now see: this.
+
+   ```text
+   M09-L01 - SwiftShip lakehouse checks
+     [PASS] lakehouse-checks.sql exists - found m09-warehouse/queries/lakehouse-checks.sql
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` with `cannot find m09-warehouse/queries/lakehouse-checks.sql` and the line `0 passed, 1 failed`. Read the `Next step` line, fix it and run it again.
+
+The check only tests that the file exists. It does not read your numbers, and Fabric results are self-check only for now; Git integration in M14 will let `check.py` read them. Tick each box below that is true for you, only after you have looked at your results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Query using the SQL query editor](https://learn.microsoft.com/en-us/fabric/data-warehouse/sql-query-editor), [Query using the visual query editor](https://learn.microsoft.com/en-us/fabric/data-warehouse/visual-query-editor) and [What is Fabric Data Warehouse?](https://learn.microsoft.com/en-us/fabric/data-warehouse/data-warehousing) (all checked 2026-12-02). These could not be confirmed from Learn:
+
+- the exact click path to **Filter rows** and **Group by** in the visual query editor (Learn shows only dragging a table and **Merge queries as new**)
+- whether the editor saves your visual query by itself under **My queries** (Learn says it autosaves every few seconds)
+- whether **Filter rows** offers an **Advanced** option with two conditions on a date column
+- the wording of the error when `CREATE TABLE` is refused (Learn says T-SQL here can define and query data objects but not change data, but quotes no message)
+- whether **Refresh metadata** sits in the ribbon or under **...** (Learn lists it as a ribbon action with the shortcut Ctrl+Shift+R)
+- the name of the switch between **Lakehouse** and **SQL analytics endpoint** on the lakehouse page
+- whether **Results** is the dropdown's label (Learn names it for several result sets)
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 and 2, open the endpoint and a new query.** What: you opened the SQL door of the lakehouse and a blank T-SQL window. Why: M08 used Spark. Analysts use SQL, and the endpoint is how they reach the same tables. Alternative: connect from a desktop tool with the endpoint's SQL connection string. That is the same door from outside the browser.
+- **Steps 3 and 4, two checks.** What: the same R2 number from gold and from silver. Why: a report is trusted only when two different routes give the same answer. Alternative: the Spark SQL cells from M08-L12. They work, but need a session.
+- **Steps 5 and 6, `CREATE TABLE`.** What: a deliberate failure. Why: you should know the limit before you design anything on top of it. In M09 the tables you build live in a warehouse, because the endpoint cannot hold them.
+- **Steps 7 to 11, the visual query.** What: the same check made by clicking. Why: DP-600 4.2.1 names both tools. **View query** shows that the click path ends in plain T-SQL. Alternative: **Edit SQL script** to carry on by hand.
+- **Step 12, the file.** What: the SQL, saved as a file in your repo. Why: a check you can run again next week is worth keeping, and your repo is the project's record. The commit comes with Stage 3.
+
+### Three ways to query, one choice
+
+<Compare id="m09-l01-three-ways-to-query" />
+
+- All three read the same Delta tables. The SQL analytics endpoint is only a different front door, so no data is copied.
+- The endpoint can run `SELECT` over tables, and it can create views, functions and stored procedures. It cannot change table rows. Learn calls that the difference between the endpoint and a warehouse.
+- The endpoint can lag the lakehouse by a short time, because it has to notice new tables and new data. That is why **Refresh metadata** exists. In M09 you build on silver and gold after the notebooks finish, so the lag rarely bites.
+
+### The same skill on two layers
+
+DP-600 skills 4.2.1 and 4.2.2 are one SQL skill used on two layers: the lakehouse endpoint here, and a warehouse in M09-L02. Your `SELECT` keeps working. What changes is what you may do around it. This lesson covers 4.2.1 only; 4.2.2 follows in M09-L02 and M09-L11.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="An analyst wants to run T-SQL against FreshMart's gold.daily_store_sales without opening a notebook. Where do they go, and can they run an UPDATE on the table there?">
+
+The lakehouse's SQL analytics endpoint. They can query the table, but cannot change it: the endpoint is read-only for table data. [DP-600 4.2.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip colleague does not know SQL but must find route 4's shipments for one day in silver.parcel_shipments. Which tool suits them, and how do they see the SQL it made?">
+
+The visual query editor: drag the table onto the canvas, filter, then group. **View query** shows the T-SQL. [DP-600 4.2.1](/exam-map/).
+
+</QA>
+
+<QA q="Which of these can the visual query editor build: SELECT with GROUP BY, CREATE VIEW, INSERT?">
+
+Only the `SELECT` with `GROUP BY`. The visual query editor builds read-only `SELECT` queries. Saving as a view is a separate button, not a statement you build. [DP-600 4.2.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 4.2.1 (query a lakehouse using SQL or the visual query editor). The same skill on a warehouse, DP-600 4.2.2, comes next in M09-L02. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Get started with lakehouses in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/get-started-lakehouses/) covers the same ground.
