@@ -1,0 +1,38 @@
+title: "A FreshMart customer changes: overwrite the old row (Type 1) or keep it and add a new one (Type 2)?"
+options:
+  - id: type1
+    name: "Type 1: overwrite"
+    summary: "The customer's row is changed in place. The old value is gone, and every past sale now shows the new value."
+    goodFor:
+      - "Fixing a spelling mistake, such as a first name entered wrongly"
+      - "Details nobody will ever ask about in the past tense"
+      - "The simplest load: one row per customer, nothing to expire"
+    watchOut:
+      - "History is lost: last month's sales are described as if the customer always looked like today"
+      - "Totals by that column can change after the fact"
+  - id: type2
+    name: "Type 2: keep the old row, add a new one"
+    summary: "The old row is closed with an end date, and a new current row is added with a new surrogate key. Each sale points at the row that was true on the day of the sale."
+    goodFor:
+      - "Columns the business groups by, such as loyalty tier or city, where past sales must stay with the old value"
+      - "Answering 'how much did Silver-tier customers buy while they were Silver?'"
+    watchOut:
+      - "One customer now has several rows, so the source id alone no longer finds one row"
+      - "The load needs two extra steps: close the old row, then add the new row"
+      - "Do not use it for every column, or customers pile up versions nobody reads"
+picker:
+  questions:
+    - id: past
+      text: "Must last month's sales stay linked to the value the customer had last month?"
+      answers:
+        - text: "Yes, the business groups sales by this column"
+          points: { type2: 2 }
+        - text: "No, only today's value matters"
+          points: { type1: 2 }
+    - id: reason
+      text: "Why did the value change?"
+      answers:
+        - text: "The customer really changed (a new tier, a move to another city)"
+          points: { type2: 1 }
+        - text: "It was a mistake in the source, such as a typo"
+          points: { type1: 2 }
