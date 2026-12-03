@@ -109,8 +109,8 @@ describe('repo layout (one template, two repos)', () => {
     for (const l of ids.filter((x) => x !== 'M09-L03' && !sqlLessons.includes(x))) expect(types(l), l).toEqual(['file_exists']);
     for (const l of ['M09-L12', 'M09-L13']) expect(rubrics[l].checks[0].path, l).toBe('m05-source-db');
   });
-  it('all twenty M10 lessons have a rubric with a self-check; L20 checks the ontology sketch', () => {
-    const ids = Array.from({ length: 20 }, (_, i) => 'M10-L' + String(i + 1).padStart(2, '0'));
+  it('all twenty-one M10 lessons have a rubric with a self-check; L21 checks the ontology sketch', () => {
+    const ids = Array.from({ length: 21 }, (_, i) => 'M10-L' + String(i + 1).padStart(2, '0'));
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
     for (const l of ids) {
       expect(rubrics[l], l).toBeDefined();
@@ -118,11 +118,12 @@ describe('repo layout (one template, two repos)', () => {
       expect(types(l).length, l).toBeGreaterThanOrEqual(1);
       for (const c of rubrics[l].checks) expect(c.section, l).toMatch(new RegExp('^' + l));
     }
-    for (const l of ['M10-L03', 'M10-L05', 'M10-L07', 'M10-L15', 'M10-L17', 'M10-L19']) expect(types(l), l).toEqual(['tmdl_defines']);
+    for (const l of ['M10-L03', 'M10-L05', 'M10-L07', 'M10-L10', 'M10-L16', 'M10-L18', 'M10-L20']) expect(types(l), l).toEqual(['tmdl_defines']);
     expect(types('M10-L04').sort()).toEqual(['file_exists', 'tmdl_defines']);
     expect(types('M10-L06')).toEqual(['file_exists']);
-    for (const l of ['M10-L10', 'M10-L16']) expect(types(l), l).toContain('tmdl_defines');
-    expect(types('M10-L20')).toEqual(['mermaid_entities']);
+    expect(types('M10-L11')).toEqual(['file_exists']);
+    expect(types('M10-L17')).toContain('tmdl_defines');
+    expect(types('M10-L21')).toEqual(['mermaid_entities']);
   });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
@@ -249,7 +250,7 @@ describe('good sample', () => {
     const r = py(['M10'], good);
     expect(r.out).not.toContain('[FAIL]');
     expect(r.out).not.toContain('[SKIP]');
-    expect(r.out).toContain('[PASS] ' + label('M10-L11', 'theme-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M10-L12', 'theme-exists'));
     expect(r.code).toBe(0);
   }, 60_000);
   it('good sample M10 files are the reference answer', () => {
@@ -367,9 +368,9 @@ describe('broken sample M10', () => {
     const r = py(['M10'], broken);
     expect(r.code).toBe(1);
     expect(r.out).toContain('[PASS] ' + label('M10-L01', 'storage-mode-note-exists'));
-    expect(r.out).toContain('[PASS] ' + label('M10-L20', 'ontology-entities'));
-    expect(failLine(r.out, 'M10-L11', 'theme-exists'), r.out).toBe(true);
-    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L11 is the only M10 failure
+    expect(r.out).toContain('[PASS] ' + label('M10-L21', 'ontology-entities'));
+    expect(failLine(r.out, 'M10-L12', 'theme-exists'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M10 failure
   }, 60_000);
 });
 

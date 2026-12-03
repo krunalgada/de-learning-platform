@@ -345,11 +345,11 @@ describe('dax, powerquery and json blocks titled m10-semantic-model/ (fixture)',
   const ref = join(dir, 'ref');
   const stages = join(dir, 'stages');
   mkdirSync(join(ref, 'measures'), { recursive: true });
-  mkdirSync(join(stages, 'M10-L11', 'm10-semantic-model'), { recursive: true });
+  mkdirSync(join(stages, 'M10-L12', 'm10-semantic-model'), { recursive: true });
   writeFileSync(join(ref, 'measures', 'a.dax'), 'Total = SUM(Sales[line_amount])\n');
   writeFileSync(join(ref, 'q.pq'), 'let a = 1 in a\n');
   writeFileSync(join(ref, 'c.pbids'), '{ "version": "0.1" }\n');
-  writeFileSync(join(stages, 'M10-L11', 'm10-semantic-model', 'c.pbids'), '{ "version": "0.0" }\n');
+  writeFileSync(join(stages, 'M10-L12', 'm10-semantic-model', 'c.pbids'), '{ "version": "0.0" }\n');
   const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="m10-semantic-model/' + path + '"', body, '```', ''].join('\n');
   const lesson = (name: string, id: string, ...blocks: string[]) => {
     const p = join(dir, name);
@@ -375,10 +375,10 @@ describe('dax, powerquery and json blocks titled m10-semantic-model/ (fixture)',
     expect(p.join(' ')).toContain('no reference file nope.pq');
   });
   it('uses the stage file, and the orphan guard names an unquoted .pbids stage file', () => {
-    const f = lesson('stage.mdx', 'M10-L11', fence('json', 'c.pbids', '{ "version": "0.0" }'));
+    const f = lesson('stage.mdx', 'M10-L12', fence('json', 'c.pbids', '{ "version": "0.0" }'));
     expect(m10Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
     expect(orphanProblems([f], stages, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')).toEqual([]);
-    const other = lesson('orphan.mdx', 'M10-L11', fence('dax', 'measures/a.dax', 'x'));
+    const other = lesson('orphan.mdx', 'M10-L12', fence('dax', 'measures/a.dax', 'x'));
     expect(orphanProblems([other], stages, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')[0]).toContain('c.pbids');
   });
 });
