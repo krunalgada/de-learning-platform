@@ -228,6 +228,12 @@ Writers must get these right the first time; `lesson-author` and
   - `CREATE SCHEMA` is wrapped as `IF SCHEMA_ID('x') IS NULL EXEC('CREATE SCHEMA x');` (it must be alone in its batch).
   - Publishing the SQL project reruns the M05 `MERGE`, which puts December's renamed store (SwiftShip: depot) back; any later lesson that publishes reruns `customers_2026-12-changes.sql`.
   - Glossary anchors are the heading slug (`#common-table-expression-cte`); a wrong one fails the link check.
+- **Semantic model lessons (Plan 11):**
+  - DAX, Power Query M and JSON are tested code: a titled `dax`/`powerquery`/`json` block `m10-semantic-model/<path>` equals `evaluation/reference/freshmart/m10-semantic-model/`, or its stage snapshot under `stages/<lessonId>/m10-semantic-model/`. A titled warehouse `sql` block in an M10 lesson is checked like M09's. TMDL has no code grammar: show it in a `text` block.
+  - The reference TMDL folders (`sm_sales`, `sm_sales_large`) are hand-written, not exports. Copy measure expressions, format strings, names and descriptions from them; `semantic-model.test.ts` ties the `.dax` and `.pq` files to them.
+  - Model, table, measure, report and file names are fixed course names (SM3), not tokens.
+  - After M10-L02 the PBIP in Git is the model's home (SM4): open `sm_sales.pbip` first, **Save** and commit last, and never **Open data model** in the web (opening the PBIP overwrites the workspace model).
+  - `check.py` `tmdl_defines` (SM6) reads a `*.SemanticModel` folder; names compare without case, with `_` and space equal. It needs the TMDL format, not `model.bim`.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

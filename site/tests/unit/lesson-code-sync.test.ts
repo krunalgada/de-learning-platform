@@ -83,7 +83,8 @@ function orphanProblems(
   langs: string[] = ['sql'],
   stageSub = '',
 ): string[] {
-  const exts = langs.map((l) => (l === 'python' ? '.py' : '.' + l));
+  const EXTENSIONS: Record<string, string[]> = { python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
+  const exts = langs.flatMap((l) => EXTENSIONS[l] ?? ['.' + l]);
   const quoted = new Map<string, Set<string>>(); // lessonId -> quoted paths
   for (const f of mdxFiles) {
     const text = readFileSync(f, 'utf8');
@@ -319,7 +320,7 @@ describe('M09 lessons quote the FreshMart warehouse scripts exactly', () => {
   const REF_WH = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm09-warehouse');
   const mdx = () =>
     readdirSync(LESSONS)
-      .filter((d) => d.startsWith('m09-'))
+      .filter((d) => d.startsWith('m09-') || d.startsWith('m10-')) // M10-L06 adds a star column in the warehouse
       .flatMap((d) => walk(join(LESSONS, d)))
       .filter((f) => f.endsWith('.mdx'));
   it('the reference warehouse folder exists', () => {
@@ -330,5 +331,72 @@ describe('M09 lessons quote the FreshMart warehouse scripts exactly', () => {
   });
   it('every M09 stage script is quoted by a block in its own lesson', () => {
     expect(orphanProblems(mdx(), STAGES, 'm09-warehouse', ['sql'], 'm09-warehouse')).toEqual([]);
+  });
+});
+
+const M10_LANGS = ['dax', 'powerquery', 'json'];
+const m10Problems = (files: string[], ref: string, stages: string) => {
+  const all = M10_LANGS.map((lang) => syncProblems(files, ref, stages, lang, 'm10-semantic-model', 'm10-semantic-model'));
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+
+describe('dax, powerquery and json blocks titled m10-semantic-model/ (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m10-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  mkdirSync(join(ref, 'measures'), { recursive: true });
+  mkdirSync(join(stages, 'M10-L11', 'm10-semantic-model'), { recursive: true });
+  writeFileSync(join(ref, 'measures', 'a.dax'), 'Total = SUM(Sales[line_amount])\n');
+  writeFileSync(join(ref, 'q.pq'), 'let a = 1 in a\n');
+  writeFileSync(join(ref, 'c.pbids'), '{ "version": "0.1" }\n');
+  writeFileSync(join(stages, 'M10-L11', 'm10-semantic-model', 'c.pbids'), '{ "version": "0.0" }\n');
+  const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="m10-semantic-model/' + path + '"', body, '```', ''].join('\n');
+  const lesson = (name: string, id: string, ...blocks: string[]) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n${blocks.join('\n')}`);
+    return p;
+  };
+
+  it('passes equal blocks of all three languages', () => {
+    const f = lesson(
+      'good.mdx',
+      'M10-L04',
+      fence('dax', 'measures/a.dax', 'Total = SUM(Sales[line_amount])'),
+      fence('powerquery', 'q.pq', 'let a = 1 in a'),
+      fence('json', 'c.pbids', '{ "version": "0.1" }'),
+    );
+    expect(m10Problems([f], ref, stages)).toEqual({ problems: [], checked: 3 });
+  });
+  it('fails a block that differs and one with no reference file', () => {
+    const f = lesson('bad.mdx', 'M10-L04', fence('dax', 'measures/a.dax', 'Total = 1'), fence('powerquery', 'nope.pq', 'x'));
+    const p = m10Problems([f], ref, stages).problems;
+    expect(p).toHaveLength(2);
+    expect(p.join(' ')).toContain('block differs from measures/a.dax');
+    expect(p.join(' ')).toContain('no reference file nope.pq');
+  });
+  it('uses the stage file, and the orphan guard names an unquoted .pbids stage file', () => {
+    const f = lesson('stage.mdx', 'M10-L11', fence('json', 'c.pbids', '{ "version": "0.0" }'));
+    expect(m10Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(orphanProblems([f], stages, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')).toEqual([]);
+    const other = lesson('orphan.mdx', 'M10-L11', fence('dax', 'measures/a.dax', 'x'));
+    expect(orphanProblems([other], stages, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')[0]).toContain('c.pbids');
+  });
+});
+
+describe('M10 lessons quote the FreshMart semantic model files exactly', () => {
+  const REF_SM = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm10-semantic-model');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m10-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference semantic model folder exists', () => {
+    expect(existsSync(REF_SM)).toBe(true);
+  });
+  it('every titled dax, powerquery and json block matches its reference file (zero blocks passes)', () => {
+    expect(m10Problems(mdx(), REF_SM, STAGES).problems).toEqual([]);
+  });
+  it('every M10 stage file is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')).toEqual([]);
   });
 });

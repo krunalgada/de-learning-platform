@@ -17,3 +17,6 @@ those modules' scripts. They are not part of the database project; the build
 skips them, and `lesson-code-sync.test.ts` checks them against the lesson blocks.
 `stages/M05-L09/Scripts/PostDeployment.sql` is the file as M05-L09 shows it,
 kept so the Plan 10 reference data does not change that lesson.
+`stages/M09-L15/m09-warehouse/06-usp-load-dim-product.sql` is the procedure
+before M10-L06 added `unit_cost`. `stages/<lessonId>/m10-semantic-model/` does
+the same for the `dax`, `powerquery` and `json` blocks of M10.
