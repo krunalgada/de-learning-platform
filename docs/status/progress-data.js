@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-03 — Plan 11 batch 4 (M10-L08, L09) committed; run session 3",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 9 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: M10-L01–L09 done and pushed. Ruling P8 splits the what-if/forecast lesson (M10 = 21 lessons). Next: a fresh Sonnet run session renumbers L11–L20 to L12–L21, then writes M10-L10 and L11. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-04 — Plan 11 M10-L10 committed; run session 4",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 10 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11: M10-L01–L10 done (lessons renumbered for ruling P8; M10 = 21). Writing M10-L11 Forecast daily sales. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11: lessons renumbered for ruling P8 (task review PASS); M10-L10 what-if price change slicer written (DP-600 4.1.2 covered), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Ruling P8: what-if and forecast split into M10-L10 and L11, so M10 is 21 lessons. Run session 3 hands off here" },
     { when: "2026-12-03", what: "Plan 11 batch 4: M10-L09 descriptive and diagnostic analysis (DP-600 4.1.1), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 4: M10-L08 a thin report on the shared model (DP-600 1.3.6 and 4.1.1 covered), review PASS after 1 fix round" },

@@ -1,0 +1,624 @@
+---
+title: "What-if: a price change slicer"
+description: Add a what-if parameter to FreshMart's sm_sales model, write a measure that uses it, and let a report reader pick a price change in a slicer without changing any stored sales.
+sidebar:
+  order: 10
+lessonId: M10-L10
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Changing the model, republishing one report and viewing it use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the report and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "4.1.2" }
+prerequisites: [M10-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let a reader of FreshMart's report ask "what if prices went up by 5%?" by picking a number from a list.
+- Time: about 25 minutes, plus a minute or two of waiting while Desktop opens and publishes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers want to try a price change on paper before anyone changes a price tag in a store.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L09](/modules/m10-semantic-model/l09-descriptive-and-diagnostic/) done: `sm_sales.pbip` and `rep_sales.pbip` in `{{REPO}}/m10-semantic-model/`, committed and pushed, and your trial capacity's **[XMLA Endpoint](/glossary/#xmla-endpoint)** (the connection Desktop uses to change the model) still on **Read Write**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+- A **[what-if parameter](/glossary/#what-if-parameter)** is a list of numbers added to the model, which the reader picks from. A [measure](/glossary/#measure) uses the picked number.
+- A **[slicer](/glossary/#slicer)** is the control on the report page where the reader picks.
+- Nothing stored changes. The [warehouse](/glossary/#warehouse) and the sales rows stay as they are.
+
+<Compare id="m10-l10-parameter-or-fixed" />
+
+<ConceptBridge lang="dax" title="GENERATESERIES and SELECTEDVALUE, with FreshMart's price change">
+
+Desktop writes two pieces of [DAX](/glossary/#dax) for you today.
+
+| DAX | What it does | SQL idea |
+|---|---|---|
+| `GENERATESERIES(-10, 10, 1)` | makes a table with one column of numbers, from -10 to 10 in steps of 1 | a small lookup table you fill with those numbers |
+| `SELECTEDVALUE('Price change'[Price change], 0)` | if exactly one number is picked, returns it; otherwise returns 0 | `CASE WHEN COUNT(DISTINCT x) = 1 THEN MIN(x) ELSE 0 END` |
+
+`'Price change'[Price change]` means the column `Price change` in the table `Price change`.
+
+Then **you** write one measure. For a change of 5, it multiplies sales by `1 + 5 / 100`.
+
+</ConceptBridge>
+
+<CostNote>
+
+**This lesson costs nothing.** You add a tiny table and a formula to the model on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+### Part 1: add the what-if parameter to the model
+
+Start with Power BI Desktop closed.
+
+<Step id="open-model" title="1. Open sm_sales.pbip">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `sm_sales.pbip`.
+
+You should now see: Power BI Desktop open on the project, with `Sales` and `Product` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the [PBIP](/glossary/#power-bi-project-pbip) (your project files), which hold your committed work. The other copy is replaced.
+- A sign-in window appears: use your **work user** from M01, not a personal account.
+- The model is not found: check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the XMLA endpoint or write permission: check it is still **Read Write** on your trial capacity (M10-L02).
+
+</Troubleshoot>
+
+**Change `sm_sales` only through this project, never in the browser.** This is [live editing](/glossary/#remote-modeling): changes reach the workspace model at once. Your files change when you select **Save**.
+
+<Step id="new-parameter" title="2. Create the parameter Price change">
+
+Select the **Report view** icon on the left edge, then the **Modeling** tab, **New parameter**, **Numeric range**. Fill in:
+
+- **Name**: `Price change`
+- **Data type**: **Whole number**
+- **Minimum**: `-10`
+- **Maximum**: `10`
+- **Increment**: `1` (the size of each step in the list)
+- **Default**: `0`
+- **Add slicer to this page**: untick it (your slicer belongs in the report `rep_sales`)
+
+Select **Create**.
+
+You should now see: a new table `Price change` in the **Data** pane, holding a column `Price change` and a measure `Price change Value`.
+
+</Step>
+
+The numbers mean percent. `-10` is a price cut of 10%, and `10` is a rise of 10%.
+
+<Troubleshoot>
+
+- No **Modeling** tab or **New parameter**: make sure you are in **Report view**.
+- **Create** stays grey: a box is empty, or the minimum is not smaller than the maximum.
+- A table called `Price change` already exists: you made it in an earlier try. Cancel, check it has the column and the measure, and go on.
+- You ticked **Add slicer to this page** by mistake: select the new slicer on the page and press the **Delete** key. The parameter stays.
+
+</Troubleshoot>
+
+<Step id="new-measure" title="3. Create the measure Sales at new price">
+
+In the **Data** pane, right-click the table `Sales` and select **New measure**. In the **formula bar** (the typing box above the page), replace all the text with this, then press **Enter**. It is typed into the formula bar, not saved as a file of its own.
+
+```dax title="m10-semantic-model/measures/07-sales-at-new-price.dax"
+Sales at new price = [Sales amount] * (1 + [Price change Value] / 100)
+```
+
+You should now see: `Sales at new price` under `Sales`, with a calculator icon.
+
+</Step>
+
+It takes the sales you already have and scales them by the picked percent. It assumes shoppers buy exactly the same quantities at the new price.
+
+<Troubleshoot>
+
+- An error that `Price change Value` cannot be found: look in the `Price change` table for the measure's exact name. If the table is missing, redo "Create the parameter Price change".
+- An error that `Sales amount` cannot be found: that measure comes from M10-L04.
+- The name is already used: the measure exists from an earlier try. Select it, make its formula match, and delete the extra new one.
+
+</Troubleshoot>
+
+<Step id="format-measure" title="4. Format the measure">
+
+Switch to **[Model view](/glossary/#model-view)** and select `Sales at new price` in the **Data** pane. In the **Properties** pane, under **Formatting**, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `#,0.00`
+
+Then press **Enter**.
+
+You should now see: `#,0.00` in the custom format box.
+
+</Step>
+
+This [format string](/glossary/#format-string) shows thousands separators and two decimals, like `Sales amount`.
+
+<Troubleshoot>
+
+- No **Properties** pane: turn it on from the **View** ribbon.
+- No **Formatting** section: you selected a table or column. Select the measure with the calculator icon.
+
+</Troubleshoot>
+
+<Step id="save-model" title="5. Save the model project">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+### Part 2: let the reader pick, in the report
+
+<Step id="open-report" title="6. Open rep_sales.pbip">
+
+In File Explorer, in the same `m10-semantic-model` folder, double-click `rep_sales.pbip`.
+
+You should now see: a second Desktop window with your report, and the table `Price change` in its **Data** pane.
+
+</Step>
+
+Your [report](/glossary/#report) has a [live connection](/glossary/#live-connection) to `sm_sales`, so it can use what you just added.
+
+<Troubleshoot>
+
+- `Price change` is not in the **Data** pane: select **Refresh** on the **Home** ribbon. If it is still missing, close this window and open `rep_sales.pbip` again.
+- A sign-in window appears: use your **work user**.
+- There is no `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+
+</Troubleshoot>
+
+<Step id="new-page" title="7. Add a new page">
+
+At the bottom of the window, select the **+** button next to the page tabs.
+
+You should now see: a new, empty page.
+
+</Step>
+
+<Step id="add-slicer" title="8. Add a slicer for Price change">
+
+In the **Visualizations** pane, select the **Slicer** icon, then tick the column `Price change` (under the table `Price change`) in the **Data** pane.
+
+You should now see: a slicer titled `Price change`, most likely a bar with two handles running from -10 to 10.
+
+</Step>
+
+Those two handles pick a **range** of numbers. Your measure needs exactly one, so you change the style next.
+
+<Troubleshoot>
+
+- Another visual turned into something else: it was still selected. Press **Ctrl+Z**, click empty space, and try again.
+- You cannot find the icon: hold the mouse over each icon until the tip says **Slicer**.
+- The slicer shows only one number or a total: you added `Price change Value`, the measure. Remove it and add the column, the one without "Value".
+
+</Troubleshoot>
+
+<Step id="slicer-dropdown" title="9. Change the slicer to a dropdown">
+
+With the slicer selected, select the **Format visual** icon, open **Visual**, **Slicer settings**, **Options**, and set **Style** to **Dropdown**.
+
+You should now see: a closed list (a box with a small arrow) instead of the bar.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Slicer settings**: the slicer is not selected. Click it once and open **Format visual** again.
+
+</Troubleshoot>
+
+<Step id="add-card" title="10. Add a card for the new sales">
+
+- Click an empty part of the page.
+- In **Visualizations**, select the **Card** icon.
+- In the **Data** pane, tick `Sales at new price` under `Sales`.
+
+You should now see: a card labelled `Sales at new price`, most likely showing a short number ending in **K**.
+
+</Step>
+
+<Step id="full-number" title="11. Show the full number">
+
+With the card selected, select **Format visual**, open **Visual**, **Callout values**, **Values**, and set **Display units** to **None**.
+
+You should now see: **38,505.36** on the card, the same as your total sales.
+
+</Step>
+
+Nothing is picked yet, so the picked value is 0 and the sales are unchanged.
+
+<Troubleshoot>
+
+- No **Callout values**: the card is not selected.
+- Another number: check the **Filters** pane for a filter you added, and remove it.
+
+</Troubleshoot>
+
+<Step id="pick-five" title="12. Pick a price change of 5">
+
+Open the slicer's list and select **5** only.
+
+You should now see: **40,430.63** on the card.
+
+</Step>
+
+This is a "what if", not a fact: the first page of your report still shows the real total.
+
+<Troubleshoot>
+
+- The card stays at **38,505.36**: either two numbers are ticked (tick only 5), or the card uses `Sales amount`. Check both.
+- Another number appears: compare the measure `Sales at new price` with the code block above, in `sm_sales.pbip`. Fix it, press **Ctrl+S**, then select **Refresh** on the **Home** ribbon of the report.
+
+</Troubleshoot>
+
+### Part 3: save, publish and commit
+
+<Step id="save-report" title="13. Save the report">
+
+Press **Ctrl+S** in the report window.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="publish-report" title="14. Publish to your dev workspace">
+
+**[Publish](/glossary/#publish-power-bi)** the saved report:
+
+- On the **Home** ribbon, select **Publish**.
+- Choose `{{WORKSPACE}}`, then **Select**.
+- If it asks to replace `rep_sales`, select **Replace**. That swaps the old published report for this one.
+
+You should now see: a success message with a link to the report.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+- A replace question names the model `sm_sales`: choose **Cancel**. The report must stay connected live to the model.
+- Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="15. Commit and push">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L10: price change what-if parameter and slicer"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new and changed files of both the model and the report for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: a project was not saved. Press **Ctrl+S** in both Desktop windows and run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: `sm_sales` holds a price change list and a measure that uses it, and `rep_sales` has a page where a manager can try a change. Both are in Git. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the what-if parameter Price change add to the model?">
+
+A small table with a column of numbers from -10 to 10, and a measure, `Price change Value`, that reads the picked number.
+
+</QA>
+
+<QA q="In plain words, what does `SELECTEDVALUE('Price change'[Price change], 0)` return?">
+
+The picked number when exactly one is picked. When none or several are picked, it returns 0.
+
+</QA>
+
+<QA q="Why did you change the slicer from the two-handle bar to a dropdown?">
+
+The bar picks a range of many numbers, so the measure would fall back to 0. The dropdown lets you pick one number.
+
+</QA>
+
+<QA q="You picked 5 and the card shows 40,430.63. Did FreshMart's stored sales change?">
+
+No. Only the calculation for that view changed. The warehouse and the sales rows are the same, and your first page still shows the real total.
+
+</QA>
+
+<QA q="Which two things does the new price measure multiply?">
+
+`Sales amount`, and one plus the picked percent divided by 100.
+
+</QA>
+
+<QA q="What does this what-if assume about shoppers, and why does it matter?">
+
+That they buy the same quantities at the new price. In real life a price rise may lower the quantity, so treat the number as an "if nothing else changed" answer.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, Desktop may refuse your new names, or an old slicer may be committed as if it were new. On a first try there is nothing to remove. You only remove what this lesson adds: one small what-if table, one measure and one report page. Your stored parcels are not touched, and anything you committed stays in Git's history.
+
+If you already did M10-L11 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open. FreshMart's saved work stays.
+2. In File Explorer, go to your SwiftShip repo `{{REPO}}`, open `m10-semantic-model` and double-click `sm_parcels.pbip`. Sign in with your work user if asked.
+
+   You should now see: SwiftShip's tables in the **Data** pane. On a first try there is no `Volume growth` table.
+3. Only if `Parcels with growth` is under `Parcels`, right-click it, choose **Delete from model** and confirm.
+
+   You should now see: no `Parcels with growth` measure.
+4. Only if a `Volume growth` table is there, right-click it, choose **Delete from model** and confirm.
+
+   You should now see: no `Volume growth` table.
+5. Press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+6. In the same `m10-semantic-model` folder, double-click `rep_parcels.pbip`.
+
+   You should now see: your SwiftShip report open.
+7. Only if a page holds a slicer from an earlier try, right-click that page's tab, choose **Delete page** and confirm. This removes only that page's visuals.
+
+   You should now see: only your pages from earlier lessons.
+8. Press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+9. Close the `rep_parcels` window.
+
+   You should now see: only the `sm_parcels` window open.
+
+<Troubleshoot>
+
+- There is no `rep_parcels.pbip`: build the report first, from the brief in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/), then return here.
+- A sign-in window appears: use your **work user**, and check the workspace `{{WORKSPACE}}` on the My Names page.
+- Desktop warns that the definitions differ: choose your local project files (the PBIP).
+- A message about the XMLA endpoint or write permission: check it is still **Read Write** on your trial capacity (M10-L02).
+- There is no `sm_parcels.pbip`: open your SwiftShip repo `{{REPO}}` and check `m10-semantic-model`; if it was never exported, do the SwiftShip turn of M10-L02 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's planners ask: "What if parcel volume grew or shrank by a few percent?"
+
+In `sm_parcels` (open `sm_parcels.pbip`):
+
+- Create a numeric range parameter called `Volume growth`: whole numbers from -10 to 10, step 1, default 0, without adding a slicer to the page.
+- Add a measure `Parcels with growth` to the table `Parcels`: `Parcel count` changed by the picked percent.
+- Give it the custom format `#,0.0`.
+- Save the project.
+
+In `rep_parcels` (open `rep_parcels.pbip`):
+
+- On a new page, add a slicer on the `Volume growth` column, as a dropdown.
+- Add a card for `Parcels with growth`, shown as a full number.
+- Pick 10 in the slicer.
+- Save, publish to `{{WORKSPACE}}`, then commit and push.
+
+Done looks like:
+
+- With nothing picked, the card shows **2,746.0**.
+- With 10 picked, the card shows **3,020.6**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The button for a new parameter is on the tab about modeling, in report view.
+- Your parameter makes its own measure ending in `Value`. Use it inside your measure.
+- A percent becomes a factor by adding one to the percent divided by one hundred.
+- Format the measure from Model view.
+- A slicer on numbers starts as a range. Look for the style setting.
+- If the report does not list your new table, refresh the report from the Home ribbon.
+
+</details>
+
+### How to submit
+
+1. In both Power BI Desktop windows, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In the `rep_parcels` window, on the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}`, select **Select**, and if asked to replace `rep_parcels`, select **Replace**.
+
+   You should now see: a success message with a link to the report.
+
+   <Troubleshoot>
+
+   - A sign-in window appears: use your **work user**.
+   - A replace question names the model `sm_parcels`: choose **Cancel**. The report must stay connected live to the model.
+   - Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+   </Troubleshoot>
+
+3. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L10: SwiftShip volume growth what-if"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a project is not saved in your SwiftShip repo. Save both in Desktop and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+4. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L10
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L10` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L10 - SwiftShip what-if: a volume growth slicer
+     [PASS] The what-if table and measure are in the model - the model in m10-semantic-model/sm_parcels.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If the line says `[FAIL]`, read its `Next step` line, fix it in Desktop, save, and run the command again.
+
+The check only looks for the table and measure. It cannot see your report, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps and functions were read on [what-if parameters](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-what-if), [the training unit on what-if parameters](https://learn.microsoft.com/en-us/training/modules/perform-analytics-power-bi/8-what-if-parameters), [Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview), [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop), [the slicer visual](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-slicer-visual), [SELECTEDVALUE](https://learn.microsoft.com/en-us/dax/selectedvalue-function-dax) and [GENERATESERIES](https://learn.microsoft.com/en-us/dax/generateseries-function-dax) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the **Report view** icon name, and the exact labels **Whole number** and **Default** in your version of the parameter window
+- the exact DAX and format Desktop writes for the new table and its `Value` measure
+- right-clicking a table for **New measure**, **Delete from model**, and the **Formatting** section with its custom format box
+- that **Refresh** on **Home** brings a new model table into a live-connected report
+- the **+** button for a new page, the **Delete page** menu entry, and the icon tips **Slicer** and **Card**
+- the wording of the publish success message and replace question
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the model.** What: a live edit of `sm_sales` through your files. Why: the PBIP is the model's home since M10-L02. Alternative: open the same file with **File**, **Open** inside Desktop.
+- **Step 2, parameter.** What: added a table of choices and a measure that reads the choice. Why: a reader can try values without editing formulas. Alternative: type `GENERATESERIES` and `SELECTEDVALUE` yourself with **New table** and **New measure**.
+- **Step 3, measure.** What: scaled sales by the picked percent. Why: the parameter does nothing until a measure uses it. Alternative: one measure per fixed percent, which gives the reader no choice.
+- **Step 4, format.** What: two decimals and separators. Why: it reads like `Sales amount`. Alternative: format the card only, which other reports do not get.
+- **Step 5, save.** What: wrote the table and measure into the project files. Why: Git sees only files. Alternative: **File**, **Save** instead of the keys.
+- **Step 6, open the report.** What: opened the thin report. Why: pages live in the report, not in the model. Alternative: create the page in the browser, but then your local files do not hold it.
+- **Step 7, new page.** What: kept "what if" apart from the real numbers. Why: nobody should mistake a try-out for a result. Alternative: put it on page one with a clear title.
+- **Step 8, slicer.** What: gave the reader a control. Why: the picked number reaches the measure through it. Alternative: tick **Add slicer to this page** when creating a parameter, if you build it in the report that holds the model.
+- **Step 9, dropdown.** What: changed the control's style. Why: you need one value. Alternative: the **Vertical list** style with **Single select** turned on, which shows more choices at once and takes more room.
+- **Step 10, card.** What: one headline number. Why: the effect is seen at once. Alternative: a column chart by region with both measures.
+- **Step 11, display units.** What: showed every digit. Why: you can compare it exactly. Alternative: keep the short form for a rough view.
+- **Step 12, pick 5.** What: tried a rise of 5%. Why: it proves the parameter reaches the measure. Alternative: pick -5 to try a cut.
+- **Step 13, save report.** What: wrote the page, and its picked value, into the files. Why: Publish and Git need the saved version. Alternative: **File**, **Save** instead of the keys.
+- **Step 14, publish.** What: updated the dev workspace report. Why: managers can try it in a browser. Alternative: Fabric Git integration (M14), which brings files from Git into a workspace.
+- **Step 15, commit and push.** What: recorded model and report together. Why: they depend on each other. Alternative: VS Code's **Source Control** view.
+
+### How the pick reaches the card
+
+<Flow id="m10-l10-what-if-path" />
+
+### What Desktop wrote
+
+This is a shortened copy of the course's reference version of the new table, shown in TMDL (the text form of a model, M10-L02). Yours may differ slightly.
+
+```text
+table 'Price change'
+	measure 'Price change Value' = SELECTEDVALUE('Price change'[Price change], 0)
+		formatString: 0
+
+	column 'Price change'
+		sourceColumn: [Value]
+
+	partition 'Price change' = calculated
+		mode: import
+		source = GENERATESERIES(-10, 10, 1)
+```
+
+- A **calculated table** is a table made by a DAX formula inside the model, not loaded from the warehouse.
+- `GENERATESERIES` names its column `Value`. `sourceColumn: [Value]` says the column `Price change` shows it.
+- `mode: import` means the model keeps these few numbers itself. Learn says a what-if parameter is allowed in a [Direct Lake](/glossary/#direct-lake) model.
+- In TMDL, a **partition** says where a table's rows come from. Here it is the formula after `source`.
+
+### Limits to know
+
+- Learn says a parameter holds at most 1,000 different values. Beyond that, only a selection of the values is offered.
+- Parameters are meant for measures in visuals. Using one in a calculated column (a column filled by a DAX formula) can give wrong values.
+- A what-if is simple arithmetic on past sales. It does not predict how shoppers react.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart managers want to try different price changes in a report and see sales recalculate, without changing the data. What do you add?">
+
+A numeric range (what-if) parameter, a measure that uses its value, and a slicer on the parameter column. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip what-if card never changes when the reader moves a two-handle slicer. The measure uses `SELECTEDVALUE`. What is the likely cause?">
+
+The slicer picks a range of values, so no single value is selected and the alternate result is used. Use a style where one value is picked. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+<QA q="Which object does a numeric range parameter create in the model: a column in the fact table, or a separate table with its own value measure?">
+
+A separate table of values, with a measure that returns the selected one. The fact table is not changed. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers the what-if part of DP-600 4.1.2 (forecasting or what-if insights on a report page). Forecasting follows in the next lesson. See which lessons cover which skills on the [Exam Map](/exam-map/).

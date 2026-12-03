@@ -271,3 +271,9 @@ later on GitHub as a *pull request*.
 - Plan 11's branch was already checked out in the main folder, so `git switch -c m10-run-3 origin/feat/m10-semantic-model` made a local branch in a worktree (a second working folder of the same repo) starting at the same commit.
 - `git add <exact paths>` and `git commit` saved each reviewed lesson as its own snapshot.
 - `git push origin m10-run-3:feat/m10-semantic-model` sends the local branch into the branch of that name on GitHub. The main folder needs `git pull` to catch up.
+
+## 2026-12-04 — Plan 11 run session 4 (M10-L10, L11)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c claude/m10-run4 origin/feat/m10-semantic-model` made a local branch in this worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved the renumbering for ruling P8, then each reviewed lesson, as separate snapshots.
+- `git push origin claude/m10-run4:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
