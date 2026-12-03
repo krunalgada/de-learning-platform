@@ -254,3 +254,8 @@ later on GitHub as a *pull request*.
 - `git switch -c feat/m10-semantic-model` made a new branch for Plan 11 and moved onto it, so `main` stays untouched until the pull request is merged.
 - `git add <exact paths>` staged the plan file, the progress page, `CLAUDE.md` and this journal; `git commit` saved them as the branch's first commit.
 - `git push -u origin feat/m10-semantic-model` sent the branch to GitHub. `-u` remembers the link, so later pushes from this branch need only `git push`.
+
+## 2026-12-03 — Plan 11 run session 1 (Tasks 1–3, M10-L01 and L02)
+
+- `git add <exact paths>` and `git commit` saved each finished task and each reviewed lesson as its own snapshot on `feat/m10-semantic-model`.
+- `git push origin feat/m10-semantic-model` copied those commits to the private GitHub repo: once after Tasks 1–3 and once after the first lesson batch. `main` is untouched until you merge the pull request.

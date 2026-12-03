@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-03 — Plan 11 run session started: Task 1 (M10 expected numbers)",
+  updated: "2026-12-03 — Plan 11 batch 1 pushed; first run session: Task 1 (M10 expected numbers)",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 19 lessons, 14 skills) written, run session next; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 running on feat/m10-semantic-model: M10-L01 and L02 done (batch 1); verify and push next. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 on feat/m10-semantic-model: Tasks 1–3 and lesson batch 1 (M10-L01, L02) done and pushed. Next: a fresh Sonnet run session starts batch 2 (M10-L03, L04). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -112,7 +112,7 @@ window.PROGRESS = {
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 nineteen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 nineteen lessons in batches of two (L01, L02 done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 batch 1 pushed: full verify had one stale browser test (M10 not written yet), moved to M11; 683 unit and 74 browser tests passed in the full run, the fixed spec then passed 9/9. Run session hands off here (context past 200k)" },
     { when: "2026-12-03", what: "Plan 11 batch 1: M10-L02 keep the model in Git (DP-600 1.3.2 covered), review PASS" },
     { when: "2026-12-03", what: "Plan 11 batch 1: M10-L01 choose a storage mode (DP-600 3.1.1 covered), review PASS" },
     { when: "2026-12-03", what: "Plan 11 T3 done: 19 M10 rubrics, SwiftShip answers (TMDL), samples (87a981d, 7fa25c1; one review fix round)" },
