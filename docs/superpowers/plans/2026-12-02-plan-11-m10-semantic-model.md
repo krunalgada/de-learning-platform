@@ -460,6 +460,15 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
   - Plan lessons L07–L19 become L08–L20 (rubrics, samples, mentions renumbered). **Lesson numbers in the rulings and table above are the old ones**; P4's "L13 / L18" now means L14 / L19.
   - Cost if wrong: one more short lesson; merging them back means renumbering again.
 
+- **P7 (provisional) Run session 3 worked in a worktree** on a local branch `m10-run-3`, pushed to `feat/m10-semantic-model`, because that branch was checked out in the main folder. The main folder needs `git pull`.
+- **P8 (provisional) The what-if and forecast lesson is split; M10 has 21 lessons.** One lesson needs about 20 steps (32-35 minutes).
+  - M10-L10 "What-if: a price change slicer" (DP-600 4.1.2): open `sm_sales.pbip`, New parameter, measure, format, Save; in `rep_sales.pbip` new page, slicer (style **Dropdown**), card (Display units None), pick 5 (`40430.63`), Save, publish, commit. Flow `m10-l10-what-if-path`; Compare what-if vs a typed number. Rubric keeps `what-if-model` and `plus-five`, plus one new self-check. SwiftShip: `Volume growth` +10 gives `3020.6`.
+  - New M10-L11 "Forecast daily sales" (DP-600 4.1.2): only `rep_sales.pbip`; line chart, Forecast 14 days, `what-if-and-forecast.md`, Save, publish, commit; never quote forecast values. Compare forecast vs trend line. Rubric takes `what-if-note-exists` and `forecast-band`, plus one new self-check.
+  - Old M10-L11..L20 become L12..L21: rubric files, ids and sections (then `npm run build:rubrics`), `site/tests/unit/samples.test.ts`, `evaluation/samples/build-samples.mjs` comment, `evaluation/samples/README.md`, lesson mentions in L01, L02, L04, L05, L07 (re-grep all M10 lessons). In P4, "L13 / L18" now means L15 / L20.
+  - Learn, read 2026-12-03: Direct Lake on OneLake allows what-if parameters ("Direct Lake overview"); live-editing changes reach the workspace at once and **Save** writes only the PBIP files ("Direct Lake in Power BI Desktop"); a numeric slicer defaults to **Between** ("Slicer visual"); Forecast is for line charts only and names **Forecast length** and **Confidence interval** ("Analytics pane"), the band and units box are unconfirmed.
+  - New glossary entries needed: "What-if parameter", "Forecast", "Confidence band".
+  - Cost if wrong: one more short lesson; merging back means renumbering again.
+
 ## Execution record
 
 (Run session: fill in at the end, in the Plan 10 shape: built by, result, rulings, branch review, deferred minor items, real-run watch list, process notes.)

@@ -4,8 +4,8 @@
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
   updated: "2026-12-03 — Plan 11 batch 4 (M10-L08, L09) committed; run session 3",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 9 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 run session 3: M10-L08 and L09 reviewed, verified (696 unit, 75/75 browser tests) and pushed (batch 4). Next: batch 5 (M10-L10, L11). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 9 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11: M10-L01–L09 done and pushed. Ruling P8 splits the what-if/forecast lesson (M10 = 21 lessons). Next: a fresh Sonnet run session renumbers L11–L20 to L12–L21, then writes M10-L10 and L11. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -107,12 +107,12 @@ window.PROGRESS = {
       ["T4–T12 seventeen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T13 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 11", name: "M10 Semantic model, DAX and Power BI (20 lessons; 14 exam skills, 5 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 11", name: "M10 Semantic model, DAX and Power BI (21 lessons; 14 exam skills, 5 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty lessons in batches of two (L01–L09 done; L06 split, so 20 lessons, ruling P6)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty lessons in batches of two (L01–L09 done; L06 and L10 split, rulings P6, P8)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -159,8 +159,8 @@ window.PROGRESS = {
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
-    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 20 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "Running", status: "active" },
-    { item: "Real run Part G: M10-L01–L20 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
+    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 21 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "Running", status: "active" },
+    { item: "Real run Part G: M10-L01–L21 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Ruling P8: what-if and forecast split into M10-L10 and L11, so M10 is 21 lessons. Run session 3 hands off here" },
     { when: "2026-12-03", what: "Plan 11 batch 4: M10-L09 descriptive and diagnostic analysis (DP-600 4.1.1), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 4: M10-L08 a thin report on the shared model (DP-600 1.3.6 and 4.1.1 covered), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 3: M10-L05 bridge table (DP-600 3.1.4), L06 new column for margin (2.3.2) and L07 margin measures, all review PASS. Ruling P6: L06 split in two, so M10 is 20 lessons" },
