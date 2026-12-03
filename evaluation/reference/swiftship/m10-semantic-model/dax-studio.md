@@ -1,7 +1,7 @@
 # dax-studio (SwiftShip)
 
 ## Connection
-- DAX Studio, Power BI connection, the workspace XMLA address, signed in as the work user. Model sm_parcels.
+- DAX Studio, Tabular Server, the workspace address, signed in as the work user. Model sm_parcels.
 
 ## Query
 - queries/xmla-check.dax: shipments on route 4 on 2026-09-01 = 1 (the same as in DAX query view).
