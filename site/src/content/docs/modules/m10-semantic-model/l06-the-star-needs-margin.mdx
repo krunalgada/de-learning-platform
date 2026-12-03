@@ -1,0 +1,604 @@
+---
+title: "The star needs a new column: margin"
+description: Add a unit cost column to FreshMart's product dimension, replace the product load so it fills the cost from the supplier price lists, and bring the new column into sm_sales with Refresh.
+sidebar:
+  order: 6
+lessonId: M10-L06
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. One column is added, one procedure reads a few small tables, and Refresh updates the model, all on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No refresh is scheduled and nothing keeps running. The Azure SQL database stays asleep: only one recovery, for a second load that still changes rows, wakes it (free offer), and it ends with a Paused check. When the trial ends, your files in Git stay but the warehouse and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "2.3.2" }
+prerequisites: [M10-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a `unit_cost` column to FreshMart's product table in the [warehouse](/glossary/#warehouse), fill it from the supplier price lists, and bring it into `sm_sales`.
+- Time: about 25 minutes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers want [margin](/glossary/#margin) (requirement [R3](/use-cases/freshmart/requirements/)), but the model has no cost yet, so the change has to start in the warehouse.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these before you start:
+
+- M10-L05 done: `sm_sales.pbip` in `{{REPO}}` under `m10-semantic-model`, saved and committed.
+- The warehouse `{{WAREHOUSE}}` with `dim.product` and its `department` column ([M09-L15](/modules/m09-warehouse/l15-a-department-roll-up/)).
+- The lakehouse `{{LAKEHOUSE}}` with the table `silver.supplier_prices` ([M08-L04](/modules/m08-transform/l04-clean-the-price-lists/)).
+- Your trial capacity's [XMLA Endpoint](/glossary/#xmla-endpoint) still on **Read Write** (M10-L02).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** The warehouse and model run on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+Here is the route you are about to build. Press **Next** to follow it.
+
+<Flow id="m10-l06-cost-travels" />
+
+This lesson adds the column only. You write the margin [measures](/glossary/#measure) in M10-L07.
+
+<ConceptBridge lang="tsql" title="One cost per product">
+
+The **unit cost** is what FreshMart pays a supplier for one unit of a product. The table `silver.supplier_prices` lists it as `cost_price`.
+
+- Some products are listed by more than one supplier. FreshMart's rule here: take the **lowest** price.
+- Some products are listed by no supplier. Their cost stays [NULL](/glossary/#null), meaning "not known". It is not zero.
+
+The new load gets that with a [subquery](/glossary/#subquery), a `SELECT` inside another query:
+
+```sql
+SELECT product_id, MIN(cost_price) AS unit_cost
+FROM {{LAKEHOUSE}}.silver.supplier_prices
+GROUP BY product_id
+```
+
+This block is only for reading. `GROUP BY` gives one row per product, and a [LEFT JOIN](/glossary/#left-outer-join) to it keeps every product, listed or not.
+
+</ConceptBridge>
+
+### Part 1: change the warehouse
+
+<Step id="open-project" title="1. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on the project, with `Product` and `Sales` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the [PBIP](/glossary/#power-bi-project-pbip) (your project files), which hold your committed work. The workspace copy is replaced.
+- Sign-in fails or the model is not found: use the work user, not a personal account, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the XMLA endpoint or write permission: check it is still **Read Write** on your trial capacity (M10-L02).
+
+</Troubleshoot>
+
+Leave Desktop open. This is [live editing](/glossary/#remote-modeling) of the model in the workspace.
+
+<Step id="open-query" title="2. Open a new SQL query in the warehouse">
+
+In your web browser, open the workspace `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and select **New SQL query**.
+
+You should now see: an empty T-SQL editor with a **Run** button, and `{{WAREHOUSE}}` in the **Explorer** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` instead: you opened the wrong item. Go back to the workspace and open the item of type **Warehouse**.
+- No `dim.product` in the Explorer: finish M09-L05 first.
+
+</Troubleshoot>
+
+<Step id="add-column" title="3. Add the unit_cost column">
+
+Paste this into the editor, select no text, and select **Run**. `ALTER TABLE ... ADD` gives an existing table one more column, as you did in M09-L15.
+
+```sql title="m09-warehouse/12-add-unit-cost.sql"
+-- What FreshMart pays a supplier for one unit, so the model can work out margin. Run once.
+-- NULL means "no supplier lists this product", so the rows already there stay valid.
+ALTER TABLE dim.product ADD unit_cost decimal(10, 2) NULL;
+```
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+`decimal(10, 2)` is a number with two digits after the point. `NULL` lets the rows already there stay empty.
+
+<Troubleshoot>
+
+- An error that the column name `unit_cost` is specified more than once, or already exists: you ran this before. The column is there. Go on to step 4.
+- `Invalid object name 'dim.product'`: you are not in `{{WAREHOUSE}}`, or M09-L04 is not done.
+
+</Troubleshoot>
+
+<Step id="paste-proc" title="4. Paste the new product load">
+
+Select all in the editor (**Ctrl+A**) and paste this over the old text.
+
+```sql title="m09-warehouse/06-usp-load-dim-product.sql"
+-- Type 1 dimension, with the department from the category tree and the unit cost from the supplier price lists
+-- (needs 10-add-department.sql, stg.category_paths and 12-add-unit-cost.sql).
+-- unit_cost is the lowest cost_price any supplier lists for the product, or NULL when no supplier lists it.
+-- Safe to run twice: the second run changes 0 rows.
+-- Run the next line on its own first, then run the CREATE PROCEDURE block.
+DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;
+
+CREATE PROCEDURE etl.usp_load_dim_product
+AS
+BEGIN
+    DECLARE @rows_changed int;
+
+    MERGE dim.product AS t
+    USING
+    (
+        SELECT
+            CAST(p.product_id AS int)            AS product_id,
+            CAST(p.product_name AS varchar(100)) AS product_name,
+            CAST(p.category AS varchar(30))      AS category,
+            CAST(p.is_active AS bit)             AS is_active,
+            CAST(cp.department AS varchar(50))   AS department,
+            CAST(sp.unit_cost AS decimal(10, 2)) AS unit_cost
+        FROM {{LAKEHOUSE}}.silver.products AS p
+        LEFT JOIN stg.category_paths AS cp
+            ON cp.category_name = p.category
+        -- One row per product, so the MERGE never gets two source rows for one product.
+        LEFT JOIN
+        (
+            SELECT product_id, MIN(cost_price) AS unit_cost
+            FROM {{LAKEHOUSE}}.silver.supplier_prices
+            GROUP BY product_id
+        ) AS sp
+            ON sp.product_id = p.product_id
+    ) AS s
+        ON t.product_id = s.product_id
+    -- EXCEPT treats NULL = NULL as equal, so a product with no cost is not updated on every run.
+    WHEN MATCHED AND EXISTS (SELECT s.product_name, s.category, s.is_active, s.department, s.unit_cost EXCEPT SELECT t.product_name, t.category, t.is_active, t.department, t.unit_cost) THEN
+        UPDATE SET
+            t.product_name = s.product_name,
+            t.category = s.category,
+            t.is_active = s.is_active,
+            t.department = s.department,
+            t.unit_cost = s.unit_cost
+    WHEN NOT MATCHED BY TARGET THEN
+        INSERT (product_id, product_name, category, is_active, department, unit_cost)
+        VALUES (s.product_id, s.product_name, s.category, s.is_active, s.department, s.unit_cost);
+
+    SET @rows_changed = @@ROWCOUNT;
+
+    SELECT @rows_changed AS rows_changed, COUNT(*) AS dim_product_rows, COUNT(unit_cost) AS products_with_cost FROM dim.product;
+END;
+```
+
+You should now see: the script in the editor, with `DROP PROCEDURE IF EXISTS etl.usp_load_dim_product;` on line 6.
+
+</Step>
+
+What is new since M09-L15:
+
+- The second `LEFT JOIN` brings in the lowest cost for each product.
+- `unit_cost` joins the [`EXCEPT`](/glossary/#except) test, the `UPDATE` and the `INSERT` of the [MERGE](/glossary/#merge-statement).
+- The last `SELECT` also counts the products that have a cost. `COUNT(unit_cost)` skips NULLs.
+
+<Troubleshoot>
+
+Lines are missing or joined: select all (**Ctrl+A**), delete, and paste again.
+
+</Troubleshoot>
+
+<Step id="run-drop" title="5. Run only the DROP line">
+
+Click at the start of line 6, hold **Shift** and press **End**, then select **Run**. This removes the old version of the [stored procedure](/glossary/#stored-procedure) so you can create the new one.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+An error that `CREATE PROCEDURE` must be the only statement in its batch means the whole script was sent and nothing ran. Replace the editor text with only the `DROP PROCEDURE` line and **Run** it. Then paste the script again (step 4) and carry on with step 6.
+
+</Troubleshoot>
+
+<Step id="run-create" title="6. Run the CREATE PROCEDURE block">
+
+Click just before the word `CREATE` on line 8, press **Ctrl+Shift+End**, then select **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid column name 'unit_cost'`: step 3 did not complete. Run step 3 in a new query, then redo this one.
+- `Invalid object name` for `silver.supplier_prices`: check the lakehouse name, and finish M08-L04 if the table is missing. The error may appear only in step 7.
+- A message that the procedure already exists: the `DROP` line did not run. Do step 5, then this step.
+
+</Troubleshoot>
+
+<Step id="exec-first" title="7. Run the new load">
+
+Select all (**Ctrl+A**), paste this line over the old text, and select **Run**. `EXEC` runs a saved procedure by its name.
+
+```sql
+EXEC etl.usp_load_dim_product;
+```
+
+You should now see: one row with `rows_changed` **88**, `dim_product_rows` **121** and `products_with_cost` **88**.
+
+</Step>
+
+So 88 products got a cost and were updated. The others were left alone, with NULL.
+
+<Troubleshoot>
+
+- There is no `products_with_cost` column: the old procedure ran. Do steps 4 to 6 (paste, `DROP`, `CREATE`) again.
+- `products_with_cost` is **0**: `silver.supplier_prices` is empty. Run the notebook from M08-L04, then this step again.
+- `rows_changed` is **0** and `products_with_cost` is **88**: an earlier try filled the column already. That is fine.
+- `Could not find stored procedure`: step 6 did not complete.
+
+</Troubleshoot>
+
+<Step id="exec-again" title="8. Run the load again">
+
+Select **Run** again.
+
+You should now see: `rows_changed` **0**, with `dim_product_rows` **121** and `products_with_cost` **88** as before.
+
+</Step>
+
+A second run that changes nothing shows the load is safe to repeat.
+
+<Troubleshoot>
+
+`rows_changed` stays above 0, or the MERGE reports more than one matching source row: in a new query run `SELECT category_name, COUNT(*) AS copies FROM stg.category_paths GROUP BY category_name HAVING COUNT(*) > 1;`. If it returns rows, run the pipeline `pl_reference_to_warehouse` (M09-L14) again; it empties the table before copying. This wakes the Azure SQL database (free offer), so wait 15 minutes afterwards and check its Status reads **Paused**. Then run `EXEC etl.usp_load_dim_product;` again.
+
+</Troubleshoot>
+
+### Part 2: bring the column into the model
+
+A **[schema refresh](/glossary/#schema-refresh)** compares the tables in the model with the tables in the warehouse and picks up changes, such as a new column. In Desktop, the **Refresh** button does this for a [Direct Lake](/glossary/#direct-lake) model, and also [frames](/glossary/#framing) it, so the model sees the latest data.
+
+<Step id="refresh-model" title="9. Refresh the model">
+
+Switch back to Power BI Desktop and expand `Product` in the **Data** pane. On the **Home** ribbon, select **Refresh**.
+
+You should now see: `unit_cost` in the list of columns under `Product`.
+
+</Step>
+
+<Troubleshoot>
+
+- No `unit_cost` after Refresh: in the warehouse, run `EXEC etl.usp_load_dim_product;` and check that the result has `products_with_cost` **88**. Then select **Refresh** again.
+- The `EXEC` says there is no column or no procedure: finish steps 3 to 6 first (add the column, then create the load).
+- Refresh shows a sign-in or permission error: press **Ctrl+S** first, so nothing is lost. Then check **XMLA Endpoint** is **Read Write** (M10-L02), close Desktop and open `sm_sales.pbip` again.
+
+</Troubleshoot>
+
+A new number column may be added up by default. Adding up unit costs would mean nothing, so you change two settings.
+
+<Step id="format-unit-cost" title="10. Set how unit_cost behaves">
+
+Switch to **[Model view](/glossary/#model-view)** (an icon on the left edge) and select `unit_cost` under `Product` in the **Data** pane. In the **Properties** pane, fill in:
+
+- Under **Formatting**, **Format**: **Custom**
+- the custom format box: `#,0.00`, then press **Enter**
+- Under **Advanced**, **[Summarize by](/glossary/#summarize-by)**: **None**
+
+You should now see: **Format** showing **Custom** with `#,0.00`, and **Summarize by** showing **None**.
+
+</Step>
+
+`#,0.00` is a [format string](/glossary/#format-string): thousands separators and two decimals. **Summarize by: None** tells reports not to add the column up on their own.
+
+<Troubleshoot>
+
+- No **Properties** pane: turn it on from the **View** ribbon.
+- No **Advanced** section: scroll down in the **Properties** pane and expand it. Check that a column is selected, not the table.
+
+</Troubleshoot>
+
+### Part 3: save and commit
+
+<Step id="save-project" title="11. Save the project">
+
+Press **Ctrl+S** (**Save**).
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+**Save** writes the new column and its settings into the project's text files.
+
+<Step id="commit-push" title="12. Commit and push">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, then choose **Terminal**, **New Terminal**. Run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L06: unit cost in dim.product and in sm_sales"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed files in that folder for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save in Desktop (step 11). Save, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull`, which downloads and joins them, then `git push` again.
+
+</Troubleshoot>
+
+What you have now: `dim.product` has a unit cost, its load fills it, and `sm_sales` knows about it. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did FreshMart need a change in the warehouse before the model could show margin?">
+
+Margin is sales minus cost, and the star had no cost anywhere. The model reads the warehouse tables, so the cost had to be loaded into `dim.product` first.
+
+</QA>
+
+<QA q="A product has no supplier price. What is its `unit_cost`, and why not 0?">
+
+NULL, meaning the cost is not known. A 0 would claim the product costs nothing, and its whole sale would look like margin.
+
+</QA>
+
+<QA q="Why does the load group `silver.supplier_prices` by `product_id` before joining?">
+
+Some products have more than one supplier. `GROUP BY` with `MIN(cost_price)` gives one row per product, the lowest price, so the `MERGE` never gets two source rows for one product.
+
+</QA>
+
+<QA q="The first run shows `rows_changed` 88 and the second shows 0. Why?">
+
+The first run filled a cost where there was NULL, so those rows differed and were updated. On the second run nothing differs.
+
+</QA>
+
+<QA q="A product with no cost has NULL in both the source and the table. Why is it not updated on every run?">
+
+The `EXISTS ... EXCEPT` test treats two NULLs as equal, so it finds no difference.
+
+</QA>
+
+<QA q="You ran the load but `unit_cost` is not in `sm_sales`. What is missing?">
+
+**Refresh** in Power BI Desktop, which does a schema refresh and brings the new column into the model.
+
+</QA>
+
+<QA q="Why set **Summarize by** to **None** for `unit_cost`?">
+
+It is a price for one unit. Adding it across products gives a number with no meaning, so reports should not sum it by themselves.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+You need SwiftShip's M10-L05 done, and `silver.shipments` in `{{LAKEHOUSE}}` from M08.
+
+<Cleanup>
+
+Cleanup means finding what an earlier try of **this** lesson may have left, so you start clean. It costs nothing. If you skip it, a script can fail because the column exists, or an old file can pass the check for you. On a first try there is nothing to remove.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In your browser, open the SwiftShip workspace `{{WORKSPACE}}`, then the warehouse `{{WAREHOUSE}}`, and select **New SQL query**.
+
+   You should now see: an empty T-SQL editor.
+3. Paste this and select **Run**. It asks the warehouse's list of columns whether `fact.parcels` already has `is_on_time`.
+
+   ```sql
+   SELECT COUNT(*) AS on_time_columns
+   FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_SCHEMA = 'fact' AND TABLE_NAME = 'parcels' AND COLUMN_NAME = 'is_on_time';
+   ```
+
+   You should now see: **0** on a first try, or **1** if an earlier try added the column. Write the number down. Do not delete the column: if it is 1, you skip the add statement later, and your new load fills it again.
+4. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m09-warehouse`.
+
+   You should now see: your warehouse scripts, including `08-usp-load-fact-parcels.sql`.
+5. Only if `12-add-on-time.sql` is already there from an earlier try, right-click it and choose **Delete**. It is safe, because you write it again now.
+
+   You should now see: no `12-add-on-time.sql` in the folder.
+
+An older load procedure needs no cleanup: your script drops it first. An `is_on_time` column already in the model can stay too.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants the **on-time rate**: the share of delivered shipments that arrived on or before the promised date (requirement [R3](/use-cases/swiftship/requirements/)). The star cannot answer it yet. You add the column now; the measures come in M10-L07.
+
+- Add a column `is_on_time` to `fact.parcels`, of type `bit`, allowing NULL. A `bit` holds 1 (yes) or 0 (no). Save the statement as `m09-warehouse/12-add-on-time.sql`.
+- Run it once, before the new load (skip the run if your cleanup count was 1, but still save the file).
+- Change your load `etl.usp_load_fact_parcels` so that it fills `is_on_time` from the parcel's shipment in `{{LAKEHOUSE}}.silver.shipments`, matched on `shipment_id`:
+  - NULL when the shipment is not delivered (`delivered_ts` is empty)
+  - 1 when the delivery date is on or before `promised_date`
+  - 0 when it is later
+- Keep it a full rebuild: empty the fact table, then insert. Add `parcels_with_flag`, the number of parcels where `is_on_time` is not NULL, to the final `SELECT`.
+- Save the new script over `m09-warehouse/08-usp-load-fact-parcels.sql`. Create the procedure, then run it twice with `EXEC`.
+- Open `sm_parcels.pbip` from `m10-semantic-model`, select **Refresh**, check that `is_on_time` is under `Parcels` with **Summarize by** set to **None**, and **Save**.
+- Commit, push and run the check script.
+
+Done looks like:
+
+- Both runs report `fact_parcels_rows` **2746**, a total weight of **34322.4** and `parcels_with_flag` **1717**.
+- This load empties and refills the table, so the rows loaded are the same on both runs, not 0.
+- `is_on_time` shows in the model under `Parcels`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Adding the column is the FreshMart statement with another table, name and type.
+- Start from your M09-L09 load. The new parts are one join, one column in the `INSERT` and its `SELECT`, and one count.
+- Use a `LEFT JOIN` to the shipments table, so no parcel drops out of the load.
+- A `CASE` with three branches gives the three values. Test for "not delivered" first.
+- `CAST(delivered_ts AS date)` drops the time of day, so a delivery late on the promised day still counts as on time.
+- `COUNT(column)` counts only the rows where the column is not NULL.
+- Run the `DROP` line on its own first, then the `CREATE` block.
+- If the rows are not 2746, look at your new join.
+- If `Invalid column name 'is_on_time'` appears, the add statement has not run.
+- If Desktop warns that the definitions differ when you open the project, choose your local project files (the PBIP). Sign in with your work user if asked.
+- No `is_on_time` under `Parcels` after Refresh: in `{{WAREHOUSE}}` run `EXEC etl.usp_load_fact_parcels;`, check `parcels_with_flag` is 1717, then select **Refresh** again.
+- **Summarize by** is in **Model view**: select the column, then look under **Advanced** in the **Properties** pane.
+
+</details>
+
+### How to submit
+
+1. In VS Code, with `{{REPO}}` open, right-click the folder `m09-warehouse`, choose **New File**, name it `12-add-on-time.sql`, paste your add statement and save with **Ctrl+S**.
+
+   You should now see: the file in `m09-warehouse` with no dot on its tab.
+2. Open `08-usp-load-fact-parcels.sql` in the same folder, replace its text with your new load script and save it.
+
+   You should now see: no dot on its tab.
+3. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m09-warehouse m10-semantic-model
+   git commit -m "M10-L06: SwiftShip on-time column"
+   git push
+   ```
+
+   - `git add` puts the changed and new files in both folders on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+4. Run the check script:
+
+   ```powershell
+   python check.py M10-L06
+   ```
+
+   `check.py` looks in your repo for the file this lesson asks for and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L06` instead.
+
+   You should now see: a line starting `[PASS] The script that adds the new column is saved`, and `1 passed, 0 failed`.
+
+If you see `[FAIL]`, read its `Next step` line, check the folder and file name, and run it again.
+
+The script only checks that the file exists. It cannot see your warehouse or model, so check the numbers yourself before you tick the boxes below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop), [ALTER TABLE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql?view=fabric) and [MERGE (Transact-SQL)](https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql?view=fabric) (checked 2026-12-03). Learn says that **Refresh**, while live editing a Direct Lake model, does a schema refresh and reframes the tables, and gives an added column as an example.
+
+These could not be confirmed:
+
+- the **Formatting** and **Advanced** headings, the custom format box and the **Summarize by** setting in the **Properties** pane
+- the summarisation Desktop gives a new column before you change it
+- the wording of the "already exists" and "definitions differ" messages, and of any Refresh error
+- that selecting text and then **Run** runs only that text
+- the number in `rows_changed` on your first run: it follows from the data, but was not seen on a real warehouse
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: a live edit of `sm_sales` through your files. Why: the PBIP is the model's home since M10-L02. Alternative: none for changes you want in Git.
+- **Step 2, a warehouse query.** What: a T-SQL editor on `{{WAREHOUSE}}`. Why: the cost has to exist in the star first. Alternative: the VS Code connection from M09-L02.
+- **Step 3, the column.** What: a nullable `unit_cost` on `dim.product`. Why: the Fabric warehouse adds only columns that allow NULL (called nullable), and NULL is the honest value for "not known". Alternative: drop and recreate the table, which would give products new surrogate keys that no longer match `fact.sales`.
+- **Step 4, the new load.** What: put the new script in the editor. Why: one procedure stays responsible for `dim.product`, so the pipeline from M09-L17 fills the cost without any change. Alternative: a second procedure for the cost only, but then two procedures write one table.
+- **Steps 5 and 6, drop and create.** What: replaced the saved procedure. Why: `CREATE PROCEDURE` must run on its own. Alternative: `CREATE OR ALTER PROCEDURE`; the course keeps `DROP` plus `CREATE`, the form its scripts are tested in.
+- **Step 7, first run.** What: filled the cost on 88 products. Why: only rows that differ are updated. Alternative: a plain `UPDATE`, which would rewrite rows every time.
+- **Step 8, second run.** What: changed nothing. Why: every `etl.` load must be safe to run twice. Alternative: compare `SELECT COUNT(unit_cost) FROM dim.product;` before and after a run, though it would not show how many rows were rewritten.
+- **Step 9, Refresh.** What: a schema refresh and a reframe. Why: the model keeps its own list of columns. Alternative: the **Edit tables** dialog, where your version offers it; the course uses **Refresh** because Learn gives an added column as its example.
+- **Step 10, format and summarisation.** What: two settings on the column. Why: so a report cannot add up unit prices by accident. Alternative: hide the column from report writers, which you can do later.
+- **Step 11, Save.** What: wrote the column into the model's text files. Why: the workspace had it already, but Git only sees files. Alternative: none for a PBIP.
+- **Step 12, commit and push.** What: recorded the change. Why: you can see when the model gained a cost. Alternative: VS Code's **Source Control** view.
+
+In your project, the column now appears in `Product.tmdl` ([TMDL](/glossary/#tmdl) is the text format of a model). The course's version looks like this, and yours may hold extra lines:
+
+```text
+column unit_cost
+	dataType: decimal
+	formatString: #,0.00
+	summarizeBy: none
+	sourceColumn: unit_cost
+```
+
+### Which cost is the right one?
+
+<Compare id="m10-l06-which-cost" />
+
+The lesson takes the lowest listed price. That keeps the course simple, and you should say so when you show a margin. A real company would normally do one of two better things:
+
+- use the price of the **preferred supplier**, the one it actually buys from
+- store the **cost valid on the sale date** on each fact row, much as a [Type 2](/glossary/#slowly-changing-dimension) column (one that keeps old versions as extra rows) keeps the customer version that was true that day
+
+Because `unit_cost` is a [Type 1](/glossary/#slowly-changing-dimension) column, a new price list overwrites it, and margin on old sales then moves too.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's report needs a product's current cost, and old values are not needed. How do you load the new column on the product dimension?">
+
+As a Type 1 [attribute](/glossary/#attribute) (a column whose new value overwrites the old one): add the column, and let the dimension load overwrite it when the source value changes. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart load joins products to a price list that has several rows for some products, and the MERGE fails or gives odd results. What do you change?">
+
+Reduce the price list to one row per product before the join, for example with `GROUP BY` and `MIN`, so each dimension row has at most one source row. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip needs to count shipments delivered by the promised date. Where should an on-time flag live in the star?">
+
+On the fact table, next to the other facts about the delivery, filled by the fact load. Measures can then count the flagged rows. [DP-600 2.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 2.3.2 (build a star schema with Type 1 and Type 2 slowly changing dimensions), here by adding a column to a star table and changing the load that fills it. See which lessons cover which skills on the [Exam Map](/exam-map/).
