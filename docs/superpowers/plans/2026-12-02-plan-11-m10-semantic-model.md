@@ -454,6 +454,11 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
   - L18, the last lesson that edits `sm_sales` / `sm_parcels`, sets it back to **Read Only** as the last step of its SwiftShip turn (and says to turn it on again before reopening either `.pbip`). N2 still holds: the access ends when the job ends.
   - Cost if wrong: edits to L02, L13 and L18.
 - **P5 (provisional) L02 has the learner create `m10-semantic-model/.gitignore`.** Desktop writes the PBIP `.gitignore` only when none exists in the folder or the parent repo, and the learner repos have a root one.
+- **P6 (provisional) L06 is split; M10 has 20 lessons.** The writer could not fit warehouse work, a model refresh and three measures into 25 minutes (about 18 one-action steps).
+  - M10-L06 keeps the title: `12-add-unit-cost.sql`, the final loader, two `EXEC`s, **Refresh**, Save, commit (DP-600 2.3.2). SwiftShip: `12-add-on-time.sql`, final `08`.
+  - New M10-L07 "Margin measures and the R3 check": measures `04–06`, a new `queries/r3-check.dax`, Save, commit (DP-600 3.1.3). SwiftShip: the on-time measures.
+  - Plan lessons L07–L19 become L08–L20 (rubrics, samples, mentions renumbered). **Lesson numbers in the rulings and table above are the old ones**; P4's "L13 / L18" now means L14 / L19.
+  - Cost if wrong: one more short lesson; merging them back means renumbering again.
 
 ## Execution record
 

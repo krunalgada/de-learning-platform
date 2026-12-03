@@ -23,7 +23,7 @@ It creates `good/` (every M02 to M05 check passes; its `m05-source-db/` is a cop
 | `cleanup-log.md` and `gateway-choices.md` are missing | `cleanup-log-exists`, `gateway-choices-exists` | M04-L03, M04-L04 |
 | No `ss_source.sqlproj` (so the build fails too), no `PostDeployment.sql`, no `special-tables.md` | `sqlproj-exists`, `project-builds`, `post-deploy-script-exists`, `special-tables-exists` | M05-L04, M05-L09, M05-L19 |
 | `fn_route_shipments.sql` is missing from the project folder | `functions-defined` (the other M05 `sql_defines` checks pass) | M05-L13 |
-| `m10-semantic-model/swiftship-theme.json` is missing (every other M10 file is there) | `theme-exists` (the only M10 failure) | M10-L10 |
+| `m10-semantic-model/swiftship-theme.json` is missing (every other M10 file is there) | `theme-exists` (the only M10 failure) | M10-L11 |
 
 M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azure-cli-installed`, `git-name-set`, `git-email-set`, `azure-signed-in`) depend on the tools installed on the machine, so the sample repos and the tests never run them.
 

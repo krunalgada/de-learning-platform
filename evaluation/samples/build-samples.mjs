@@ -249,7 +249,7 @@ function buildBroken(dir) {
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
   // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
   // M09: every script, query and note is there except 08-usp-load-fact-parcels.sql (so M09-L09 fails).
-  // M10: everything is there except swiftship-theme.json (so M10-L10 fails).
+  // M10: everything is there except swiftship-theme.json (so M10-L11 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
