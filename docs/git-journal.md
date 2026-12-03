@@ -283,3 +283,9 @@ later on GitHub as a *pull request*.
 - `git fetch` downloaded the latest branches from GitHub, and `git switch -c m10-run-5 origin/feat/m10-semantic-model` made a local branch in this worktree starting at the Plan 11 branch.
 - `git add` and `git commit` saved each reviewed lesson as its own snapshot.
 - `git push origin m10-run-5:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 6 (M10-L14, L15)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c claude/plan11-run6 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson as its own snapshot.
+- `git push origin claude/plan11-run6:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
