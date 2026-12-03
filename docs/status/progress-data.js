@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-03 — Plan 11 batch 4 (M10-L08, L09) committed; run session 3",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 9 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 run session 3: M10-L08 and L09 reviewed and committed (batch 4); verifying, then pushing. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 run session 3: M10-L08 and L09 reviewed, verified (696 unit, 75/75 browser tests) and pushed (batch 4). Next: batch 5 (M10-L10, L11). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
