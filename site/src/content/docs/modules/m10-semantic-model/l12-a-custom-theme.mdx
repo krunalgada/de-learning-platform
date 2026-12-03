@@ -1,0 +1,560 @@
+---
+title: "A custom theme"
+description: Write a small theme file with FreshMart's colours, import it into rep_sales in Power BI Desktop, see every page change colour while the numbers stay the same, then publish and commit.
+sidebar:
+  order: 12
+lessonId: M10-L12
+module: M10
+useCase: both
+estMinutes: 20
+costNote: 'Free. Reading sm_sales, republishing one report and viewing it use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the report and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-04
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: visualise
+exams:
+  - { exam: DP-600, skill: "1.1.4" }
+prerequisites: [M10-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a small file that holds FreshMart's colours, and apply it to every page of the [report](/glossary/#report) `rep_sales` in one go.
+- Time: about 20 minutes, plus a minute or two of waiting while Desktop opens and publishes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart wants its reports to look like FreshMart, without anyone colouring charts one by one.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L11](/modules/m10-semantic-model/l11-forecast-daily-sales/) done: the report `rep_sales` with its pages saved in `{{REPO}}/m10-semantic-model/`, published, committed and pushed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+- A **[report theme](/glossary/#report-theme)** is a set of design choices, mainly colours, that applies to a whole report.
+- A **custom theme** is one you bring yourself, as a theme file written in [JSON](/glossary/#json): a text format of names and values inside curly braces.
+- A **[hex colour code](/glossary/#hex-colour-code)** is a colour written as `#` and six characters (digits or the letters A to F). The three pairs set how much red, green and blue it has. `#FFFFFF` is white.
+
+<Compare id="m10-l12-theme-or-format" />
+
+<CostNote>
+
+**This lesson costs nothing.** A theme only changes how the report looks. Publishing replaces one small item in your workspace. Nothing is scheduled.
+
+</CostNote>
+
+This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`.
+
+### Part 1: see the colours you start with
+
+Start with Power BI Desktop closed.
+
+<Step id="open-report" title="1. Open your report project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_sales.pbip`.
+
+You should now see: Power BI Desktop open on your report, with the page tabs (the labels along the bottom) from earlier lessons.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user** from M01, not a personal account.
+- Visuals show an error about the connection: check that `sm_sales` still opens in `{{WORKSPACE}}` (the name is on the My Names page), and that your trial has not ended.
+- There is no `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+
+</Troubleshoot>
+
+<Step id="first-page" title="2. Go to your first page">
+
+Select the first page tab, the one with the card, the column chart and the matrix.
+
+You should now see: the card at **38,505.36**, and columns in the report's starting colour (most likely a blue).
+
+</Step>
+
+### Part 2: write the theme file
+
+<Step id="create-theme-file" title="3. Create the theme file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, right-click the folder `m10-semantic-model`, choose **New File**, type `freshmart-theme.json` and press **Enter**.
+
+You should now see: an empty tab called `freshmart-theme.json`.
+
+</Step>
+
+<Troubleshoot>
+
+- The file already exists: open it, delete all its text, and go on to the next step.
+
+</Troubleshoot>
+
+<Step id="paste-theme" title="4. Paste the theme and save">
+
+1. Paste this into the file.
+2. Press **Ctrl+S**.
+
+```json title="m10-semantic-model/freshmart-theme.json"
+{
+  "name": "FreshMart",
+  "dataColors": ["#2E7D32", "#F9A825", "#1565C0", "#C62828", "#6A1B9A", "#00838F", "#EF6C00", "#5D4037"],
+  "background": "#FFFFFF",
+  "foreground": "#1F2933",
+  "tableAccent": "#2E7D32"
+}
+```
+
+You should now see: seven lines of text, no unsaved dot on the tab, and no red wavy underline.
+
+</Step>
+
+What each name means:
+
+| Name | What it sets |
+|---|---|
+| `name` | what the theme is called |
+| `dataColors` | the colours for bars, lines and other data, used in this order. The first one, `#2E7D32`, is a dark green |
+| `background` | a base colour behind some report parts, here white |
+| `foreground` | a main text colour, here a very dark grey |
+| `tableAccent` | an outline colour for tables and matrices, here the same green |
+
+<Troubleshoot>
+
+- A red wavy underline appears: a comma, quote or bracket is missing. Delete all the text, paste the block again with the copy button, and save.
+
+</Troubleshoot>
+
+### Part 3: apply it
+
+<Step id="import-theme" title="5. Import the theme">
+
+Go back to Power BI Desktop. On the **Design** ribbon (a ribbon is a strip of buttons across the top), select **Import theme**, pick `freshmart-theme.json` in `{{REPO}}`, `m10-semantic-model`, and select **Open**.
+
+You should now see: a message saying the theme import was successful.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Design** ribbon or no **Import theme**: some Desktop versions put it under the **View** ribbon, in the **Themes** list, as **Browse for themes**. Or update Power BI Desktop from the Microsoft Store.
+- The message says the import failed: it names the problem in the file. In VS Code, delete all the text, paste the block again, press **Ctrl+S**, and import once more.
+- You cannot see the file in the window: browse to the folder `m10-semantic-model` inside your repo. Check that the name ends in `.json`, not `.json.txt`.
+
+</Troubleshoot>
+
+<Step id="see-colours" title="6. Close the message and look">
+
+Close the message.
+
+You should now see: the columns in **dark green**, and the card still at **38,505.36**.
+
+</Step>
+
+A theme changes how things look. It does not change a single number.
+
+<Troubleshoot>
+
+- The columns keep their old colour: that chart was coloured by hand earlier. Select it, select the **Format visual** icon in the **Visualizations** pane, open **Visual**, **Columns**, and select **Reset to default** for that section.
+
+</Troubleshoot>
+
+<Step id="check-other-page" title="7. Check another page">
+
+Select the tab of your forecast page from M10-L11.
+
+You should now see: the past sales line in **dark green**. You imported the theme once, and this page changed too.
+
+</Step>
+
+<Troubleshoot>
+
+- The past line is not dark green: its colour may have been set by hand. Leave it, and check that the columns on your first page are dark green. If they are, the theme is applied.
+- There is no forecast page: finish [M10-L11](/modules/m10-semantic-model/l11-forecast-daily-sales/) first.
+
+</Troubleshoot>
+
+### Part 4: save, publish and commit
+
+<Step id="save-report" title="8. Save the report">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="find-copy" title="9. Find the report's copy of the theme">
+
+In VS Code, expand `m10-semantic-model`, then `rep_sales.Report`, then `StaticResources`, then `RegisteredResources`.
+
+You should now see: a `.json` file for your theme. Its name may have extra characters added.
+
+</Step>
+
+Saving put a copy of the theme inside the report, so the report carries its colours with it.
+
+<Troubleshoot>
+
+- There is no `RegisteredResources` folder: the report is not saved since the import. Press **Ctrl+S** in Desktop, then look again. If it is still missing, check that the columns are green; if not, import the theme again.
+
+</Troubleshoot>
+
+<Step id="publish-report" title="10. Publish to your dev workspace">
+
+**[Publish](/glossary/#publish-power-bi)** the saved report:
+
+- On the **Home** ribbon, select **Publish**.
+- Choose `{{WORKSPACE}}`, then **Select**.
+- If it asks to replace `rep_sales`, select **Replace**. That swaps the old published report for this one.
+
+You should now see: a success message with a link to the report.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+- A replace question names the model `sm_sales`: choose **Cancel**. Your report must stay [connected live](/glossary/#live-connection) to the model.
+- Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+</Troubleshoot>
+
+<Step id="open-in-browser" title="11. Open it in the browser">
+
+Select the link in the success message.
+
+You should now see: your browser showing `rep_sales` with green charts.
+
+</Step>
+
+<Troubleshoot>
+
+- You closed the message: in Fabric, open `{{WORKSPACE}}` and select the report `rep_sales`.
+- The browser still shows the old colours: reload the page.
+- The browser says you have no access: switch to your work user.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="12. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L12: FreshMart report theme"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your new theme file and the changed report files for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: a file is not saved. Press **Ctrl+S** in Desktop and in VS Code, check both are under `{{REPO}}`, and run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: `rep_sales` wears FreshMart's colours on every page, in your dev workspace and in Git. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a report theme?">
+
+A set of design choices, mainly colours, that applies to a whole report.
+
+</QA>
+
+<QA q="In `dataColors`, why does the order of the colours matter?">
+
+Power BI uses them in order: the first colour goes first. That is why FreshMart's columns turned dark green, the first code in the list.
+
+</QA>
+
+<QA q="In `#1565C0`, what do the characters after `#` describe?">
+
+A colour, in three pairs: how much red, green and blue it has.
+
+</QA>
+
+<QA q="The card showed 38,505.36 before the import. What does it show after, and why?">
+
+Still 38,505.36. A theme changes appearance only. The numbers come from the measures in `sm_sales`.
+
+</QA>
+
+<QA q="One FreshMart chart was coloured by hand before the import. Will the theme recolour it?">
+
+No. Formatting set directly on a visual wins until you reset it to default.
+
+</QA>
+
+<QA q="You edit freshmart-theme.json in VS Code tomorrow. Does rep_sales change by itself?">
+
+No. The report keeps its own copy. Import the file again, save and publish.
+
+</QA>
+
+<QA q="What do git add, git commit and git push do here?">
+
+`git add` lists the theme file and report changes for the next snapshot, `git commit` saves the snapshot on your laptop, and `git push` copies it to GitHub.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may mistake an old theme for your new one. On a first try there is nothing to remove, and you only run steps 1, 2 and 4. You only remove this lesson's theme file and the theme on the report. Your model `sm_parcels`, its data, your pages and your visuals stay.
+
+If you already did M10-L13 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: `rep_parcels.pbip`, and on a first try no `swiftship-theme.json`.
+3. Only if `swiftship-theme.json` is there, right-click it, choose **Delete**, and confirm with **Move to Recycle Bin**. You will write it again.
+
+   You should now see: no `swiftship-theme.json` in the list.
+4. In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_parcels.pbip`.
+
+   You should now see: your SwiftShip report open in Power BI Desktop.
+5. Only if you imported a theme in an earlier try, open the **Themes** list on the **Design** ribbon and choose **Reset to default**. This removes the custom theme, not your visuals.
+
+   You should now see: the charts back in the starting colour.
+6. Only if you did step 5, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, and check the workspace `{{WORKSPACE}}` on the My Names page.
+- There is no `rep_parcels.pbip`: build the report first, from the brief in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/), then return here.
+- No **Reset to default** in the list: some versions put the themes under the **View** ribbon. If you cannot find it, leave it. Importing your new theme replaces the old one.
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its parcel report in company colours: a dark navy blue first, then colours that are easy to tell apart.
+
+In VS Code, create `swiftship-theme.json` inside the folder `m10-semantic-model` of your SwiftShip repo `{{REPO}}`. It must have:
+
+| Name | What you choose |
+|---|---|
+| `name` | `SwiftShip` |
+| `dataColors` | at least 6 different hex colour codes, the first a dark blue |
+| `background` | white |
+| `foreground` | a very dark colour that is easy to read on white |
+| `tableAccent` | your dark blue |
+
+Then, in your report `rep_parcels` (open it from `m10-semantic-model` in `{{REPO}}`):
+
+- Import your theme.
+- Check every page.
+- Save, publish to `{{WORKSPACE}}`, open it in the browser, and commit and push.
+
+Do not change the model `sm_parcels`. Do not copy FreshMart's name or colour list.
+
+Done looks like:
+
+- The column chart of parcels by area shows your dark blue.
+- The card still shows **2,746**, and the columns still read England **1,580**, Scotland **642**, Wales **524** (point at a column to read it).
+- Your theme file is in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Use the shape of the FreshMart file: the same five names, your own values.
+- Every colour is a `#` and six characters, inside double quotes. Colours in the list are separated by commas, with none after the last one.
+- A web search for "hex colour picker" shows the code for any colour you click.
+- Importing a theme is on the ribbon for design choices, not in the formatting pane of one visual.
+- A chart that ignores the theme may have a colour set by hand.
+
+</details>
+
+### How to submit
+
+1. In VS Code, click the `swiftship-theme.json` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. In Power BI Desktop, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+3. On the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}`, select **Select**, and if asked to replace `rep_parcels`, select **Replace**.
+
+   You should now see: a success message with a link to the report.
+
+   <Troubleshoot>
+
+   - A sign-in window appears: use your **work user**.
+   - `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+   - A replace question names the model `sm_parcels`: choose **Cancel**. The report must stay connected live to the model.
+   - Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+   </Troubleshoot>
+
+4. Select the link in the success message.
+
+   You should now see: `rep_parcels` in your browser, in your colours.
+5. In VS Code, with the SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L12: SwiftShip report theme"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a file is not saved in your SwiftShip repo. Save in Desktop and in VS Code, check the files are under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+6. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L12
+   ```
+
+   `check.py` looks in your repo for the theme file and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L12` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L12 - SwiftShip report theme
+     [PASS] swiftship-theme.json exists - found m10-semantic-model/swiftship-theme.json
+
+   1 passed, 0 failed
+   ```
+
+If the line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot read your colours or see your report, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Use report themes in Power BI](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-report-themes), [Create custom report themes](https://learn.microsoft.com/en-us/power-bi/create-reports/report-themes-create-custom) and [the report folder](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report) (all checked 2026-12-04).
+
+These could not be confirmed from Learn:
+
+- the starting colour of your charts before the import
+- the **Open** button in the file window, the exact wording of the success and failure messages, and how to close them
+- the older **View** ribbon, **Themes**, **Browse for themes** path, and where **Reset to default** sits in older versions
+- the **Columns** and **Reset to default** labels in the formatting pane, and where the theme colour swatches sit in the colour picker
+- that your forecast page's past line takes the first data colour
+- the file name Desktop gives the theme copy in `RegisteredResources`
+- the **Move to Recycle Bin** label when you delete a file in VS Code
+- the wording of the publish success message and replace question
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: reopened your report files. Why: a theme belongs to a report. Alternative: **File**, **Open** inside Desktop.
+- **Step 2, first page.** What: looked at the colours and the total before the change. Why: you can only judge a change if you saw the start. Alternative: take a screenshot to compare.
+- **Step 3, create the file.** What: made an empty file beside the report. Why: the colours live in Git, where others can reuse them. Alternative: build the theme inside Desktop with **Customize theme**, then save it with **Download theme** on the **Design** ribbon.
+- **Step 4, paste and save.** What: wrote five settings. Why: `name` is the only one a theme file must have; the others set the look. Alternative: list fewer colours, and let Power BI make more shades when it runs out.
+- **Step 5, import.** What: Desktop checked the file and applied it. Why: one action styles the whole report. Alternative: pick a built-in theme from the **Themes** list, which is quicker but not your brand.
+- **Step 6, look.** What: confirmed new colours and the same total. Why: a change of looks must never change meaning. Alternative: point at a column to read its value too.
+- **Step 7, another page.** What: saw the theme on a second page. Why: it proves the reach is the whole report. Alternative: add a new visual and watch it arrive already green.
+- **Step 8, save.** What: wrote the theme into the report files. Why: Publish and Git need the saved version. Alternative: **File**, **Save**.
+- **Step 9, find the copy.** What: found the theme inside the report folder. Why: it shows what travels with the report. Alternative: read the list of changed files in VS Code's **Source Control** view.
+- **Step 10, publish.** What: updated the dev workspace report. Why: readers see it in a browser. Alternative: Fabric Git integration (M14), which brings files from Git into a workspace.
+- **Step 11, browser.** What: checked the reader's view. Why: that is the one that counts. Alternative: open the report from the workspace list.
+- **Step 12, commit and push.** What: recorded the theme and the report together. Why: you can go back to the earlier look. Alternative: VS Code's **Source Control** view.
+
+<Flow id="m10-l12-theme-path" />
+
+### Theme or per-visual formatting
+
+Power BI starts every report with a **base theme**, its own default look. Your custom theme sits on top of it. Anything your file does not mention still comes from the base theme.
+
+| Situation | What wins |
+|---|---|
+| A visual you never formatted | the custom theme |
+| A visual you coloured by hand | your hand-picked setting |
+| After resetting that visual's colour setting | the custom theme again |
+
+- A **Reset to default** for the whole visual also removes its other hand formatting. On FreshMart's card, it would undo **Display units** set to **None**. To keep the rest, reset only the colour section.
+- When you colour a visual by hand, prefer the theme colours (the ready-made swatches offered first in the colour picker) to a typed code. They follow along when the theme changes.
+- Importing a theme file replaces theme settings you had made in the report earlier.
+
+### Two copies of the file
+
+- `freshmart-theme.json` in `m10-semantic-model` is your **source**: edit this one.
+- The copy in `rep_sales.Report` is what the report uses.
+- To change the colours: edit the source, import it again, save, publish and commit.
+
+Check that your colours are readable. A pale colour on white is hard to see, and some people cannot tell red from green, so do not let colour alone carry the meaning.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart has ten pages of visuals and wants them all in brand colours, and the next report too. What do you create?">
+
+A custom report theme as a JSON file, imported into each report. Colouring visuals one by one is slow and drifts. [DP-600 1.1.4](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip theme file sets dataColors, but one bar chart keeps its old orange. What is the likely cause, and the fix?">
+
+The chart's colour was set directly on the visual, which beats the theme. Reset that setting to default, or pick a theme colour. [DP-600 1.1.4](/exam-map/).
+
+</QA>
+
+<QA q="Which single name must every Power BI theme JSON file contain?">
+
+`name`. Everything else is optional and falls back to the base theme. [DP-600 1.1.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 1.1.4 (build a custom report theme for Power BI). See which lessons cover which skills on the [Exam Map](/exam-map/).
