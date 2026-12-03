@@ -40,11 +40,11 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   (W3). Real-run Part F is M09-L01–L17. See
   `docs/handoff/2026-12-02-after-plan-10.md`.
 - **Plan 11 (written, branch `feat/m10-semantic-model`):** M10 Semantic model,
-  DAX and Power BI ×19 (14 DP-600 skills, 5 Learn modules). Rulings SM1–SM11
+  DAX and Power BI ×20 (14 DP-600 skills, 5 Learn modules). Rulings SM1–SM11
   are in `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`:
   Direct Lake on OneLake (SM2); the model lives in a PBIP in Git after L02 (SM4);
   one new star column each for margin / on-time rate (SM5); `check.py` gains
-  `tmdl_defines` (SM6). Real-run Part G is M10-L01–L19.
+  `tmdl_defines` (SM6). Real-run Part G is M10-L01–L20.
 - **Next:** a new Sonnet run session executes Plan 11.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.

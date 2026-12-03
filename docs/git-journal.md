@@ -264,3 +264,4 @@ later on GitHub as a *pull request*.
 
 - `git add <exact paths>` and `git commit` saved M10-L03 and M10-L04 as one snapshot each, only those files, on `feat/m10-semantic-model`.
 - `git push origin feat/m10-semantic-model` after each batch copies the commits to the private GitHub repo. `main` is untouched until you merge the pull request.
+- Lessons M10-L05 to L07 were each committed on their own after review; the renumbering from the L06 split went into the L05 commit.
