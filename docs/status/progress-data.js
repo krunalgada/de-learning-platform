@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-04 — Plan 11 run session 5: M10-L12 and L13 done, verify running",
+  updated: "2026-12-04 — Plan 11 batch 6 (M10-L12, L13) pushed; run session 5",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 13 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: M10-L01–L13 of 21 done (L12, L13 committed; full verify running before the push). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11: M10-L01–L13 of 21 done and pushed (full verify passed: 704 unit, 75 browser tests). Next: a fresh Sonnet run session writes M10-L14 (DAX Studio) and L15 (deploy through XMLA). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11 batch 6 pushed: verify exit 0 (704 unit, 75/75 browser) after one fix (L13 lifecycle value). Run session 5 hands off here" },
     { when: "2026-12-04", what: "Plan 11 batch 6: M10-L13 reusable assets (DP-600 1.3.6), review PASS after 1 fix round. Ruling P10: .pbit export of a live-connected report kept, with a fallback" },
     { when: "2026-12-04", what: "Plan 11 batch 6: M10-L12 a custom report theme (DP-600 1.1.4 covered), review PASS after 1 fix round. Ruling P9: Design ribbon > Import theme" },
     { when: "2026-12-04", what: "Plan 11 batch 5 pushed: verify exit 0 (700 unit, 75/75 browser). Run session 4 hands off here" },
