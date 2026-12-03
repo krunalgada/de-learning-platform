@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-03 — Plan 11 run session started: Task 1 (M10 expected numbers)",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 19 lessons, 14 skills) written, run session next; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 running on feat/m10-semantic-model: M10-L01 done; L02 being committed, then verify and push. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 running on feat/m10-semantic-model: M10-L01 and L02 done (batch 1); verify and push next. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 batch 1: M10-L02 keep the model in Git (DP-600 1.3.2 covered), review PASS" },
     { when: "2026-12-03", what: "Plan 11 batch 1: M10-L01 choose a storage mode (DP-600 3.1.1 covered), review PASS" },
     { when: "2026-12-03", what: "Plan 11 T3 done: 19 M10 rubrics, SwiftShip answers (TMDL), samples (87a981d, 7fa25c1; one review fix round)" },
     { when: "2026-12-03", what: "Plan 11 T2 done: DAX, Power Query and JSON are tested code, check.py tmdl_defines, reference models and star column (496b05e, review clean); rulings P2, P3" },
