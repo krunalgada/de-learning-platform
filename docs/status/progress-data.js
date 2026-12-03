@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-03 — Plan 11: M10-L08 committed; run session 3",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 8 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 run session 3: M10-L08 (thin report) reviewed and committed; writing M10-L09 (descriptive and diagnostic analysis). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-03 — Plan 11 batch 4 (M10-L08, L09) committed; run session 3",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 9 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11 run session 3: M10-L08 and L09 reviewed and committed (batch 4); verifying, then pushing. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -112,7 +112,7 @@ window.PROGRESS = {
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty lessons in batches of two (L01–L07 done; L06 split, so 20 lessons, ruling P6)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty lessons in batches of two (L01–L09 done; L06 split, so 20 lessons, ruling P6)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 batch 4: M10-L09 descriptive and diagnostic analysis (DP-600 4.1.1), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 4: M10-L08 a thin report on the shared model (DP-600 1.3.6 and 4.1.1 covered), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 3: M10-L05 bridge table (DP-600 3.1.4), L06 new column for margin (2.3.2) and L07 margin measures, all review PASS. Ruling P6: L06 split in two, so M10 is 20 lessons" },
     { when: "2026-12-03", what: "Plan 11 batch 2: M10-L03 shape the star and M10-L04 first measures (DP-600 3.1.3 and the semantic-model-at-scale Learn module covered), both review PASS after 1 fix round" },
