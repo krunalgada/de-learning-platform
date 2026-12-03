@@ -448,6 +448,12 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
   - Cost if wrong: rework of the loader, three measures and L06's numbers. The seed data is not changed, because M06–M08 quote it.
 - **P2 (provisional) L05's range total comes from a filtered query.** With no filter on Product range, the total of Sales amount is all sales (38505.36), because products in no range count too. `queries/range-check.dax` gets `range_total` (7137.67) by filtering to the real ranges. L05 teaches both numbers and why; L04/L05 explain `TREATAS`, `FILTER` and `VALUES` where they first appear (they are outside the minimum-DAX list).
 - **P3 (provisional) Task 2 judgement calls accepted:** `m10` lessons' warehouse `sql` blocks are sync-tested; both reference models carry an `expressions.tmdl`; `check.py` counts a partition with no `mode:` as `import`; `RangeStart`/`RangeEnd` are 2026-11-01/2026-12-01 (L16 never quotes `sales_agg_rows` before the service refresh). The TMDL that no Learn example confirms (Direct Lake entity partition, `refreshPolicy`, `alternateOf`, date table marking, what-if calculated table, money data types) goes on the real-run Part G watch list.
+- **P4 (provisional) XMLA stays Read Write while `sm_sales` is edited in Desktop (changes SM8).** Learn, "Direct Lake in Power BI Desktop" → Requirements (re-read 2026-12-03): live editing a Direct Lake model needs the capacity's XMLA endpoint set to **Read Write**; the default is read-only. So:
+  - L02 sets it to Read Write (the learner is the trial capacity admin) and says why and until when.
+  - L12 queries work with it as it is. L13 does not turn it on or off: it explains the setting, which is already Read Write.
+  - L18, the last lesson that edits `sm_sales` / `sm_parcels`, sets it back to **Read Only** as the last step of its SwiftShip turn (and says to turn it on again before reopening either `.pbip`). N2 still holds: the access ends when the job ends.
+  - Cost if wrong: edits to L02, L13 and L18.
+- **P5 (provisional) L02 has the learner create `m10-semantic-model/.gitignore`.** Desktop writes the PBIP `.gitignore` only when none exists in the folder or the parent repo, and the learner repos have a root one.
 
 ## Execution record
 

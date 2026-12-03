@@ -1,0 +1,59 @@
+title: "How should FreshMart's sales model get its data?"
+options:
+  - id: import
+    name: "Import"
+    summary: "The model keeps its own copy of the data. A refresh loads the copy again from the source."
+    goodFor:
+      - "Small or medium data from many kinds of source, such as FreshMart's supplier files"
+      - "Fast answers, because the copy sits in memory when a report asks"
+    watchOut:
+      - "The numbers are only as new as the last refresh"
+      - "The data is stored twice, and a full refresh reloads all of it"
+  - id: directquery
+    name: "DirectQuery"
+    summary: "The model keeps no data. Each time a visual needs numbers, it sends a query to the source."
+    goodFor:
+      - "Data too big to copy, or answers that must show the source as it is right now"
+      - "Reading from a SQL view such as rpt.v_sales without copying it"
+    watchOut:
+      - "Usually slower, and every click puts work on the source"
+      - "Some Power Query steps and DAX functions are not allowed"
+  - id: dl-onelake
+    name: "Direct Lake on OneLake"
+    summary: "The model reads the Delta tables in OneLake straight into memory when a query needs them. No copy to refresh, and no fallback to DirectQuery."
+    goodFor:
+      - "FreshMart's warehouse star, which is already stored as Delta tables in OneLake"
+      - "Predictable speed: it behaves the same way for every query"
+    watchOut:
+      - "Needs a Fabric capacity, such as the trial"
+      - "Cannot use a SQL view such as rpt.v_sales as a Direct Lake table"
+      - "Row security (rules that hide some rows from some people) written in the SQL endpoint is not applied, so it belongs in the model (M13)"
+  - id: dl-sql
+    name: "Direct Lake on SQL"
+    summary: "Also reads Delta tables from OneLake, but goes through the SQL analytics endpoint to find tables and check permissions. It can fall back to DirectQuery."
+    goodFor:
+      - "A model that relies on security rules written in the SQL endpoint"
+      - "A model that must include a SQL view such as rpt.v_sales, accepting slower queries for it"
+    watchOut:
+      - "A query on rpt.v_sales falls back to DirectQuery, so it can be much slower without warning"
+      - "Cannot mix in Import or DirectQuery tables in the same model"
+picker:
+  questions:
+    - id: where
+      text: "Where does the data live?"
+      answers:
+        - text: "Already in OneLake as Delta tables"
+          points: { dl-onelake: 3, dl-sql: 1 }
+        - text: "In files or a database outside Fabric"
+          points: { import: 2, directquery: 1 }
+    - id: need
+      text: "What matters most?"
+      answers:
+        - text: "Fast and predictable reports on a Fabric capacity"
+          points: { dl-onelake: 3 }
+        - text: "Always the latest row, straight from the source"
+          points: { directquery: 3 }
+        - text: "It must read a SQL view or use SQL endpoint security"
+          points: { dl-sql: 3 }
+        - text: "Works without a Fabric capacity"
+          points: { import: 3, directquery: 1 }

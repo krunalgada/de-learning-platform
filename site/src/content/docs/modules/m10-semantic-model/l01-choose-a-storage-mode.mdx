@@ -1,0 +1,478 @@
+---
+title: "Choose a storage mode and create the model"
+description: Compare Import, DirectQuery and Direct Lake, then create FreshMart's sales semantic model on top of the warehouse star with Direct Lake on OneLake.
+sidebar:
+  order: 1
+lessonId: M10-L01
+module: M10
+useCase: both
+estMinutes: 20
+costNote: 'The semantic model runs on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Creating a model copies no data and sets no schedule, so nothing keeps running afterwards. When the trial ends, your items stay but queries stop until you have a capacity. The Azure SQL database is not used. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.1" }
+prerequisites: [M09-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will choose how a [semantic model](/glossary/#semantic-model) gets its data, then create `sm_sales`, FreshMart's model on top of the warehouse star, with [Direct Lake](/glossary/#direct-lake) on OneLake.
+- Time: about 20 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's warehouse now holds a clean [star schema](/glossary/#star-schema), but if every report writer adds up sales their own way, two managers will see two different totals. The semantic model is where "sales" gets one meaning.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need the workspace `{{WORKSPACE}}` and the warehouse `{{WAREHOUSE}}` with the star you finished in M09: five `dim` tables from M09-L04 to L09 and L16, the bridge table, and `fact.sales`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### What a semantic model is
+
+A **semantic model** is the layer between the star and every report. It holds:
+
+- which tables reports may use
+- how the tables link (a **relationship** is a join saved once, so nobody has to type it again)
+- the shared calculations, called [measures](/glossary/#measure), such as total sales (you write the first ones in M10-L04)
+
+Reports read the model, not the warehouse tables directly. Fix a definition once and every report follows.
+
+```mermaid
+flowchart LR
+  W["{{WAREHOUSE}}<br/>star tables"] --> M["sm_sales<br/>semantic model"]
+  M --> R1["Sales report"]
+  M --> R2["Another report"]
+```
+
+### Choose the storage mode
+
+The [storage mode](/glossary/#storage-mode) is how the model gets the rows when a report asks. This is a real choice, so compare the four before you click. A few words you will meet in the cards:
+
+- A **refresh** reloads the model's data or its list of what is in the source.
+- **Memory** is the computer's fast working space, which is much quicker to read than a disk.
+- A **fallback** is when the model gives up on its fast way and quietly sends the query to the source instead.
+- A [view](/glossary/#view) is a saved query. FreshMart has one, `rpt.v_sales` (M09-L10).
+- **DAX** is the formula and query language of semantic models. You start using it in M10-L04.
+- A **visual** is one chart or table on a report.
+- **[Power Query](/glossary/#power-query)** is the tool that reshapes data on its way into a model.
+- The **[SQL analytics endpoint](/glossary/#sql-analytics-endpoint)** is the read-only SQL door onto Delta tables.
+
+<Compare id="m10-l01-storage-modes" />
+
+**FreshMart picks Direct Lake on OneLake.** The star already sits in [OneLake](/glossary/#onelake) as [Delta tables](/glossary/#delta-table), so nothing needs copying. Microsoft's docs call it the recommended Direct Lake option for new models.
+
+It also explains why you use the tables and not `rpt.v_sales`: a view holds no files in OneLake for Direct Lake on OneLake to read.
+
+<CostNote>
+
+**This lesson costs nothing.** The model runs on the free trial [capacity](/glossary/#capacity), which ends 60 days after you started the trial (M07-L01). No data is copied, and no schedule is created.
+
+</CostNote>
+
+### Part 1: look at the star
+
+<Step id="open-warehouse" title="1. Open the warehouse">
+
+Open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, then select the warehouse `{{WAREHOUSE}}` in the item list.
+
+You should now see: the warehouse open, with `{{WAREHOUSE}}` at the top and an **Explorer** pane on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- You see only one item with that name but it is not a warehouse (for example a **SQL analytics endpoint** of the lakehouse): look at the **Type** column and pick the one that says **Warehouse**.
+- A sign-in screen appears: sign in with the work account you made in M01, not a personal email.
+
+</Troubleshoot>
+
+<Step id="expand-schemas" title="2. Find the seven tables">
+
+In the **Explorer**, expand the [schema](/glossary/#schema) `dim`, then **Tables** under it, and do the same for `fact`.
+
+You should now see: under `dim`, the tables `calendar`, `customer`, `product`, `product_range`, `product_range_bridge` and `store`; under `fact`, the table `sales`. These are the **7** tables the model needs.
+
+</Step>
+
+<Troubleshoot>
+
+- `product_range` or `product_range_bridge` is missing: build them first with M09-L16, then come back.
+- `fact.sales` is missing: finish M09-L09, or run the pipeline from M09-L17.
+- You also see schemas such as `etl`, `rpt` and `stg`: that is fine. They hold procedures, views and copies, and the model does not use them.
+
+</Troubleshoot>
+
+### Part 2: create the model
+
+<Step id="new-model" title="3. Start a new semantic model">
+
+In the warehouse's ribbon (the row of buttons at the top), select **New semantic model**. On some screens the button is under the **Reporting** tab.
+
+You should now see: a window for a new semantic model, with a **Name** box, a workspace choice and a list of tables with tick boxes.
+
+</Step>
+
+<Troubleshoot>
+
+- No **New semantic model** button: check you opened the warehouse itself, not its **Explorer** inside another item. You also need to be able to create items in `{{WORKSPACE}}` (you made it, so you are its admin).
+- The button is greyed out, or you read a message about capacity: the workspace is not on the trial capacity. Check its workspace settings show the **Trial** license type (M07-L02).
+
+</Troubleshoot>
+
+<Step id="fill-model-form" title="4. Fill in the new model window">
+
+Fill in the window:
+
+- **Name**: `sm_sales`
+- **Workspace**: `{{WORKSPACE}}`
+- **Direct Lake type** (or a similar choice, if the window shows it): **Direct Lake on OneLake**
+- **Tables**: tick `calendar`, `customer`, `product`, `product_range`, `product_range_bridge` and `store` from `dim`, and `sales` from `fact`. Tick nothing else.
+
+Then select **Confirm** (on some screens **OK**). Give it a minute.
+
+You should now see: a diagram in the browser with seven table boxes, and the name `sm_sales` at the top. This browser screen is called [web modeling](/glossary/#web-modeling).
+
+</Step>
+
+<Troubleshoot>
+
+- Nothing opens after **Confirm**: your browser may have blocked a new window (a **pop-up blocker**). Allow pop-ups for `app.fabric.microsoft.com`, or open `sm_sales` from the workspace list.
+- The window shows no Direct Lake type choice: carry on, and check the storage mode of the `sales` table as shown further down. If it is not Direct Lake, delete the model and create it again through **Create** (left bar), **OneLake catalog**, `{{WAREHOUSE}}`, which makes Direct Lake on OneLake models.
+- A message that `sm_sales` already exists: you made it in an earlier try. Open it from the workspace instead of creating it again.
+- A table you need is not in the list: it is missing from the warehouse. Check the tables in the warehouse **Explorer** again.
+
+</Troubleshoot>
+
+### Part 3: look, do not edit
+
+In the web, changes to a model are saved automatically. So today you only look.
+
+<Step id="viewing-mode" title="5. Switch to viewing mode">
+
+At the top right of the model screen, open the mode switch and choose **Viewing**. If it already says **Viewing**, leave it.
+
+You should now see: **Viewing** shown at the top right, and the seven tables `calendar`, `customer`, `product`, `product_range`, `product_range_bridge`, `sales` and `store` in the diagram.
+
+</Step>
+
+<Troubleshoot>
+
+- You see no mode switch, or you closed the model's tab: open `{{WORKSPACE}}`, open the **...** menu next to `sm_sales`, select **Open semantic model** (on some screens **Open data model**), then use the switch at the top right.
+- You changed something by accident: web modeling saves as you go, and Microsoft says there is no undo. Open the **...** menu next to `sm_sales`, select **Version history**, and select **Restore** on the version from before your change (a version is kept when a model is opened in editing mode).
+- No **Version history**, or no earlier version: delete `sm_sales` (**...**, then **Delete**), open the warehouse and create it again with **New semantic model**. It holds no copy of your data, and nothing else uses it yet.
+
+</Troubleshoot>
+
+<Step id="check-mode" title="6. Check the storage mode of the fact table">
+
+Select the `sales` table box in the diagram, then open the **Properties** pane (on the right) if it is closed.
+
+You should now see: the properties of `sales`, with **Storage mode** shown as **Direct Lake**. Do not change it.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Storage mode**: expand the sections inside **Properties**. Some screens also show it when you hover over the table's title.
+- It says **Import** or **DirectQuery**: you made the model another way. Delete `sm_sales` from the workspace list (its three dots, **...**, then **Delete**), open the warehouse again and select **New semantic model**.
+- Never change a **Direct Lake** table to **Import** to see what happens. Microsoft says that cannot be undone.
+- Lines between boxes may or may not be there. Leave them alone: you build the relationships in M10-L03.
+
+</Troubleshoot>
+
+<Step id="find-in-workspace" title="7. Find the model in the workspace">
+
+Select **Workspaces** in the left bar, then select `{{WORKSPACE}}`.
+
+You should now see: an item named `sm_sales` in the list with the type **Semantic model**, next to the warehouse `{{WAREHOUSE}}`.
+
+</Step>
+
+### Part 4: write down your choice
+
+Real teams record why they chose a storage mode, because someone will ask later. You keep the note in your FreshMart repo `{{REPO}}`.
+
+<Step id="create-note" title="8. Create the note file">
+
+Open `{{REPO}}` in VS Code, select **New File** in the Explorer, type `m10-semantic-model/storage-mode.md` and press **Enter**.
+
+You should now see: an empty file `storage-mode.md` inside the folder `m10-semantic-model`, open in an editor tab.
+
+</Step>
+
+<Troubleshoot>
+
+- VS Code makes a file with a slash in its name instead of a folder: create the folder `m10-semantic-model` with **New Folder** first, then the file inside it.
+- You opened the wrong repo: check the folder name at the top of the VS Code Explorer is `{{REPO}}`.
+
+</Troubleshoot>
+
+<Step id="fill-note" title="9. Fill in the note">
+
+Paste this text into the empty file, then press **Ctrl+S**.
+
+```markdown
+# FreshMart: storage mode for sm_sales
+
+- Chosen: Direct Lake on OneLake
+- Why: the warehouse star is already Delta tables in OneLake, so nothing is copied and there is no fallback.
+- Not chosen: Import (a second copy to refresh), DirectQuery (every click queries the warehouse),
+  Direct Lake on SQL (falls back to DirectQuery for views such as rpt.v_sales).
+- Tables: 7 (the five dim tables, the bridge, and fact.sales)
+```
+
+You should now see: your text in `storage-mode.md`, with no dot on its editor tab.
+
+</Step>
+
+<Step id="commit-note" title="10. Save the note in Git">
+
+Open a terminal in VS Code (**Terminal**, **New Terminal**) and run these lines one at a time:
+
+```powershell
+git add m10-semantic-model/storage-mode.md
+git commit -m "M10-L01: FreshMart storage mode note"
+git push
+```
+
+- `git add` puts the new file on the list for the next [commit](/glossary/#commit). [Git](/glossary/#git) saves only what you add.
+- `git commit` saves that list as one snapshot, with a message that says what changed.
+- `git push` sends the commit to GitHub, so your work is backed up.
+
+You should now see: after the last command, a line ending with your branch name, such as `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `not a git repository`: the terminal is in the wrong folder. Open `{{REPO}}` with **File**, **Open Folder**, then open a new terminal.
+- `nothing to commit`: the file was not saved. Press **Ctrl+S** in its tab and run the commands again.
+- `git push` is rejected because the remote has changes you do not have: run `git pull`, which downloads those changes, then `git push` again.
+- A browser window asks you to sign in to GitHub: sign in, then return to the terminal.
+
+</Troubleshoot>
+
+What you have now: the model `sm_sales` in `{{WORKSPACE}}`, with seven Direct Lake tables and nothing changed yet, plus a note in Git. Nothing is running and nothing costs money.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a semantic model, in one sentence?">
+
+The layer between the data and the reports: it names the tables, links them and holds the calculations, so every report gets the same answer.
+
+</QA>
+
+<QA q="Which storage mode keeps its own copy of the data and needs a refresh to see new rows?">
+
+Import. The numbers are as new as the last refresh. Direct Lake and DirectQuery keep no loaded copy that you have to reload.
+
+</QA>
+
+<QA q="What does DirectQuery do when a FreshMart manager clicks a visual?">
+
+It turns the visual's question into a query and sends it to the source (the warehouse), then shows the result. It keeps no data, so the source does the work on every click.
+
+</QA>
+
+<QA q="FreshMart picked Direct Lake on OneLake. Give two reasons.">
+
+The star is already stored as Delta tables in OneLake, so nothing is copied. And this mode does not fall back to DirectQuery, so the model behaves the same way for every query.
+
+</QA>
+
+<QA q="Why does sm_sales use the seven star tables and not the view rpt.v_sales?">
+
+A view stores no files in OneLake, so Direct Lake on OneLake cannot use it as a table. With Direct Lake on SQL it could be added, but queries on it would fall back to DirectQuery and could be slow.
+
+</QA>
+
+<QA q="You open sm_sales in the browser next week to look at it. Which mode should it be in, and why?">
+
+Viewing mode. Changes made in editing mode are saved automatically, so looking in viewing mode cannot change the model by accident. (From M10-L02 on, you edit it only from Power BI Desktop, the free Power BI app on your laptop.)
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you work in SwiftShip's workspace and that no half-made `sm_parcels` is already there. A semantic model of this kind holds no copy of your data, so deleting one removes only the model; the warehouse and its tables stay. Skipping cleanup costs nothing, but two similar models would confuse you later.
+
+If you have already done a later M10 lesson with it, keep it, skip this cleanup and the model-creation task, and only check that your note is committed. To check, run `git status` in `{{REPO}}` (it lists files not yet saved in a commit): `storage-mode.md` should not be listed.
+
+1. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` at the top, and the warehouse `{{WAREHOUSE}}` in the item list.
+2. Look in the list for an item named `sm_parcels` with the type **Semantic model**.
+
+   You should now see: either no such item, or one from an earlier try. If there is none, go to the brief.
+3. Only if there is one: hover over its row, select the three dots (**...**), choose **Delete**, and read the box.
+
+   You should now see: a confirmation box that names `sm_parcels`.
+4. Confirm the delete only if the box names `sm_parcels`.
+
+   You should now see: `sm_parcels` gone from the list, and `{{WAREHOUSE}}` still there.
+
+Do not touch FreshMart's `sm_sales`. It lives in the FreshMart workspace, and you need it in M10-L02.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers need every report to count parcels and shipments the same way ([SwiftShip's requirements](/use-cases/swiftship/requirements/)). Put a semantic model on SwiftShip's warehouse star.
+
+Do these things:
+
+- In `{{WORKSPACE}}`, create a semantic model named `sm_parcels` from the warehouse `{{WAREHOUSE}}`.
+- Use the storage mode you decided FreshMart should use, if it also fits SwiftShip. Decide for yourself, using the Compare box in Stage 1.
+- Choose the **7** star tables of SwiftShip's warehouse: the calendar, depot, route and customer dimensions, the parcels fact table, the route group table and its bridge table. Choose nothing else.
+- Open it, switch to **Viewing** mode and check the storage mode of the parcels table. Change nothing.
+- Write `m10-semantic-model/storage-mode.md` in the SwiftShip repo `{{REPO}}`: your choice, at least one reason, and the tables you chose.
+- Commit and push the file.
+
+Done looks like: a `sm_parcels` item of type **Semantic model** in the SwiftShip workspace, seven tables in its diagram, and the note in GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The warehouse's ribbon has the button you need, just as it did for FreshMart.
+- The seven tables are `calendar`, `depot`, `route`, `customer`, `route_group` and `route_group_bridge` in `dim`, and `parcels` in `fact`.
+- If a route group table is missing, you have not finished SwiftShip's bridge table in M09-L16.
+- For the reason, ask yourself: where is the data already stored, and would a copy help?
+- To make the file: in VS Code select **New File** and type the full path, including the folder name.
+- To save it in Git: `git add m10-semantic-model/storage-mode.md`, then `git commit -m "M10-L01: SwiftShip storage mode note"`, then `git push`.
+
+</details>
+
+### How to submit
+
+1. In a terminal in `{{REPO}}`, run the check script.
+
+   ```powershell
+   python check.py M10-L01
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L01` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L01 - SwiftShip storage mode note
+     [PASS] storage-mode.md exists - found m10-semantic-model/storage-mode.md
+
+   1 passed, 0 failed
+   ```
+
+If the file is missing, you see `[FAIL]` and a `Next step` line. Do what it says and run the command again.
+
+The check only tests that the file exists. It cannot look inside Fabric, so the model itself is self-check only. Tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview), [Develop Direct Lake semantic models](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop), [How Direct Lake works](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-how-it-works), [Edit semantic models with Direct Lake in the web](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-web-modeling), [Create a Power BI semantic model](https://learn.microsoft.com/en-us/fabric/data-warehouse/create-semantic-model) and [Edit semantic models in the Power BI service](https://learn.microsoft.com/en-us/power-bi/transform-model/service-edit-data-models) (all checked 2026-12-03). These could not be confirmed from Learn:
+
+- the exact place of **New semantic model** in the warehouse ribbon, and whether the **Reporting** tab holds it
+- whether the window opened from a warehouse shows a Direct Lake type choice, and the exact label of that field (Learn shows the choice for a SQL analytics endpoint)
+- whether the final button reads **Confirm** or **OK** (two Learn pages differ)
+- whether web modeling opens in editing or viewing mode straight after creation
+- where **Storage mode** appears in the **Properties** pane while in viewing mode
+- whether relationships are added automatically when a model is created from a warehouse
+- the exact text of the menu that opens an existing model (Learn shows both **Open data model** and **Open semantic model**)
+- whether a model that was only just created already has an earlier version to restore in [version history](https://learn.microsoft.com/en-us/power-bi/transform-model/service-semantic-model-version-history) (Learn also says the feature is not available with a free licence)
+
+### Why each Stage 1 step was there
+
+- **Step 1, open the warehouse.** What: you went to the source of the model. Why: a model made from the warehouse points at its tables. Alternative: **Create** in the left bar, then **OneLake catalog**, lets you pick a source from anywhere.
+- **Step 2, find the seven tables.** What: you confirmed the star is complete. Why: choosing all seven now means no later lesson has to add a table to `sm_sales`. Alternative: add tables later with the model's own table editor, which is more fiddly.
+- **Step 3, start a new model.** What: Fabric's own way to make a model from a warehouse. Why: it creates a model of its own, not a report. Alternative: Power BI Desktop (the free Power BI app on your laptop) can create one too (M10-L14 builds a different kind there).
+- **Step 4, fill in the window.** What: name, workspace, mode and tables. Why: the name `sm_sales` is used by every later lesson, and the storage mode decides how the model behaves. Alternative: **Direct Lake on SQL**, if you needed SQL endpoint security or a view.
+- **Step 5, viewing mode.** What: a read-only way to look. Why: edits in the web are saved automatically. Alternative: editing mode, which you will not need, because after M10-L02 the model's home is a folder of files in Git.
+- **Step 6, check the storage mode.** What: you proved the tables are Direct Lake. Why: a model built the wrong way looks the same in the list. Alternative: in M10-L02, the model's files show the connection: a Direct Lake on OneLake model uses an `AzureStorage.DataLake` connection.
+- **Step 7, find it in the workspace.** What: the model is an item of its own, like the warehouse. Why: reports will connect to this item. Alternative: search for `sm_sales` in the search box at the top.
+- **Step 8, create the note file.** What: an empty file in a new folder. Why: all M10 evidence lives under `m10-semantic-model`. Alternative: make the folder first with **New Folder**.
+- **Step 9, fill in the note.** What: a written reason. Why: a team reads it later when someone asks why not Import. Alternative: a line in the repo's README.
+- **Step 10, commit and push.** What: the note joins the project history. Why: it is backed up and reviewable. Alternative: the **Source Control** view in VS Code does the same with buttons.
+
+### What Direct Lake does behind the screen
+
+<Flow id="m10-l01-framing" />
+
+A Direct Lake model reads the files of a Delta table into memory only when a query needs a column. Nothing is loaded at creation time.
+
+- **[Framing](/glossary/#framing)** is the Direct Lake kind of refresh. It copies only metadata (the information about which files make up each table now), so it takes seconds.
+- A model setting, **Keep your Direct Lake data up to date**, is on by default. It frames the changed tables automatically when the warehouse data changes.
+- An Import refresh, by contrast, copies all the data again.
+
+So after the next run of your pipeline (M09-L17), `sm_sales` can show the new rows without a data copy.
+
+### Fallback, and the SQL view
+
+With **Direct Lake on SQL**, a query can [fall back to DirectQuery](/glossary/#directquery-fallback) when it cannot read the Delta files directly. Two reasons from Microsoft's docs matter for FreshMart:
+
+- the table is a SQL view, such as `rpt.v_sales`
+- the SQL endpoint applies its own row security
+
+A **Direct Lake behavior** property controls that: **Automatic** (fall back quietly, the default), **DirectLakeOnly** (fail with an error) or **DirectQueryOnly**. It applies only to Direct Lake on SQL.
+
+**Direct Lake on OneLake** never falls back. If you really need a view in the same model, the model can hold it in another storage mode. A model that mixes storage modes is a **composite model** (you build one in M10-L14).
+
+### What you give up
+
+- Direct Lake needs a Fabric capacity. Import and DirectQuery do not.
+- Row security written in the warehouse's SQL endpoint is not applied by Direct Lake on OneLake. FreshMart's store-manager rule (R8) is set up in the model, in M13.
+- Each capacity size has limits on rows and files per table. Past them, a OneLake model's refresh fails until the tables are tidied. You meet these limits in M10-L17.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants a semantic model on its warehouse star. Reports must be fast, no data may be copied, and queries must never silently switch to DirectQuery. Which storage mode?">
+
+Direct Lake on OneLake. It reads the Delta tables from OneLake and does not fall back to DirectQuery. [DP-600 3.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip model uses Direct Lake on SQL and includes the SQL view rpt.v_parcels. A report on that view is slow. What is happening?">
+
+A query on a table based on a SQL view falls back to DirectQuery, so the warehouse runs it. Use the underlying star tables, or save the view's result as a real Delta table. [DP-600 3.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart analyst has no Fabric capacity and wants a small model on supplier price files with fast queries. Which storage mode fits?">
+
+Import. It needs no Fabric capacity, and the copy in memory gives fast queries. The cost is that someone must refresh it. [DP-600 3.1.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.1 (choose a storage mode, including Direct Lake). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn article [Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview) compares the modes in full.
