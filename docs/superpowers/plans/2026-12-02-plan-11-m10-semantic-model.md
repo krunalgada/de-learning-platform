@@ -137,7 +137,7 @@ Nothing runs against Fabric or Power BI in CI. Azure SQL is never woken in M10.
 - **SM5 One new star column per company (L06).** This is how a report requirement reaches back into the warehouse.
   - FreshMart R3 (margin):
     - `12-add-unit-cost.sql` = `ALTER TABLE dim.product ADD unit_cost decimal(10,2) NULL;` (run once, like `10-add-department.sql`; a Troubleshoot box covers "already exists").
-    - The final `06-usp-load-dim-product.sql` also sets `unit_cost` from `{{LAKEHOUSE}}.silver.supplier_prices.cost_price` (one price per product, checked in M08). It is still Type 1 and updates only when a value differs, NULL-safe (the Plan 10 review fix for `department`).
+    - The final `06-usp-load-dim-product.sql` also sets `unit_cost` from `{{LAKEHOUSE}}.silver.supplier_prices.cost_price` (one price per product, checked in M08) **(superseded by P1)**. It is still Type 1 and updates only when a value differs, NULL-safe (the Plan 10 review fix for `department`).
     - Stage 4: real margin uses the cost valid on the sale date (a fact column, like Type 2). One price list makes the simple way honest here.
   - SwiftShip R3 (on-time rate):
     - `12-add-on-time.sql` adds `fact.parcels.is_on_time bit NULL`.
@@ -199,7 +199,7 @@ Model: Sonnet 5.5 `implementer`.
                   "store_7_2026_10_15_sales": "23.15", "all_stores_2026_10_15_sales": "500.17",
                   "sales_by_region": {}, "sales_by_category": {}, "sales_by_month": {} },
     "bridge":   { "sales_by_range": {}, "range_rows_sum": "8270.46", "range_total": "7137.67" },
-    "margin":   { "products_with_cost": 120, "cost_total": "", "margin_total": "", "margin_pct": "",
+    "margin":   { "products_with_cost": 88, "cost_total": "", "margin_total": "", "margin_pct": "",
                   "example_product_id": 0, "example_product_name": "", "example_sales": "", "example_cost": "", "example_margin": "",
                   "margin_by_category": {} },
     "analysis": { "top_region": "", "top_store_in_top_region": {}, "sales_by_department": {} },
@@ -223,7 +223,7 @@ Model: Sonnet 5.5 `implementer`.
 
 Definitions (also the spec for the Task 2 reference DAX, which must compute the same thing):
 - Money is `sum(quantity * unit_price)` rounded half-up to 2 places, as a string. Percentages are strings with one decimal and `%` (`"31.4%"`).
-- `cost_total` = Σ `quantity * cost_price` over all 5790 lines (every product has one price). `margin_total` = `sales_amount - cost_total`. `margin_pct` = `margin_total / sales_amount`.
+- `cost_total` = Σ `quantity * cost_price` over all 5790 lines (every product has one price). **(superseded by P1)** `margin_total` = `sales_amount - cost_total`. `margin_pct` = `margin_total / sales_amount`.
 - `example_product_id` = the product with the most order lines (lowest id on a tie). Its sales, cost and margin are the R3 check.
 - `top_region` = the region with the highest sales. `top_store_in_top_region` = `{store_id, store_name, sales}` of its best store. `sales_by_department` must equal the `m09-expected.json` value. SwiftShip is the same by area and depot.
 - `sales_at_plus_5_pct` = `sales_amount * 1.05`, rounded half-up. `parcels_at_plus_10_pct` = `2746 * 1.10` as a string with one decimal.
@@ -439,6 +439,13 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 ## Rulings made during execution (owner can override)
 
 (Run session: add provisional rulings P1, P2, … here. The branch review marks each one confirmed or changed.)
+
+- **P1 (provisional) Margin with missing and multiple costs.** SM5 assumed one supplier price per product; the data has 120 (supplier, product) rows: only 88 products have a cost and 28 of them have two or three. Ruled:
+  - `dim.product.unit_cost` = the lowest `cost_price` per product (`MIN ... GROUP BY product_id` in the loader), NULL when no supplier lists it.
+  - Margin counts only lines whose product has a cost: `Margin` = `CALCULATE([Sales amount], NOT ISBLANK('Product'[unit_cost])) - [Cost]`; `Margin %` = margin / the same covered sales.
+  - `m10-expected.json` `freshmart.margin`: `products_with_cost` 88, plus new keys `lines_with_cost` and `covered_sales`; `margin_total` = `covered_sales - cost_total`; the example product is the most-ordered product that has a cost. `margin_by_category` uses covered lines.
+  - L06 says this plainly (R3: a product with a known price and cost shows the right margin) and Stage 4 names what a real company would do (preferred supplier, cost valid on the sale date).
+  - Cost if wrong: rework of the loader, three measures and L06's numbers. The seed data is not changed, because M06–M08 quote it.
 
 ## Execution record
 

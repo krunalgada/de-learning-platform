@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-02 — Plan 10 merged (PR #12); Plan 11 (M10 semantic model, 19 lessons) written on feat/m10-semantic-model",
+  updated: "2026-12-03 — Plan 11 run session started: Task 1 (M10 expected numbers)",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 19 lessons, 14 skills) written, run session next; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 written (M10 semantic model, DAX and Power BI: 19 lessons, 14 DP-600 skills, 5 Learn modules; rulings SM1–SM11 open to your override). Next: a new Sonnet run session executes it on feat/m10-semantic-model. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 running (Sonnet run session) on feat/m10-semantic-model: Task 2 (tested model code, check.py tmdl_defines) in progress. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -107,9 +107,9 @@ window.PROGRESS = {
       ["T4–T12 seventeen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T13 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 11", name: "M10 Semantic model, DAX and Power BI (19 lessons; 14 exam skills, 5 Learn modules)", status: "next", merge: "—", tasks: [
+    { id: "Plan 11", name: "M10 Semantic model, DAX and Power BI (19 lessons; 14 exam skills, 5 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
-      ["T1 star columns (margin, on-time) expected numbers, m10-expected.json", "implementer (Sonnet 5.5)"],
+      ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples", "implementer (Sonnet 5.5)"],
       ["T4–T13 nineteen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
@@ -159,7 +159,7 @@ window.PROGRESS = {
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
-    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 19 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "New Sonnet session", status: "next" },
+    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 19 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "Running", status: "active" },
     { item: "Real run Part G: M10-L01–L19 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
@@ -202,6 +202,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 T1 done: m10-expected.json (598878e, review clean). Ruling P1: only 88 of 120 products have a supplier cost, so margin uses the lowest cost and counts covered lines only" },
+    { when: "2026-12-03", what: "Plan 11 run session started: pre-flight scan done; Task 1 dispatched" },
     { when: "2026-12-02", what: "Plan 11 written (plan session, Opus): M10 = 19 lessons, 14 DP-600 skills + 5 Learn modules; DAX, Power Query and JSON become tested code; check.py gains tmdl_defines; branch feat/m10-semantic-model" },
     { when: "2026-12-02", what: "Plan 10 merged (PR #12, 344fa46): M09 warehouse is on main" },
     { when: "2026-12-02", what: "Plan 10 done: M09-L17 load the warehouse from the pipeline; navigation; Opus branch review (1 Critical, 6 Important) and one fix wave; execution record, handoff note; PR opened" },
