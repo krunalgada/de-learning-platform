@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-03 — Plan 11 run session started: Task 1 (M10 expected numbers)",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 19 lessons, 14 skills) written, run session next; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 running (Sonnet run session) on feat/m10-semantic-model: Task 2 (tested model code, check.py tmdl_defines) in progress. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 running (Sonnet run session) on feat/m10-semantic-model: Task 3 (rubrics, SwiftShip answers, samples) in progress. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -110,7 +110,7 @@ window.PROGRESS = {
     { id: "Plan 11", name: "M10 Semantic model, DAX and Power BI (19 lessons; 14 exam skills, 5 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
-      ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts", "implementer (Sonnet 5.5)"],
+      ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples", "implementer (Sonnet 5.5)"],
       ["T4–T13 nineteen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 T2 done: DAX, Power Query and JSON are tested code, check.py tmdl_defines, reference models and star column (496b05e, review clean); rulings P2, P3" },
     { when: "2026-12-03", what: "Plan 11 T1 done: m10-expected.json (598878e, review clean). Ruling P1: only 88 of 120 products have a supplier cost, so margin uses the lowest cost and counts covered lines only" },
     { when: "2026-12-03", what: "Plan 11 run session started: pre-flight scan done; Task 1 dispatched" },
     { when: "2026-12-02", what: "Plan 11 written (plan session, Opus): M10 = 19 lessons, 14 DP-600 skills + 5 Learn modules; DAX, Power Query and JSON become tested code; check.py gains tmdl_defines; branch feat/m10-semantic-model" },

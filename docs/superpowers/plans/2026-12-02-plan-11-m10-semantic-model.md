@@ -446,6 +446,8 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
   - `m10-expected.json` `freshmart.margin`: `products_with_cost` 88, plus new keys `lines_with_cost` and `covered_sales`; `margin_total` = `covered_sales - cost_total`; the example product is the most-ordered product that has a cost. `margin_by_category` uses covered lines.
   - L06 says this plainly (R3: a product with a known price and cost shows the right margin) and Stage 4 names what a real company would do (preferred supplier, cost valid on the sale date).
   - Cost if wrong: rework of the loader, three measures and L06's numbers. The seed data is not changed, because M06–M08 quote it.
+- **P2 (provisional) L05's range total comes from a filtered query.** With no filter on Product range, the total of Sales amount is all sales (38505.36), because products in no range count too. `queries/range-check.dax` gets `range_total` (7137.67) by filtering to the real ranges. L05 teaches both numbers and why; L04/L05 explain `TREATAS`, `FILTER` and `VALUES` where they first appear (they are outside the minimum-DAX list).
+- **P3 (provisional) Task 2 judgement calls accepted:** `m10` lessons' warehouse `sql` blocks are sync-tested; both reference models carry an `expressions.tmdl`; `check.py` counts a partition with no `mode:` as `import`; `RangeStart`/`RangeEnd` are 2026-11-01/2026-12-01 (L16 never quotes `sales_agg_rows` before the service refresh). The TMDL that no Learn example confirms (Direct Lake entity partition, `refreshPolicy`, `alternateOf`, date table marking, what-if calculated table, money data types) goes on the real-run Part G watch list.
 
 ## Execution record
 
