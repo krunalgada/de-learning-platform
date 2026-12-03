@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 /**
  * Semantic model code is tested code (Plan 11 Task 2).
  * FreshMart reference: evaluation/reference/freshmart/m10-semantic-model/
- * Task 3 adds the SwiftShip answers as a second entry in COMPANIES, with the SwiftShip names.
+ * SwiftShip answers: evaluation/reference/swiftship/m10-semantic-model/ (same rules, SwiftShip names).
  * The TMDL folders are hand-written references, so these tests tie the .dax and .pq files to them.
  */
 
@@ -27,6 +27,7 @@ interface Company {
   starTables: string[]; // described (L18)
   largeModes: Record<string, string>;
   aggTable: string;
+  aggQuery: string; // the incremental Power Query file of the aggregation table
 }
 
 const COMPANIES: Company[] = [
@@ -60,6 +61,39 @@ const COMPANIES: Company[] = [
     starTables: ['Calendar', 'Store', 'Product', 'Customer', 'Sales'],
     largeModes: { Sales: 'directQuery', Calendar: 'dual', Store: 'dual', Product: 'dual', Customer: 'dual', 'Sales agg': 'import' },
     aggTable: 'Sales agg',
+    aggQuery: 'sales-agg-incremental.pq',
+  },
+  {
+    name: 'swiftship',
+    dir: join(REF, 'swiftship', 'm10-semantic-model'),
+    model: 'sm_parcels.SemanticModel',
+    large: 'sm_parcels_large.SemanticModel',
+    theme: 'swiftship-theme.json',
+    pbids: 'swiftship-warehouse.pbids',
+    measureFiles: {
+      '01-parcel-count.dax': 'Parcel count',
+      '02-shipment-count.dax': 'Shipment count',
+      '03-total-weight-kg.dax': 'Total weight kg',
+      '04-delivered-shipments.dax': 'Delivered shipments',
+      '05-on-time-shipments.dax': 'On-time shipments',
+      '06-on-time-rate.dax': 'On-time rate',
+      '07-parcels-with-growth.dax': 'Parcels with growth',
+    },
+    sourceTables: ['Calendar', 'Depot', 'Route', 'Customer', 'Parcels', 'Route group', 'Route group bridge'],
+    whatIfTable: 'Volume growth',
+    relationships: [
+      ['Parcels', 'Calendar'],
+      ['Parcels', 'Depot'],
+      ['Parcels', 'Route'],
+      ['Parcels', 'Customer'],
+      ['Route group bridge', 'Route'],
+      ['Route group bridge', 'Route group'],
+    ],
+    bothWays: ['Route group bridge', 'Route'],
+    starTables: ['Calendar', 'Depot', 'Route', 'Customer', 'Parcels'],
+    largeModes: { Parcels: 'directQuery', Calendar: 'dual', Depot: 'dual', Route: 'dual', Customer: 'dual', 'Parcels agg': 'import' },
+    aggTable: 'Parcels agg',
+    aggQuery: 'parcels-agg-incremental.pq',
   },
 ];
 
@@ -344,7 +378,7 @@ for (const c of COMPANIES) {
       const m = model();
       const withPolicy = m.tables.filter((t) => t.refreshPolicy);
       expect(withPolicy.map((t) => t.name)).toEqual([c.aggTable]);
-      const query = squash(read(file('power-query/sales-agg-incremental.pq')));
+      const query = squash(read(file(`power-query/${c.aggQuery}`)));
       expect(squash(withPolicy[0].refreshSource)).toBe(query);
       expect(squash(withPolicy[0].partitions[0].source)).toBe(query);
       expect(squash(m.expressions.DateKey)).toBe(squash(read(file('power-query/date-key.pq'))));

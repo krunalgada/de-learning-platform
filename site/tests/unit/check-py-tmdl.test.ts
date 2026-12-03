@@ -181,6 +181,13 @@ describe('check.py tmdl_defines', () => {
     expect(out).not.toContain('Sales is');
   });
 
+  it('a table with no partition fails a modes check, even for import', () => {
+    const bare = lines('table Store', '', '\tcolumn store_key', '\t\tdataType: int64');
+    const out = runCheck(model({ 'tables/Store.tmdl': bare }), tmdl({ modes: { Store: 'import' } }));
+    expect(out).toContain('[FAIL]');
+    expect(out).toContain('Store has no partition');
+  });
+
   it('a mode for a table that is not there fails', () => {
     expect(runCheck(model(), tmdl({ modes: { Calendar: 'dual' } }))).toContain('no table Calendar');
   });

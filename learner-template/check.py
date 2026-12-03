@@ -632,7 +632,7 @@ def tmdl_parse(texts):
                 m = TMDL_TABLE_RE.match(line)
                 if m:
                     table = _tmdl_key(m.group(1))
-                    model["tables"].setdefault(table, {"modes": [], "policy": False})
+                    model["tables"].setdefault(table, {"modes": [], "partitions": 0, "policy": False})
                     if described:
                         model["described"].add(table)
                 elif bare.startswith("relationship "):
@@ -651,6 +651,7 @@ def tmdl_parse(texts):
                         model["tables"][partition[0]]["modes"].append(m.group(1))
                 elif TMDL_PARTITION_RE.match(line):
                     partition = (table, _indent(line))
+                    model["tables"][table]["partitions"] += 1
                 elif bare == "refreshPolicy":
                     model["tables"][table]["policy"] = True
                 else:
@@ -695,6 +696,9 @@ def _tmdl_problems(check, model):
     for name, want in (check.get("modes") or {}).items():
         table = need_table(name)
         if table is None:
+            continue
+        if table["partitions"] == 0:
+            problems.append("%s has no partition" % name)
             continue
         have = sorted(set(table["modes"])) or ["import"]  # a partition with no mode line is an import partition
         if [m.lower() for m in have] != [want.lower()]:
