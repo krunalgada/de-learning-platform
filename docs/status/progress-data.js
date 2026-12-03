@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-03 — Plan 11 batch 3 (M10-L05–L07) committed; run session 2",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 7 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11 on feat/m10-semantic-model: Tasks 1–3 and M10-L01–L07 done, verified (692 unit, 75/75 browser tests) and pushed. Next: a fresh Sonnet run session starts batch 4 (M10-L08, L09). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-03 — Plan 11: M10-L08 committed; run session 3",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 20 lessons, 14 skills) in progress: 8 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11 run session 3: M10-L08 (thin report) reviewed and committed; writing M10-L09 (descriptive and diagnostic analysis). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-03", what: "Plan 11 batch 4: M10-L08 a thin report on the shared model (DP-600 1.3.6 and 4.1.1 covered), review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 3: M10-L05 bridge table (DP-600 3.1.4), L06 new column for margin (2.3.2) and L07 margin measures, all review PASS. Ruling P6: L06 split in two, so M10 is 20 lessons" },
     { when: "2026-12-03", what: "Plan 11 batch 2: M10-L03 shape the star and M10-L04 first measures (DP-600 3.1.3 and the semantic-model-at-scale Learn module covered), both review PASS after 1 fix round" },
     { when: "2026-12-03", what: "Plan 11 batch 1 pushed: full verify had one stale browser test (M10 not written yet), moved to M11; 683 unit and 74 browser tests passed in the full run, the fixed spec then passed 9/9. Run session hands off here (context past 200k)" },

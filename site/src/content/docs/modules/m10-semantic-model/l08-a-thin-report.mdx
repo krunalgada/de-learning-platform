@@ -1,0 +1,538 @@
+---
+title: "A thin report on the shared model"
+description: Connect Power BI Desktop live to sm_sales, build a card, a column chart and a matrix, save the report as a Power BI project in your repo, publish it to your workspace and commit it.
+sidebar:
+  order: 8
+lessonId: M10-L08
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Reading the model, publishing one report and viewing it use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the report and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: visualise
+exams:
+  - { exam: DP-600, skill: "1.3.6" }
+  - { exam: DP-600, skill: "4.1.1" }
+  - { exam: DP-600, skill: "1.3.2" }
+prerequisites: [M10-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build FreshMart's first [report](/glossary/#report) on `sm_sales`: three charts, saved as files in your repo and published to your workspace.
+- Time: about 25 minutes, plus a minute or two of waiting while Desktop opens and publishes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers will not write queries. They need a page they can open in a browser, showing the same numbers as the model you checked.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales` with its measures from [M10-L04](/modules/m10-semantic-model/l04-first-measures/) and [M10-L07](/modules/m10-semantic-model/l07-margin-measures/), saved and committed, plus your repo `{{REPO}}` and VS Code.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Four new words:
+
+- A **[report](/glossary/#report)** is one or more pages of charts and numbers, built on a [semantic model](/glossary/#semantic-model).
+- A **[visual](/glossary/#visual)** is one chart, table or number box on a page.
+- A **[live connection](/glossary/#live-connection)** means the report asks a model in your [workspace](/glossary/#workspace) for numbers each time. It keeps no copy of the tables.
+- A **[thin report](/glossary/#thin-report)** is a report that holds only pages and visuals, and connects live to a model that is kept separately.
+
+One model that many reports use is called a **[shared semantic model](/glossary/#shared-semantic-model)**. Compare the two ways of working:
+
+<Compare id="m10-l08-thin-report" />
+
+<CostNote>
+
+**This lesson costs nothing.** The report asks `sm_sales` for totals on the free trial [capacity](/glossary/#capacity). Publishing adds one small item to your workspace. Nothing is scheduled.
+
+</CostNote>
+
+This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`. If it is still open, leave it alone.
+
+### Part 1: connect to the shared model
+
+<Step id="blank-report" title="1. Start a blank report">
+
+Open **Power BI Desktop** from the Windows Start menu, and select **Blank report** (if a report is already on screen, use **File**, then **Blank report**).
+
+You should now see: a new window with an empty white page and the **Visualizations** and **Data** panes beside it.
+
+</Step>
+
+The empty white page is called the **[report canvas](/glossary/#report-canvas)**.
+
+<Step id="connect-live" title="2. Connect live to sm_sales">
+
+On the **Home** ribbon (the strip of buttons across the top), select **[OneLake catalog](/glossary/#onelake-catalog)**, select the semantic model `sm_sales` in `{{WORKSPACE}}`, and select **Connect**. If **Connect** opens a list, choose **Connect**, not **Edit**.
+
+You should now see: the **Data** pane listing `sm_sales`'s tables, including `Calendar`, `Product`, `Sales` and `Store`.
+
+</Step>
+
+The OneLake catalog is Fabric's list of data items you are allowed to use. **Connect** makes a live connection. **Edit** would change the model itself, which you do not want here.
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user** (M01), not a personal account.
+- `sm_sales` is not in the list: type its name in the search box, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- You chose **Edit** by mistake (you are now editing the model): change nothing, close that window, and start again at "Start a blank report". Nothing is lost, because you made no change.
+
+</Troubleshoot>
+
+<Step id="save-as-project" title="3. Save the report as a project">
+
+Select **File**, then **Save as**, and browse to your repo. Fill in:
+
+- folder: **Documents**, then `{{REPO}}`, then `m10-semantic-model` (if you keep your repo somewhere else, pick it there)
+- **File name**: `rep_sales`
+- **Save as type**: the **Power BI project** type, ending in `.pbip`
+
+Then select **Save**.
+
+You should now see: `rep_sales` in the window's title.
+
+</Step>
+
+A [Power BI Project (PBIP)](/glossary/#power-bi-project-pbip) saves the report as text files that [Git](/glossary/#git) can track. Saving now, while the page is empty, means later saves are one keypress.
+
+<Troubleshoot>
+
+- No `.pbip` type in the list: update Power BI Desktop from the Microsoft Store. If it is still missing, look under **File**, **Options and settings**, **Options**, **Preview features** for **Power BI Project**, turn it on, restart Desktop, and repeat from "Start a blank report".
+- An error about a path that is too long, or about OneDrive: your repo is in a deep or synced folder. Keep it in a short local folder.
+
+</Troubleshoot>
+
+### Part 2: add three visuals
+
+These three visuals describe what happened: how much FreshMart sold, where, and in which month. This is called **[descriptive analysis](/glossary/#descriptive-analysis)**.
+
+<Step id="add-card" title="4. Add a card for total sales">
+
+A **card** is a visual that shows one big number.
+
+- In the **Visualizations** pane, select the **Card** icon.
+- In the **Data** pane, expand `Sales` and tick `Sales amount`.
+
+You should now see: a card labelled `Sales amount`, most likely showing a short number ending in **K** (thousands).
+
+</Step>
+
+<Step id="full-number" title="5. Show the full number">
+
+With the card still selected, select the **Format visual** icon in the **Visualizations** pane, then open **Visual**, **Callout values**, **Values**, and set **Display units** to **None**.
+
+You should now see: **38,505.36** on the card.
+
+</Step>
+
+This is the same total your measure gave in M10-L04, now on a page.
+
+<Troubleshoot>
+
+- No **Callout values** section: the card is not selected. Click the card once, then open **Format visual** again.
+- The card shows another number: look in the **Filters** pane for a filter you added, and remove it.
+
+</Troubleshoot>
+
+<Step id="add-column-chart" title="6. Add a column chart of sales by region">
+
+A **column chart** compares values with upright bars.
+
+- Click an empty part of the page, so the card is no longer selected.
+- In the **Visualizations** pane, select the **Clustered column chart** icon.
+- In the **Data** pane, drag `region` (under `Store`) to **X-axis** (the bottom line of the chart).
+- Drag `Sales amount` (under `Sales`) to **Y-axis** (the side line, which shows the amounts).
+
+You should now see: six columns, one per region, with **South** the tallest and **London** the shortest.
+
+</Step>
+
+<Troubleshoot>
+
+- Your card turned into a chart: you did not click an empty part of the page first. Press **Ctrl+Z** to undo, click empty space, and try again.
+- Every column has the same height: check that `Sales amount` is on **Y-axis**. If it is, the relationship from `Sales` to `Store` is missing. Press **Ctrl+S** in the report. Open `sm_sales.pbip` from `m10-semantic-model` (if Desktop warns the definitions differ, choose your local project files). Redo the relationship step from M10-L03, press **Ctrl+S**, commit and push. Back in `rep_sales`, select **Refresh** on the **Home** ribbon. Never change the model in the browser.
+- The card's number changed after you clicked a column: clicking a column filters the other visuals. Click the same column again to clear it.
+
+</Troubleshoot>
+
+<Step id="add-matrix" title="7. Add a matrix of category by month">
+
+A **[matrix](/glossary/#matrix-visual)** is a grid with groups down the side, groups across the top and a number in each cell, like a `GROUP BY` on two columns, with one of them spread across the top.
+
+- Click an empty part of the page.
+- In the **Visualizations** pane, select the **Matrix** icon.
+- Drag `category` (under `Product`) to **Rows**.
+- Drag `month_name` (under `Calendar`) to **Columns**.
+- Drag `Sales amount` to **Values**.
+
+You should now see: six category rows and columns for **September**, **October** and **November**, with a **Total** of **38,505.36** in the bottom-right corner, a **Dairy** total of **7,397.67** and an **October** total of **18,352.07**.
+
+</Step>
+
+<Troubleshoot>
+
+- Months are in alphabetical order (`month_name` is not sorted by `month_number`): this is a model fix. Press **Ctrl+S** in the report. Open `sm_sales.pbip` from `m10-semantic-model` (if Desktop warns the definitions differ, choose your local project files). Redo the sort step from M10-L03, press **Ctrl+S**, commit and push. Back in `rep_sales`, select **Refresh** on the **Home** ribbon. Never change the model in the browser.
+- Every cell in a row shows the same number (a relationship is missing): press **Ctrl+S** in the report. Open `sm_sales.pbip` from `m10-semantic-model` (if Desktop warns the definitions differ, choose your local project files). Redo the relationship step from M10-L03, press **Ctrl+S**, commit and push. Back in `rep_sales`, select **Refresh** on the **Home** ribbon. Never change the model in the browser.
+- Some cells are cut off: select the matrix and drag its corner to make it bigger.
+
+</Troubleshoot>
+
+<Step id="save-report" title="8. Save the report">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+### Part 3: publish, view and commit
+
+**[Publish](/glossary/#publish-power-bi)** means sending your saved report from Desktop to a workspace, so others can open it in a browser. You publish to your **dev** workspace only. Test and prod come later through deployment pipelines (M14), Fabric's tool for moving items from one stage to the next with checks in between.
+
+<Step id="publish-report" title="9. Publish to your workspace">
+
+On the **Home** ribbon, select **Publish**, choose the workspace `{{WORKSPACE}}` in the list, and select **Select**.
+
+You should now see: after a short wait, a success message with a link that opens the report in Power BI.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+- A message about a licence: your work user needs the Power BI trial that comes with the Fabric trial. Open Fabric in a browser, select your account picture, and check the trial status (M07-L01).
+- A question about replacing an item: you published `rep_sales` before. Replacing that report is safe. If the question names the model `sm_sales`, choose **Cancel** and check you connected with **Connect**.
+- Publishing fails: your report is still saved on your laptop. Wait a minute and select **Publish** again.
+
+</Troubleshoot>
+
+<Step id="open-in-browser" title="10. Open it in the browser">
+
+Select the link in the success message.
+
+You should now see: your browser showing `rep_sales`, with the card at **38,505.36**, the column chart and the matrix.
+
+</Step>
+
+<Troubleshoot>
+
+- You closed the message: in Fabric, open `{{WORKSPACE}}` and select the report `rep_sales`.
+- The browser asks you to sign in, or says you have no access: switch to your work user.
+- Visuals show an error: check that `sm_sales` still opens in the workspace, and that the trial has not ended.
+
+</Troubleshoot>
+
+<Step id="look-inside" title="11. See why it is thin">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, expand `m10-semantic-model`, then `rep_sales.Report`, and select `definition.pbir`.
+
+You should now see: a short text file containing the word `byConnection`, and no folder called `rep_sales.SemanticModel`.
+
+</Step>
+
+It may name `sm_sales` or show only a long ID for it.
+
+`definition.pbir` says which model the report reads. There is no copy of tables or measures beside it: that is what makes the report thin. It holds no password.
+
+<Step id="commit-report" title="12. Commit and push">
+
+In VS Code's terminal (**Terminal**, **New Terminal**), run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L08: thin report rep_sales on sm_sales"
+git push
+```
+
+You should now see: a summary of new files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` puts the new and changed files in that folder on the list for the next snapshot. The `.gitignore` there (M10-L02) keeps your laptop's local settings out.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the report is not saved in this repo. In Desktop select **File**, **Save as**, pick `{{REPO}}`, `m10-semantic-model`, name `rep_sales`, type Power BI project, **Save**. Publishing is unaffected. Run the three commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: `rep_sales` is in your dev workspace and in Git, and it reads every number from `sm_sales`. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="Why is rep_sales called a thin report?">
+
+It holds only pages and visuals. The tables, relationships and measures stay in `sm_sales`, which it reads through a live connection.
+
+</QA>
+
+<QA q="You chose Connect, not Edit, for sm_sales. What is the difference?">
+
+**Connect** makes a report that reads the model. **Edit** changes the model itself in the workspace.
+
+</QA>
+
+<QA q="FreshMart fixes a mistake in the Sales amount measure in sm_sales. What must the report authors do to their thin reports?">
+
+Nothing. Each thin report asks the model for the measure, so it gets the fixed version.
+
+</QA>
+
+<QA q="In SQL terms, what does the matrix of category by month do?">
+
+It groups sales by category and by month, like `GROUP BY category, month_name`, and shows one group on the side and the other across the top, with totals.
+
+</QA>
+
+<QA q="The card first showed a number ending in K. Was the total wrong?">
+
+No. The card was rounding for display (K means thousands). Setting **Display units** to **None** shows 38,505.36.
+
+</QA>
+
+<QA q="Are your three visuals descriptive or diagnostic analysis?">
+
+Descriptive: they say what happened. Finding out why, for example why one region sells more, is diagnostic analysis, the next lesson.
+
+</QA>
+
+<QA q="What do git add, git commit and git push do with the report files?">
+
+`git add` lists them for the next snapshot, `git commit` saves the snapshot on your laptop, and `git push` copies it to GitHub.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may publish over an old report, or commit old visuals. On a first try there is nothing to remove. You only remove the report `rep_parcels`, which you build again now. Your model `sm_parcels` and its data are not touched.
+
+If you already did M10-L09 or later, delete nothing: skip the numbered steps below, open your existing `rep_parcels.pbip` and check it against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open. FreshMart's saved work stays.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your `sm_parcels` project files, and most likely no `rep_parcels.pbip`.
+
+   If there is no `rep_parcels.pbip` and no `rep_parcels.Report`, skip the next two steps.
+3. Only if `rep_parcels.pbip` is there, right-click it and choose **Delete**. Leave everything named `sm_parcels` alone: that is your model.
+
+   You should now see: no `rep_parcels.pbip` in the list.
+4. Only if the folder `rep_parcels.Report` is there, right-click it and choose **Delete**.
+
+   You should now see: no `rep_parcels.Report` folder, and `sm_parcels.SemanticModel` still there.
+5. In a browser, open your SwiftShip workspace `{{WORKSPACE}}` in Fabric.
+
+   You should now see: the list of items, including the semantic model `sm_parcels`.
+6. Only if a **report** called `rep_parcels` is in the list, open its **...** menu, choose **Delete** and confirm. This removes only the old published page. Do not delete anything of type semantic model, warehouse or lakehouse.
+
+   You should now see: no report called `rep_parcels`, and `sm_parcels` still listed.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations managers want one page that shows how many parcels the company handles, where, and for which kind of customer, using the same model every time.
+
+Build a thin report called `rep_parcels` on `sm_parcels`:
+
+| Visual | What it must show |
+|---|---|
+| Card | `Parcel count`, as a full number |
+| Column chart | `Parcel count` for each `area` of `Depot` |
+| Matrix | `account_type` of `Customer` down the side, `month_name` of `Calendar` across the top, `Parcel count` in the cells |
+
+- Connect live to `sm_parcels` in `{{WORKSPACE}}`. Do not edit the model.
+- Save it as a Power BI project called `rep_parcels` in the folder `m10-semantic-model` of your SwiftShip repo `{{REPO}}`.
+- Publish it to `{{WORKSPACE}}` and open it in the browser.
+
+Done looks like:
+
+- The card shows **2,746**.
+- The chart has three columns: England **1,580**, Scotland **642**, Wales **524** (point at a column to read it).
+- The matrix totals: business **847** and personal **1,899**; September **1,262**, October **1,229**, November **255**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from a blank report, and look for your model in the OneLake catalog.
+- The choice you want when connecting is the one that does not change the model.
+- Click empty space on the page before you add each new visual.
+- A card showing a rounded number has a display setting under its callout values.
+- The save type for a project ends in `.pbip`.
+- If the area chart has equal columns, check which table the `area` column comes from.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with the SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L08: SwiftShip thin report rep_parcels"
+   git push
+   ```
+
+   - `git add` puts the folder's new and changed files on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the report is not saved in your SwiftShip repo. In Desktop select **File**, **Save as**, pick `{{REPO}}`, `m10-semantic-model`, name `rep_parcels`, type Power BI project, **Save**. Publishing is unaffected. Run the three commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L08
+   ```
+
+   `check.py` looks in your repo for the report files and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L08` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L08 - SwiftShip thin report
+     [PASS] rep_parcels.pbip exists - found m10-semantic-model/rep_parcels.pbip
+     [PASS] The report connection file exists - found m10-semantic-model/rep_parcels.Report/definition.pbir
+
+   2 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it in Desktop, save, and run the command again.
+
+The check only tests that two files exist. It cannot see your visuals or your workspace, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Connect to semantic models](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-report-lifecycle-datasets), [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop), [Power BI Desktop projects](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview), [the report folder](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report), [the card visual](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-card), [the matrix visual](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-matrix-visual), [Publish from Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-upload-desktop-files), [Build permission](https://learn.microsoft.com/en-us/power-bi/connect-data/service-datasets-build-permissions) and [the Fabric trial](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the **Blank report** button on the Start screen, and the layout of the **Save as** window
+- the exact name of the project entry in **Save as type**, and of the preview setting if your version needs it
+- the icon names **Clustered column chart**, and the **Y-axis** box label
+- the wording of the publish success message, its link and any replace question
+- the exact text inside `definition.pbir` for your report
+- the **...** menu entries for deleting a report in the workspace
+- the wording of any licence message
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, blank report.** What: an empty page. Why: a thin report starts with no data of its own. Alternative: in Fabric, create a report from the model's menu in the browser, but then there are no local files to commit this way.
+- **Step 2, connect live.** What: pointed the page at `sm_sales`. Why: the numbers come from the measures you already checked. Alternative: **Home**, **Get data**, **Power BI semantic models** opens the same list.
+- **Step 3, save as a project.** What: wrote the report to text files. Why: Git can then show what changed on a page. Alternative: a **PBIX** file, one single file that is not readable text, so Git cannot show what changed inside it.
+- **Step 4, card.** What: one headline number. Why: readers look for the total first. Alternative: a table with one row.
+- **Step 5, display units.** What: showed every digit. Why: you can compare it exactly with the model. Alternative: keep the short form for a screen where the rough size is enough.
+- **Step 6, column chart.** What: one column per region. Why: lengths are easy to compare. Alternative: a bar chart (sideways), which suits long names.
+- **Step 7, matrix.** What: two groupings and totals. Why: it shows category and month together. Alternative: a table visual, which lists each pair on its own row.
+- **Step 8, save.** What: wrote the visuals to the files. Why: Publish and Git both need the saved version. Alternative: none for a project.
+- **Step 9, publish.** What: sent the report to your dev workspace. Why: people read it in a browser. Alternative: Fabric [Git integration](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/intro-to-git-integration), which brings report files from Git into a workspace (M14).
+- **Step 10, browser.** What: checked the published page. Why: the reader's view is the one that counts. Alternative: open the report from the workspace list.
+- **Step 11, look inside.** What: found the pointer to the model. Why: it shows the report and model are kept apart. Alternative: read the list of items in your workspace, where the report and model are separate.
+- **Step 12, commit and push.** What: recorded the report. Why: you can go back to an earlier page. Alternative: VS Code's **Source Control** view.
+
+<Flow id="m10-l08-report-path" />
+
+### Inside definition.pbir
+
+This is a shortened **example**, not your file. Yours may hold more settings.
+
+```text
+{
+  "version": "4.0",
+  "datasetReference": {
+    "byConnection": {
+      "connectionString": "... an address with the model's name or its long ID ..."
+    }
+  }
+}
+```
+
+- `datasetReference` means "the model this report reads".
+- `byConnection` means the model lives in a workspace, found through a connection address.
+- The other form, `byPath`, points at a model folder beside the report. Desktop then opens that model for editing too.
+
+### Shared model, many reports
+
+A measure fixed once in `sm_sales` reaches every thin report on it. That is why the team treats the model as a product that others depend on. Desktop may let you add a measure inside a thin report, but it lives only in that report, so put shared measures in the model.
+
+Who may build on it is controlled by **[Build permission](/glossary/#build-permission)**: the right to create new reports on a semantic model. Learn says that people with at least the Contributor role (a workspace role that lets a person create and change items in it) in a workspace have it for that workspace's models. Others can be given it on the model's **Manage permissions** page.
+
+Key columns you hid in M10-L03 may still be visible to report authors with Build permission in a live connection. Hiding tidies a model; it is not security.
+
+### Descriptive, then diagnostic
+
+Your page answers "what happened": 38,505.36 in total, South highest by region, October higher than September. November looks small mainly because the data stops partway through that month, so do not read it as a fall. Asking "why" comes next, in M10-L09.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart has five report authors. Each currently builds their own tables and measures, and their sales totals differ. What should you set up?">
+
+One shared semantic model, with thin reports connected to it live, and Build permission for the authors. [DP-600 1.3.6](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip developer saves a live-connected report as a PBIP and commits it. Which file records which semantic model it uses?">
+
+`definition.pbir` in the report folder, in its `datasetReference`. [DP-600 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart manager asks: how much did each region sell, and how did each category do by month? Which kind of analysis is this, and which visuals fit?">
+
+Descriptive analysis. A column chart for the regions and a matrix with category on rows and month on columns. [DP-600 4.1.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 1.3.6 (reusable shared semantic model assets, here a shared model with a thin report), 1.3.2 (Power BI project files, here for a report) and the descriptive part of 4.1.1 (descriptive and diagnostic analysis). See which lessons cover which skills on the [Exam Map](/exam-map/).
