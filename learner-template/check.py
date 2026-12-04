@@ -578,6 +578,160 @@ def check_sql_defines(check, repo, names):
     return True, "found all %d objects in %s" % (len(check["objects"]), rel)
 
 
+# ---------------------------------------------------------------- semantic model (TMDL)
+TMDL_NAME = r"('(?:[^']|'')*'|[^\s=:'.]+)"
+TMDL_TABLE_RE = re.compile(r"^table\s+" + TMDL_NAME + r"\s*$")
+TMDL_MEASURE_RE = re.compile(r"^\s+measure\s+" + TMDL_NAME + r"\s*(?:=.*)?$")
+TMDL_PARTITION_RE = re.compile(r"^\s+partition\s+" + TMDL_NAME)
+TMDL_MODE_RE = re.compile(r"^\s+mode\s*:\s*(\w+)\s*$")
+TMDL_COLUMN_REF_RE = re.compile(r"^\s+(fromColumn|toColumn)\s*:\s*" + TMDL_NAME + r"\s*\.\s*" + TMDL_NAME + r"\s*$")
+TMDL_BOTH_RE = re.compile(r"^\s+crossFilteringBehavior\s*:\s*bothDirections\s*$", re.I)
+TMDL_FORMAT_HINT = "save the project in TMDL format (see M10-L02 Troubleshoot)"
+
+
+def _tmdl_name(raw):
+    """'Manager''s notes' -> Manager's notes; a bare name is returned as it is."""
+    if len(raw) >= 2 and raw[0] == raw[-1] == "'":
+        return raw[1:-1].replace("''", "'")
+    return raw
+
+
+def _tmdl_key(name):
+    """Names compare without case, with _ and space equal, and without quotes."""
+    return " ".join(_tmdl_name(name.strip()).replace("_", " ").lower().split())
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def tmdl_parse(texts):
+    """A line-based reading of TMDL documents: tables (storage modes, refresh policy), measures, relationships
+    and which tables and measures have a /// description."""
+    model = {"tables": {}, "measures": set(), "relationships": [], "described": set()}
+    for text in texts:
+        table = rel = partition = None  # partition is (table key, indent of the partition line)
+        described = fenced = False
+        for line in text.split("\n"):
+            bare = line.strip()
+            if fenced:  # inside a ``` expression block: not TMDL
+                fenced = not bare.startswith("```")
+                continue
+            if bare.startswith("///"):
+                described = True
+                continue
+            if bare.endswith("```") and "=" in bare:
+                fenced = True
+            if not bare:
+                described = False
+                continue
+            if partition and _indent(line) <= partition[1]:
+                partition = None
+            if _indent(line) == 0:
+                table = rel = None
+                m = TMDL_TABLE_RE.match(line)
+                if m:
+                    table = _tmdl_key(m.group(1))
+                    model["tables"].setdefault(table, {"modes": [], "partitions": 0, "policy": False})
+                    if described:
+                        model["described"].add(table)
+                elif bare.startswith("relationship "):
+                    rel = {"from": None, "to": None, "both": False}
+                    model["relationships"].append(rel)
+            elif rel is not None:
+                m = TMDL_COLUMN_REF_RE.match(line)
+                if m:
+                    rel["from" if m.group(1) == "fromColumn" else "to"] = _tmdl_key(m.group(2))
+                elif TMDL_BOTH_RE.match(line):
+                    rel["both"] = True
+            elif table is not None:
+                if partition:
+                    m = TMDL_MODE_RE.match(line)
+                    if m:
+                        model["tables"][partition[0]]["modes"].append(m.group(1))
+                elif TMDL_PARTITION_RE.match(line):
+                    partition = (table, _indent(line))
+                    model["tables"][table]["partitions"] += 1
+                elif bare == "refreshPolicy":
+                    model["tables"][table]["policy"] = True
+                else:
+                    m = TMDL_MEASURE_RE.match(line)
+                    if m:
+                        key = _tmdl_key(m.group(1))
+                        model["measures"].add(key)
+                        if described:
+                            model["described"].add(key)
+            described = False
+    return model
+
+
+def _tmdl_problems(check, model):
+    tables, rels = model["tables"], model["relationships"]
+    problems = []
+
+    def linked(pair):
+        many, one = _tmdl_key(pair[0]), _tmdl_key(pair[1])
+        return [r for r in rels if r["from"] == many and r["to"] == one]
+
+    def need_table(name):
+        if _tmdl_key(name) in tables:
+            return tables[_tmdl_key(name)]
+        problems.append("no table %s" % name)
+        return None
+
+    for name in check.get("tables") or []:
+        need_table(name)
+    for name in check.get("measures") or []:
+        if _tmdl_key(name) not in model["measures"]:
+            problems.append("no measure %s" % name)
+    for pair in check.get("relationships") or []:
+        if not linked(pair):
+            problems.append("no relationship %s -> %s" % tuple(pair))
+    for pair in check.get("both_directions") or []:
+        found = linked(pair)
+        if not found:
+            problems.append("no relationship %s -> %s" % tuple(pair))
+        elif not any(r["both"] for r in found):
+            problems.append("%s -> %s does not filter both ways" % tuple(pair))
+    for name, want in (check.get("modes") or {}).items():
+        table = need_table(name)
+        if table is None:
+            continue
+        if table["partitions"] == 0:
+            problems.append("%s has no partition" % name)
+            continue
+        have = sorted(set(table["modes"])) or ["import"]  # a partition with no mode line is an import partition
+        if [m.lower() for m in have] != [want.lower()]:
+            problems.append("%s is %s, not %s" % (name, " and ".join(have), want))
+    for name in check.get("refresh_policy") or []:
+        table = need_table(name)
+        if table is not None and not table["policy"]:
+            problems.append("%s has no refresh policy" % name)
+    for name in check.get("described") or []:
+        key = _tmdl_key(name)
+        if key not in tables and key not in model["measures"]:
+            problems.append("no table or measure %s" % name)
+        elif key not in model["described"]:
+            problems.append("%s has no /// description" % name)
+    return list(dict.fromkeys(problems))  # each problem once, in order
+
+
+def check_tmdl_defines(check, repo, names):
+    """`path` is a *.SemanticModel folder or its definition folder. Every *.tmdl under definition is read."""
+    rel = fill(check["path"], names)
+    target = repo / rel
+    definition = target if target.name.lower() == "definition" else target / "definition"
+    if not definition.is_dir():
+        if (definition.parent / "model.bim").is_file():
+            return False, TMDL_FORMAT_HINT
+        return False, "no semantic model folder at " + rel
+    files = sorted((p for p in definition.rglob("*.tmdl") if p.is_file()), key=lambda p: str(p).lower())
+    problems = _tmdl_problems(check, tmdl_parse([read_text(p) for p in files]))
+    if problems:
+        return False, "; ".join(problems)
+    return True, "the model in %s has everything listed" % rel
+
+
 # ---------------------------------------------------------------- git
 NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
@@ -740,6 +894,7 @@ CHECKS = {
     "mermaid_relationships": check_mermaid_relationships,
     "mermaid_keys": check_mermaid_keys,
     "sql_defines": check_sql_defines,
+    "tmdl_defines": check_tmdl_defines,
     "git_min_commits": check_git_min_commits,
     "git_branch_merged": check_git_branch_merged,
     "git_min_merges": check_git_min_merges,

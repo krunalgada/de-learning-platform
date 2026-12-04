@@ -70,6 +70,12 @@ const walkFiles = (dir, prefix = '') =>
 const m09Files = (skip = []) =>
   Object.fromEntries(walkFiles(REFERENCE_WH).filter((f) => !skip.includes(f)).map((f) => [M09 + f, readFileSync(join(REFERENCE_WH, f), 'utf8')]));
 
+// ... and so are the M10 semantic model files (PBIP folders, queries, theme and notes), found by walking the folder.
+const REFERENCE_SM = join(HERE, '..', 'reference', 'swiftship', 'm10-semantic-model');
+const M10 = 'm10-semantic-model/';
+const m10Files = (skip = []) =>
+  Object.fromEntries(walkFiles(REFERENCE_SM).filter((f) => !skip.includes(f)).map((f) => [M10 + f, readFileSync(join(REFERENCE_SM, f), 'utf8')]));
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -208,6 +214,8 @@ function buildGood(dir) {
   commit(dir, 'M08: add the SwiftShip notebooks and dataflow and pipeline notes', m08Files());
   // M09: the warehouse scripts, queries and notes are copies of the reference answer.
   commit(dir, 'M09: add the SwiftShip warehouse scripts, queries and notes', m09Files());
+  // M10: the semantic model projects, queries, theme and notes are copies of the reference answer.
+  commit(dir, 'M10: add the SwiftShip semantic models, queries and notes', m10Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -241,6 +249,7 @@ function buildBroken(dir) {
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
   // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
   // M09: every script, query and note is there except 08-usp-load-fact-parcels.sql (so M09-L09 fails).
+  // M10: everything is there except swiftship-theme.json (so M10-L12 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
@@ -248,6 +257,7 @@ function buildBroken(dir) {
     ...m07Files(['pl_sql_full_to_bronze.md']),
     ...m08Files(['nb_gold_daily_routes.ipynb']),
     ...m09Files(['08-usp-load-fact-parcels.sql']),
+    ...m10Files(['swiftship-theme.json']),
   });
   // No context-diagram.md, no branch, no merge.
 }

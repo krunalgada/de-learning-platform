@@ -1,0 +1,589 @@
+---
+title: "DAX Studio over XMLA"
+description: Install DAX Studio and Tabular Editor 2, connect DAX Studio to FreshMart's workspace through the XMLA endpoint, run the store-and-day check query on sm_sales and read where the time went.
+sidebar:
+  order: 14
+lessonId: M10-L14
+module: M10
+useCase: both
+estMinutes: 23
+costNote: 'Free. DAX Studio and Tabular Editor 2 are free programs. The queries use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the tools cannot reach the model until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "4.2.3" }
+  - { exam: DP-600, skill: "3.1.2" }
+prerequisites: [M10-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will install two free tools, then ask `sm_sales` a question from [DAX Studio](/glossary/#dax-studio), outside Power BI, and see where the time went.
+- Time: about 23 minutes, plus a few minutes of waiting for the two installs. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** when a FreshMart manager says "the sales page is slow", you need a tool that asks the model directly and shows what took the time.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales` in `{{WORKSPACE}}` with the measure `Sales amount` (M10-L04), the file `queries/r2-r9-check.dax` from the same lesson, and everything up to [M10-L13](/modules/m10-semantic-model/l13-reusable-assets/) committed and pushed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+So far you queried `sm_sales` from inside Power BI Desktop. Other programs can ask it too, through the **[XMLA endpoint](/glossary/#xmla-endpoint)**: a connection address through which tools reach the models on a capacity.
+
+Reading through it works with the usual **Read Only** setting. Yours is still on **Read Write** from M10-L02, which also works. **Change nothing** on the capacity today.
+
+Two free tools, and one you may meet at work:
+
+- **[DAX Studio](/glossary/#dax-studio)** writes, runs and times [DAX](/glossary/#dax) queries.
+- **[Tabular Editor 2](/glossary/#tabular-editor-2)** edits the objects inside a model. You install it today and use it in M10-L15.
+- **[SQL Server Management Studio (SSMS)](/glossary/#sql-server-management-studio-ssms)** is Microsoft's database management program. It can connect too, but you do not install it.
+
+<Compare id="m10-l14-tools" />
+
+<CostNote>
+
+**This lesson costs nothing.** Both tools are free. Your queries use the free trial [capacity](/glossary/#capacity), and nothing keeps running when you close the tool. This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`.
+
+</CostNote>
+
+### Part 1: install the two tools
+
+You used [winget](/glossary/#winget), the Windows tool that installs programs from a typed command, in M01. Each command below has the same parts:
+
+- `winget install` means "download and install".
+- `--id` names the exact program.
+- `-e` means "only an exact match of that id".
+- `--source winget` means "take it from winget's own list".
+
+<Step id="install-daxstudio" title="1. Install DAX Studio">
+
+Select **Start**, type `Terminal`, open it, and run this command. It installs DAX Studio, the query tool.
+
+```powershell
+winget install --id DaxStudio.DaxStudio -e --source winget
+```
+
+You should now see: a download bar, then **Successfully installed**.
+
+</Step>
+
+<Troubleshoot>
+
+- Windows asks "Do you want to allow this app to make changes to your device?": select **Yes**. This is **[User Account Control](/glossary/#user-account-control-uac)**, Windows asking before a program installs.
+- `winget` is not recognized: install **App Installer** from the Microsoft Store, then open a new terminal and try again.
+- "Already installed": that is fine, carry on.
+- A work laptop blocks the install: ask your IT team. Do not download the program from an unofficial site.
+
+</Troubleshoot>
+
+<Step id="install-tabular-editor" title="2. Install Tabular Editor 2">
+
+In the same terminal, run this command. It installs the free version 2 of Tabular Editor. Take care with the id: the one ending in `.3` is a different, paid product.
+
+```powershell
+winget install --id TabularEditor.TabularEditor.2 -e --source winget
+```
+
+You should now see: a download bar, then **Successfully installed**.
+
+</Step>
+
+<Troubleshoot>
+
+- Windows asks to allow changes: select **Yes**.
+- No package found: run `winget search "Tabular Editor"` (it lists matching programs and their ids) and use the id ending in `.2`.
+- The installer says **.NET Framework 4.8** is missing (a Microsoft component the program is built on): follow its link to Microsoft's download, then run the command again.
+
+</Troubleshoot>
+
+### Part 2: connect DAX Studio
+
+A workspace has its own **[workspace connection address](/glossary/#workspace-connection-address)**. It starts with `powerbi://` and tools use it like a server name. It is an address, not a password.
+
+<Step id="copy-address" title="3. Copy the workspace address">
+
+In your browser, open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, select **Workspace settings**, open **License info** (Microsoft Learn calls this page **Premium**), find **Workspace Connection**, and select **Copy**.
+
+You should now see: an address starting `powerbi://api.powerbi.com/`, now copied.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find it: you can type the address yourself. It is `powerbi://api.powerbi.com/v1.0/myorg/{{WORKSPACE}}`, where `myorg` means "my own organisation's [tenant](/glossary/#tenant)".
+- The workspace name contains a space: in the address, write `%20` in place of each space.
+- The browser asks you to sign in: use your **work user** from M01.
+
+</Troubleshoot>
+
+<Step id="connect" title="4. Open DAX Studio and connect">
+
+Select **Start**, type `DAX Studio`, and open it. In the **Connect** window that appears, fill in:
+
+- Select **Tabular Server** (the choice for a server address).
+- In its box, paste the workspace address.
+
+Then select **Connect**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Connect** window: on the **Home** ribbon, select **Connect**.
+- A first-run question about updates or error reports: answer as you like, then carry on.
+- No sign-in window, and the connection just succeeds: you were signed in already. Skip the next step.
+
+</Troubleshoot>
+
+<Step id="sign-in" title="5. Sign in with your work user">
+
+Choose your **work user** in the sign-in window and finish signing in.
+
+You should now see: DAX Studio's main window, with an empty query page and a **Database** list in the left pane.
+
+</Step>
+
+<Troubleshoot>
+
+- It signed you in with a personal account, or says you have no access: close DAX Studio, open it again, and pick the **work user**. Never type a key or a database password.
+- "Cannot connect" or workspace not found: check that the address ends with your workspace's exact name, `{{WORKSPACE}}` (the My Names page shows yours).
+- An error about the capacity: check your trial has not ended (M07-L01).
+
+</Troubleshoot>
+
+<Step id="choose-model" title="6. Choose sm_sales">
+
+In the **Database** list at the top of the left pane, select `sm_sales`.
+
+You should now see: the list showing `sm_sales`, and under it tables such as `Sales`, `Store` and `Calendar`.
+
+</Step>
+
+<Troubleshoot>
+
+- `sm_sales` is not listed: check you connected to the FreshMart workspace. A model made a few minutes ago can take a little while to appear; close and reconnect.
+- The tables have names such as `sales`: you chose a different item. Pick `sm_sales`.
+
+</Troubleshoot>
+
+### Part 3: run the check query
+
+You met this question in M10-L04: **R2**, the sales of store 7 on 15 October 2026. Now you ask it from outside Power BI.
+
+<ConceptBridge lang="dax" title="Reading the query">
+
+- A line starting `//` is a comment. DAX skips it.
+- `EVALUATE` means "return this table", like `SELECT`.
+- `SUMMARIZECOLUMNS` builds the table: group-by columns, then filters, then a result name and a [measure](/glossary/#measure). It is close to `GROUP BY`.
+- `TREATAS({ 7 }, Store[store_id])` filters like `WHERE store_id = 7`.
+- `DATE(2026, 10, 15)` is 15 October 2026. `'Calendar'` has quotes because DAX also uses that word itself.
+
+</ConceptBridge>
+
+<Step id="paste-query" title="7. Paste the query into DAX Studio">
+
+Copy this with the copy button, click in DAX Studio's query page, and press **Ctrl+V**.
+
+```dax title="m10-semantic-model/queries/xmla-check.dax"
+// R2 again, asked from DAX Studio through the XMLA endpoint: store 7 on 2026-10-15
+EVALUATE
+SUMMARIZECOLUMNS(
+    Store[store_id],
+    TREATAS({ 7 }, Store[store_id]),
+    TREATAS({ DATE(2026, 10, 15) }, 'Calendar'[calendar_date]),
+    "Sales amount", [Sales amount]
+)
+```
+
+You should now see: the query in the page, starting with the comment line.
+
+</Step>
+
+<Step id="run-query" title="8. Run it">
+
+Press **F5** (or select **Run** on the **Home** ribbon).
+
+You should now see: in the **Results** pane, one row with store **7** and `Sales amount` **23.15**.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that a table, column or measure cannot be found: check that the **Database** list shows `sm_sales`.
+- A syntax error: part of the text is missing. Press **Ctrl+A** in the query page, delete, and paste the block again.
+- A different number: check the store number and date in your text. If they match, check `Sales amount` and the relationships (M10-L03 and M10-L04) before you trust other numbers.
+- Nothing returns and the connection has dropped: on the **Home** ribbon select **Connect**, paste the address, and sign in again.
+
+</Troubleshoot>
+
+**23.15** is the same number you got in the lakehouse (M08), the warehouse (M09) and DAX query view (M10-L04). One model, one answer, whatever tool asks.
+
+<Step id="save-query" title="9. Save the query into your repo">
+
+Press **Ctrl+S**. In the save window, fill in:
+
+- Folder: your repo `{{REPO}}`, then `m10-semantic-model`, then `queries`
+- **File name**: `xmla-check.dax`
+
+Then select **Save**.
+
+You should now see: `xmla-check.dax` on the query page's tab.
+
+</Step>
+
+<Troubleshoot>
+
+- No `queries` folder in the window: create it with **New folder** inside `m10-semantic-model`.
+- The file is saved as `xmla-check.dax.dax`: in File Explorer, right-click it, choose **Rename**, and remove one `.dax`.
+
+</Troubleshoot>
+
+### Part 4: see where the time went
+
+**[Server Timings](/glossary/#server-timings)** is a DAX Studio view that records how long the model worked on your query, and in which of its two parts.
+
+<Step id="server-timings-on" title="10. Turn on Server Timings">
+
+On the **Home** ribbon, select **Server Timings**.
+
+You should now see: the button highlighted, and a new **Server Timings** tab in the lower pane.
+
+</Step>
+
+<Troubleshoot>
+
+- The button is greyed out: DAX Studio says timing needs administrator rights on the model. Check that you signed in as the work user who is **Admin** of `{{WORKSPACE}}`. If it stays greyed out, skip step 11 and write that in place of the timings in your note.
+- An error when it starts: select **Server Timings** to turn it off, wait a moment, and select it again. If it still fails, skip running the query again and put the error message in your note.
+
+</Troubleshoot>
+
+<Step id="run-timed" title="11. Run the query again">
+
+Press **F5**, then select the **Server Timings** tab.
+
+You should now see: the same **23.15** in **Results**, and numbers on the **Server Timings** tab under headings such as **Total**, **FE** and **SE**.
+
+</Step>
+
+Read them like this. All times are in milliseconds (thousandths of a second).
+
+| Heading | Plain meaning |
+|---|---|
+| **Total** | how long the whole query took on the server |
+| **SE** | time in the **[storage engine](/glossary/#storage-engine)**, the part that reads and adds up the stored columns |
+| **FE** | time in the **[formula engine](/glossary/#formula-engine)**, the part that does the rest of the DAX work |
+| **SE CPU** | processor time the storage engine used |
+| **SE Queries** | how many small requests the formula engine sent to the storage engine |
+| **SE Cache** | how many of those were answered from memory kept from earlier work (the cache) |
+
+Your numbers will differ from run to run, so do not compare them with anyone else's.
+
+<Step id="write-note" title="12. Write the note">
+
+In VS Code, open `{{REPO}}`, right-click the folder `m10-semantic-model`, choose **New File**, and name it `dax-studio.md`. Paste this, replace each `...` with what you saw, and press **Ctrl+S**.
+
+```markdown
+# DAX Studio (FreshMart)
+
+- Connection: DAX Studio, Tabular Server, the workspace address, signed in as the work user. Model sm_sales.
+- Query: queries/xmla-check.dax returned ...
+- Server Timings: Total ... ms, SE ... ms, FE ... ms, SE Queries ...
+- Tools: I use DAX Studio to ... and Tabular Editor 2 to ...
+```
+
+You should now see: `dax-studio.md` under `m10-semantic-model`, with your numbers and no unsaved dot on its tab.
+
+</Step>
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L14: DAX Studio check over XMLA"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new query file and note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message saying what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: a file is not saved under `{{REPO}}`. Check that both new files are in `m10-semantic-model`, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+Nothing is left running once you close DAX Studio. What you have now: two tools installed, a query that checks `sm_sales` from outside Power BI, and a note in Git.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the XMLA endpoint, in one sentence?">
+
+A connection address through which tools such as DAX Studio read, or with Read Write also change, the semantic models on a capacity.
+
+</QA>
+
+<QA q="FreshMart only wants to run queries against sm_sales from DAX Studio. Is Read Only enough for the XMLA endpoint?">
+
+Yes. Querying needs only Read Only. Yours is on Read Write because Power BI Desktop needs that to edit the Direct Lake model (M10-L02).
+
+</QA>
+
+<QA q="What do you give DAX Studio so it can find sm_sales?">
+
+The workspace address starting `powerbi://`, then a sign-in with your work user, then `sm_sales` chosen in the Database list.
+
+</QA>
+
+<QA q="Why does winget need the id ending in .2 for Tabular Editor?">
+
+The id names the exact program. The one ending in `.2` is the free Tabular Editor 2; the `.3` id is a different, paid product.
+
+</QA>
+
+<QA q="A FreshMart query shows a large SE time and a small FE time. Which part did most of the work?">
+
+The storage engine: reading and adding up the stored columns took most of the time. A large FE time would point at the rest of the DAX work.
+
+</QA>
+
+<QA q="DAX Studio returned 23.15, and DAX query view returned 23.15 in M10-L04. What does that show?">
+
+Both tools asked the same model with the same measure and filters, so the tool does not change the answer. Only the route to the model differs.
+
+</QA>
+
+<QA q="You want to change the format of many measures at once. Which tool from this lesson is built for that?">
+
+Tabular Editor 2. DAX Studio is for writing, running and timing queries. For `sm_sales`, do not save changes from it straight into the model, because your Git project would not hold them.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may think an old file is your new one. On a first try there is nothing to delete, and you only run steps 1 and 2. DAX Studio and Tabular Editor 2 stay installed. Your model `sm_parcels` stays.
+
+If you already did M10-L15 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close DAX Studio if it is open. If it asks to save a query, choose **No** (or **Don't save**), so FreshMart's saved file stays as it is.
+
+   You should now see: no DAX Studio window.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `queries`.
+
+   You should now see: your earlier query files, and on a first try no `xmla-check.dax` or `dax-studio.md`.
+3. Only if `xmla-check.dax` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `xmla-check.dax` in `queries`.
+4. Only if `dax-studio.md` is in `m10-semantic-model`, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `dax-studio.md` in the list.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations lead wants one number checked from outside Power BI: **how many shipments on route 4 were booked on 2026-09-01?**
+
+1. In DAX Studio, connect to SwiftShip's workspace `{{WORKSPACE}}` through its connection address, sign in with your work user, and choose the model `sm_parcels`.
+2. Write a DAX query that returns the route and the measure `Shipment count` for route 4 on 1 September 2026. The route is in the column `Route[route_id]`, and the date is in `'Calendar'[calendar_date]`. Type it in a new, empty query tab. Do not open and edit FreshMart's file.
+3. Run it, and save it as `queries/xmla-check.dax` inside the folder `m10-semantic-model` of your SwiftShip repo `{{REPO}}`.
+4. Turn on **Server Timings**, run it again, and read the numbers.
+5. In VS Code, create `m10-semantic-model/dax-studio.md` with these headings: **Connection**, **Query** (what it returned), **Server Timings** (what you saw, in your own words) and **When to use which tool**. Press **Ctrl+S**.
+
+Change nothing in `sm_parcels` and nothing on the capacity. Do not put a password or key in any file.
+
+Done looks like:
+
+- The query returns **1** shipment. DAX query view in Power BI Desktop gave the same in your M10-L04 turn.
+- Both files are saved in the SwiftShip repo.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The workspace address is in the workspace's settings. Take SwiftShip's workspace, not FreshMart's.
+- Your FreshMart query has the right shape. Change the table you group by, the two filter values, and the measure.
+- The date function takes the year, the month, then the day.
+- Check the **Database** list before you run: the wrong model gives "cannot find" errors.
+- Save with **Ctrl+S**. In the save window, check that the folder is in your SwiftShip repo, not FreshMart's.
+
+</details>
+
+<Troubleshoot>
+
+- Sign-in picks the wrong account: close DAX Studio, reopen it, and choose your **work user**.
+- The workspace is not found: use the name `{{WORKSPACE}}` from the My Names page.
+- The result is empty: check the route number, the date, and that the relationships in `sm_parcels` from your M10-L03 turn exist.
+- **Server Timings** is greyed out: check you are **Admin** of the SwiftShip workspace. If you cannot fix it, write that in the note.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In VS Code, with your SwiftShip repo `{{REPO}}` open, click the `dax-studio.md` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L14: SwiftShip DAX Studio check over XMLA"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a file is not saved in your SwiftShip repo. Check both files are under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L14
+   ```
+
+   `check.py` looks in your repo for the two files and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L14` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L14 - SwiftShip DAX Studio check
+     [PASS] xmla-check.dax is saved - found m10-semantic-model/queries/xmla-check.dax
+     [PASS] dax-studio.md exists - found m10-semantic-model/dax-studio.md
+
+   2 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the two files exist. It cannot run your query, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Semantic model connectivity with the XMLA endpoint](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools), the [DAX Studio Server Timings page](https://daxstudio.org/docs/features/traces/server-timings-trace/), the [Tabular Editor 2 project](https://github.com/TabularEditor/TabularEditor) and its [getting started page](https://docs.tabulareditor.com/te2/Getting-Started.html) (all checked 2026-12-04). The two winget ids were checked with `winget show` on the same day.
+
+These could not be confirmed, so match them by meaning:
+
+- where **Workspace Connection** sits in today's workspace settings (Learn writes **Settings**, **Premium**, **Workspace Connection**; your screen may say **License info**)
+- DAX Studio's labels and layout: **Connect**, **Tabular Server**, the **Database** list, **Run**, **F5**, **Results**, **Server Timings** and its headings (the connection window names were read in DAX Studio's source code, not on a screen)
+- DAX Studio's sign-in window, first-run questions, save window and the question it asks when closing
+- that **Server Timings** works for a workspace admin on a trial capacity
+- the installers' messages, including the **User Account Control** and **.NET Framework 4.8** prompts
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, install DAX Studio.** What: added the query tool. Why: it shows timings that Desktop's query page does not summarise this way. Alternative: download the installer from [daxstudio.org](https://daxstudio.org/).
+- **Step 2, install Tabular Editor 2.** What: added the model editor for the next lesson. Why: installing both now keeps M10-L15 short. Alternative: the portable zip from its GitHub releases page, which you unpack without installing.
+- **Step 3, copy the address.** What: took the workspace's `powerbi://` address. Why: tools treat it like a server name. Alternative: type it, with `myorg` for your own organisation.
+- **Step 4, connect.** What: gave DAX Studio the address. Why: this opens a connection through the XMLA endpoint. Alternative: DAX Studio can also connect to a model open in Power BI Desktop on your laptop (**Power BI / SSDT Model**).
+- **Step 5, sign in.** What: proved who you are with Microsoft Entra ID. Why: what you may read depends on your account. Alternative: none you should use here.
+- **Step 6, choose the model.** What: picked `sm_sales`. Why: one workspace address holds many models. Alternative: name it in the connection window under **Advanced Options**, **Initial Catalog**.
+- **Step 7, paste the query.** What: wrote the R2 question. Why: a known question shows the connection reaches the right model. Alternative: drag fields into DAX Studio's **Query Builder**.
+- **Step 8, run.** What: got 23.15. Why: matching an earlier number proves the route gives the same answer. Alternative: run it in DAX query view.
+- **Step 9, save.** What: kept the query as a file in the repo. Why: you can rerun the check after any change. Alternative: create the file in VS Code and paste into it.
+- **Step 10, Server Timings on.** What: asked DAX Studio to record what the server did. Why: the recording, called a trace, shows where time goes. Alternative: Power BI Desktop's **Performance analyzer**, which times report visuals.
+- **Step 11, run again.** What: produced the timings. Why: only queries run while the trace is on are recorded. Alternative: run several times and compare, since one run can mislead.
+- **Step 12, the note.** What: recorded what you did and saw. Why: a fixed slow query needs a before picture. Alternative: paste a screenshot, which is harder to compare in Git.
+- **Step 13, commit and push.** What: saved the evidence. Why: you can go back to it. Alternative: VS Code's **Source Control** view.
+
+### How the query travels
+
+<Flow id="m10-l14-query-path" />
+
+### The XMLA endpoint, a little more
+
+- XMLA stands for XML for Analysis: a standard way for programs to talk to the engine behind semantic models.
+- Reading needs permission on the model. Learn says [Build permission](/glossary/#build-permission) is needed for read access through the endpoint. Workspace Contributors and above can also write when the capacity allows it.
+- A tenant administrator can switch the whole door off with the setting **Allow XMLA endpoints and Analyze in Excel with on-premises semantic models**. It is on by default.
+- Give people only the access their job needs. A FreshMart analyst who runs queries does not need to change the model.
+
+### Reading timings without fooling yourself
+
+- `sm_sales` is a [Direct Lake](/glossary/#direct-lake) model. The first query after a quiet spell may be slower, because columns have to be loaded into memory from OneLake first.
+- A second run may be faster thanks to the cache. Compare like with like.
+- On a model this small the times are tiny. The habit matters more than today's numbers.
+- Tuning DAX with these timings is a separate exam skill (DP-600 3.2.2), taught later in the course.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A SwiftShip engineer wants to run a DAX query against a model in a Fabric workspace from a tool on their laptop. What do they connect to, and what setting is the minimum?">
+
+The workspace's XMLA endpoint, using its `powerbi://` connection address. Read Only on the capacity is enough for queries. [DP-600 4.2.3](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart report page is slow and you want to know whether time goes into reading columns or into the DAX calculation. Which tool and feature do you use?">
+
+DAX Studio with Server Timings, comparing storage engine and formula engine time. [DP-600 3.1.2](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip needs to change the display folder (a named group that tidies measures in the field list) on dozens of measures in one go. DAX Studio or Tabular Editor 2?">
+
+Tabular Editor 2, which is built to edit model objects, including many at once. Writing back through the endpoint needs XMLA Read Write. [DP-600 3.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 4.2.3 (query semantic datasets through the XMLA endpoint) and 3.1.2 (know when to use DAX Studio and Tabular Editor 2). See which lessons cover which skills on the [Exam Map](/exam-map/).

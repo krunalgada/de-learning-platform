@@ -1,0 +1,91 @@
+/// One row per parcel, on the date it was booked.
+table Parcels
+
+	/// Number of parcels.
+	measure 'Parcel count' = COUNTROWS(Parcels)
+		formatString: #,0
+
+	/// Number of different shipments that have a parcel here.
+	measure 'Shipment count' = DISTINCTCOUNT(Parcels[shipment_id])
+		formatString: #,0
+
+	/// Total weight of the parcels in kilograms.
+	measure 'Total weight kg' = SUM(Parcels[weight_kg])
+		formatString: #,0.0
+
+	/// Shipments that have been delivered.
+	measure 'Delivered shipments' = CALCULATE([Shipment count], Parcels[is_delivered] = TRUE())
+		formatString: #,0
+
+	/// Delivered shipments that arrived on or before the promised date.
+	measure 'On-time shipments' = CALCULATE([Shipment count], Parcels[is_on_time] = TRUE())
+		formatString: #,0
+
+	/// On-time shipments divided by delivered shipments.
+	measure 'On-time rate' = DIVIDE([On-time shipments], [Delivered shipments])
+		formatString: 0.0%
+
+	/// Parcel count if volume changed by the percent picked in Volume growth.
+	measure 'Parcels with growth' = [Parcel count] * (1 + [Volume growth Value] / 100)
+		formatString: #,0.0
+
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column depot_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: depot_key
+
+	column route_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: route_key
+
+	column customer_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column shipment_id
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: shipment_id
+
+	column parcel_id
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: parcel_id
+
+	column weight_kg
+		dataType: decimal
+		formatString: #,0.0
+		summarizeBy: sum
+		sourceColumn: weight_kg
+
+	column is_delivered
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_delivered
+
+	column is_on_time
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_on_time
+
+	partition Parcels = entity
+		mode: directLake
+		source
+			entityName: parcels
+			schemaName: fact
+			expressionSource: 'DirectLake - warehouse'

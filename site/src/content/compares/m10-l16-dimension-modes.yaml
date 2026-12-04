@@ -1,0 +1,45 @@
+title: "Sales stays in the warehouse. How should FreshMart's dimensions get their rows?"
+options:
+  - id: directquery
+    name: "DirectQuery"
+    summary: "The model keeps no rows. Every list and every total is asked from the warehouse."
+    goodFor:
+      - "A dimension that must show the source as it is right now"
+      - "A table too big to hold in memory"
+    watchOut:
+      - "Even filling a list of regions sends a query to the warehouse"
+  - id: import
+    name: "Import"
+    summary: "The model keeps its own copy of the rows in memory."
+    goodFor:
+      - "Fast lists and filters from small tables such as Store"
+    watchOut:
+      - "A join from this copy to DirectQuery Sales becomes a weaker, limited relationship"
+      - "The copy is only as new as the last refresh"
+      - "In a local Desktop model like this one, a table changed from DirectQuery to Import cannot be set back"
+  - id: dual
+    name: "Dual"
+    summary: "The table can do both: answer from a copy in memory, or join to Sales inside the warehouse."
+    goodFor:
+      - "Small dimensions, such as FreshMart's, that join to a DirectQuery fact table"
+    watchOut:
+      - "The copy is only as new as the last refresh, so it can lag behind the warehouse"
+      - "In a local Desktop model like this one, a table changed from DirectQuery to Dual cannot be set back"
+picker:
+  questions:
+    - id: size
+      text: "What is the table like?"
+      answers:
+        - text: "Small, and it joins to a DirectQuery fact table"
+          points: { dual: 3 }
+        - text: "Huge, too big to copy"
+          points: { directquery: 3 }
+        - text: "Small, and nothing in the model uses DirectQuery"
+          points: { import: 3 }
+    - id: fresh
+      text: "How fresh must its rows be?"
+      answers:
+        - text: "As the source is this second"
+          points: { directquery: 3 }
+        - text: "As of the last refresh is fine"
+          points: { dual: 2, import: 2 }

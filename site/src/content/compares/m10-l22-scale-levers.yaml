@@ -1,0 +1,34 @@
+title: "How can FreshMart keep a growing sales model fast?"
+options:
+  - id: directlake
+    name: "Direct Lake with tidy tables"
+    summary: "sm_sales loads only the columns a question needs from the Delta tables in OneLake."
+    goodFor:
+      - "Large star tables already in OneLake, with no refresh that copies the rows"
+    watchOut:
+      - "Capacity guardrails apply, and unused columns and many small files still cost speed"
+  - id: aggregation
+    name: "Aggregation table over DirectQuery"
+    summary: "Imported totals such as Sales agg answer common questions, and the detail stays at the source."
+    goodFor:
+      - "Very large detail tables where most questions ask for totals"
+    watchOut:
+      - "Only questions at the totals' grain are helped, and the totals need refreshing"
+  - id: incremental
+    name: "Incremental refresh on an imported table"
+    summary: "The imported table is split by period, and a refresh reloads only recent periods."
+    goodFor:
+      - "Long histories where only the latest days change"
+    watchOut:
+      - "A change to old data is not picked up by a normal refresh"
+picker:
+  questions:
+    - id: pain
+      text: "What is the problem?"
+      answers:
+        - text: "Star tables in OneLake, and I want no copy to refresh"
+          points: { directlake: 3 }
+        - text: "Totals are slow on a huge detail table queried at the source"
+          points: { aggregation: 3 }
+        - text: "Refreshing years of imported history takes too long"
+          points: { incremental: 3 }

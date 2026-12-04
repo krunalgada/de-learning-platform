@@ -1,0 +1,578 @@
+---
+title: "A very large model: size, speed and guardrails"
+description: Check FreshMart's sales models against a scale checklist, time one report visual with Performance analyzer, find the largest column in memory with DAX Studio, and look at the storage format setting.
+sidebar:
+  order: 22
+lessonId: M10-L22
+module: M10
+useCase: both
+estMinutes: 24
+costNote: 'Free. Power BI Desktop and DAX Studio are free programs. The report refresh and the DAX Studio reads use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is refreshed on a schedule, nothing is changed in a model and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the tools cannot reach the models until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: test
+  dataEngineering: serve
+  reporting: monitor
+exams:
+  - { exam: DP-600, skill: "3.1.7" }
+prerequisites: [M10-L21]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will check FreshMart's sales models against a short checklist for scale, then measure two things: how long one visual's question takes, and which loaded column takes the most memory.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. You only look and write a note.
+:::
+
+**Why this matters:** FreshMart's sales table is small today, but it grows with every till receipt, and you want to know what keeps the model fast before the managers complain.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the report `rep_sales` (M10-L08 onwards) in `{{REPO}}`, `m10-semantic-model`
+- [DAX Studio](/glossary/#dax-studio), installed in [M10-L14](/modules/m10-semantic-model/l14-dax-studio-over-xmla/)
+- `Sales agg` with its refresh policy in `sm_sales_large` (M10-L17 to M10-L21)
+- everything up to [M10-L21](/modules/m10-semantic-model/l21-look-at-the-partitions/) committed and pushed
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea: a checklist for scale
+
+A **very large model** is one so big that careless design makes it slow, too big for memory, or too slow to refresh. You prepare for that with habits. You have already used most of them.
+
+| Habit | What you did at FreshMart | Why it helps at scale |
+|---|---|---|
+| Keep keys and columns narrow | built the star with whole-number keys (M09) and put only star tables in `sm_sales` (M10-L01) | less to hold in memory |
+| Use [measures](/glossary/#measure), not [calculated columns](/glossary/#calculated-column) | `Cost` adds up as it is asked (M10-L07); `unit_cost` was added in the warehouse (M10-L06) | a measure stores no extra value on every row |
+| Add an [aggregation table](/glossary/#aggregation-table) | `Sales agg`: 1520 rows of totals for 5790 rows of `Sales` (M10-L17, M10-L18) | common questions read fewer rows |
+| Use [incremental refresh](/glossary/#incremental-refresh) | `Sales agg` keeps 3 years and refreshes the last 10 days (M10-L19 to M10-L21) | a refresh reloads only recent history |
+| Stay inside the [Direct Lake guardrails](/glossary/#direct-lake-guardrails) | chose Direct Lake on OneLake for `sm_sales` (M10-L01) | past a limit, the model stops answering |
+
+- A **calculated column** is a column the model works out row by row and keeps. A measure is worked out only when a question asks.
+- A **guardrail** is a size limit set by your [capacity](/glossary/#capacity). One of them is rows per table. Microsoft Learn lists **300 million** for an F4 capacity and **1,500 million** for an F64. A Fabric trial is one of those two sizes.
+- FreshMart's `Sales` has 5790 rows, far under either limit.
+- Microsoft advises an aggregation table at least 10 times smaller than the table under it. FreshMart's is not that much smaller, so it shows you the method rather than a big win.
+
+<CostNote>
+
+**This lesson costs nothing.** Both programs are free, and your questions run on the free trial capacity. You do not save any change to a model or a report.
+
+</CostNote>
+
+The [XMLA endpoint](/glossary/#xmla-endpoint) (the address tools use to reach models) is still **Read Write** from M10-L02. Change nothing on the capacity.
+
+### Part 1: time one visual
+
+**[Performance analyzer](/glossary/#performance-analyzer)** is a pane in Power BI Desktop that records how long each visual takes to appear.
+
+<Step id="open-report" title="1. Open your report project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_sales.pbip`.
+
+You should now see: Power BI Desktop open on `rep_sales`, with your first page: the card, the column chart and the matrix.
+
+</Step>
+
+<Troubleshoot>
+
+- A different page opens: select the first page tab, at the bottom of the window.
+- A sign-in window appears: use your **work user** from M01.
+- Visuals show a connection error: check that `sm_sales` still opens in `{{WORKSPACE}}` (the My Names page shows the name) and that your trial has not ended.
+
+</Troubleshoot>
+
+<Step id="open-analyzer" title="2. Open Performance analyzer">
+
+On the **Optimize** ribbon, select **Performance analyzer**.
+
+You should now see: a **Performance analyzer** pane at the side of the page, with **Start recording**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Optimize** ribbon: look for **Performance analyzer** on the **View** ribbon, or update Power BI Desktop from the Microsoft Store.
+
+</Troubleshoot>
+
+<Step id="record-and-refresh" title="3. Record and refresh the visuals">
+
+1. In the pane, select **Start recording**.
+2. Select **Refresh visuals**.
+
+You should now see: **Start recording** greyed out, and a list in the pane with one entry per item on the page, each with a time under **Duration (ms)**. "ms" means milliseconds, thousandths of a second.
+
+</Step>
+
+<Troubleshoot>
+
+- The list stays empty: check **Start recording** is greyed out, then select **Refresh visuals** again.
+- An entry shows an error: open `{{WORKSPACE}}` in the browser, check that `sm_sales` is there, then select **Refresh visuals** again.
+
+</Troubleshoot>
+
+<Step id="read-dax-time" title="4. Open the column chart's entry">
+
+Select the **+** beside the column chart's entry (its name mentions `region`).
+
+You should now see: lines under it such as **DAX query**, **Visual display** and **Other**, each with its own milliseconds.
+
+</Step>
+
+**DAX query** is the time between the chart sending its question and the model answering. Your number differs from run to run, so do not compare it with anyone else's. Leave Desktop and the pane open: you read the number from there when you write your note.
+
+<Troubleshoot>
+
+- No **DAX query** line: you opened a text box or button. Open the column chart's entry.
+
+</Troubleshoot>
+
+### Part 2: see what sits in memory
+
+A Direct Lake model does not load every column of its [Delta tables](/glossary/#delta-table). It loads a column into memory when a question first needs it. Such a column is **[resident](/glossary/#resident-column)**. Your chart refresh just asked questions, so the columns it needed should be resident now.
+
+DAX Studio's **[View Metrics](/glossary/#view-metrics-dax-studio)** lists the model's tables and columns with the space they take. Do this part straight away, because unused columns are dropped from memory after a while.
+
+<Step id="connect" title="5. Open DAX Studio and connect">
+
+Select **Start**, type `DAX Studio`, and open it. In the **Connect** window, fill in:
+
+- Select **Tabular Server**.
+- In its box, paste the [workspace connection address](/glossary/#workspace-connection-address) below. It is not a password.
+
+```text
+powerbi://api.powerbi.com/v1.0/myorg/{{WORKSPACE}}
+```
+
+Then select **Connect**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Connect** window: on the **Home** ribbon, select **Connect**.
+- No sign-in window, and DAX Studio connects straight away: you are signed in already. Skip the next step.
+- "Cannot connect" or workspace not found: check the address ends with your workspace's exact name, `{{WORKSPACE}}`. Write `%20` in place of any space.
+
+</Troubleshoot>
+
+<Step id="sign-in" title="6. Sign in with your work user">
+
+Choose your **work user** and finish signing in.
+
+You should now see: DAX Studio's main window, with a **Database** list in the left pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A personal account, or "no access": close DAX Studio, open it again and pick the **work user**. Never type a key or a database password.
+- An error about the capacity: check your trial has not ended (M07-L01).
+
+</Troubleshoot>
+
+<Step id="choose-model" title="7. Choose sm_sales">
+
+In the **Database** list at the top of the left pane, select `sm_sales`.
+
+You should now see: `sm_sales` in the list, with tables such as `Sales` and `Store` under it.
+
+</Step>
+
+<Troubleshoot>
+
+- `sm_sales` is not listed: check you connected to the FreshMart workspace, then close DAX Studio and connect again.
+
+</Troubleshoot>
+
+<Step id="view-metrics" title="8. Run View Metrics">
+
+On the **Advanced** ribbon, select **View Metrics**. If a box of options appears, keep what is already chosen and select **Ok**.
+
+You should now see: a metrics pane with tabs such as **Tables**, **Columns**, **Relationships** and **Summary**.
+
+</Step>
+
+<Troubleshoot>
+
+- A message that you need admin rights: check you signed in as the work user who is **Admin** of `{{WORKSPACE}}`.
+- Another error: close DAX Studio, connect again, and select **View Metrics** once more.
+
+</Troubleshoot>
+
+<Step id="biggest-column" title="9. Find the biggest loaded column">
+
+Select the **Columns** tab (DAX Studio's own docs may call it **Column Metrics**).
+
+You should now see: columns listed with **Cardinality** and **Col Size**, largest first. Some may carry a warning sign, which means the column is not resident.
+
+</Step>
+
+Read it like this:
+
+- Hover over a warning sign to read its message.
+- Take the first column **without** the warning sign. That is your biggest loaded column. Note its table, its name and its **Col Size** (in bytes, the unit of computer storage).
+- Do not trust the sizes of columns with the warning. They are not in memory.
+- **Cardinality** here means how many different values a column holds. More different values usually means more space.
+- Ask: does a report or a measure need this column? For example, `Order count` needs `order_id`. If nothing needs a column, it is a candidate to leave out.
+
+Do not remove anything today. DAX Studio changes nothing. Leave it open until your note is written.
+
+<Troubleshoot>
+
+- The largest **Col Size** is not at the top: select that heading.
+- Every column has a warning, or all sizes are empty or tiny: the columns have left memory. In Desktop's **Performance analyzer** pane, select **Refresh visuals** (if Desktop is closed, open `rep_sales.pbip` and wait for the visuals). Then in DAX Studio select **View Metrics** again.
+
+</Troubleshoot>
+
+### Part 3: check one setting
+
+**[Large semantic model storage format](/glossary/#large-semantic-model-storage-format)** is a switch on a published model that lets it grow past the usual size limit.
+
+Only look: do not move the switch or select **Apply**. You will write down its position in your note.
+
+<Step id="storage-format" title="10. Look at the storage format setting">
+
+In your browser, open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, open the three dots beside the semantic model `sm_sales`, select **Settings**, and expand **Large semantic model storage format**.
+
+You should now see: the section with a switch set to **On** or **Off**.
+
+</Step>
+
+<Troubleshoot>
+
+- No such section: your model's settings may not offer it. Write "not shown" in your note and carry on.
+- Several items are called `sm_sales`: pick the one whose type is **Semantic model**.
+- You moved the switch: do not select **Apply**. Leave the page and open **Settings** again.
+
+</Troubleshoot>
+
+### Part 4: write it down
+
+The note names the aggregation's grain. **[Grain](/glossary/#grain)** means what one row stands for. Your **DAX query** number is still in Desktop's **Performance analyzer** pane.
+
+<Step id="write-note" title="11. Write the note">
+
+In VS Code, open `{{REPO}}`, right-click `m10-semantic-model`, choose **New File**, and name it `large-model.md`. Paste this, replace each `...` with what you saw, and press **Ctrl+S**.
+
+```markdown
+# Large model (FreshMart)
+
+## Checklist for scale
+- Narrow keys and columns: ...
+- Measures, not calculated columns: ...
+- Aggregation: Sales agg holds 1520 rows for 5790 rows of Sales (grain: date and store).
+- Incremental refresh on Sales agg: 3 years kept, last 10 days refreshed.
+- Direct Lake guardrails: Sales has 5790 rows; Learn lists 300 million rows per table for F4 and 1,500 million for F64.
+
+## Tools
+- Performance analyzer, rep_sales column chart: DAX query ... ms.
+- DAX Studio, View Metrics on sm_sales: biggest loaded column ..., Col Size ... . Is it needed? ...
+- Large semantic model storage format on sm_sales: ... (On, Off or not shown)
+```
+
+You should now see: `large-model.md` under `m10-semantic-model`, with your numbers and no unsaved dot on its tab.
+
+</Step>
+
+<Step id="close-report" title="12. Close Desktop without saving">
+
+Close the Power BI Desktop window. If it asks whether to save changes, choose **Don't save**.
+
+You should now see: no `rep_sales` window.
+
+</Step>
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L22: large model checklist and measurements"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your new note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the note is not saved under `{{REPO}}` in `m10-semantic-model`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a checklist tied to your own work, one timing, one memory reading and one setting, all in Git. Nothing is left running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between a measure and a calculated column when a model grows?">
+
+A calculated column keeps a worked-out value on every row, so it takes more space as rows grow. A measure is worked out only when a question asks.
+
+</QA>
+
+<QA q="What does Sales agg do for a very large FreshMart model?">
+
+It holds totals (1520 rows against 5790 rows of `Sales` today), so common questions can be answered from fewer rows.
+
+</QA>
+
+<QA q="In Performance analyzer, what does the DAX query time measure?">
+
+The time between the visual sending its question and the model answering. Drawing the visual is counted separately, under Visual display.
+
+</QA>
+
+<QA q="Why did you refresh the report's visuals before running View Metrics on sm_sales?">
+
+A Direct Lake model loads a column only when a question needs it. The refresh made the report's columns resident, so their sizes mean something.
+
+</QA>
+
+<QA q="A column in View Metrics carries the not-resident warning. What can you say about its size?">
+
+Nothing reliable. It is not loaded into memory, so its statistics may be wrong.
+
+</QA>
+
+<QA q="A Direct Lake on OneLake table grows past a capacity guardrail. What happens?">
+
+The refresh fails and the model cannot be queried until the Delta tables are brought back within the limit (or the capacity is made larger). It does not fall back to DirectQuery.
+
+</QA>
+
+<QA q="What does the Large semantic model storage format setting allow?">
+
+It lets a published model grow beyond the usual size limit, up to what the capacity allows.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. Here that is one note file on your laptop. Deleting it is safe, because you write it again in this turn, and no model or report is touched. It costs nothing. If you skip it, you may mistake an old note for your new one. On a first try there is nothing to delete, and you only look.
+
+1. Close DAX Studio and Power BI Desktop if they are open. If either asks to save, choose **No** or **Don't save**.
+
+   You should now see: neither program open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your SwiftShip model folders and notes.
+3. Only if `large-model.md` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `large-model.md` in the list.
+
+<Troubleshoot>
+
+- You deleted the wrong file: choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's parcel table grows every day. Write down how ready its models are for that. Work in your SwiftShip workspace `{{WORKSPACE}}`, signed in with your work user.
+
+- In VS Code, create `m10-semantic-model/large-model.md` in your SwiftShip repo `{{REPO}}`, with the headings **Checklist for scale** and **Tools**.
+- Under the checklist, give one line each for keys and columns, measures, your aggregation (with its rows beside the fact's rows and its grain), incremental refresh, and the Direct Lake guardrails.
+- Time one visual of `rep_parcels` with Performance analyzer and note its DAX query time.
+- Run View Metrics on `sm_parcels` in DAX Studio, name the biggest loaded column, and say what you would do about it.
+- Look at the large storage format setting of `sm_parcels` and note what you see.
+- Change nothing in any model, report or setting, close without saving, then commit and push.
+
+Done looks like:
+
+- `Parcels agg` holds 1161 rows for 2746 rows of `Parcels`, and your note says so.
+- The biggest column you name had no not-resident warning.
+- The note is in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Columns only have a trustworthy size after a question has needed them. Think about what could ask those questions first.
+- Your checklist lines should each point at something you built or chose in an earlier lesson.
+- A column that no visual and no measure uses is worth a second look.
+- The setting lives with the published model, not in Desktop.
+
+</details>
+
+<Troubleshoot>
+
+- No `rep_parcels.pbip`: build it from the brief in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/), then return.
+- A different page opens: select your first page tab.
+- DAX Studio cannot find the model: check the workspace address names your SwiftShip workspace, and that you are signed in as the work user.
+- Every column has the warning: open `rep_parcels.pbip`, wait for the visuals, close with **Don't save**, and run View Metrics again.
+- The setting section is missing: write "not shown" and carry on.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In VS Code, with your SwiftShip repo `{{REPO}}` open, click the `large-model.md` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L22: SwiftShip large model notes"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the note is not saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L22
+   ```
+
+   `check.py` looks in your repo for the note and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L22` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L22 - SwiftShip large model notes
+     [PASS] large-model.md exists - found m10-semantic-model/large-model.md
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot see your tools or your workspace, so tick each box below after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview), [How Direct Lake works](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-how-it-works), [Performance analyzer](https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer), [Large semantic models](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-large-models), [Fabric trial capacity](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) and DAX Studio's [model metrics page](https://daxstudio.org/docs/features/model-metrics/) (all checked 2026-12-04).
+
+These could not be confirmed, so match them by meaning:
+
+- DAX Studio's labels: the **Connect** window, **Tabular Server**, the **Database** list, **Export Metrics**, **Full**, the **Advanced** ribbon button, the options box, the **Columns** tab, **Col Size** and the warning sign (partly read in the tool's source code, not on a screen)
+- how many of FreshMart's columns show as resident after the report refresh, and whether a trial capacity lets View Metrics read them
+- the name of each entry in Performance analyzer, and the **+** that opens it
+- whether the **Large semantic model storage format** section appears for a Direct Lake model, and its starting position
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the report.** What: opened `rep_sales`. Why: its visuals ask the model real questions. Alternative: edit the report in the browser, where Performance analyzer is also offered.
+- **Step 2, open the pane.** What: showed Performance analyzer. Why: you cannot improve what you have not measured. Alternative: time it with a watch, which cannot split the parts.
+- **Step 3, record and refresh.** What: told the pane to log, then made every visual ask again. Why: nothing is measured until recording starts, and a refresh times the whole page in one go. Alternative: click a column and time only that interaction.
+- **Step 4, open the entry.** What: split one visual's time into parts. Why: a slow **DAX query** points at the model; slow **Visual display** points at the drawing. Alternative: **Copy query** and time it in DAX Studio with Server Timings (M10-L14).
+- **Step 5, connect.** What: pointed DAX Studio at your workspace. Why: the published model is where the memory is used. Alternative: connect to a model open in Desktop, which is what you did in M10-L18.
+- **Step 6, sign in.** What: proved who you are. Why: View Metrics needs rights on the model. Alternative: none you should use here.
+- **Step 7, choose the model.** What: picked `sm_sales`. Why: one workspace holds several models. Alternative: check `sm_sales_large` the same way.
+- **Step 8, View Metrics.** What: read sizes from the model. Why: guesses about size are often wrong. Alternative: ask for the same facts with a DAX query using the `INFO.STORAGETABLECOLUMNSEGMENTS()` function, which Learn describes.
+- **Step 9, biggest column.** What: found where memory goes. Why: the largest column is the first place to save. Alternative: the options offer to load every column first (DAX Studio calls this **Full**); its docs advise against that for large models.
+- **Step 10, storage format.** What: looked at the setting. Why: a model expected to grow needs it. Alternative: Learn also describes setting it with PowerShell.
+- **Step 11, note.** What: wrote the checklist and readings. Why: next year you can compare. Alternative: **Export Metrics** in DAX Studio, which saves the sizes to a file.
+- **Step 12, close without saving.** What: left the report files as they were. Why: you only measured. Alternative: **Export** in the pane first, which writes the timings to a file.
+- **Step 13, commit and push.** What: stored the evidence. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### How a column gets into memory
+
+<Flow id="m10-l22-resident-column" />
+
+- Loading a column from [OneLake](/glossary/#onelake) into memory is called **transcoding**.
+- A column stays resident until something removes it: a [framing](/glossary/#framing) after the data changed, a long quiet spell, or the capacity running short of memory.
+- So the first question after a quiet spell can be slower than the next one.
+
+### The guardrails in more detail
+
+| Limit (Microsoft Learn, per capacity size) | F4 | F64 |
+|---|---|---|
+| Parquet files per table | 1,000 | 5,000 |
+| Row groups per table | 1,000 | 5,000 |
+| Rows per table | 300 million | 1,500 million |
+| Largest model on OneLake | 10 GB | no limit |
+
+- A **Parquet file** is the file type a Delta table keeps its data in. A **row group** is a block of rows inside one.
+- Limits change, so check the page before you rely on them.
+- To see your trial's size, Learn gives this path: **OneLake catalog**, **Govern**, **Capacities**, **Trial**.
+- Memory per model has its own limit too. Going over it makes queries slower, because columns are swapped in and out.
+- Many small files and small row groups make loading slow. Learn describes table maintenance that merges them (`OPTIMIZE` in a lakehouse notebook).
+
+### Which lever for which problem
+
+<Compare id="m10-l22-scale-levers" />
+
+- Direct Lake tables cannot have user-defined aggregations or model partitions. That is why `Sales agg` and its policy live in `sm_sales_large`, not in `sm_sales`.
+- Fewer different values help: for example, a column holding date and time to the second takes far more space than a date alone.
+- Large storage format: Learn says the usual size limit is 1 GB, and that this setting is required to grow past 10 GB. It also recommends it for faster writing through the XMLA endpoint.
+
+For more practice, Microsoft Learn has the module [Optimize semantic model performance](https://learn.microsoft.com/en-us/training/modules/optimize-semantic-model-performance/).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's Direct Lake model will soon hold far more sales rows than today. Which two things do you check about the capacity and the Delta tables?">
+
+The capacity's guardrails (rows, Parquet files and row groups per table, model size) and whether the Delta tables stay within them, for example by merging small files. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip model is running out of memory. It has a column holding each scan's time to the second that no report uses. What do you do first?">
+
+Remove that unused column from the model. It has many different values, so it takes much space and gives nothing back. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart has a DirectQuery sales table with a very large number of rows. Managers mostly ask for sales by day and store. What helps most?">
+
+An aggregation table at that grain, imported and mapped to the detail table, so those questions read far fewer rows. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.7 (model a very large dataset so it stays usable and fast), together with M10-L17 to M10-L19. See which lessons cover which skills on the [Exam Map](/exam-map/).

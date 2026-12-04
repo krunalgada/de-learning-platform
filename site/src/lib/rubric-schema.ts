@@ -51,6 +51,19 @@ export const checkSchema = z.discriminatedUnion('type', [
     path,
     objects: z.array(z.object({ kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index']), name: z.string().min(1) })).min(1),
   }),
+  // Reads a PBIP semantic model folder. rubricSchema rejects a check with nothing to look for.
+  z.object({
+    ...base,
+    type: z.literal('tmdl_defines'),
+    path,
+    tables: z.array(z.string().min(1)).optional(),
+    measures: z.array(z.string().min(1)).optional(),
+    relationships: z.array(z.tuple([z.string().min(1), z.string().min(1)])).optional(), // [many-side table, one-side table]
+    both_directions: z.array(z.tuple([z.string().min(1), z.string().min(1)])).optional(),
+    modes: z.record(z.string().min(1), z.enum(['directLake', 'directQuery', 'import', 'dual'])).optional(),
+    refresh_policy: z.array(z.string().min(1)).optional(),
+    described: z.array(z.string().min(1)).optional(), // tables or measures with a /// description
+  }),
   z.object({ ...base, type: z.literal('git_min_commits'), count: z.number().int().min(1) }),
   z.object({ ...base, type: z.literal('git_branch_merged'), pattern: z.string().min(1) }),
   z.object({ ...base, type: z.literal('git_min_merges'), count: z.number().int().min(1) }),
@@ -110,6 +123,12 @@ export const rubricSchema = z
         ctx.addIssue({ code: 'custom', path: ['checks', i, 'id'], message: `duplicate check id "${c.id}"` });
       }
       seen.add(c.id);
+      if (c.type === 'tmdl_defines') {
+        const wanted = [c.tables, c.measures, c.relationships, c.both_directions, c.modes, c.refresh_policy, c.described];
+        if (!wanted.some((w) => w && Object.keys(w).length > 0)) {
+          ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'tmdl_defines needs at least one thing to check' });
+        }
+      }
     });
   });
 

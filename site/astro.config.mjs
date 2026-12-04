@@ -36,6 +36,7 @@ export default defineConfig({
 						{ label: 'M07 — Fabric lakehouse and pipelines', items: [{ autogenerate: { directory: 'modules/m07-fabric-lakehouse' } }] },
 						{ label: 'M08 — Transform: notebooks and dataflows', items: [{ autogenerate: { directory: 'modules/m08-transform' } }] },
 						{ label: 'M09 — Warehouse and T-SQL serving', items: [{ autogenerate: { directory: 'modules/m09-warehouse' } }] },
+						{ label: 'M10 — Semantic model, DAX and Power BI', items: [{ autogenerate: { directory: 'modules/m10-semantic-model' } }] },
 					],
 				},
 				{

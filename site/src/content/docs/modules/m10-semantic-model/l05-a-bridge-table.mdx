@@ -1,0 +1,567 @@
+---
+title: "A bridge table: many-to-many through the bridge"
+description: Link FreshMart's product ranges to sales through the bridge table in sm_sales, set one relationship to filter both ways, and prove why the range rows add up to more than the real total.
+sidebar:
+  order: 5
+lessonId: M10-L05
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Adding two relationships and running a few queries use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No data is copied, no refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model in the workspace stops working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.4" }
+prerequisites: [M10-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will connect FreshMart's product ranges to sales in `sm_sales`, through the [bridge table](/glossary/#bridge-table) you built in [M09-L16](/modules/m09-warehouse/l16-a-bridge-table/).
+- You will see why the range rows add up to more than the real total, and why that is correct.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's merchandising team wants sales by range, such as Breakfast, and a product can sit in more than one range.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M10-L04 done: `sm_sales.pbip` in `{{REPO}}/m10-semantic-model/` with the measure `Sales amount`, saved and committed, and your trial capacity's [XMLA Endpoint](/glossary/#xmla-endpoint) still on **Read Write**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** You change the model's definition and run small queries on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+### The idea in one picture
+
+A range holds many products, and a product can be in many ranges. That is a **[many-to-many relationship](/glossary/#many-to-many-relationship)**.
+
+- `Product range` has one row for each range.
+- `Product range bridge` has one row for each pair of a range and a product.
+- A [relationship](/glossary/#relationship) in the model needs a "one" side, so you make two ordinary many-to-one links from the bridge.
+
+A filter must then travel from a range all the way to `Sales`. Press **Next** to follow it.
+
+<Flow id="m10-l05-range-filter" />
+
+The middle link must have **[Cross filter direction](/glossary/#cross-filter-direction)** set to **Both**, so a filter can travel along it in either direction. This is called a [bidirectional relationship](/glossary/#bidirectional-relationship).
+
+<ConceptBridge lang="dax" title="VALUES and FILTER, with FreshMart's ranges">
+
+Your query today uses two new [DAX](/glossary/#dax) functions:
+
+| DAX | What it gives | SQL idea |
+|---|---|---|
+| `VALUES('Product range'[range_name])` | a one-column list of the different range names | `SELECT DISTINCT range_name` |
+| `FILTER(list, condition)` | only the rows of the list where the condition is true | `WHERE` |
+
+Put together, `FILTER(VALUES('Product range'[range_name]), 'Product range'[range_name] <> "Unknown")` means: every range name except `Unknown`. As in SQL, `<>` means "is not equal to".
+
+Inside `SUMMARIZECOLUMNS`, that list works as a filter, just as `TREATAS` did in M10-L04.
+
+</ConceptBridge>
+
+### Part 1: link the bridge
+
+<Step id="open-project" title="1. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on the project, with `Product range`, `Product range bridge` and `Sales` in the **Data** pane on the right.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the [PBIP](/glossary/#power-bi-project-pbip) (your project files), which hold your committed work. The other copy is replaced.
+- Sign-in fails or the model is not found: use the work user, not a personal account, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the XMLA endpoint or write permission: check that it is still **Read Write** on your trial capacity (M10-L02).
+- There is no `Sales amount` measure under `Sales`: finish M10-L04 first.
+
+</Troubleshoot>
+
+**Change `sm_sales` only through this project, never in the browser.** Changes reach the workspace at once ([live editing](/glossary/#remote-modeling)). Your files change when you select **Save**.
+
+<Step id="open-relationships" title="2. Open the relationships window">
+
+Select the **[Model view](/glossary/#model-view)** icon on the left edge, then on the **Home** ribbon (the strip of buttons across the top) select **Manage relationships**.
+
+You should now see: a window listing your four relationships from `Sales` to `Calendar`, `Store`, `Product` and `Customer`.
+
+</Step>
+
+[Cardinality](/glossary/#cardinality) says how many rows on one side can match a row on the other.
+
+<Step id="rel-bridge-range" title="3. Link the bridge to Product range">
+
+Select **New relationship** and fill in:
+
+- First table: `Product range bridge`, column `range_key`
+- Second table: `Product range`, column `range_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active** (use this link by default): ticked
+
+Then select **Save** (on some screens **OK**).
+
+You should now see: `Product range bridge` and `Product range` listed together in the window.
+
+</Step>
+
+<Troubleshoot>
+
+- The relationship is already there: do not add a second one. Select it, then **Edit**, set the values above and save.
+- Cardinality shows **Many to many**: a column is wrong. Choose `range_key` on both sides.
+- The key columns are hard to find: they are hidden from report writers (M10-L03) but still usable here. Check you picked the right table first.
+
+</Troubleshoot>
+
+<Step id="rel-bridge-product" title="4. Link the bridge to Product, filtering both ways">
+
+Select **New relationship** and fill in:
+
+- First table: `Product range bridge`, column `product_key`
+- Second table: `Product`, column `product_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Both**
+- **Make this relationship active**: ticked
+
+Select **Save**, then **Close** the **Manage relationships** window.
+
+You should now see: in the diagram, a line from `Product range bridge` to `Product` with an arrow in **both** directions, and a line to `Product range` with one arrow pointing towards the bridge.
+
+</Step>
+
+<Troubleshoot>
+
+- A message about an ambiguous path (two routes a filter could take): another link touches `Product range` or the bridge. In **Manage relationships**, delete any link on those two tables other than the two above, then try again.
+- The wrong line has two arrows: double-click each line and set the direction as in steps 3 and 4. Only the line between the bridge and `Product` is **Both**.
+- A line is dashed, so not active: double-click it, tick **Make this relationship active** and save.
+
+</Troubleshoot>
+
+All your other relationships stay **Single**.
+
+### Part 2: see the two totals
+
+A **visual** is one chart or table on a report. You use a throwaway one to look at the numbers.
+
+<Step id="test-table" title="5. Build a test table">
+
+Select the **Report view** icon on the left edge, then the **Table** icon in the **Visualizations** pane. In the **Data** pane:
+
+- tick `range_name` under `Product range`
+- tick `Sales amount` under `Sales`
+
+You should now see: **Baking** 1,849.92, **Breakfast** 1,231.12, **Cleaning** 2,570.03, **Healthy choice** 1,390.40 and **Lunchbox** 1,228.99, with a total of **38,505.36**.
+
+</Step>
+
+<Troubleshoot>
+
+- Every range shows **38,505.36** (and `Unknown` appears too): the range filter does not reach `Sales`. Check that the bridge to `Product` link says **Both** (step 4) and that both links exist.
+- An error saying a relationship needs a refresh: select **Refresh** on the **Home** ribbon. It re-reads the table definitions and the latest data. It writes nothing to the warehouse.
+- Your range numbers differ: in the warehouse `{{WAREHOUSE}}`, check that `etl.usp_load_product_ranges` has run (M09-L16).
+
+</Troubleshoot>
+
+Look at those numbers. The five rows add up to **8,270.46**, yet the total says **38,505.36**. Neither is a mistake:
+
+- **Rows:** a product in two ranges has its sales in both rows.
+- **Total:** the total row has no range filter at all. It is all sales, including products that are in no range.
+
+Neither number is "sales of products in a range". The next query finds that one.
+
+<Step id="remove-table" title="6. Remove the test table">
+
+Select the table on the page and press **Delete**.
+
+You should now see: an empty report page. The relationships stay.
+
+</Step>
+
+### Part 3: prove it with a query
+
+<Step id="create-query-file" title="7. Create the range check file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**. Expand `m10-semantic-model`, right-click the folder `queries`, choose **New File** and name it `range-check.dax`. Paste this in and save with **Ctrl+S**.
+
+```dax title="m10-semantic-model/queries/range-check.dax"
+// Sales of each product range. A product can be in several ranges, so these rows add up to more than the total.
+EVALUATE
+SUMMARIZECOLUMNS(
+    'Product range'[range_name],
+    "Sales amount", [Sales amount]
+)
+ORDER BY 'Product range'[range_name]
+
+// All real ranges at once: each order line counts once.
+// Filtering the ranges matters: with no filter on Product range, Sales amount includes products in no range.
+EVALUATE
+SUMMARIZECOLUMNS(
+    FILTER(VALUES('Product range'[range_name]), 'Product range'[range_name] <> "Unknown"),
+    "Sales amount", [Sales amount]
+)
+```
+
+You should now see: `range-check.dax` inside `m10-semantic-model/queries`, with no dot on its tab.
+
+</Step>
+
+Reading the file:
+
+- A line starting `//` is a comment. DAX skips it.
+- `EVALUATE` means "return this table". There are two, so there will be two results.
+- The first query groups by range name. `ORDER BY` sorts the rows, as in SQL.
+- The second has no group-by column. Its only filter is "every real range", so it gives one number.
+
+<Step id="copy-query" title="8. Copy the query">
+
+In VS Code, click in `range-check.dax`, press **Ctrl+A**, then **Ctrl+C**.
+
+You should now see: all the lines highlighted.
+
+</Step>
+
+<Step id="new-query-tab" title="9. Open a new query tab">
+
+Switch to Power BI Desktop, select the **[DAX query view](/glossary/#dax-query-view)** icon on the left edge, then select **+** beside the query tabs.
+
+You should now see: a new, empty query tab.
+
+</Step>
+
+<Step id="run-query" title="10. Paste and run the query">
+
+Click in the empty tab, press **Ctrl+V**, then select **Run**.
+
+You should now see: a **Results** grid with the five ranges: 1849.92, 1231.12, 2570.03, 1390.40 and 1228.99 (the grid may drop a final zero).
+
+</Step>
+
+<Troubleshoot>
+
+- An error that a table or column cannot be found: check the table is named `Product range` (M10-L03) and the measure `Sales amount` (M10-L04).
+- An error that mentions permission or XMLA: press **Ctrl+S** first, so your relationships are in the project files. Then check **XMLA Endpoint** is **Read Write** (M10-L02), close Desktop and open the project again.
+- Only part ran: some text was selected. Click once in the editor, then select **Run** again.
+
+</Troubleshoot>
+
+<Step id="second-result" title="11. Look at the second result">
+
+Open the **Result** dropdown above the grid and choose the second result.
+
+You should now see: one row with `Sales amount` **7137.67**.
+
+</Step>
+
+<Troubleshoot>
+
+- You see **38505.36**: the filter line is missing from the second query. Copy the whole file again.
+- You see a different number: check the bridge link to `Product` is **Both** and that the bridge was loaded (M09-L16).
+
+</Troubleshoot>
+
+**7137.67** is the sales of products that are in at least one range, each order line counted once. It is the same `sales_in_any_range` that you got in T-SQL in M09-L16.
+
+| Number | What it counts |
+|---|---|
+| 8270.46 | the range rows added by hand: some sales twice ([double count](/glossary/#double-count)) |
+| 7137.67 | each line of a product in any real range, once |
+| 38505.36 | all sales: no range filter at all |
+
+### Part 4: save and commit
+
+<Step id="save-project" title="12. Save the project">
+
+Press **Ctrl+S** (**Save**).
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code's terminal (**Terminal**, **New Terminal**), run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L05: product range bridge and range check query"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new and changed files in that folder for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save the query file (step 7) or the project (step 12). Save, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull`, which downloads and joins them, then `git push` again.
+
+</Troubleshoot>
+
+What you have now: `sm_sales` with six relationships, one of them filtering both ways, and a saved check query. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does FreshMart need a bridge table between `Product` and `Product range`?">
+
+A product can be in several ranges and a range holds many products. The bridge has one row for each pair, so each side links to it with an ordinary many-to-one relationship.
+
+</QA>
+
+<QA q="Which relationship filters both ways, and what breaks if it is Single?">
+
+The one between `Product range bridge` and `Product`. With Single, a range filter stops at the bridge, so every range shows all sales, 38,505.36.
+
+</QA>
+
+<QA q="The range rows add up to 8270.46, but the real total for the ranges is 7137.67. Why?">
+
+A product in two ranges counts in both rows. In the total for all real ranges, each order line counts once.
+
+</QA>
+
+<QA q="Why did the total of your test table show 38,505.36 and not 7137.67?">
+
+The total row has no filter on `Product range`, so it covers all sales, including products that are in no range.
+
+</QA>
+
+<QA q="In the second query, what does the `FILTER(VALUES(...))` part do?">
+
+`VALUES` lists the different range names. `FILTER` keeps all of them except `Unknown`. That list then filters the measure, so only products in a real range count.
+
+</QA>
+
+<QA q="A colleague wants to add the five range rows to report one total. What do you tell them?">
+
+Do not add them. Range totals overlap. Use a total worked out over all the ranges together, where each line counts once.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, an old link with the wrong direction can stay and give wrong numbers. On a first try there is nothing to remove.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open. FreshMart's project is closed and its saved work stays.
+2. Open your SwiftShip repo folder `{{REPO}}` in File Explorer, go into `m10-semantic-model`, and double-click `sm_parcels.pbip`. Sign in with your work user if asked.
+
+   You should now see: Power BI Desktop open on SwiftShip's tables, including `Route group` and `Route group bridge`.
+
+   If Desktop warns that the definitions differ, choose your local project files (the PBIP).
+3. Select the **Model view** icon on the left edge, then **Manage relationships** on the **Home** ribbon.
+
+   You should now see: a list of relationships. On a first try, none of them mentions `Route group` or `Route group bridge`.
+4. Only if a relationship mentions `Route group` or `Route group bridge`, select it, select **Delete** and confirm. Do this for each such one. It is safe, because you build them again now. Leave the four links from `Parcels` alone.
+
+   You should now see: only the four relationships from `Parcels`.
+5. Select **Close** in the relationships window.
+
+   You should now see: the diagram of the model.
+6. Select the **Report view** icon on the left edge.
+
+   You should now see: a report page, empty on a first try.
+7. Only if a table with `group_name` is on the page, select it and press **Delete**.
+
+   You should now see: no such table.
+8. Press **Ctrl+S**, so any deletion is written to your files.
+
+   You should now see: no save prompt and no error.
+9. In VS Code, open `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `queries`.
+
+   You should now see: the query files, most likely with no `group-check.dax`.
+10. Only if `group-check.dax` is there, right-click it and choose **Delete**.
+
+    You should now see: no `group-check.dax` in the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip plans work by **route group**, such as Night trunk, and one route can be in several groups. Operations wants parcels by group, and an honest total ([SwiftShip's data dictionary](/use-cases/swiftship/data-dictionary/#route_groups-4-rows)).
+
+In `sm_parcels`:
+
+- Link `Route group bridge` to `Route group` on `group_key`: many to one, **Single**, active.
+- Link `Route group bridge` to `Route` on `route_key`: many to one, **Both**, active.
+- Build a test table of `group_name` against `Parcel count` in **Report view**, read it, then delete it.
+
+Then, in VS Code inside the SwiftShip repo, create the file `m10-semantic-model/queries/group-check.dax` (right-click the `queries` folder, **New File**). Write two queries on `Parcel count`:
+
+- parcels for each route group, sorted by group name
+- parcels for all real groups together, leaving out `Unknown`
+
+Save the file, run it in DAX query view, then save the project, commit and push.
+
+Done looks like:
+
+- By group: **Coastal** 782, **Express corridor** 586, **Night trunk** 1083 and **Scotland link** 903. Added by hand they make **3354**.
+- All real groups together: **2204**.
+- The total of your test table: **2,746**, which is every parcel.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart file is the pattern. Change range to group, and sales to parcels.
+- Only the link between the bridge and `Route` filters both ways. The route plays the part that the product played.
+- If every group shows the same number, the filter stops at the bridge. Check the directions.
+- To run the file: select all in VS Code, copy, open a new tab in DAX query view with **+**, paste, then **Run**. Switch results with the **Result** dropdown.
+- If your second number equals the number of all parcels, your second query has no filter on the groups.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, select **Save**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with the SwiftShip repo open, select **Terminal**, **New Terminal**, then run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L05: SwiftShip route group bridge"
+   git push
+   ```
+
+   - `git add` puts the folder's changed and new files on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+3. Run the check script:
+
+   ```powershell
+   python check.py M10-L05
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L05` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L05 - SwiftShip route group bridge in the model
+     [PASS] The bridge relationships are right, with one filtering both ways - the model in m10-semantic-model/sm_parcels.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix the link in Desktop, **Save**, and run the command again.
+
+The script reads your relationships. It does not run your query, so check the numbers yourself and tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Many-to-many relationship guidance](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-many-to-many), [Bi-directional relationship guidance](https://learn.microsoft.com/en-us/power-bi/guidance/relationships-bidirectional-filtering), [Model relationships](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand), [DAX query view](https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view), [VALUES](https://learn.microsoft.com/en-us/dax/values-function-dax), [FILTER](https://learn.microsoft.com/en-us/dax/filter-function-dax) and [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the labels in the new relationship window (**New relationship**, **Make this relationship active**, **Save** or **OK**)
+- the wording of an ambiguous-path message and of any "needs a refresh" error
+- how the two-way arrow looks in your diagram
+- the **Table** icon behaviour, and the number formatting in the test table and the results grid
+- the **+** button for a new query tab, and the entries in the **Result** dropdown
+- the wording of the "definitions differ" warning
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: a live edit of `sm_sales` through your files. Why: the PBIP is the model's home since M10-L02. Alternative: none for changes you want in Git.
+- **Step 2, the relationships window.** What: showed the links you already have. Why: so you can spot a duplicate before adding one. Alternative: drag one column onto another in the diagram, then check the settings.
+- **Step 3, bridge to Product range.** What: a normal link, one range to many pairs. Why: a range filter must reach the bridge. Alternative: none for a bridge.
+- **Step 4, bridge to Product with Both.** What: let the bridge filter `Product`. Why: normally a filter only goes from `Product` to the bridge. Alternative: leave it **Single** and switch direction inside one measure with the DAX function `CROSSFILTER`.
+- **Step 5, test table.** What: showed range sales and a total. Why: the surprising total is the lesson. Alternative: go straight to the query, but then you miss what a report reader sees.
+- **Step 6, remove it.** What: left the report empty. Why: reports get their own project later (M10-L08). Alternative: keep it, and carry test clutter in Git.
+- **Steps 7 and 8, the query file and copy.** What: saved the check as text, then put it on the clipboard. Why: anyone can rerun it after a change. Alternative: type it into DAX query view, which risks a typing mistake.
+- **Steps 9 to 11, run and read.** What: compared the model with the warehouse. Why: a bridge gives plausible numbers even when it is wrong, so check against a number you trust. Alternative: DAX Studio, which you meet in M10-L14.
+- **Step 12, Save.** What: wrote the relationships to your files. Why: the workspace already had them, but Git sees only files. Alternative: none for a PBIP.
+- **Step 13, commit and push.** What: recorded the change. Why: you can see when a relationship changed. Alternative: VS Code's **Source Control** view.
+
+### Bridge or direct many-to-many?
+
+<Compare id="m10-l05-bridge-vs-m2m" />
+
+Microsoft's guidance for two dimensions is a bridge with ordinary one-to-many links and **one** bidirectional link. It advises against joining the two dimensions with a many-to-many cardinality relationship. The model marks that kind as a [limited relationship](/glossary/#limited-relationship): one where it cannot rely on either side having each key only once.
+
+It also advises hiding the bridge table from report writers. Yours has only the two key columns, which you hid in M10-L03.
+
+### Why only one link is Both
+
+A two-way link costs query time. Several of them can also give a filter two possible routes between tables, which is an **ambiguous path**: Power BI may refuse the link, or pick a route you did not expect. Microsoft's advice is to use **Both** only where you need it. Here that is the single place a filter must climb from the many side.
+
+### Totals that do not add up
+
+Sales by range is **non-additive**: you may not add the rows, because they overlap. A report should say so, for example in a text note or the visual's tooltip (the small box that appears when you point at it). Be ready for the question "why do the rows not match the total?":
+
+- rows overlap when a product is in two ranges
+- the total row ignores ranges completely, so it also holds products in no range
+
+If a report must show "total of products in a range", it needs its own filter on the ranges, like your second query.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart links `Product` and `Product range` through a bridge table, with both relationships Single. Every range shows the same total sales. What do you change?">
+
+Set the cross filter direction of the relationship between the bridge and `Product` to **Both**, so the range filter can reach `Product` and then `Sales`. [DP-600 3.1.4](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip routes and route groups match many to many, and there is a list of pairs. Which model design is recommended: a bridge table with one-to-many relationships, or one many-to-many relationship between the two dimensions?">
+
+The bridge table with one-to-many relationships, with one relationship set to filter both ways. [DP-600 3.1.4](/exam-map/).
+
+</QA>
+
+<QA q="In a SwiftShip report, the parcel counts of the route groups add up to more than the total worked out over all the real groups together. The data is correct. Why?">
+
+A route can be in several groups, so its parcels count in each of those rows, but only once in a total over the groups. [DP-600 3.1.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.4 (set up relationships, including bridge tables and many-to-many). See which lessons cover which skills on the [Exam Map](/exam-map/).

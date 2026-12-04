@@ -1,0 +1,41 @@
+title: "How should FreshMart's totals stay current?"
+options:
+  - id: full
+    name: "Full refresh"
+    summary: "Each refresh reloads the whole imported table."
+    goodFor:
+      - "Small tables that load quickly"
+      - "Data where old rows change anywhere in history"
+    watchOut:
+      - "Gets slower as history grows"
+  - id: incremental
+    name: "Incremental refresh"
+    summary: "The service keeps older slices and reloads only the recent ones. This is today's choice."
+    goodFor:
+      - "Long history where only recent days change"
+    watchOut:
+      - "A change older than the refresh period is not picked up by a normal refresh"
+      - "The published model cannot be republished from Desktop without losing its slices"
+  - id: directquery
+    name: "DirectQuery"
+    summary: "The model keeps no copy and asks the warehouse for each question."
+    goodFor:
+      - "Numbers that must be as new as the warehouse"
+    watchOut:
+      - "Every question waits for the warehouse"
+picker:
+  questions:
+    - id: change
+      text: "Which rows change?"
+      answers:
+        - text: "Mostly recent days, with long history behind them"
+          points: { incremental: 4 }
+        - text: "Anywhere, but the table is small"
+          points: { full: 4 }
+    - id: fresh
+      text: "How new must the numbers be?"
+      answers:
+        - text: "As new as the last refresh is fine"
+          points: { incremental: 1, full: 1 }
+        - text: "As new as the warehouse, at every question"
+          points: { directquery: 5 }

@@ -1,0 +1,68 @@
+table Parcels
+
+	measure 'Parcel count' = COUNTROWS(Parcels)
+		formatString: #,0
+
+	measure 'Shipment count' = DISTINCTCOUNT(Parcels[shipment_id])
+		formatString: #,0
+
+	column date_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column depot_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: depot_key
+
+	column route_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: route_key
+
+	column customer_key
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column shipment_id
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: shipment_id
+
+	column parcel_id
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: parcel_id
+
+	column weight_kg
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: sum
+		sourceColumn: weight_kg
+
+	column is_delivered
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_delivered
+
+	column is_on_time
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_on_time
+
+	partition Parcels = m
+		mode: directQuery
+		source =
+				let
+				    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+				    fact_parcels = Source{[Schema = "fact", Item = "parcels"]}[Data]
+				in
+				    fact_parcels

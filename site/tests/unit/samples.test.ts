@@ -109,6 +109,25 @@ describe('repo layout (one template, two repos)', () => {
     for (const l of ids.filter((x) => x !== 'M09-L03' && !sqlLessons.includes(x))) expect(types(l), l).toEqual(['file_exists']);
     for (const l of ['M09-L12', 'M09-L13']) expect(rubrics[l].checks[0].path, l).toBe('m05-source-db');
   });
+  it('all twenty-five M10 lessons have a rubric with a self-check; L25 checks the ontology sketch', () => {
+    const ids = Array.from({ length: 25 }, (_, i) => 'M10-L' + String(i + 1).padStart(2, '0'));
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    for (const l of ids) {
+      expect(rubrics[l], l).toBeDefined();
+      expect(rubrics[l].selfCheck.length, l).toBeGreaterThanOrEqual(1);
+      expect(types(l).length, l).toBeGreaterThanOrEqual(1);
+      for (const c of rubrics[l].checks) expect(c.section, l).toMatch(new RegExp('^' + l));
+    }
+    for (const l of ['M10-L03', 'M10-L05', 'M10-L07', 'M10-L10', 'M10-L16', 'M10-L19', 'M10-L23', 'M10-L24']) expect(types(l), l).toEqual(['tmdl_defines']);
+    expect(types('M10-L04').sort()).toEqual(['file_exists', 'tmdl_defines']);
+    expect(types('M10-L06')).toEqual(['file_exists']);
+    expect(types('M10-L11')).toEqual(['file_exists']);
+    expect(types('M10-L17')).toEqual(['tmdl_defines']);
+    for (const l of ['M10-L18', 'M10-L20', 'M10-L21', 'M10-L22']) expect(types(l), l).toEqual(['file_exists']);
+    expect(types('M10-L25')).toEqual(['mermaid_entities']);
+    expect(rubrics['M10-L23'].checks.map((c: { id: string }) => c.id)).toEqual(['table-described']);
+    expect(rubrics['M10-L24'].checks.map((c: { id: string }) => c.id)).toEqual(['descriptions-added']);
+  });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
       expect(rubrics[l], l).toBeDefined();
@@ -227,8 +246,26 @@ describe('good sample', () => {
       readdirSync(join(d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
     const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm09-warehouse');
     const names = walk(dir);
-    expect(names.length).toBe(21);
+    expect(names.length).toBe(22);
     for (const f of names) expect(readFileSync(join(good, 'm09-warehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+  });
+  it('check.py M10 passes everything', () => {
+    const r = py(['M10'], good);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+    expect(r.out).toContain('[PASS] ' + label('M10-L12', 'theme-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M10-L20', 'refresh-note-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M10-L21', 'partitions-note-exists'));
+    expect(r.code).toBe(0);
+  }, 60_000);
+  it('good sample M10 files are the reference answer', () => {
+    const walk = (d: string, pre = ''): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
+    const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm10-semantic-model');
+    const names = walk(dir);
+    expect(names).toContain('rep_parcels.Report/definition.pbir');
+    expect(names).toContain('sm_parcels.SemanticModel/definition/model.tmdl');
+    for (const f of names) expect(readFileSync(join(good, 'm10-semantic-model', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
@@ -328,6 +365,17 @@ describe('broken sample M09', () => {
     expect(r.out).toContain('[PASS] ' + label('M09-L17', 'orchestration-exists'));
     expect(failLine(r.out, 'M09-L09', 'fact-proc-defined'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L09 is the only M09 failure
+  }, 60_000);
+});
+
+describe('broken sample M10', () => {
+  it('M10 passes the files it has and fails only the missing theme', () => {
+    const r = py(['M10'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M10-L01', 'storage-mode-note-exists'));
+    expect(r.out).toContain('[PASS] ' + label('M10-L25', 'ontology-entities'));
+    expect(failLine(r.out, 'M10-L12', 'theme-exists'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M10 failure
   }, 60_000);
 });
 

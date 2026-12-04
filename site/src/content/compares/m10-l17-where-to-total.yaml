@@ -1,0 +1,43 @@
+title: "Where should FreshMart's day-and-store totals live?"
+options:
+  - id: power-query-import
+    name: "Grouped in Power Query, Import"
+    summary: "The model groups the rows with a Power Query step and keeps the totals in memory. This is today's choice."
+    goodFor:
+      - "Fast answers without asking the warehouse"
+      - "Building the table without changing the warehouse"
+    watchOut:
+      - "Uses model memory and is only as new as the last refresh"
+      - "The grouping recipe lives in this one model"
+  - id: warehouse-table-import
+    name: "Table in the warehouse, Import"
+    summary: "A warehouse load builds the totals table, and the model imports it."
+    goodFor:
+      - "Totals that several models should share"
+    watchOut:
+      - "One more table and load procedure to run and test"
+      - "The model's copy still needs a refresh"
+  - id: warehouse-table-dq
+    name: "Table in the warehouse, DirectQuery"
+    summary: "The warehouse holds the totals and the model asks for them each time."
+    goodFor:
+      - "A totals table too big to keep in model memory"
+    watchOut:
+      - "Every question still travels to the warehouse"
+      - "The warehouse load must keep it current"
+picker:
+  questions:
+    - id: share
+      text: "Who needs these totals?"
+      answers:
+        - text: "Only this one model"
+          points: { power-query-import: 3 }
+        - text: "Several models and SQL users"
+          points: { warehouse-table-import: 2, warehouse-table-dq: 2 }
+    - id: size
+      text: "Would the totals fit comfortably in model memory?"
+      answers:
+        - text: "Yes"
+          points: { power-query-import: 2, warehouse-table-import: 2 }
+        - text: "No, even the totals are huge"
+          points: { warehouse-table-dq: 4 }

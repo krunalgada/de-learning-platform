@@ -1,0 +1,593 @@
+---
+title: Map the aggregation and prove it
+description: Tell FreshMart's large model that Sales agg holds totals of Sales, then use DAX Studio to prove which question was answered from memory and which went to the warehouse.
+sidebar:
+  order: 18
+lessonId: M10-L18
+module: M10
+useCase: both
+estMinutes: 23
+costNote: 'Free. Power BI Desktop and DAX Studio are free programs. Queries run on your laptop and on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is published, no refresh is scheduled and nothing keeps running once both programs are closed. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model cannot query the warehouse until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: test
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.8" }
+  - { exam: DP-600, skill: "3.1.7" }
+prerequisites: [M10-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will tell `sm_sales_large` that `Sales agg` holds totals of `Sales`, then prove with [DAX Studio](/glossary/#dax-studio) which question used it.
+- Time: about 23 minutes, plus a few minutes of waiting while the two programs load. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on your laptop and the free trial capacity, and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers should get their sales-by-region answer from the small table without anyone rewriting a report, and you need proof that they do.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales_large` as [M10-L17](/modules/m10-semantic-model/l17-build-an-aggregation-table/) left it: `Sales agg` in Import mode, joined to `Calendar` and `Store`, saved, committed and pushed. You also need DAX Studio, installed in [M10-L14](/modules/m10-semantic-model/l14-dax-studio-over-xmla/).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Today you do not open or change `sm_sales`.**
+
+### The idea
+
+- You **map** the table: you say which of its columns stands for which total of `Sales`. The window for this is **[Manage aggregations](/glossary/#manage-aggregations)**.
+- After that, your measure `Sales amount` stays as it is. The model decides, for each question, where to get the number.
+- An **[aggregation hit](/glossary/#aggregation-hit)** is a question answered from `Sales agg`. A **miss** is one that still has to go to `Sales` in the warehouse.
+
+<CostNote>
+
+**This lesson costs nothing.** Both programs are free. Some queries reach your warehouse on the free trial [capacity](/glossary/#capacity). Nothing is published or scheduled.
+
+</CostNote>
+
+This is practice on your laptop against your **Dev** warehouse. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+### Part 1: map the totals
+
+<Step id="open-project" title="1. Open the large model">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales_large.pbip`.
+
+You should now see: `sm_sales_large` in the title bar, and `Sales agg` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window: select **Microsoft account**, pick your **work user** from M01 and select **Connect**.
+- "You do not have access", or the wrong account: select **File**, **Options and settings**, **Data source settings**, your warehouse's entry, **Clear permissions**, then open the file again.
+- A yellow bar says some tables need data or a refresh: select **Refresh now** on the bar, or **Refresh** on the **Home** tab.
+- No `Sales agg`: finish [M10-L17](/modules/m10-semantic-model/l17-build-an-aggregation-table/) first.
+
+</Troubleshoot>
+
+<Step id="open-manage-agg" title="2. Open Manage aggregations">
+
+In the **Data** pane, right-click the table `Sales agg` and select **Manage aggregations**.
+
+You should now see: a **Manage aggregations** window with one row for each column of `Sales agg`.
+
+</Step>
+
+In each row you can choose:
+
+- a **summarization**: which kind of total the column is
+- a **detail table**: the big table it totals, here `Sales`
+- a **detail column**: the column of that table, when the total needs one
+
+<Step id="map-columns" title="3. Map two columns">
+
+Fill in these two rows. Leave the other three rows as they are.
+
+| Aggregation column | Summarization | Detail table | Detail column |
+|---|---|---|---|
+| `line_amount` | **Sum** | `Sales` | `line_amount` |
+| `order_lines` | **Count table rows** | `Sales` | leave empty |
+
+Then select **Apply all**.
+
+You should now see: the window closed, and `Sales agg` shown as hidden (greyed, or with a crossed-out eye) in the **Data** pane.
+
+</Step>
+
+- **Sum** means: this column is `SUM(line_amount)` of `Sales`.
+- **Count table rows** means: this column is how many rows of `Sales` went in, like `COUNT(*)`.
+- **Hidden** means report builders no longer see the table. They keep using `Sales`.
+
+<Troubleshoot>
+
+- `Sales` or its `line_amount` cannot be picked: hold the pointer over the greyed choice to read why. For **Sum**, both `line_amount` columns need the same data type. Select each one in the **Data** pane and compare **Data type**; set the one on `Sales agg` to match `Sales`.
+- **Count table rows** cannot be picked: `order_lines` must be a whole number. Select it in the **Data** pane and set **Data type** to **Whole number**.
+- A message that the detail table must use DirectQuery: you picked the wrong detail table, or `Sales` is no longer DirectQuery. Select **Cancel**, close Desktop without saving, and open the file again.
+- You mapped a row wrongly: open **Manage aggregations** again, correct the row and select **Apply all**.
+
+</Troubleshoot>
+
+<Step id="save-model" title="4. Save the model">
+
+Press **Ctrl+S**. Leave Desktop open.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+### Part 2: ask from DAX Studio
+
+DAX Studio can also connect to a model that is open in Desktop on your laptop. That is what you need here.
+
+<Step id="connect" title="5. Connect DAX Studio to the open model">
+
+Select **Start**, type `DAX Studio`, and open it. In the **Connect** window, fill in:
+
+- Select **Power BI / SSDT Model** (a model open on this laptop).
+- In its list, choose `sm_sales_large`.
+
+Then select **Connect**.
+
+You should now see: DAX Studio's main window, with tables such as `Sales`, `Sales agg` and `Store` in the left pane.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Connect** window: on the **Home** ribbon, select **Connect**.
+- The list is empty or greyed out: check Desktop is still open with `sm_sales_large`, then close DAX Studio and open it again.
+- A Microsoft sign-in window: you chose **Tabular Server**. Select **Cancel** and choose **Power BI / SSDT Model**. If a sign-in is still asked for, use your **work user** from M01, never a key or database password.
+- `Sales agg` is not in the left pane: it is hidden. That is expected on some settings, so carry on.
+
+</Troubleshoot>
+
+<ConceptBridge lang="dax" title="Two questions in one file">
+
+- Each block below is one query. `EVALUATE` returns a table, as in M10-L04.
+- `SUMMARIZECOLUMNS(column, "name", [measure])` is close to `SELECT column, SUM(...) ... GROUP BY column`.
+- The first groups by `Store[region]`. The second groups by `'Product'[category]`.
+- `Sales agg` was grouped by day and store. It can reach a region through `Store`. It has no way to reach a product.
+
+</ConceptBridge>
+
+<Step id="paste-query" title="6. Paste the check queries">
+
+Copy this with the copy button, click in DAX Studio's query page, and press **Ctrl+V**. Do not run it yet.
+
+```dax title="m10-semantic-model/queries/agg-check.dax"
+// Hit: sales by store region. The aggregation table can answer this one.
+EVALUATE
+SUMMARIZECOLUMNS(
+    'Store'[region],
+    "Sales amount", [Sales amount]
+)
+
+// Miss: sales by product category. The aggregation table has no product, so the warehouse answers.
+EVALUATE
+SUMMARIZECOLUMNS(
+    'Product'[category],
+    "Sales amount", [Sales amount]
+)
+```
+
+You should now see: two blocks in the query page, each starting with a comment line (`//`, which DAX skips).
+
+</Step>
+
+<Step id="save-query" title="7. Save the queries into your repo">
+
+Press **Ctrl+S**. In the save window, fill in:
+
+- Folder: your repo `{{REPO}}`, then `m10-semantic-model`, then `queries`
+- **File name**: `agg-check.dax`
+
+Then select **Save**.
+
+You should now see: `agg-check.dax` on the query page's tab.
+
+</Step>
+
+<Troubleshoot>
+
+- The file is saved as `agg-check.dax.dax`: in File Explorer, right-click it, choose **Rename**, and remove one `.dax`.
+- No `queries` folder in the window: create it with **New folder** inside `m10-semantic-model`.
+
+</Troubleshoot>
+
+<Step id="timings-on" title="8. Turn on Server Timings">
+
+On the **Home** ribbon, select **[Server Timings](/glossary/#server-timings)**.
+
+You should now see: the button highlighted, and a **Server Timings** tab in the lower pane.
+
+</Step>
+
+<Troubleshoot>
+
+- The button is greyed out: check DAX Studio is connected to the model on your laptop (step 5).
+- An error as it starts: select **Server Timings** to turn it off, wait a moment, and turn it on again.
+
+</Troubleshoot>
+
+### Part 3: one hit, one miss
+
+<Step id="run-hit" title="9. Run the region question only">
+
+1. In the query page, drag to highlight the first block, from its `// Hit` line to its closing `)`.
+2. Press **F5**. DAX Studio runs only the highlighted text.
+
+You should now see: in **Results**, six regions with these amounts (the order may differ).
+
+| Region | Sales amount |
+|---|---|
+| London | 5174.45 |
+| Midlands | 6097.93 |
+| North | 7585.25 |
+| Scotland | 6110.98 |
+| South | 8083.02 |
+| Wales | 5453.73 |
+
+</Step>
+
+<Troubleshoot>
+
+- Two sets of results: nothing was highlighted, so both queries ran. Highlight the first block and press **F5** again.
+- A syntax error: your highlight cut a line. Highlight the whole block, including the closing `)`.
+- A message that a table needs a refresh: in Desktop select **Refresh** on the **Home** tab, then run again.
+
+</Troubleshoot>
+
+<Step id="read-hit" title="10. Prove it was a hit">
+
+Select the **Server Timings** tab. In its list of events, select the row whose **Query** column shows `<matchFound>`.
+
+You should now see: a detail pane headed **Aggregate Rewrite Attempt**, with **Match Result:** `matchFound` and `Sales agg` under **Mapped To:**. The list has no row with **SQL** in the **Subclass** column.
+
+</Step>
+
+- A **rewrite** is the model swapping your question on `Sales` for the same question on `Sales agg`.
+- A row marked **SQL** would be a query sent to the warehouse. None means `Sales` was not asked.
+
+<Troubleshoot>
+
+- No rewrite row and no **SQL** row: the answer may come from a **cache** (a result kept from earlier work). On the **Home** ribbon select **Clear Cache**, highlight the block and press **F5** again.
+- A **SQL** row for this question: in Desktop, open **Manage aggregations** on `Sales agg` and check both rows against step 3. Then check the `Sales agg` to `Store` relationship in **Model view**, select **Ctrl+S**, clear the cache and run again.
+- No **SQL** rows ever, even in step 12: check the **SQL** button above the event list is switched on.
+
+</Troubleshoot>
+
+<Step id="run-miss" title="11. Run the category question only">
+
+1. Back in the query page, highlight the second block, from its `// Miss` line to its closing `)`.
+2. Press **F5**.
+
+You should now see: in **Results**, six categories with these amounts (the order may differ).
+
+| Category | Sales amount |
+|---|---|
+| Bakery | 4891.71 |
+| Dairy | 7397.67 |
+| Drinks | 6755.20 |
+| Fruit | 5859.84 |
+| Household | 9652.43 |
+| Vegetables | 3948.51 |
+
+</Step>
+
+<Step id="read-miss" title="12. Prove it was a miss">
+
+Select the **Server Timings** tab. In the event list, select the row with **SQL** in the **Subclass** column.
+
+You should now see: the text of a query in SQL that mentions your sales and product tables. This question went to the warehouse.
+
+</Step>
+
+A miss is not an error. The numbers are right, and the model used `Sales` because only `Sales` knows the product.
+
+<Troubleshoot>
+
+- No **SQL** row: select **Clear Cache** on the **Home** ribbon, highlight the second block and press **F5** again.
+- A rewrite row showing `<attemptedFailed>`: that is the model saying the small table could not answer. It is expected here.
+- The query fails with a connection or sign-in error: in Desktop select **Refresh** on the **Home** tab, sign in with your **work user** if asked, then run again. Check your trial capacity has not ended.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code, with `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L18: map Sales agg and check hit and miss"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed model files and the new query file for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: check you saved in Desktop and in DAX Studio, and that both files are under `{{REPO}}`.
+- `git status` (shows what changed) lists a file named `cache.abf`: do not commit. It is the model's local copy of imported rows. Check the [.gitignore](/glossary/#gitignore) in `m10-semantic-model` as in M10-L02.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: one model that answers some questions from memory and the rest from the warehouse, with a query file that shows which. Close DAX Studio and Desktop; if Desktop asks, save.
+
+## Stage 2 — Check yourself
+
+<QA q="What does mapping line_amount as Sum of Sales[line_amount] tell the model?">
+
+That each value in `Sales agg[line_amount]` is a total of `line_amount` from `Sales`, so a question about that total may be answered from `Sales agg`.
+
+</QA>
+
+<QA q="Which Summarization did order_lines get, and why not Sum?">
+
+**Count table rows**. The column stands for the number of rows in `Sales`, not for a total of one of its columns.
+
+</QA>
+
+<QA q="Did you change the measure Sales amount to read the new table?">
+
+No. It is still defined on `Sales`. The mapping lets the model swap the table behind the scenes.
+
+</QA>
+
+<QA q="Why did sales by region hit the aggregation, though Sales agg has no region column?">
+
+`Sales agg` is related to `Store`, and `Store` has the region. The relationship carries the grouping to the small table.
+
+</QA>
+
+<QA q="Why did sales by product category miss?">
+
+`Sales agg` was grouped by day and store only. It has no product, so only the rows in `Sales` can be split by category.
+
+</QA>
+
+<QA q="How did Server Timings show the difference?">
+
+The hit had a rewrite attempt with `matchFound` and no SQL row. The miss had a SQL row: a query sent to the warehouse.
+
+</QA>
+
+<QA q="A FreshMart manager asks for total quantity by region. quantity is in Sales agg but you did not map it. Where should you expect the answer to come from?">
+
+From `Sales` in the warehouse. A column in the aggregation table is used for a total only when it is mapped.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. Here that is one query file on your laptop. It costs nothing. If you skip it, you may think an old file is your new one. On a first try there is nothing to delete, and you only look.
+
+Mappings from an earlier try need no removal: while doing the brief you check each row and select **Apply all** again.
+
+If you already did M10-L19 or later, delete nothing: skip the numbered steps and check your existing work against the brief.
+
+1. Close DAX Studio if it is open. If it asks to save a query, choose **No** (or **Don't save**), so FreshMart's saved file stays as it is.
+
+   You should now see: no DAX Studio window.
+2. Close every Power BI Desktop window. If one asks whether to save, choose **Don't save** for an unnamed report. For a named project, choose **Save**.
+
+   You should now see: no Power BI Desktop window.
+3. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `queries`.
+
+   You should now see: your earlier query files, and on a first try no `agg-check.dax`.
+4. Only if `agg-check.dax` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `agg-check.dax` in `queries`.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its parcel totals used automatically, with proof. Work in `sm_parcels_large` in your SwiftShip repo `{{REPO}}`.
+
+- Map `Parcels agg` to `Parcels`: tell the model that `weight_kg` is the total of the same column in `Parcels`, and that `parcel_rows` is the number of rows of `Parcels`. Save the model.
+- Connect DAX Studio to this model on your laptop.
+- In a new, empty query tab, write two queries that each return the measure `Parcel count`:
+  - one grouped by `'Calendar'[month_name]`
+  - one grouped by `Customer[account_type]`
+- Save both in `m10-semantic-model/queries/agg-check.dax`, with a `//` comment above each saying whether you expect a hit or a miss.
+- Turn on **Server Timings**, run each query by itself, and find the proof for each.
+- Commit and push.
+
+Do not open or change `sm_parcels`. Publish nothing. Put no password or key in any file.
+
+Done looks like:
+
+- By month: September **1262**, October **1229**, November **255**.
+- By account type: business **847**, personal **1899**.
+- You can say what each of the two columns of `Parcels agg` is mapped to.
+- You can say which query used `Parcels agg`, and what on screen shows it.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The mapping window opens from a right-click on the aggregation table.
+- One summarization adds a column up. The other needs only a detail table.
+- Your FreshMart query file has the right shape. Change the tables, columns and measure. Type it in a new tab so FreshMart's file stays unchanged.
+- To run one query, highlight it before you press the run key.
+- Ask yourself which columns `Parcels agg` was grouped by, and what its relationships can reach.
+
+</details>
+
+<Troubleshoot>
+
+- DAX Studio lists the FreshMart model: close that Desktop window, open `sm_parcels_large.pbip` and connect again.
+- A choice in the mapping window is greyed out: hold the pointer over it to read why, then compare the two columns' **Data type**.
+- No proof either way: select **Clear Cache** and run the query again.
+- Both queries went to the warehouse: check both mapping rows, the two `Parcels agg` relationships, and save.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In Power BI Desktop, with `sm_parcels_large` open, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In DAX Studio, on your query tab, press **Ctrl+S**.
+
+   You should now see: `agg-check.dax` on the tab.
+3. In VS Code, with your SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L18: SwiftShip map the aggregation and prove it"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: check the model and the query file are saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+4. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L18
+   ```
+
+   `check.py` looks in your repo for the query file and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L18` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L18 - SwiftShip map the aggregation and prove it
+     [PASS] agg-check.dax is saved - found m10-semantic-model/queries/agg-check.dax
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot see your mappings or your timings, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [User-defined aggregations](https://learn.microsoft.com/en-us/power-bi/transform-model/aggregations-advanced), [Table storage mode](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-storage-mode), [Automatic aggregations](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/aggregations-auto) and the [DAX Studio Server Timings page](https://daxstudio.org/docs/features/traces/server-timings-trace/) (all checked 2026-12-04). DAX Studio's labels were read in its [source code](https://github.com/DaxStudio/DaxStudio), not on a screen.
+
+These could not be confirmed on a screen, so match them by meaning:
+
+- the **Manage aggregations** window: its column headings, the greyed choices and their tooltips, and how a hidden table looks
+- **Data type** names, and which type Desktop gives each `line_amount` column
+- DAX Studio: **Power BI / SSDT Model** and its list, **Clear Cache**, running only highlighted text, and whether a hidden table is listed
+- the **Server Timings** event list: the **Subclass** and **Query** columns, the **SQL** button, `<matchFound>`, `<attemptedFailed>` and the **Aggregate Rewrite Attempt** pane
+- the wording of the SQL text, and whether the miss shows a rewrite row at all
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open.** What: reopened the practice model. Why: the mapping is part of the model. Alternative: **File**, **Open** in Desktop.
+- **Step 2, Manage aggregations.** What: opened the mapping window on the small table. Why: mappings are set from the aggregation table, pointing at the detail table. Alternative: edit the model's definition files by hand, which is easy to get wrong.
+- **Step 3, map.** What: declared two totals. Why: without this the model cannot know what the columns mean. Alternative: a separate measure that sums `Sales agg`, which every report would have to choose correctly.
+- **Step 4, save.** What: wrote the mappings and the hidden setting into the project files. Why: Git sees only saved files. Alternative: **File**, **Save**.
+- **Step 5, connect.** What: attached DAX Studio to the open model. Why: it can show where each answer came from. Alternative: SQL Server Profiler, a Microsoft tracing tool that also reports the rewrite.
+- **Step 6, paste.** What: wrote one question the table can answer and one it cannot. Why: a test needs both outcomes. Alternative: build two table visuals and capture their queries.
+- **Step 7, save the queries.** What: kept them in Git. Why: you can rerun the proof after any model change. Alternative: create the file in VS Code.
+- **Step 8, Server Timings.** What: started recording what the engine did. Why: matching numbers alone cannot show the route. Alternative: DAX query view's results, which show numbers but not this proof.
+- **Step 9, region query.** What: asked by region. Why: `Store` joins to both fact tables. Alternative: group by a `Calendar` column.
+- **Step 10, read the hit.** What: found the rewrite and the absence of SQL. Why: this is the evidence. Alternative: compare run times, which prove little on data this small.
+- **Step 11, category query.** What: asked by category. Why: `Product` joins only to `Sales`. Alternative: group by a `Customer` column.
+- **Step 12, read the miss.** What: read the SQL sent away. Why: it shows the warehouse did the work. Alternative: look for it in the warehouse's query history.
+- **Step 13, commit and push.** What: stored mappings and proof. Why: the next lesson builds on this model. Alternative: VS Code's **Source Control** view.
+
+### How the model chooses
+
+<Flow id="m10-l18-hit-or-miss" />
+
+- A hit through relationships needs [regular relationships](/glossary/#regular-relationship). That is why `Store` and `Calendar` are [Dual](/glossary/#dual-storage-mode) and `Sales agg` is Import.
+- You mapped no grouping columns. Learn says **GroupBy** entries are optional when relationships do the job, apart from distinct counts (counts of different values).
+- The detail table must be [DirectQuery](/glossary/#directquery).
+- With several aggregation tables, a **precedence** number says which to try first: higher wins. FreshMart has one table.
+- `Sales[line_amount]` summed and `Sales` rows counted are covered.
+
+### Manual mapping or something else?
+
+<Compare id="m10-l18-who-uses-totals" />
+
+### What to watch afterwards
+
+- The imported totals are a copy. After new orders arrive, a hit can show an older number than a miss until the model is refreshed.
+- `Sales agg` holds 1520 rows against 5790 in `Sales`. As M10-L17 said, that is too small a saving to be worth it on a real project.
+- If the model had row-level security (rules limiting which rows a user sees), the rules would have to filter `Sales agg` as well as `Sales`.
+- Once a model is published, Learn says Power BI ignores imported aggregation tables if the data source uses single sign-on (each report user's own identity is passed to the source).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart has a DirectQuery sales fact and an imported day-and-store summary. Reports still query the warehouse for totals by region. What is the most likely missing piece?">
+
+The aggregation mappings in **Manage aggregations** (and the relationships from the summary to the date and store dimensions). Without them the model does not know the summary can answer. [DP-600 3.1.8](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's visual counts parcel rows by month. Which summarization on the aggregation table lets a COUNTROWS of the parcel fact be answered from memory?">
+
+**Count table rows**, with the parcel fact as the detail table, on a whole-number column. [DP-600 3.1.8](/exam-map/).
+
+</QA>
+
+<QA q="A very large FreshMart model gets few aggregation hits because most questions group by product category. How could you raise the hit rate without importing every sales row?">
+
+Add `product_key` to the aggregation table's grouping and relate it to `Product`, if the table stays far smaller than the fact. (A category-level table would instead need a GroupBy mapping on the category column.) [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.8 (composite models with aggregations) and 3.1.7 (design a model for a very large dataset). See which lessons cover which skills on the [Exam Map](/exam-map/).

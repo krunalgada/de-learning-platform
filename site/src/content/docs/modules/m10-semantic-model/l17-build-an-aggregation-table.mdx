@@ -1,0 +1,615 @@
+---
+title: Build an aggregation table
+description: Group FreshMart's sales rows by day and store in Power Query, keep the totals in the model's memory with Import mode, and join the new table to Calendar and Store.
+sidebar:
+  order: 17
+lessonId: M10-L17
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Power BI Desktop is a free program. Its queries run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is published, no refresh is scheduled and nothing keeps running once Desktop is closed. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model cannot query the warehouse until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.7" }
+prerequisites: [M10-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build `Sales agg` in `sm_sales_large`: an [aggregation table](/glossary/#aggregation-table), which is a smaller table of ready-made totals, one row per day and store.
+- Time: about 25 minutes, plus a few minutes of waiting while Desktop loads. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers keep asking for sales by day and store, and adding up every order line again for each question gets slower as `Sales` grows.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales_large` from [M10-L16](/modules/m10-semantic-model/l16-a-composite-model/), saved, committed and pushed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Today you do not open or change `sm_sales`.**
+
+### The idea
+
+- An **[aggregation](/glossary/#aggregation)** adds many rows into fewer rows, like `GROUP BY` in SQL.
+- The **[grain](/glossary/#grain)** of a table is what one row stands for. In `Sales` it is one order line. In `Sales agg` it will be one day at one store.
+- `Sales` stays in **[DirectQuery](/glossary/#directquery)**: its rows stay in the warehouse. `Sales agg` will use **[Import mode](/glossary/#import-mode)**: the model keeps its own copy of the totals. The dimensions stay [Dual](/glossary/#dual-storage-mode): they can answer from memory or join in the warehouse.
+- **Today you only build the table.** In M10-L18 you tell the model to use it.
+
+<CostNote>
+
+**This lesson costs nothing.** Power BI Desktop is free, and the queries run on the free trial [capacity](/glossary/#capacity). Nothing is published or scheduled.
+
+</CostNote>
+
+This is practice on your laptop against your **Dev** warehouse. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+### Part 1: group the sales rows
+
+<Step id="open-project" title="1. Open the large model">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales_large.pbip`.
+
+You should now see: `sm_sales_large` in the title bar, and the tables `Calendar`, `Customer`, `Product`, `Sales` and `Store` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window: select **Microsoft account**, pick your **work user** from M01 and select **Connect**.
+- "You do not have access", or the wrong account: select **File**, **Options and settings**, **Data source settings**, your warehouse's entry, **Clear permissions**, then open the file again.
+- A yellow bar says some tables need data or a refresh: select **Refresh now** on the bar, or **Refresh** on the **Home** tab.
+- Cannot connect: check your trial capacity has not ended and your warehouse `{{WAREHOUSE}}` still opens in the browser.
+
+</Troubleshoot>
+
+<Step id="open-power-query" title="2. Open Power Query Editor">
+
+On the **Home** tab, select **Transform data**.
+
+You should now see: a second window, **Power Query Editor**, with a **Queries** list on the left that includes `Sales`.
+
+</Step>
+
+[Power Query](/glossary/#power-query) is the tool that prepares tables with clicks. Each table has a [query](/glossary/#query-power-query): its source plus a list of [applied steps](/glossary/#applied-step).
+
+<Step id="duplicate-sales" title="3. Duplicate the Sales query">
+
+In the **Queries** list, right-click `Sales` and select **Duplicate**.
+
+You should now see: a new query, named like `Sales (2)`, in the list.
+
+</Step>
+
+Duplicate copies the recipe, so the new query starts from the same warehouse table. `Sales` itself stays as it was.
+
+<Step id="rename-agg" title="4. Rename the copy">
+
+Right-click the new query, select **Rename**, type `Sales agg` and press **Enter**.
+
+You should now see: `Sales agg` in the **Queries** list, and still one `Sales`.
+
+</Step>
+
+<Step id="group-by" title="5. Group by day and store">
+
+With `Sales agg` selected, select **Group by** on the **Home** tab. In the window, fill in:
+
+- select **Advanced**
+- first grouping column: `date_key`
+- select **Add grouping**, then choose `store_key`
+- first new column: name `line_amount`, **Operation** **Sum**, **Column** `line_amount`
+- select **Add aggregation**: name `quantity`, **Sum**, `quantity`
+- select **Add aggregation**: name `order_lines`, **Count rows**
+
+Then select **OK**.
+
+You should now see: five columns, `date_key`, `store_key`, `line_amount`, `quantity` and `order_lines`.
+
+</Step>
+
+<Troubleshoot>
+
+- A wrong name or operation: in **Applied steps**, select the gear beside the grouping step and fix the window.
+- Only one column can be grouped: you are still on **Basic**. Select **Advanced**.
+- A warning that the step is not supported in DirectQuery mode: select **Cancel**. Never choose to switch all tables to Import. Check that you chose only the operations above.
+
+</Troubleshoot>
+
+<Step id="save-recipe" title="6. Save the tested recipe in your repo">
+
+In VS Code, with `{{REPO}}` open, create the file `m10-semantic-model/power-query/sales-agg.pq`, paste this into it and press **Ctrl+S**.
+
+```powerquery title="m10-semantic-model/power-query/sales-agg.pq"
+let
+    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+    fact_sales = Source{[Schema = "fact", Item = "sales"]}[Data],
+    #"Grouped Rows" = Table.Group(
+        fact_sales,
+        {"date_key", "store_key"},
+        {
+            {"line_amount", each List.Sum([line_amount]), type nullable number},
+            {"quantity", each List.Sum([quantity]), Int64.Type},
+            {"order_lines", each Table.RowCount(_), Int64.Type}
+        }
+    )
+in
+    #"Grouped Rows"
+```
+
+You should now see: `sales-agg.pq` under `m10-semantic-model`, then `power-query`.
+
+</Step>
+
+This is [M](/glossary/#m-power-query-formula-language), the language Power Query writes for your clicks. Leave the `<your-warehouse-sql-connection-string>` text in this file as it is.
+
+| Line | What it means |
+|---|---|
+| `let ... in` | A list of named steps, then the one step to return |
+| `Source = Sql.Database(...)` | Connect to the warehouse (address, then database) |
+| `fact_sales = ...` | Pick the table `fact.sales` |
+| `[Data]` | From the entry just picked, take the table itself, with its rows |
+| `#"Grouped Rows"` | How M writes a step name that contains a space |
+| `Table.Group(fact_sales, ...` | Group those rows, like `GROUP BY` |
+| `{"date_key", "store_key"}` | The columns to group by |
+| `each` | Do what follows for every group |
+| `List.Sum([line_amount])` | Add up the money in each group |
+| `List.Sum([quantity])` | Add up the items |
+| `Table.RowCount(_)` | Count the rows in the group, like `COUNT(*)` |
+| `type nullable number`, `Int64.Type` | The new column's type: a number that may be empty, or a whole number |
+
+<Step id="check-m" title="7. Compare your query with the recipe">
+
+In Power Query Editor, with `Sales agg` selected, select **View**, then **Advanced Editor**, and check:
+
+- the grouping columns and the three new columns match the recipe
+- on the `quantity` line, the type is `Int64.Type` (change it if it says something else)
+- your own `Source` line stays as it is, with your real address
+
+Then select **Done**.
+
+You should now see: the Advanced Editor closed, and the five columns still listed with no error.
+
+</Step>
+
+<Troubleshoot>
+
+- A syntax error such as a missing comma: select **Cancel**, open the editor again and change only the type on the `quantity` line.
+- Your step names differ a little from the recipe: that is fine. The columns and operations are what matter.
+
+</Troubleshoot>
+
+<Step id="close-apply" title="8. Load the new table into the model">
+
+Select **Close & Apply** (on the **Home** tab, or in the **File** menu).
+
+You should now see: Power Query Editor closed, and `Sales agg` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A load error naming a column: select **Transform data** again and compare `Sales agg` with the recipe.
+- A sign-in window: select **Microsoft account** and your **work user**.
+
+</Troubleshoot>
+
+### Part 2: keep the totals in memory
+
+<Step id="save-before-import" title="9. Save before changing the mode">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+A table changed to Import here cannot be set back, so this save is your way back.
+
+<Step id="set-import" title="10. Set Sales agg to Import">
+
+Select the **Model view** icon on the left edge, then select the `Sales agg` box. In the **Properties** pane, expand **Advanced** and set:
+
+- **Storage mode**: **Import**
+
+You should now see: **Storage mode** showing **Import** for `Sales agg`, after a short load.
+
+</Step>
+
+<Troubleshoot>
+
+- You changed `Sales` or another table: close Desktop, choose **Don't save**, open `sm_sales_large.pbip` and set `Sales agg` again.
+- A message that the table has no data: select **Refresh** on the **Home** tab.
+- A box appears about storage modes: select **OK**.
+
+</Troubleshoot>
+
+<ConceptBridge lang="dax" title="One row of checks">
+
+- `ROW("name", value, ...)` builds a result with exactly one row. Each pair is a column name and what goes in it. It is like a `SELECT` of several totals with no `GROUP BY`.
+- `COUNTROWS(Sales)` counts a table's rows. `SUM` adds one column.
+- `EVALUATE` shows the result, as in M10-L04.
+
+</ConceptBridge>
+
+<Step id="check-totals" title="11. Check the rows and the money">
+
+1. Select the **[DAX query view](/glossary/#dax-query-view)** icon on the left edge.
+2. Select **+** for a new query tab.
+3. Paste this into the tab.
+4. Select **Run**.
+
+```dax
+EVALUATE
+ROW("detail rows", COUNTROWS(Sales), "agg rows", COUNTROWS('Sales agg'),
+    "agg total", SUM('Sales agg'[line_amount]))
+```
+
+You should now see: one row with **5790** detail rows, **1520** agg rows and an agg total of **38505.36**.
+
+</Step>
+
+Fewer rows, same money: nothing was lost in the grouping. The total equals all FreshMart sales.
+
+<Troubleshoot>
+
+- The total shows extra tiny decimals, such as a long tail of zeros or nines: that is how decimal numbers are held in memory. It is the same total.
+- A different number of agg rows, or a different total: select **Transform data** and compare `Sales agg` with the recipe, then **Close & Apply** and run again.
+- `Sales agg` cannot be found: check the spelling, with one space and single quotes around it.
+- A message that a table needs a refresh: select **Refresh** on the **Home** tab, then **Run**.
+
+</Troubleshoot>
+
+### Part 3: join it to its dimensions
+
+`Sales agg` kept two key columns (`date_key`, `store_key`), so it can have a [relationship](/glossary/#relationship) with two tables only.
+
+<Step id="rel-calendar" title="12. Link Sales agg to Calendar">
+
+Select the **Model view** icon. On the **Home** tab, select **Manage relationships**, then **New relationship**. Fill in:
+
+- First table: `Sales agg`, column `date_key`
+- Second table: `Calendar`, column `date_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save** (on some screens **OK**).
+
+You should now see: `Sales agg` and `Calendar` listed together.
+
+</Step>
+
+<Troubleshoot>
+
+- **The relationship already exists** (Desktop may add it itself): select it, select **Edit**, and make it match the list. Do the same for the next one.
+- A line between `Sales agg` and `Sales`: select it, choose **Delete** and confirm. The two are never joined.
+- Cardinality offers **Many to many**: check that both columns are `date_key`.
+
+</Troubleshoot>
+
+<Step id="rel-store" title="13. Link Sales agg to Store">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales agg`, column `store_key`
+- Second table: `Store`, column `store_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Select **Save**, then **Close**.
+
+You should now see: two lines from `Sales agg`, to `Calendar` and `Store`, beside the four lines from `Sales`.
+
+</Step>
+
+<Step id="save-project" title="14. Save the project">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="commit-push" title="15. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L17: Sales agg aggregation table"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new and changed files, including your recipe, for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: check the project and the `.pq` file are saved under `{{REPO}}`.
+- `git status` (shows what changed) lists a file named `cache.abf`: do not commit. It is the model's local copy of imported rows, now including the totals. Check the [.gitignore](/glossary/#gitignore) in `m10-semantic-model` as in M10-L02.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a small imported `Sales agg` beside the big DirectQuery `Sales`. Your measure `Sales amount` still reads `Sales`, because nothing tells the model about the new table yet. That is M10-L18. You can close Desktop.
+
+## Stage 2 — Check yourself
+
+<QA q="What does one row of Sales agg stand for?">
+
+All of one store's order lines on one day. That is its grain.
+
+</QA>
+
+<QA q="Which column of Sales agg tells you how many order lines went into a row, and which operation made it?">
+
+`order_lines`, made with **Count rows**.
+
+</QA>
+
+<QA q="Why is Sales agg set to Import while Sales stays in DirectQuery?">
+
+The totals are small enough to keep in the model's memory, where they can be read quickly. The detail rows stay in the warehouse.
+
+</QA>
+
+<QA q="Sales agg has 1520 rows and Sales has 5790. How did you know the grouping lost no money?">
+
+The sum of `line_amount` in `Sales agg` was 38505.36, the same as all FreshMart sales.
+
+</QA>
+
+<QA q="A manager asks for sales by product category. Can Sales agg answer that on its own?">
+
+No. It was grouped by day and store only, so it no longer knows which products were sold. Only the detail rows in `Sales` can answer.
+
+</QA>
+
+<QA q="A new order is loaded into the warehouse tonight. Does Sales agg include it tomorrow without doing anything?">
+
+No. It is an imported copy, so it changes only when the model is refreshed. A DirectQuery total from `Sales` would include the order.
+
+</QA>
+
+<QA q="After this lesson, does a visual using Sales amount read the new table?">
+
+No. The measure is defined on `Sales`, and the model has not yet been told that `Sales agg` holds its totals.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It is a table in a model on your laptop. Nothing was published, so it costs nothing. If you skip it, you may end up with two aggregation tables and not know which one is right. On a first try there is nothing to delete, and you only look.
+
+If you already did M10-L18 or later, delete nothing: skip the numbered steps and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Don't save** for an unnamed report. For a named project, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In File Explorer, open your SwiftShip repo `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_parcels_large.pbip`.
+
+   You should now see: the tables of your SwiftShip model in the **Data** pane.
+3. Only if `Parcels agg` or `Parcels (2)` is listed, right-click it, choose **Delete from model**, and confirm.
+
+   You should now see: neither name in the **Data** pane.
+4. Press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+
+<Troubleshoot>
+
+- `sm_parcels_large.pbip` is missing: do the SwiftShip turn of [M10-L16](/modules/m10-semantic-model/l16-a-composite-model/) first.
+- You deleted the wrong table: close Desktop. In VS Code choose **Terminal**, **New Terminal**, and run `git restore m10-semantic-model/sm_parcels_large.SemanticModel` (puts that model's tracked files back to your last commit, and drops any uncommitted changes to that model).
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip often asks about parcels and weight by day and route. Give `sm_parcels_large` in your SwiftShip repo `{{REPO}}` a table of ready-made totals.
+
+- Build it in Power Query from the `Parcels` query. Name it `Parcels agg`.
+- One row stands for one day (`date_key`) on one route (`route_key`).
+- It has a column `weight_kg`, the total weight, and a column `parcel_rows`, the number of parcel rows.
+- `Parcels agg` is Import. `Parcels` stays DirectQuery and the dimensions stay Dual.
+- Link it to `Calendar` and to `Route` on their keys: many to one, single direction. Do not link it to `Parcels`.
+- Copy the query's text from the Advanced Editor into `m10-semantic-model/power-query/parcels-agg.pq`.
+- In the saved file, replace the address inside the first quotes of the `Source` line with `<your-warehouse-sql-connection-string>`. Leave your model's query unchanged.
+- Save, commit and push.
+
+Do not set up Manage aggregations yet: that is M10-L18. Do not open or change `sm_parcels`. Publish nothing. Put no password or key in any file.
+
+Done looks like:
+
+- `Parcels agg` has **1161** rows.
+- The sum of `parcel_rows` is **2746**.
+- The project and the query file are in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Copy the `Parcels` query rather than typing a new connection.
+- Grouping by two columns needs the **Advanced** choice in the grouping window.
+- One operation adds a column up. The other counts rows.
+- Save just before you change a storage mode.
+- To check the numbers, adapt the `ROW` query from DAX query view to your table and column names.
+
+</details>
+
+<Troubleshoot>
+
+- Many more rows than expected: you grouped by an extra column. Reopen the grouping step and keep only the two in the brief.
+- The sum of `parcel_rows` is wrong: check its operation in the grouping step.
+- You set the wrong table to Import: close Desktop without saving, open the project again and carry on from your last save.
+- A relationship already exists: edit it so it matches the brief instead of adding another.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In Power BI Desktop, with `sm_parcels_large` open, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with your SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L17: SwiftShip parcel aggregation table"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: check the project and the query file are saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L17
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L17` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L17 - SwiftShip aggregation table
+     [PASS] The aggregation table is there and imported - the model in m10-semantic-model/sm_parcels_large.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its reason and `Next step`, fix it in Desktop, save, and run the command again.
+
+The check reads table names and storage modes only. It cannot count your rows, so tick each box below after you have seen the numbers.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [User-defined aggregations](https://learn.microsoft.com/en-us/power-bi/transform-model/aggregations-advanced), [Composite model guidance](https://learn.microsoft.com/en-us/power-bi/guidance/composite-model-guidance), [Table storage mode](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-storage-mode), [Query overview in Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-query-overview), [Group by](https://learn.microsoft.com/en-us/power-query/group-by), [Query folding](https://learn.microsoft.com/en-us/power-query/query-folding-basics) and [ROW](https://learn.microsoft.com/en-us/dax/row-function-dax) (all checked 2026-12-04).
+
+These could not be confirmed on a screen, so match them by meaning:
+
+- the names in the Power Query Editor, which has an older and a newer preview layout: **Duplicate**, the copy's name, the gear beside a step, **Close & Apply**
+- **Add aggregation** and the operation list in the grouping window, and the data types the window gives each new column
+- any warning about DirectQuery mode, the box shown when you set **Import**, and whether the table loads at once
+- the yellow refresh bar, **Delete from model**, and how the query result shows its decimals
+- whether Desktop adds relationships to `Sales agg` by itself
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open.** What: reopened the practice model. Why: the new table belongs beside its detail table. Alternative: **File**, **Open** in Desktop.
+- **Step 2, Power Query Editor.** What: opened the place where table recipes live. Why: the new table is a new recipe. Alternative: build the table in the warehouse instead (see below).
+- **Step 3, duplicate.** What: copied the `Sales` recipe. Why: same connection, no retyping. Alternative: a **reference**, a query that starts from another query's result.
+- **Step 4, rename.** What: named it `Sales agg`. Why: lessons and queries use the name. Alternative: a name that states the grain, such as sales by day and store.
+- **Step 5, group.** What: turned order lines into one row per day and store. Why: that is the question managers repeat. Alternative: add `product_key` to the grouping, which answers more questions but makes more rows.
+- **Step 6, recipe file.** What: kept a readable copy of the query in Git. Why: a reviewer can see the grain at a glance. Alternative: rely on the project files alone.
+- **Step 7, compare.** What: checked the code and made `quantity` a whole number. Why: a count of items has no fractions. Alternative: set the type from the column header, which adds another applied step.
+- **Step 8, Close & Apply.** What: added the table to the model. Why: only loaded tables can be related and queried. Alternative: **Apply** and keep the editor open.
+- **Step 9, save.** What: made a point to return to. Why: Import cannot be undone here. Alternative: commit as well.
+- **Step 10, Import.** What: copied the totals into memory. Why: reading memory avoids a trip to the warehouse. Alternative: leave it in DirectQuery against a summary table built in the warehouse.
+- **Step 11, check.** What: compared rows and money. Why: a wrong operation can give the right row count and wrong totals. Alternative: compare totals by month with your M10-L04 numbers.
+- **Steps 12 and 13, relationships.** What: joined the totals to `Calendar` and `Store`. Why: a filter on a month or a region must reach `Sales agg` too. Alternative: copy columns such as region into the aggregation table and group by them.
+- **Step 14, save.** What: wrote the table and relationships to the project files. Why: Git sees only saved files. Alternative: **File**, **Save**.
+- **Step 15, commit and push.** What: stored the work. Why: M10-L18 starts from it. Alternative: VS Code's **Source Control** view.
+
+### What happened to the grouping
+
+<Flow id="m10-l17-agg-build" />
+
+- **[Query folding](/glossary/#query-folding)** means Power Query turns its steps into a query that the source runs itself. Here the warehouse can do the `GROUP BY` and send back only the totals.
+- A DirectQuery table needs steps that can be handed to the source like this. That is why some transformations are refused.
+- `Calendar` and `Store` are Dual and `Sales agg` is Import, so both new joins are [regular relationships](/glossary/#regular-relationship). In M10-L18, a question answered from `Sales agg` is called a hit; for relationships to produce one, they must be this regular kind.
+
+### Is 1520 rows small enough?
+
+- Microsoft's guidance is that an aggregation table should have at least **10 times fewer rows** than the table under it. For a detail table of a billion rows, that means no more than 100 million.
+- FreshMart's `Sales agg` does **not** meet that rule: 1520 rows against 5790. Each store sells only a few lines per day in this small course data, so the groups are tiny.
+- We build it to learn the method. On a real project you would count both tables first, and choose a coarser grain (such as month) or skip the table if the gain were this small.
+- An aggregation costs something: memory, a refresh to keep it current, and one more thing to maintain.
+
+### Choosing the grain and the place
+
+- Every column you group by adds questions the table can answer, and usually adds rows.
+- Columns you leave out are gone. `Sales agg` knows nothing about products or customers.
+
+<Compare id="m10-l17-where-to-total" />
+
+- An imported copy can lag behind the warehouse. Refresh it, and its Dual dimensions, so totals and detail agree.
+- If the model used row-level security (rules that limit which rows each user sees), the rules would have to filter the aggregation table as well as the detail table.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's sales fact will reach a billion rows. Most reports total sales by day and store. How can the model stay fast without importing every row?">
+
+Keep the fact in DirectQuery and add an imported aggregation table at the day and store grain, related to the date and store dimensions, and map it to the fact with Manage aggregations (M10-L18). [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip proposes an aggregation table grouped by day, route and customer that has nearly as many rows as the parcel fact. What do you advise?">
+
+Do not keep it at that grain. It saves little and still costs memory and refresh time. Group by fewer or coarser columns, aiming for at least 10 times fewer rows. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's managers see a different total in the imported summary than in the detail rows this morning. What is the likely cause in a very large model built this way?">
+
+The imported table was last refreshed before new rows arrived in the warehouse, while DirectQuery reads the current rows. Refresh the imported tables in step with the loads. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.7 (design a model for a very large dataset): here, with an imported aggregation table over a DirectQuery fact. See which lessons cover which skills on the [Exam Map](/exam-map/).

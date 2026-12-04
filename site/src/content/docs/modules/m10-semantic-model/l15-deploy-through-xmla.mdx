@@ -1,0 +1,615 @@
+---
+title: "Tabular Editor 2: deploy through XMLA"
+description: Open FreshMart's sm_sales from the XMLA endpoint in Tabular Editor 2, deploy a copy called sm_sales_xmla without touching the original, check it arrived and delete it.
+sidebar:
+  order: 15
+lessonId: M10-L15
+module: M10
+useCase: both
+estMinutes: 24
+costNote: 'Free. Tabular Editor 2 is a free program. The copy of the model uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), copies no sales rows, and is deleted in the same lesson. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the tools cannot reach the model until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "1.3.5" }
+  - { exam: DP-600, skill: "3.1.2" }
+prerequisites: [M10-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will open `sm_sales` in [Tabular Editor 2](/glossary/#tabular-editor-2), [deploy](/glossary/#deploy) a copy of it called `sm_sales_xmla`, check it arrived, and delete it.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. The copy holds no sales rows and is gone before the lesson ends.
+:::
+
+**Why this matters:** FreshMart's team will one day release model changes with tools, not by clicking in a browser, so you need to do it once, safely.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L14](/modules/m10-semantic-model/l14-dax-studio-over-xmla/) done: Tabular Editor 2 installed, and your work committed and pushed. You also need `sm_sales` in `{{WORKSPACE}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+- A semantic model has a **definition**: its tables, columns, relationships and [measures](/glossary/#measure), written down as text. It is separate from the rows of data.
+- To **[deploy](/glossary/#deploy)** a model means to send that definition to a server, which creates the model there or replaces one.
+- Tools reach your workspace through the **[XMLA endpoint](/glossary/#xmla-endpoint)**, the connection address for models on a [capacity](/glossary/#capacity).
+- Reading needs the endpoint on **Read Only** or higher. Deploying writes, so it needs **Read Write**.
+- Yours is **already Read Write**: you set it in M10-L02. You change nothing on the capacity today. You set it back to **Read Only** at the end of M10-L24.
+
+<Compare id="m10-l15-change-routes" />
+
+<CostNote>
+
+**This lesson costs nothing.** Tabular Editor 2 is free. The copy is a definition that reads the same warehouse tables, it runs on the free trial capacity, and you delete it before you finish.
+
+</CostNote>
+
+:::caution[Two rules that protect sm_sales]
+1. **Never press Ctrl+S or a Save button in Tabular Editor 2 today.** For a model opened from the workspace, Save writes straight into `sm_sales`. Your project in [Git](/glossary/#git) would then no longer match it.
+2. **The copy must be named `sm_sales_xmla`.** If you deploy under the name of a model that exists, you replace that model.
+:::
+
+This is practice in your **Dev** workspace. Real releases go Dev, then Test, then Prod, with approvals (M14). Never deploy straight to Prod.
+
+### Part 1: open sm_sales from the endpoint
+
+<Step id="copy-address" title="1. Copy the workspace address">
+
+In your browser, open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, select **Workspace settings**, open **License info** (Microsoft Learn calls this page **Premium**), find **Workspace Connection**, and select **Copy**.
+
+You should now see: an address starting `powerbi://api.powerbi.com/`, now copied.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find it: type it yourself. It is `powerbi://api.powerbi.com/v1.0/myorg/{{WORKSPACE}}`, where `myorg` means your own organisation. This is the [workspace connection address](/glossary/#workspace-connection-address).
+- The workspace name contains a space: write `%20` in place of each space.
+- The browser asks you to sign in: use your **work user** from M01.
+
+</Troubleshoot>
+
+<Step id="open-from-db" title="2. Start opening a model from a server">
+
+Select **Start**, type `Tabular Editor`, open **Tabular Editor 2**, then choose **File**, **Open**, **From DB...** ("DB" means database: a model on a server).
+
+You should now see: a window called **Connect to Tabular Server**.
+
+</Step>
+
+<Step id="fill-connect" title="3. Fill in the connection">
+
+In **Connect to Tabular Server**, fill in:
+
+- **Server**: paste the workspace address
+- **Authentication**: **Microsoft Entra MFA** (sign in with your Microsoft work account, with the [second check](/glossary/#mfa) if asked)
+
+Then select **OK**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No sign-in window, and a list of models appears: you are signed in already. Skip the next step.
+- "Could not connect to server": check that the address ends with your workspace's exact name, `{{WORKSPACE}}` (the My Names page shows yours).
+- Never choose **Username and Password**, and never type a key or a database password.
+
+</Troubleshoot>
+
+<Step id="sign-in" title="4. Sign in with your work user">
+
+Choose your **work user** in the sign-in window and finish signing in.
+
+You should now see: a window called **Choose Database**, listing the models in the workspace, including `sm_sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- It signed you in with a personal account, or says you have no access: close Tabular Editor, start again from **File**, **Open**, **From DB...**, and pick the **work user**.
+- The list is empty or `sm_sales` is missing: you connected to another workspace. Check the address.
+- An error about the capacity: check your trial has not ended (M07-L01).
+
+</Troubleshoot>
+
+<Step id="choose-sales" title="5. Choose sm_sales">
+
+In **Choose Database**, select `sm_sales`, then select **OK**.
+
+You should now see: Tabular Editor's main window, with a tree of objects on the left that includes **Tables**.
+
+</Step>
+
+The **tree** is a list you can expand level by level. Tabular Editor now holds its own copy of the definition in memory. Nothing changes in the workspace unless you save or deploy.
+
+<Step id="read-tree" title="6. Read one measure in the tree">
+
+In the tree, expand **Tables**, then **Sales**, and select the measure `Sales amount`. Only look: type nothing.
+
+You should now see: `SUM(Sales[line_amount])` in the editor box at the upper right, and a list of its properties below it.
+
+</Step>
+
+<Troubleshoot>
+
+- No `Sales amount`: you may have opened another model, or the measure is inside a folder under `Sales`. Expand the folders. The window title shows what you opened.
+- You typed in the editor box by accident: press **Ctrl+Z** until the original text is back, and do not save.
+
+</Troubleshoot>
+
+### Part 2: deploy a copy
+
+The next four screens are the **Deployment Wizard**, a set of pages that ends with one **Deploy** button. Nothing is sent before that button.
+
+<Step id="wizard-server" title="7. Open the wizard and give it the server">
+
+Choose **Model**, **Deploy...**. On the first page, **Destination Server**, fill in:
+
+- **Server**: your workspace address (paste it again if the box is empty)
+- **Authentication**: **Microsoft Entra MFA**
+
+Then select **Next >**.
+
+You should now see: the **Database** page, with a list of existing models and a box called **Database Name**.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears first: choose your **work user**. The **Database** page follows.
+- The hint at the top talks about SQL Server 2016: that is old wording in the tool. Your workspace address is correct.
+- "Could not connect to server": copy the address again from the workspace settings, as in the first step of this lesson.
+
+</Troubleshoot>
+
+:::danger[Do not click a row in the list]
+Clicking an existing model puts its name in **Database Name**. Deploying then **replaces that model**. Type the new name in the box instead.
+:::
+
+<Step id="wizard-name" title="8. Type the copy's name">
+
+In **Database Name**, type exactly `sm_sales_xmla`, then select **Next >**.
+
+You should now see: the **Deployment Options** page, with **Deploy Model Structure** ticked.
+
+</Step>
+
+<Troubleshoot>
+
+- You clicked a row by mistake: delete the text in **Database Name** and type `sm_sales_xmla`.
+- **Next >** is greyed out: the name box is empty.
+
+</Troubleshoot>
+
+<Step id="wizard-options" title="9. Keep the options as they are">
+
+Change no tick boxes, and select **Next >**. Greyed-out boxes are normal when the target is new.
+
+You should now see: the **Summary** page.
+
+</Step>
+
+<Step id="wizard-deploy" title="10. Check the summary, then deploy">
+
+Read the **Summary** page. Check both lines before you go on:
+
+- **Database:** `sm_sales_xmla`
+- **Mode:** **Create new database** (a "database" here means a semantic model)
+
+If both match, select **Deploy**.
+
+You should now see: a **Deploying...** window, and then **Deployment succeeded!** in the line at the bottom of Tabular Editor.
+
+</Step>
+
+<Troubleshoot>
+
+- **Mode** says **Deploy to existing database**, or the name is different: do **not** select **Deploy**. Select **< Previous** until you reach the **Database** page, type `sm_sales_xmla`, and go forward again.
+- A model called `sm_sales_xmla` exists from an earlier try: select **Cancel**, delete that copy in the workspace (its **...** menu, **Delete**), then open the wizard again.
+- You already deployed over `sm_sales`: close Tabular Editor without saving. In File Explorer open `{{REPO}}`, `m10-semantic-model`, and double-click `sm_sales.pbip`. If Desktop warns the definitions differ, choose the PBIP, which holds your committed work. Select **Save**. Select **Refresh**. Open DAX query view (the icon on the left edge), paste the text of `m10-semantic-model/queries/r2-r9-check.dax` from your repo into a new query tab, and select **Run**: expect **23.15** in the first result. Close Desktop; if it asks to save, choose **Don't save**. Then start again from **Start opening a model from a server**.
+- **Error occured during deployment** (the tool's own spelling), with a message about permission, read-only or XMLA: **take the read-only route.** Select **OK**, do the next step, skip the three steps that look for and delete the copy, and write the exact message in your note. First check the workspace list: if `sm_sales_xmla` is there anyway, do not skip them.
+- Your trial capacity never showed an **XMLA Endpoint** setting in M10-L02: the same read-only route applies. You may select **Cancel** on the **Summary** page instead of **Deploy**.
+- You have already finished M10-L24, so the setting is **Read Only** again: set it as in step 2 of M10-L02, and set it back to **Read Only** when this lesson is done.
+
+</Troubleshoot>
+
+<Step id="close-editor" title="11. Close Tabular Editor without saving">
+
+Close the Tabular Editor window with the **X** at the top right. If it asks whether to save changes, answer **No**.
+
+You should now see: no Tabular Editor window.
+
+</Step>
+
+<Troubleshoot>
+
+- It offered to save and you chose **Yes**: open `{{REPO}}`, `m10-semantic-model` in File Explorer, double-click `sm_sales.pbip`, choose the PBIP's definition if Desktop warns they differ, and select **Save**. This puts your committed model back in the workspace. Select **Refresh**. Open DAX query view (the icon on the left edge), paste the text of `m10-semantic-model/queries/r2-r9-check.dax` into a new query tab, and select **Run**: expect **23.15** in the first result. Close Desktop; if it asks to save, choose **Don't save**.
+- Then check that your saved files are safe to commit: in a VS Code terminal in `{{REPO}}`, run `git status` (shows which files changed). No file in `sm_sales.SemanticModel` should be listed. If one is, and you did not mean to change it, run `git restore m10-semantic-model/sm_sales.SemanticModel` (puts those files back as in your last commit).
+- Then carry on with **Find the copy in the workspace**. If nothing was deployed yet, start again from **Start opening a model from a server**.
+
+</Troubleshoot>
+
+### Part 3: check the copy, then remove it
+
+<Step id="see-copy" title="12. Find the copy in the workspace">
+
+In your browser, open `{{WORKSPACE}}` and press **F5** to reload the page.
+
+You should now see: both `sm_sales` and `sm_sales_xmla` in the item list, each with the type **Semantic model**.
+
+</Step>
+
+<Troubleshoot>
+
+- `sm_sales_xmla` is not listed: Microsoft says new models can take a few minutes to show to XMLA tools. Wait, reload, and check that you are in `{{WORKSPACE}}`.
+- It still is not there: the deploy did not succeed. Write that in your note, with any error message, and skip the two delete steps.
+
+</Troubleshoot>
+
+<Step id="ask-delete" title="13. Ask to delete the copy">
+
+Hover over the row `sm_sales_xmla`, select the three dots (**...**), and choose **Delete**.
+
+You should now see: a confirmation box that names `sm_sales_xmla`.
+
+</Step>
+
+<Troubleshoot>
+
+- The box names `sm_sales` (without `_xmla`): select **Cancel**. Open the menu on the correct row.
+
+</Troubleshoot>
+
+<Step id="confirm-delete" title="14. Confirm the delete">
+
+Check the name in the box once more, then confirm with **Delete**.
+
+You should now see: `sm_sales_xmla` gone from the list, and `sm_sales` still there.
+
+</Step>
+
+<Troubleshoot>
+
+- You deleted `sm_sales` instead: your project in Git still holds the full definition, so nothing committed is lost. Do these in order. This recovery has not been tried on a real laptop.
+  1. Close Power BI Desktop, saving if it asks. In VS Code open `{{REPO}}`, `m10-semantic-model/sm_sales.SemanticModel/.pbi/localSettings.json`, delete the line with `remoteModelingObjectId` (and a comma left before the closing brace), and press **Ctrl+S**.
+  2. Double-click `sm_sales.pbip`, choose to create a **new** semantic model named `sm_sales` in `{{WORKSPACE}}`, then select **Refresh** and **Save**.
+  3. Open DAX query view (the icon on the left edge), paste the text of `m10-semantic-model/queries/r2-r9-check.dax` into a new query tab, and select **Run**. The first result must show **23.15**. If it does not, stop and ask for help. Close Desktop; if it asks to save, choose **Don't save**.
+  4. In the browser, open `{{WORKSPACE}}`, select the new `sm_sales`, and copy the long ID in the address bar that follows `datasets/` or `semanticmodels/`.
+  5. In VS Code open `m10-semantic-model/rep_sales.Report/definition.pbir`, which says which model the report reads. Replace the old long ID after `semanticmodelid=` (in an older file, the value of `pbiModelDatabaseName`) with the new one, and press **Ctrl+S**.
+  6. Double-click `rep_sales.pbip`. When its visuals load without errors, press **Ctrl+S**, select **Publish** on the **Home** ribbon, choose `{{WORKSPACE}}`, and select **Select**. If it asks to replace the report `rep_sales`, agree. If the visuals do not load, do not publish or commit; close without saving and ask for help.
+  7. In a VS Code terminal in `{{REPO}}`, run `git add m10-semantic-model` (lists the changed files for the next snapshot), then `git commit -m "Recreate sm_sales"` (saves that snapshot with a message), then `git push` (copies it to GitHub).
+  8. If `sm_sales_xmla` is still in the workspace, delete it from its **...** menu after checking that the box names it. Then carry on with **Write the note**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="15. Write the note">
+
+In VS Code, open `{{REPO}}`, right-click the folder `m10-semantic-model`, choose **New File**, and name it `xmla-deploy.md`. Paste this, replace each `...` with what you saw, and press **Ctrl+S**.
+
+```markdown
+# XMLA deploy (FreshMart)
+
+- XMLA Endpoint: Read Write since M10-L02. Not changed in this lesson.
+- Opened: sm_sales from the workspace address in Tabular Editor 2. Saved nothing into it.
+- Deployed: ... The summary said Mode: ...
+- Deleted: ...
+- To prove a copy answers like the original, I would ask it: ...
+```
+
+You should now see: `xmla-deploy.md` under `m10-semantic-model`, with no unsaved dot on its tab.
+
+</Step>
+
+<Step id="commit-push" title="16. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L15: XMLA deploy of a copy of sm_sales"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your new note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message saying what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the note is not saved under `{{REPO}}`. Save it in `m10-semantic-model`, then run the commands again.
+- You are not sure what will be committed: this lesson should add only `xmla-deploy.md`. Run `git status` (shows which files changed). If files in `sm_sales.SemanticModel` are listed and you did not mean to change them, run `git restore m10-semantic-model/sm_sales.SemanticModel` (puts those files back as in your last commit), then run the three commands.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you released a model definition with a tool, proved the name and mode before sending it, and removed the copy. `sm_sales` is as you left it.
+
+## Stage 2 — Check yourself
+
+<QA q="What travels to the server when FreshMart deploys sm_sales_xmla: the definition, or the sales rows?">
+
+The definition: tables, columns, relationships, measures and the address of the data. The copy reads the same warehouse tables.
+
+</QA>
+
+<QA q="Which XMLA Endpoint setting does a deploy need, and when did you set it?">
+
+**Read Write**, set in M10-L02. Read Only is enough for queries but not for writing a model. You set it back at the end of M10-L24.
+
+</QA>
+
+<QA q="You typed sm_sales instead of sm_sales_xmla in Database Name. What does the Summary page show, and what do you do?">
+
+**Mode: Deploy to existing database**. Do not select **Deploy**. Go back with **< Previous** and type `sm_sales_xmla`.
+
+</QA>
+
+<QA q="Why must you not press Ctrl+S in Tabular Editor 2 while sm_sales is open from the workspace?">
+
+Save writes into the workspace model. FreshMart's source of truth is the project in Git, so the two would differ, and opening `sm_sales.pbip` later would overwrite the change.
+
+</QA>
+
+<QA q="You want to be sure the copy answers like the original. What would you ask it?">
+
+A question with a known answer: sales of store 7 on 15 October 2026. `sm_sales` gave 23.15, so the copy should give 23.15 too. Seeing it in the list only shows that it arrived.
+
+</QA>
+
+<QA q="DAX Studio or Tabular Editor 2: which one did you need to deploy the copy?">
+
+Tabular Editor 2, which works with model objects and can deploy them. DAX Studio writes, runs and times queries.
+
+</QA>
+
+<QA q="A FreshMart manager asks you to deploy a change from your laptop straight into the production model. What do you answer?">
+
+No. Changes go to Dev first, then Test, then Prod, with approvals. A deploy from a laptop replaces the model with no check by anyone else.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may mistake an old copy for your new one. On a first try there is nothing to delete, and you only look. Your model `sm_parcels` stays.
+
+If you already did M10-L16 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close Tabular Editor 2 if it is open. If it asks to save changes, answer **No**, so nothing is written into a model.
+
+   You should now see: no Tabular Editor window.
+2. In Fabric, select **Workspaces** in the left bar, then select `{{WORKSPACE}}`, the SwiftShip workspace.
+
+   You should now see: `{{WORKSPACE}}` at the top, and the model `sm_parcels` in the item list.
+3. Look for a **Semantic model** named `sm_parcels_xmla`. Only if it is there, hover over its row, select the three dots (**...**), and choose **Delete**. It is only an old copy and holds no data of its own.
+
+   You should now see: either no such item, or a box that names `sm_parcels_xmla`.
+4. Only if the box names `sm_parcels_xmla`, confirm with **Delete**. If it names anything else, select **Cancel**.
+
+   You should now see: no `sm_parcels_xmla` in the list, and `sm_parcels` still there.
+5. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your earlier SwiftShip files.
+6. Only if `xmla-deploy.md` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `xmla-deploy.md` in the list.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations lead wants to know the team can release the parcel model with a tool, without risking the one the depot managers use.
+
+1. In Tabular Editor 2, open `sm_parcels` from SwiftShip's workspace `{{WORKSPACE}}` through its connection address, signed in with your work user.
+2. Read the measure `Shipment count` in the tree. Change nothing.
+3. Deploy a **new** model named `sm_parcels_xmla` to the same workspace. Before you select **Deploy**, the summary must show that name and **Create new database**. Type the new name; do not click a model in the list, because that would replace it.
+4. Close Tabular Editor 2 without saving.
+5. See the copy in the workspace, then delete it. `sm_parcels` stays.
+6. In VS Code, create `m10-semantic-model/xmla-deploy.md` in your SwiftShip repo `{{REPO}}`, with these headings: **XMLA setting** (what it is now and when it was set), **Opened**, **Deployed**, **Deleted** and **How I would prove the copy matches** (a question and the answer you expect from your own earlier work). Press **Ctrl+S**.
+
+Never save a change into `sm_parcels` from Tabular Editor 2. Do not change the capacity: the XMLA Endpoint stays **Read Write** for now. Put no password or key in any file.
+
+Done looks like:
+
+- `sm_parcels` is in the workspace and unchanged, and `sm_parcels_xmla` is gone.
+- Your note is saved in the SwiftShip repo.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The workspace address is in the workspace's settings. Take SwiftShip's workspace, not FreshMart's.
+- Opening a model from a server is under **File**, **Open**. Deploying is under the **Model** menu.
+- On the database page, type the new name. Do not click a row.
+- The last page of the wizard tells you the name and the mode. Read both.
+- For the proof question, pick one you answered from `sm_parcels` in DAX Studio in your M10-L14 turn.
+
+</details>
+
+<Troubleshoot>
+
+- Sign-in picks the wrong account: close Tabular Editor 2, start again, and choose your **work user**.
+- The workspace is not found: use the name `{{WORKSPACE}}` from the My Names page.
+- The deploy is refused with a message about permission or XMLA: close the wizard, close Tabular Editor 2 without saving, and write the exact message under **Deployed**. That is the read-only route.
+- The error window appears but `sm_parcels_xmla` is in the workspace: delete the copy anyway, and write both facts in your note.
+- You saved or deployed over `sm_parcels`: close Tabular Editor 2 without saving, open `sm_parcels.pbip` from your SwiftShip repo in Power BI Desktop, choose the project's definition if Desktop warns they differ, select **Save**, then select **Refresh**. In DAX query view, paste the text of your `m10-semantic-model/queries/xmla-check.dax`, select **Run** and expect **1** shipment. Close Desktop; if it asks to save, choose **Don't save**.
+- You deleted `sm_parcels`: your project in Git still holds the full definition, so nothing committed is lost. Do these in order. This recovery has not been tried on a real laptop.
+  1. Close Power BI Desktop, saving if it asks. In VS Code open your SwiftShip repo `{{REPO}}`, then `m10-semantic-model/sm_parcels.SemanticModel/.pbi/localSettings.json`, delete the line with `remoteModelingObjectId` (and a comma left before the closing brace), and press **Ctrl+S**.
+  2. Double-click `sm_parcels.pbip`, choose to create a **new** semantic model named `sm_parcels` in `{{WORKSPACE}}`, then select **Refresh** and **Save**.
+  3. Open DAX query view (the icon on the left edge), paste the text of `m10-semantic-model/queries/xmla-check.dax` into a new query tab, and select **Run**. It must show **1** shipment. If it does not, stop and ask for help. Close Desktop; if it asks to save, choose **Don't save**.
+  4. In the browser, open `{{WORKSPACE}}`, select the new `sm_parcels`, and copy the long ID in the address bar that follows `datasets/` or `semanticmodels/`.
+  5. In VS Code open `m10-semantic-model/rep_parcels.Report/definition.pbir`, which says which model the report reads. Replace the old long ID after `semanticmodelid=` (in an older file, the value of `pbiModelDatabaseName`) with the new one, and press **Ctrl+S**.
+  6. Double-click `rep_parcels.pbip`. When its visuals load without errors, press **Ctrl+S**, select **Publish** on the **Home** ribbon, choose `{{WORKSPACE}}`, and select **Select**. If it asks to replace the report `rep_parcels`, agree. If the visuals do not load, do not publish or commit; close without saving and ask for help.
+  7. In a VS Code terminal in your SwiftShip repo, run `git add m10-semantic-model` (lists the changed files for the next snapshot), then `git commit -m "Recreate sm_parcels"` (saves that snapshot with a message), then `git push` (copies it to GitHub).
+  8. If `sm_parcels_xmla` is still in `{{WORKSPACE}}`, delete it from its **...** menu after checking that the box names it. Then create your note, as in the brief's last item.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In VS Code, with your SwiftShip repo `{{REPO}}` open, click the `xmla-deploy.md` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L15: SwiftShip XMLA deploy of a copy"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the note is not saved in your SwiftShip repo. Check it is under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L15
+   ```
+
+   `check.py` looks in your repo for the note and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L15` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L15 - SwiftShip XMLA deploy note
+     [PASS] xmla-deploy.md exists - found m10-semantic-model/xmla-deploy.md
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the note exists. It cannot see your workspace, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Semantic model connectivity with the XMLA endpoint](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools), [Develop Direct Lake semantic models](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop), [Integrate Direct Lake security](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration) and Tabular Editor's [getting started page for version 2](https://docs.tabulareditor.com/te2/Getting-Started.html) (all checked 2026-12-04). Wizard and window labels, and what the wizard does for a Direct Lake model, were read in the [Tabular Editor 2 source code](https://github.com/TabularEditor/TabularEditor), version 2.29.0.
+
+These could not be confirmed on a screen, so match them by meaning:
+
+- where **Workspace Connection** sits in today's workspace settings
+- Tabular Editor 2's menus and windows: **From DB...**, **Connect to Tabular Server**, **Choose Database**, **Model**, **Deploy...**, the wizard pages and buttons, **Deployment succeeded!**
+- its sign-in windows, and what it asks when you close it
+- that a deploy to a trial capacity succeeds, and that the copy answers queries without any further setup
+- the Fabric **...** menu and delete box for a semantic model
+- **Refresh now** on a semantic model in the workspace
+- the recovery for a deleted model: the **create new** choice when opening the project, where the model ID appears in the browser address, editing `definition.pbir` by hand, and the replace question on **Publish**
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, copy the address.** What: took the workspace's `powerbi://` address. Why: tools use it as a server name. Alternative: type it, with `myorg` for your own organisation.
+- **Step 2, From DB.** What: chose to open a model that lives on a server. Why: you want the real `sm_sales`. Alternative: **File**, **Open**, **From File...** can open your `.pbip` project from the repo.
+- **Step 3, fill in the connection.** What: gave the server and the sign-in method. Why: Entra sign-in uses your own identity and no stored password. Alternative: automated releases use a [service principal](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-service-principal), an identity for programs, later in the course.
+- **Step 4, sign in.** What: proved who you are. Why: what you may read or write depends on your account. Alternative: none you should use here.
+- **Step 5, choose sm_sales.** What: loaded its definition. Why: you need something to copy. Alternative: open another model, one at a time.
+- **Step 6, read the tree.** What: looked at a measure. Why: it shows you opened the right model before you send anything. Alternative: read the TMDL files in your repo.
+- **Step 7, open the wizard.** What: picked where to deploy. Why: a deploy can go to a different workspace from the one you read. Alternative: Tabular Editor's command line, used in automation.
+- **Step 8, name the copy.** What: gave a name that does not exist yet. Why: a new name creates; an existing name replaces. Alternative: deploy the copy to a separate scratch workspace.
+- **Step 9, options.** What: kept the defaults. Why: for a new model the parts travel with it; the choices matter mostly when you update an existing one. Alternative: when updating, untick parts you want left as they are on the server.
+- **Step 10, check and deploy.** What: read the name and mode, then sent the definition. Why: the summary is the last place to catch a mistake. Alternative: **TMSL Script** on that page shows the command (a script in a JSON text format) instead of running it.
+- **Step 11, close without saving.** What: left `sm_sales` alone. Why: its home is the PBIP in Git. Alternative: none for this model.
+- **Step 12, find the copy.** What: confirmed it arrived. Why: a success message is not the same as seeing the item. Alternative: connect DAX Studio to the workspace and choose `sm_sales_xmla`.
+- **Step 13, ask to delete.** What: opened the confirmation. Why: it shows the name before anything is removed. Alternative: keep a copy only if someone owns it and knows why.
+- **Step 14, confirm.** What: removed the copy. Why: a second model with the same measures soon confuses people. Alternative: none today.
+- **Step 15, the note.** What: recorded the release. Why: a team needs to know what was deployed and removed. Alternative: a pull request description.
+- **Step 16, commit and push.** What: saved the evidence. Why: you can find it later. Alternative: VS Code's **Source Control** view.
+
+### How the copy was made
+
+<Flow id="m10-l15-deploy-path" />
+
+### What a deployed Direct Lake copy needs
+
+- **Data.** `sm_sales` uses [Direct Lake](/glossary/#direct-lake) on OneLake. Its definition holds the OneLake address of the warehouse, so the copy points at the same tables. No rows are copied.
+- **Framing.** A new Direct Lake model must [frame](/glossary/#framing) its tables: note which files make up each table now. Version 2.29.0 of Tabular Editor 2 asks the server for that refresh right after it creates a new Direct Lake model. This lesson did not query the copy, so it does not show that framing worked. If you keep a copy and it answers with errors, select **Refresh now** on it in the workspace before you delete it.
+- **Access to the data.** By default Direct Lake uses [single sign-on](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration): the person asking must be allowed to read the data. The model's owner (you, for your copy) must be allowed too, or framing fails.
+- **Passwords.** Microsoft says a tool deploying through XMLA can create connections but cannot set data source credentials (the saved sign-in a model uses for its source). When a model needs them, someone enters them in the model's settings in the service.
+- **What does not come along.** The copy is a new item. Reports connected to `sm_sales` stay connected to `sm_sales`.
+- **Proof.** Your deploy shows that the definition was accepted. To prove the numbers, query the copy before deleting it. This lesson did not, to stay short.
+
+### Why XMLA deploy matters, and its limits
+
+- Workspace Contributors and above can deploy new models through the endpoint, if the capacity allows writing.
+- Release automation, often called CI/CD (checking and releasing changes by script), can deploy the same way. You build that, with Test and Prod stages and approvals, in M14.
+- Microsoft warns that after a write through XMLA, a model published from Power BI Desktop can no longer be downloaded as a `.pbix` file. Keep your source files.
+- Editing `sm_sales` through the endpoint would leave Git behind. If a tool must change a model, change the files in Git first, then deploy from them.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A FreshMart engineer's deploy from Tabular Editor 2 is refused, but their DAX queries over the same address work. What is the likely setting?">
+
+The capacity's XMLA Endpoint is **Read Only**. Queries need only that; deploying needs **Read Write**. [DP-600 1.3.5](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip deploys an import-mode model through XMLA to a new workspace and the first refresh fails for lack of credentials. What do they do?">
+
+Enter the data source credentials in the new semantic model's settings in the Power BI service, then refresh again. The deploy cannot set them. [DP-600 1.3.5](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip wants to deploy a model definition to a server, and separately to find why a query on it is slow. Which tool for each?">
+
+Tabular Editor 2 to deploy; DAX Studio with Server Timings to examine the slow query. [DP-600 3.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 1.3.5 (deploy and manage semantic models through the XMLA endpoint) and 3.1.2 (know when to use DAX Studio and Tabular Editor 2). See which lessons cover which skills on the [Exam Map](/exam-map/).

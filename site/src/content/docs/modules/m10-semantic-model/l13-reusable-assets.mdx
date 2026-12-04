@@ -1,0 +1,602 @@
+---
+title: "Reusable assets"
+description: Export rep_sales as a Power BI template, write a data source file that opens FreshMart's warehouse in Power BI Desktop, and learn when to hand a colleague a template, a data source file or the shared model.
+sidebar:
+  order: 13
+lessonId: M10-L13
+module: M10
+useCase: both
+estMinutes: 20
+costNote: 'Free. Opening the report, the template and the warehouse connection uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but they cannot reach the model or warehouse until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-04
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "1.3.6" }
+prerequisites: [M10-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make two small files that give a colleague a head start: a [template](/glossary/#power-bi-template-pbit) of your report, and a [data source file](/glossary/#power-bi-data-source-file-pbids) that points at FreshMart's warehouse.
+- Time: about 20 minutes, plus a minute or two of waiting while Desktop opens. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** a new FreshMart analyst should not start from an empty page, or ask you for the server address.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L12](/modules/m10-semantic-model/l12-a-custom-theme/) done: `rep_sales` with its theme, saved in `{{REPO}}/m10-semantic-model/`, committed and pushed. You also need the warehouse `{{WAREHOUSE}}` from M09.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+A **[reusable asset](/glossary/#reusable-asset)** is something you build once that other people start from. You will meet three:
+
+- A **[Power BI template](/glossary/#power-bi-template-pbit)** (a file ending in `.pbit`) is a starting copy of a report: its pages and setup, without the data.
+- A **[Power BI data source file](/glossary/#power-bi-data-source-file-pbids)** (ending in `.pbids`) is a small text file that says where data lives. Opening it starts a connection in Power BI Desktop.
+- A **[shared semantic model](/glossary/#shared-semantic-model)** is one model that many reports use. You already have it: `sm_sales`.
+
+<Compare id="m10-l13-which-asset" />
+
+<CostNote>
+
+**This lesson costs nothing.** You write two files on your laptop. Opening them asks the free trial [capacity](/glossary/#capacity) for a little data or a list of tables. Nothing is published or scheduled.
+
+</CostNote>
+
+This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`.
+
+### Part 1: make a template of your report
+
+Start with Power BI Desktop closed.
+
+<Step id="open-report" title="1. Open your report project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_sales.pbip`.
+
+You should now see: Power BI Desktop open on `rep_sales`, with its page tabs along the bottom and your green charts.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user** from M01, not a personal account.
+- Visuals show an error about the connection: check that `sm_sales` still opens in `{{WORKSPACE}}` (the name is on the My Names page), and that your trial has not ended.
+- There is no `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+
+</Troubleshoot>
+
+<Step id="export-template" title="2. Start the template export">
+
+- Select **File**, then **Export**, then **Power BI template**.
+- In the window that asks for a description, type `FreshMart sales report starter, on the shared model sm_sales`.
+- Select **OK**.
+
+You should now see: a window asking where to save the file.
+
+</Step>
+
+<Troubleshoot>
+
+If **Power BI template** is missing or greyed out, or an error says this report cannot be exported, make a template of the design only. (Microsoft Learn does not say whether a report with a [live connection](/glossary/#live-connection) can be exported, so this may happen.)
+
+1. Select **File**, then **Blank report**.
+
+   You should now see: a new window with an empty page.
+2. In the new window, on the **Design** ribbon, select **Import theme** (or **View**, **Themes**, **Browse for themes**), pick `freshmart-theme.json` in `{{REPO}}`, `m10-semantic-model`, and select **Open**.
+
+   You should now see: a message saying the theme import was successful. Close it.
+3. In that window, select **File**, **Export**, **Power BI template**, type the description, and select **OK**.
+
+   You should now see: a window asking where to save the file.
+
+Then carry on with "Save the template". Your template then holds FreshMart's colours, not the pages.
+
+If this export fails too, skip "Save the template", "Try the template" and "Close every Desktop window without saving", close every Desktop window without saving, and go on to "Copy the warehouse address". In Stage 3, `template-exists` will show FAIL; that is expected. Note it in your self-check.
+
+</Troubleshoot>
+
+<Step id="save-template" title="3. Save the template">
+
+- Browse to `{{REPO}}`, then `m10-semantic-model`.
+- In **File name**, type `rep_sales`.
+- Select **Save**.
+
+You should now see: the save window close, with no error.
+
+</Step>
+
+<Troubleshoot>
+
+- A message asks to replace `rep_sales.pbit`: you made it before. Select **Yes**.
+- An error says the report cannot be exported: use the design-only template under "Start the template export".
+- An error about a path that is too long: keep your repo in a short local folder.
+
+</Troubleshoot>
+
+<Step id="open-template" title="4. Try the template">
+
+In File Explorer, in `m10-semantic-model`, double-click `rep_sales.pbit`.
+
+You should now see: a new, unnamed Power BI Desktop window. We expect the same page tabs and **38,505.36** (not confirmed on Learn).
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**.
+- It asks which model to connect to: choose `sm_sales` in `{{WORKSPACE}}`, then **Connect** (not **Edit**).
+- The page is blank: you used the design-only fallback. That is expected. To check the theme, open the **Themes** list on the **Design** ribbon and look for FreshMart's colours.
+- An error opening the template: close it and use the design-only template under "Start the template export".
+- Both files look like `rep_sales`: in File Explorer select **View**, **Show**, **File name extensions**.
+- There is no file ending in `.pbit`: you saved a report instead of exporting a template. Go back to your `rep_sales` window and repeat from "Start the template export".
+
+</Troubleshoot>
+
+<Step id="close-copy" title="5. Close every Desktop window without saving">
+
+Close each Power BI Desktop window, and choose **Don't save** if asked.
+
+You should now see: no Power BI Desktop window open.
+
+</Step>
+
+The template made a **new** report. Closing it without saving leaves your template and `rep_sales` as they were.
+
+### Part 2: write the data source file
+
+A **[SQL connection string](/glossary/#sql-connection-string)** is the address a tool uses to reach your warehouse. For a Fabric warehouse it is a long server name ending in `.datawarehouse.fabric.microsoft.com`.
+
+It is an address, not a secret: on its own it lets nobody in. **Never** put a password or a key in this file.
+
+<Step id="copy-connection-string" title="6. Copy the warehouse address">
+
+In your browser, open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, open the **Settings** of the warehouse `{{WAREHOUSE}}`, select the **SQL connection string** page, and copy the string.
+
+You should now see: a long address ending in `.datawarehouse.fabric.microsoft.com`, now on your clipboard (the place copied text waits).
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Settings**: in the workspace list, open the **...** menu next to `{{WAREHOUSE}}` and look there, or open the warehouse and look for the gear icon.
+- There are two items with similar names: pick the one whose type is **Warehouse**, not a lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+- The browser asks you to sign in: use your **work user**.
+
+</Troubleshoot>
+
+<Step id="create-pbids" title="7. Create the data source file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, right-click the folder `m10-semantic-model`, choose **New File**, type `freshmart-warehouse.pbids` and press **Enter**.
+
+You should now see: an empty tab called `freshmart-warehouse.pbids`.
+
+</Step>
+
+<Troubleshoot>
+
+- The file already exists: open it, delete all its text, and go on to the next step.
+
+</Troubleshoot>
+
+<Step id="paste-pbids" title="8. Paste the file's text">
+
+Paste this into the empty file. The part in `< >` is a **placeholder**: stand-in text that you replace next.
+
+```json title="m10-semantic-model/freshmart-warehouse.pbids"
+{
+  "version": "0.1",
+  "connections": [
+    {
+      "details": {
+        "protocol": "tds",
+        "address": {
+          "server": "<your-warehouse-sql-connection-string>",
+          "database": "{{WAREHOUSE}}"
+        }
+      },
+      "options": {},
+      "mode": "DirectQuery"
+    }
+  ]
+}
+```
+
+You should now see: the text in the tab, with `<your-warehouse-sql-connection-string>` on the `server` line.
+
+</Step>
+
+What each part means. The file is [JSON](/glossary/#json): names and values inside curly braces `{ }`, with lists inside `[ ]`.
+
+| Name | What it says |
+|---|---|
+| `version` | which layout of this file type it is |
+| `connections` | the list of places to connect to. Only one is allowed |
+| `protocol` | the "language" of the connection. `tds` is the one SQL Server tools use, and the warehouse speaks it |
+| `server` | the address you copied |
+| `database` | the warehouse's name |
+| `options` | extra settings, empty here |
+| `mode` | `DirectQuery`: ask the warehouse each time instead of copying its rows ([DirectQuery](/glossary/#directquery)) |
+
+<Step id="put-address" title="9. Put your address in">
+
+1. Select the whole of `<your-warehouse-sql-connection-string>`, including the `<` and `>`, and paste your copied address over it.
+2. Press **Ctrl+S**.
+
+You should now see: your long address between the quotes on the `server` line, no unsaved dot on the tab, and no red wavy underline.
+
+</Step>
+
+<Troubleshoot>
+
+- You pasted something else: your clipboard changed. Repeat "Copy the warehouse address", then paste again.
+- A red wavy underline appears: a quote or comma was deleted. Delete all the text, paste the block again with the copy button, and replace the placeholder once more.
+
+</Troubleshoot>
+
+<Step id="open-pbids" title="10. Double-click the data source file">
+
+In File Explorer, in `m10-semantic-model`, double-click `freshmart-warehouse.pbids`.
+
+You should now see: Power BI Desktop opening, then a window asking how to sign in to the server.
+
+</Step>
+
+<Troubleshoot>
+
+- It opens in Notepad or VS Code instead: right-click the file, choose **Open with**, then **Power BI Desktop**.
+- No sign-in window, and a list of tables appears at once: Desktop remembered an earlier sign-in. Skip to "Look, then cancel".
+- An error says the file is invalid: the text was changed. Repeat from "Paste the file's text".
+
+</Troubleshoot>
+
+<Step id="sign-in" title="11. Sign in with your work user">
+
+- Select **Microsoft account** on the left of the window.
+- Select **Sign in** and pick your **work user**.
+- Select **Connect**.
+
+You should now see: the **[Navigator](/glossary/#navigator)**, a window listing the warehouse's tables so you can choose which to bring in.
+
+</Step>
+
+<Troubleshoot>
+
+- Do not use the **Database** choice: it asks for a user name and password kept by the database itself, which this course never uses.
+- "You do not have access", or the wrong account signed in: select **File**, **Options and settings**, **Data source settings**, select your warehouse's entry, select **Clear permissions**, then double-click the `.pbids` file again.
+- "Cannot connect": check the `server` line holds your copied address with nothing extra, that `database` is `{{WAREHOUSE}}`, and that your trial has not ended.
+
+</Troubleshoot>
+
+<Step id="cancel-navigator" title="12. Look, then cancel">
+
+1. Expand the list until you see names such as `dim.store` or `fact.sales`.
+2. Select **Cancel**.
+3. Close that Power BI Desktop window; choose **Don't save** if asked.
+
+You should now see: no Power BI Desktop window open.
+
+</Step>
+
+The file did its job: it found the warehouse without anyone typing the address. You loaded nothing, because FreshMart's reports should use `sm_sales`.
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L13: FreshMart report template and data source file"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your two new files for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+Your repo is [private](/glossary/#private-repository) (M02). The server address in it is not a password, but it does describe your workspace, so think twice before putting such a file in a public repo.
+
+<Troubleshoot>
+
+- `nothing to commit`: a file is not saved under `{{REPO}}`. Check that both new files are in `m10-semantic-model`, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a template and a data source file in Git, next to the report and model. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="A new FreshMart analyst should start with your page layout. Which asset do you give them?">
+
+The template, `rep_sales.pbit`. We expect opening it to start a new report from your pages (not confirmed on Learn for a live-connected report), leaving your own report unchanged.
+
+</QA>
+
+<QA q="What does freshmart-warehouse.pbids contain: data, a password, or an address?">
+
+An address: the server (your SQL connection string), the database name and the connection mode. No data and no password.
+
+</QA>
+
+<QA q="FreshMart wants every report to show the same Sales amount. Which of the three assets gives that?">
+
+The shared semantic model `sm_sales`. Reports connect to it live, so one measure definition serves them all.
+
+</QA>
+
+<QA q="You opened the .pbids file and loaded tables from the warehouse into a new report. Does that report use the measures in sm_sales?">
+
+No. It builds a new model of its own from the warehouse tables. To reuse the measures, connect to `sm_sales` instead.
+
+</QA>
+
+<QA q="You change a page in rep_sales next week. Does rep_sales.pbit change?">
+
+No. A template is a snapshot taken at export time. Export it again and commit the new file.
+
+</QA>
+
+<QA q="A colleague has your .pbids file but no access to the warehouse. What happens?">
+
+Desktop asks them to sign in, and they are refused. The file only holds the address; permission is checked at sign-in.
+
+</QA>
+
+<QA q="What do git add, git commit and git push do here?">
+
+`git add` lists the two new files for the next snapshot, `git commit` saves the snapshot on your laptop, and `git push` copies it to GitHub.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may think an old file is your new one. On a first try there is nothing to remove, and you only run steps 1 and 2. You only remove two files this lesson makes. Your report `rep_parcels`, your model `sm_parcels` and your warehouse stay.
+
+If you already did M10-L14 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Don't save** for an unnamed report, and **Save** for `rep_parcels`.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: `rep_parcels.pbip`, and on a first try no file ending in `.pbit` or `.pbids`.
+3. Only if `rep_parcels.pbit` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `rep_parcels.pbit` in the list.
+4. Only if `swiftship-warehouse.pbids` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `swiftship-warehouse.pbids` in the list.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip is hiring two analysts. Give them a head start with three assets:
+
+| Asset | What you deliver |
+|---|---|
+| Template | `rep_parcels.pbit`, exported from your report `rep_parcels`, in the folder `m10-semantic-model` of your SwiftShip repo `{{REPO}}` |
+| Data source file | `swiftship-warehouse.pbids` in the same folder, pointing at SwiftShip's warehouse `{{WAREHOUSE}}` in DirectQuery |
+| Shared model | `sm_parcels`, which you already have. Nothing new to create: be ready to say what it gives the analysts |
+
+Then:
+
+- Open the template and check it, then close it without saving.
+- Open the data source file, sign in with your work user if asked, see SwiftShip's tables, and cancel. Then close that Power BI Desktop window; choose **Don't save** if asked. You should now see: no Power BI Desktop window open.
+- Commit and push.
+
+Do not change `sm_parcels`. Put no password or key in any file.
+
+Done looks like:
+
+- We expect the report opened from your template to show the card at **2,746** (not confirmed on Learn). A design-only template opens as a blank page; the **Themes** list shows your colours.
+- Your data source file opens a list of tables that includes SwiftShip's `fact.parcels`.
+- Both files are in Git.
+
+<Troubleshoot>
+
+If **Power BI template** is missing or greyed out for `rep_parcels`, or an error says it cannot be exported, make a design-only template.
+
+1. In Power BI Desktop, select **File**, then **Blank report**.
+
+   You should now see: a new window with an empty page.
+2. In the new window, on the **Design** ribbon, select **Import theme** (or **View**, **Themes**, **Browse for themes**), pick `swiftship-theme.json` in `{{REPO}}`, `m10-semantic-model`, and select **Open**.
+
+   You should now see: a message saying the theme import was successful. Close it.
+3. Select **File**, **Export**, **Power BI template**.
+
+   You should now see: a window asking for a description.
+4. Type `SwiftShip parcel report starter`, and select **OK**.
+
+   You should now see: a window asking where to save the file.
+5. Browse to `{{REPO}}`, `m10-semantic-model`, type `rep_parcels` as the file name, and select **Save**.
+
+   You should now see: the save window close, with no error.
+
+If this export fails too, close every Desktop window without saving and carry on with the data source file. `template-exists` will show FAIL; that is expected. Note it in your self-check.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The template export is in the **File** menu of Power BI Desktop, with the report open.
+- The data source file has the same shape as FreshMart's. Two values are SwiftShip's own: where the server is, and which database.
+- Copy the address from the settings of SwiftShip's warehouse, not FreshMart's.
+- The angle brackets of a placeholder must not stay in the file.
+- If Desktop signs you in without asking, it remembered you. That is fine.
+- If the template export is not offered, make a design-only template from a blank report with your SwiftShip theme. If that export fails too, `template-exists` will show FAIL; that is expected. Note it in your self-check.
+
+</details>
+
+### How to submit
+
+1. In VS Code, click the `swiftship-warehouse.pbids` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. With the SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L13: SwiftShip report template and data source file"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a file is not saved in your SwiftShip repo. Check both files are under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L13
+   ```
+
+   `check.py` looks in your repo for the two files and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L13` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L13 - SwiftShip reusable assets
+     [PASS] rep_parcels.pbit exists - found m10-semantic-model/rep_parcels.pbit
+     [PASS] swiftship-warehouse.pbids exists - found m10-semantic-model/swiftship-warehouse.pbids
+
+   2 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The exception: if both template exports failed, `template-exists` will show FAIL; that is expected. Note it in your self-check.
+
+The check only tests that the two files exist. It cannot open them, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Create and use report templates](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-templates), [Data sources in Power BI Desktop (PBIDS files)](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-data-sources#use-pbids-files-to-get-data), [Connect to a Fabric warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/how-to-connect) and [Connect to semantic models](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-report-lifecycle-datasets) (all checked 2026-12-04).
+
+These could not be confirmed from Learn:
+
+- whether a template can be exported from a live-connected report, what it keeps (we expect the pages and the pointer to `sm_sales`, with no model inside), and whether opening it asks for the model
+- whether a blank report with only a theme can be exported as a template, and that the theme travels inside it
+- that the **Themes** list on the **Design** ribbon shows the colours of a report opened from a design-only template
+- the **OK** and **Save** buttons' exact windows, the replace question, and the **Don't save** label
+- where **Settings** is for a warehouse (the **...** menu or the gear icon)
+- the **Open with** entry for a `.pbids` file
+- the sign-in window's **Microsoft account**, **Sign in** and **Connect** labels, how table names appear in the Navigator, and **Clear permissions**
+- the VS Code **New File** and delete confirmation labels
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the report.** What: loaded `rep_sales`. Why: a template is made from the report you have open. Alternative: **File**, **Open** inside Desktop.
+- **Step 2, export and describe.** What: asked Desktop for a template and labelled it. Why: the description tells the next person what it is for. Alternative: save a copy of the whole report project, which keeps your file names and is not meant as a starting point.
+- **Step 3, save.** What: wrote `rep_sales.pbit` beside the report. Why: Git keeps it with its source. Alternative: share it from a team folder, which loses history.
+- **Step 4, try it.** What: opened the template as a user would. Why: an asset nobody tried may not work. Alternative: **File**, **Import**, **Power BI template** from inside Desktop.
+- **Step 5, close.** What: threw away the trial report. Why: it was only a test. Alternative: save it under a new name to begin a real new report.
+- **Step 6, copy the address.** What: took the warehouse's server name. Why: the file needs it. Alternative: pick the warehouse from the OneLake catalog in Desktop; the file saves the next person that search.
+- **Step 7, create the file.** What: made an empty `.pbids` file in the repo. Why: it lives beside the other assets. Alternative: let Desktop write it: **File**, **Options and settings**, **Data source settings**, pick a source, **Export PBIDS**.
+- **Step 8, paste.** What: gave the file its layout. Why: Desktop reads exactly these names. Alternative: leave out `mode`, and Desktop asks the user to choose **Import** or **DirectQuery**.
+- **Step 9, put your address in.** What: replaced the placeholder and saved. Why: the file must point at your warehouse. Alternative: give colleagues the address by message, which gets lost and mistyped.
+- **Step 10, double-click.** What: Desktop read the file and started a connection. Why: this is how a colleague uses it. Alternative: **Get data** and type the address by hand.
+- **Step 11, sign in.** What: proved who you are with Microsoft Entra ID. Why: the file holds no sign-in, so each person uses their own. Alternative: none you should use here.
+- **Step 12, look and cancel.** What: saw the tables, stopped and closed the window. Why: you only tested the door. Alternative: tick tables and select **Load** to build a separate model, which FreshMart avoids.
+- **Step 13, commit and push.** What: recorded both files. Why: colleagues can fetch them, and you can go back. Alternative: VS Code's **Source Control** view.
+
+<Flow id="m10-l13-asset-paths" />
+
+### What a template holds
+
+Microsoft Learn lists three things a template keeps: report pages and visuals, the data model definition, and the query definitions. It holds no data rows.
+
+- `rep_sales` is a [thin report](/glossary/#thin-report): its model lives in the workspace, so we expect there is no model or query of its own to copy.
+- Learn warns that some **values** can still be saved in a template, such as a value picked in a filter or slicer. At work, clear anything sensitive before you export.
+- A `.pbit` is one packed file. Git can keep versions of it but cannot show you what changed inside.
+
+### Keeping assets up to date
+
+| Asset | When to update it | How |
+|---|---|---|
+| Template | the starter layout or colours change | export again, same name, commit |
+| Data source file | the warehouse moves or is renamed | edit the `server` or `database` line, commit |
+| Shared model | a table or measure changes | edit `sm_sales.pbip`, save, commit |
+
+A change to the shared model reaches every report connected to it. A change to a template reaches only reports made from it afterwards.
+
+Who can use the shared model is set by [Build permission](/glossary/#build-permission). A data source file leads to the warehouse itself, so those users need access to the warehouse too. Give each person only what their job needs.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants new analysts to start reports with the standard layout, without copying any sales rows. What do you create?">
+
+A Power BI template (`.pbit`). It keeps the report's design and definitions, not the data. [DP-600 1.3.6](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip analysts keep mistyping the warehouse address. Which file lets them open the right connection in one double-click, and what will it not contain?">
+
+A data source file (`.pbids`). It contains no credentials, so each analyst signs in as themselves. [DP-600 1.3.6](/exam-map/).
+
+</QA>
+
+<QA q="Three SwiftShip reports calculate parcel counts differently. Which reusable asset fixes this?">
+
+One shared semantic model with the measure defined once, with the reports connected to it live. A template or data source file alone would not keep the numbers the same. [DP-600 1.3.6](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 1.3.6 (reusable assets: Power BI template, data source and shared semantic model). See which lessons cover which skills on the [Exam Map](/exam-map/).

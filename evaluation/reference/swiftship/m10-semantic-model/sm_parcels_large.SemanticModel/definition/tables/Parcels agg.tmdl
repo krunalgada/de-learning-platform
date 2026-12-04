@@ -1,0 +1,78 @@
+table 'Parcels agg'
+	isHidden
+
+	refreshPolicy
+		policyType: basic
+		rollingWindowGranularity: year
+		rollingWindowPeriods: 3
+		incrementalGranularity: day
+		incrementalPeriods: 10
+		sourceExpression =
+				let
+				    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+				    fact_parcels = Source{[Schema = "fact", Item = "parcels"]}[Data],
+				    #"Filtered Rows" = Table.SelectRows(
+				        fact_parcels,
+				        each [date_key] >= DateKey(RangeStart) and [date_key] < DateKey(RangeEnd)
+				    ),
+				    #"Grouped Rows" = Table.Group(
+				        #"Filtered Rows",
+				        {"date_key", "route_key"},
+				        {
+				            {"weight_kg", each List.Sum([weight_kg]), type nullable number},
+				            {"parcel_rows", each Table.RowCount(_), Int64.Type}
+				        }
+				    )
+				in
+				    #"Grouped Rows"
+
+	column date_key
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column route_key
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: route_key
+
+	column weight_kg
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: sum
+		sourceColumn: weight_kg
+
+		alternateOf
+			summarization: sum
+			baseColumn: Parcels.weight_kg
+
+	column parcel_rows
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: parcel_rows
+
+		alternateOf
+			summarization: count
+			baseTable: Parcels
+
+	partition 'Parcels agg' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+				    fact_parcels = Source{[Schema = "fact", Item = "parcels"]}[Data],
+				    #"Filtered Rows" = Table.SelectRows(
+				        fact_parcels,
+				        each [date_key] >= DateKey(RangeStart) and [date_key] < DateKey(RangeEnd)
+				    ),
+				    #"Grouped Rows" = Table.Group(
+				        #"Filtered Rows",
+				        {"date_key", "route_key"},
+				        {
+				            {"weight_kg", each List.Sum([weight_kg]), type nullable number},
+				            {"parcel_rows", each Table.RowCount(_), Int64.Type}
+				        }
+				    )
+				in
+				    #"Grouped Rows"

@@ -1,0 +1,532 @@
+---
+title: "Forecast daily sales"
+description: Draw FreshMart's daily sales as a line chart, turn on a 14-day forecast, read the shaded band around it, and write down your what-if result and what the band means.
+sidebar:
+  order: 11
+lessonId: M10-L11
+module: M10
+useCase: both
+estMinutes: 22
+costNote: 'Free. Reading sm_sales, republishing one report and viewing it use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the report and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-04
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: visualise
+exams:
+  - { exam: DP-600, skill: "4.1.2" }
+prerequisites: [M10-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will draw FreshMart's sales day by day and let Power BI estimate the next 14 days, with a shaded area that shows how unsure it is.
+- Time: about 22 minutes, plus a minute or two of waiting while Desktop opens and publishes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers want an early idea of the coming two weeks, and they need to know how far to trust it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L10](/modules/m10-semantic-model/l10-what-if-slicer/) done: the [report](/glossary/#report) `rep_sales` with its price change page saved in `{{REPO}}/m10-semantic-model/`, published, committed and pushed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+- A **line chart** is a [visual](/glossary/#visual) that joins one number per date with a line. In SQL terms, it draws `SELECT calendar_date, SUM(...) ... GROUP BY calendar_date`.
+- A **[forecast](/glossary/#forecast)** is an estimate of the values that come after your data ends, worked out from the pattern in the past values.
+- A **[confidence band](/glossary/#confidence-band)** is the shaded area around the forecast. It shows a range the real values could fall in.
+- A **trend line** is different: a straight line showing the overall direction of the data you already have.
+- The **Analytics pane** is the part of the **Visualizations** pane where you add extra lines and estimates to a selected visual.
+
+<Compare id="m10-l11-forecast-or-trend" />
+
+<CostNote>
+
+**This lesson costs nothing.** The report asks `sm_sales` for daily totals on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`.
+
+### Part 1: draw daily sales
+
+Start with Power BI Desktop closed.
+
+<Step id="open-report" title="1. Open your report project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_sales.pbip`.
+
+You should now see: Power BI Desktop open on your report, with the page tabs (the labels along the bottom) from earlier lessons.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user** from M01, not a personal account.
+- Visuals show an error about the connection: check that `sm_sales` still opens in `{{WORKSPACE}}` (the name is on the My Names page), and that your trial has not ended.
+- There is no `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+
+</Troubleshoot>
+
+<Step id="new-page" title="2. Add a new page">
+
+At the bottom of the window, select the **+** button next to the page tabs.
+
+You should now see: a new, empty page.
+
+</Step>
+
+<Step id="line-chart" title="3. Add a line chart of daily sales">
+
+- In the **Visualizations** pane, select the **Line chart** icon.
+- From the **Data** pane, drag `calendar_date` (under `Calendar`) into **X-axis** (the line along the bottom).
+- Drag `Sales amount` (under `Sales`) into **Y-axis** (the line up the side).
+
+You should now see: a jagged line, one point for each date, running from September into November 2026.
+
+</Step>
+
+`Calendar` is your [date table](/glossary/#date-table), so each point is one real day.
+
+<Troubleshoot>
+
+- You cannot find the icon: hold the mouse over each icon in **Visualizations** until the tip says **Line chart**.
+- The chart is tiny or squashed: drag a corner of it until it fills most of the page.
+- **X-axis** lists **Year**, **Quarter**, **Month** and **Day** instead of the date: select the small arrow beside the field in **X-axis** and choose `calendar_date`.
+- You see only a few points, one per month name: you dragged `month_name`. Remove it with the **X** beside it and drag `calendar_date`.
+
+</Troubleshoot>
+
+### Part 2: add the forecast
+
+<Step id="turn-on-forecast" title="4. Turn on a 14-day forecast">
+
+With the line chart selected, select the **Analytics** icon in the **Visualizations** pane, then open the **Forecast** section and turn it on (a switch or **+ Add**). Fill in:
+
+- **Forecast length**: `14`
+- The unit box beside it, if there is one: **Days**
+- **Confidence interval**: how sure the shaded band is meant to be, as a percent (a higher percent usually means a wider band). Leave the value that is already there
+- Select **Apply**, if the section has that button
+
+You should now see: the line continuing past the last sales date, with a shaded area around the new part.
+
+</Step>
+
+The 14 days start after the **last date in FreshMart's data**, which is in November 2026. They do not start from today.
+
+<Troubleshoot>
+
+- No **Analytics** icon: the chart is not selected. Click it once.
+- No **Forecast** section: it needs a line chart with **one** line and a continuous date axis. Keep only `Sales amount` in **Y-axis** and leave **Legend** (the box that splits a chart into several lines) empty.
+- Still no **Forecast**: select **Format visual**, open **Visual**, **X-axis**, and set **Type** to **Continuous** (dates spaced like a ruler). Then go back to **Analytics**.
+- No new line appears: check that the length is `14`, then select **Apply** if it is there.
+- The line or forecast starts after December: check **Y-axis** holds only `Sales amount` and the **Filters** pane has nothing you added.
+
+</Troubleshoot>
+
+<Step id="point-at-band" title="5. Point at one forecast day">
+
+Hold the mouse over one point on the new part of the line.
+
+You should now see: a small pop-up box (a **tooltip**) for that date, with an estimate and the top and bottom of the range.
+
+</Step>
+
+The numbers in that box are **estimates**. Do not copy them into notes as facts. They can change when the data or the settings change.
+
+<Troubleshoot>
+
+- The pop-up shows only `Sales amount` and a date: you are on the past part of the line. Move right, into the shaded area.
+
+</Troubleshoot>
+
+### Part 3: write it down, publish and commit
+
+<Step id="create-note" title="6. Create the note file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, right-click the folder `m10-semantic-model`, choose **New File**, type `what-if-and-forecast.md` and press **Enter**.
+
+You should now see: an empty tab called `what-if-and-forecast.md`.
+
+</Step>
+
+<Troubleshoot>
+
+- The file already exists: open it, delete its text, and go on to the next step.
+
+</Troubleshoot>
+
+<Step id="paste-note" title="7. Paste the note outline">
+
+Paste this into the file.
+
+```markdown
+# What-if and forecast (FreshMart)
+
+## What-if
+Parameter: Price change. At 0 percent, sales are 38,505.36.
+At 5 percent, Sales at new price is 40,430.63.
+This assumes: ...
+
+## Forecast
+Line chart of daily Sales amount, forecast turned on for 14 days.
+The shaded band means: ...
+Further into the future, the band: ...
+
+## How far to trust it
+...
+```
+
+You should now see: the heading `# What-if and forecast (FreshMart)`.
+
+</Step>
+
+<Step id="fill-note" title="8. Fill in the blanks and save">
+
+Replace the four `...` with your own words, and press **Ctrl+S**.
+
+- **This assumes**: what the what-if takes for granted about shoppers (M10-L10).
+- **The shaded band means**: a range, not one promised number.
+- **Further into the future**: look at your chart and say whether the band gets wider, narrower or stays alike.
+- **How far to trust it**: name one thing the past sales cannot know about.
+
+You should now see: no `...` left and no unsaved dot on the tab.
+
+</Step>
+
+<Step id="save-report" title="9. Save the report">
+
+Go back to Power BI Desktop and press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="publish-report" title="10. Publish to your dev workspace">
+
+**[Publish](/glossary/#publish-power-bi)** the saved report:
+
+- On the **Home** ribbon (the strip of buttons across the top), select **Publish**.
+- Choose `{{WORKSPACE}}`, then **Select**.
+- If it asks to replace `rep_sales`, select **Replace**. That swaps the old published report for this one.
+
+You should now see: a success message with a link to the report.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+- A replace question names the model `sm_sales`: choose **Cancel**. Your report must stay [connected live](/glossary/#live-connection) to the model.
+- Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="11. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L11: daily sales forecast and what-if note"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed report files and your new note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: a file is not saved. Press **Ctrl+S** in Desktop and in VS Code, check both are under `{{REPO}}`, and run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: `rep_sales` has a page that shows daily sales and a 14-day estimate with its range, and a note that says what your what-if and forecast do and do not prove. Both are in Git. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between the line before the last sales date and the line after it?">
+
+Before it, the line shows sales that happened. After it, the line is an estimate worked out from the past pattern.
+
+</QA>
+
+<QA q="What does the shaded band around the forecast tell a FreshMart manager?">
+
+The range the real values could fall in. A wider band means the estimate is less certain.
+
+</QA>
+
+<QA q="Which date does the 14-day forecast start after: today, or the last date in the data?">
+
+The last date in the data. FreshMart's data ends in November 2026.
+
+</QA>
+
+<QA q="The Forecast section is missing from a chart. Name two things to check.">
+
+Any two: it is a line chart, it has only one line (one measure, empty **Legend**), and the date axis is continuous.
+
+</QA>
+
+<QA q="How does a trend line differ from a forecast?">
+
+A trend line shows the overall direction of the data you already have. A forecast estimates values for days that come after the data.
+
+</QA>
+
+<QA q="Why does your note not list the forecast numbers as facts?">
+
+They are estimates. They can change when new sales arrive or a setting changes.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may end up with two forecast pages, or commit an old note as if it were new. On a first try there is nothing to remove. You only remove this lesson's note file and forecast page. Your model `sm_parcels`, its data and your other pages are not touched, and anything you committed stays in Git's history.
+
+If you already did M10-L12 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: `rep_parcels.pbip`, and on a first try no `what-if-and-forecast.md`.
+3. Only if `what-if-and-forecast.md` is there, right-click it, choose **Delete**, and confirm with **Move to Recycle Bin**. You will write it again.
+
+   You should now see: no `what-if-and-forecast.md` in the list.
+4. In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_parcels.pbip`.
+
+   You should now see: your SwiftShip report open in Power BI Desktop.
+5. Only if a page holds a line chart with a forecast from an earlier try, right-click that page's tab, choose **Delete page** and confirm. This removes only that page's visuals.
+
+   You should now see: only your pages from earlier lessons, including the one with the `Volume growth` slicer.
+6. Press **Ctrl+S**.
+
+   You should now see: no save prompt and no error. Your cleanup is done.
+
+<Troubleshoot>
+
+- You deleted the wrong page and have **not** saved: close Desktop, choose **Don't save**, and open `rep_parcels.pbip` again.
+- You deleted the wrong page and **did** save: close Desktop. In VS Code choose **Terminal**, **New Terminal**, and run `git restore m10-semantic-model/rep_parcels.Report`. It puts the report files back to your last commit, so any report change you had not committed is lost.
+- You deleted the wrong file: in the same terminal, run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+- There is no `rep_parcels.pbip`: build the report first, from the brief in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/), then return here.
+- A sign-in window appears: use your **work user**, and check the workspace `{{WORKSPACE}}` on the My Names page.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's planners want an early idea of how many parcels the coming two weeks could bring, to plan shifts.
+
+In your report `rep_parcels` (open it from `m10-semantic-model` in `{{REPO}}`):
+
+- On a new page, add a line chart of daily `Parcel count`: `calendar_date` from `Calendar` along the bottom.
+- Turn on a forecast of 14 days.
+- Point at the forecast part and look at the shaded band.
+
+In VS Code, create `what-if-and-forecast.md` inside the folder `m10-semantic-model` of your SwiftShip repo, with these parts:
+
+- **What-if**: your result from M10-L10. Say what `Parcels with growth` shows with nothing picked and with 10 picked, and what it assumes.
+- **Forecast**: what you charted, how far ahead, and what the shaded band means.
+- **How far to trust it**: one thing past parcels cannot know about. Do not list forecast numbers as facts.
+
+Then save the report, publish it to `{{WORKSPACE}}`, and commit and push.
+
+Do not change the model `sm_parcels`.
+
+Done looks like:
+
+- A new page with one line and a shaded forecast area after it.
+- Your note gives the what-if results **2,746.0** (nothing picked) and **3,020.6** (10 picked).
+- Your note explains the band in your own words.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Only one kind of chart offers a forecast.
+- The forecast lives in the pane for extra lines, not in the formatting pane.
+- If the forecast section is missing, count the lines on your chart and check the type of the date axis.
+- Your what-if numbers are on the page with the `Volume growth` slicer.
+- To explain the band, think about whether it promises one number.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. On the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}`, select **Select**, and if asked to replace `rep_parcels`, select **Replace**.
+
+   You should now see: a success message with a link to the report.
+
+   <Troubleshoot>
+
+   - A sign-in window appears: use your **work user**.
+   - `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+   - A replace question names the model `sm_parcels`: choose **Cancel**. The report must stay connected live to the model.
+   - Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+   </Troubleshoot>
+
+3. In VS Code, with the SwiftShip repo `{{REPO}}` open, save your note with **Ctrl+S**.
+
+   You should now see: no unsaved dot on the `what-if-and-forecast.md` tab.
+4. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L11: SwiftShip parcel forecast and what-if note"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a file is not saved in your SwiftShip repo. Save in Desktop and in VS Code, check the files are under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+5. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L11
+   ```
+
+   `check.py` looks in your repo for the note file and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L11` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L11 - SwiftShip daily parcel forecast
+     [PASS] what-if-and-forecast.md exists - found m10-semantic-model/what-if-and-forecast.md
+
+   1 passed, 0 failed
+   ```
+
+If the line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot read your note or see your report, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [the Analytics pane](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-analytics-pane) and [line charts](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-line-chart) (both checked 2026-12-04).
+
+These could not be confirmed from Learn:
+
+- the **+** button for a new page, and the **Delete page** menu entry
+- how **Forecast** is switched on, whether there is a unit box with **Days**, whether there is an **Apply** button, the value **Confidence interval** starts with, and that it is a percent for how sure the band is meant to be (a higher percent usually meaning a wider band)
+- how Microsoft's forecast draws the band, and that a wider band means less certainty (this is the usual statistical meaning)
+- that the forecast starts after the last date with sales, although `Calendar` holds every day of 2026
+- the **Move to Recycle Bin** label when you delete a file in VS Code
+- how much history a forecast needs
+- what the tooltip over a forecast point shows
+- that the date field appears without a **Year** to **Day** list in your live-connected report
+- the wording of the publish success message and replace question
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: reopened your report files. Why: pages live in the report, and Git needs the saved files. Alternative: **File**, **Open** inside Desktop.
+- **Step 2, new page.** What: gave the estimate its own page. Why: nobody should mistake it for the totals on page one. Alternative: place it beside the what-if page's card, with a clear title.
+- **Step 3, line chart.** What: totalled `Sales amount` for each date. Why: a forecast needs values in date order. Alternative: an area chart to view the same daily totals, then switch back to **Line chart** before forecasting.
+- **Step 4, forecast.** What: asked Power BI to extend the line by 14 days with a range. Why: it gives an early, honest idea of what could come. Alternative: a trend line from the same pane, which shows direction only.
+- **Step 5, point at the band.** What: read one estimate with its range. Why: a single number hides how unsure it is. Alternative: judge the width of the shaded area by eye across the 14 days.
+- **Step 6, create the note.** What: made a text file beside the report. Why: the meaning should travel with the chart. Alternative: a text box on the report page, which readers see directly.
+- **Step 7, paste the outline.** What: put three headings in the file. Why: it keeps what-if, forecast and trust apart. Alternative: type your own headings.
+- **Step 8, fill in and save.** What: explained both results in your words. Why: if you can explain the band, you can answer a manager. Alternative: ask a colleague to read it and tell you what is unclear.
+- **Step 9, save the report.** What: wrote the new page into the files. Why: Publish and Git need the saved version. Alternative: **File**, **Save** instead of the keys.
+- **Step 10, publish.** What: updated the dev workspace report. Why: managers can read it in a browser. Alternative: Fabric Git integration (M14), which brings files from Git into a workspace.
+- **Step 11, commit and push.** What: recorded the page and the note together. Why: they explain each other. Alternative: VS Code's **Source Control** view.
+
+### How the estimate is built
+
+<Flow id="m10-l11-forecast-path" />
+
+### What-if and forecast are different
+
+| | What-if (M10-L10) | Forecast (this lesson) |
+|---|---|---|
+| Who sets the change | the reader picks a percent | Power BI reads the past pattern |
+| Which days | the sales you already have | days after the data ends |
+| What it assumes | shoppers buy the same quantities | the past pattern carries on |
+| Shows uncertainty | no | yes, with the band |
+
+### Limits to know
+
+- Learn says forecasting is offered only on line charts, with a single series (one line) and a continuous X-axis.
+- A longer **Forecast length** reaches further from what you know, so treat the far end with more caution.
+- FreshMart's data covers only part of one autumn. It has never seen a December or a summer, so it cannot learn what happens then.
+- The forecast knows only dates and sales amounts. A planned promotion or a new store is not in it.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A FreshMart manager wants a report page that estimates the next two weeks of daily sales and shows how unsure the estimate is. What do you build?">
+
+A line chart of daily sales by date, with **Forecast** turned on in the Analytics pane and a forecast length of 14 days. Its shaded band shows the range. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst cannot find Forecast on a clustered column chart of daily parcels. What should change?">
+
+Use a line chart, with one series and a continuous date axis. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart wants to see what sales would be if prices rose 3%. Is that a forecast or a what-if?">
+
+A what-if: the reader chooses the change and a measure recalculates. A forecast extends the past pattern into future dates. [DP-600 4.1.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson completes DP-600 4.1.2 (adding forecasting or what-if insights to a report page), which started in M10-L10. See which lessons cover which skills on the [Exam Map](/exam-map/).

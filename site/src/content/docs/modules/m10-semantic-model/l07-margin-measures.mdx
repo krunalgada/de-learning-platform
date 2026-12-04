@@ -1,0 +1,596 @@
+---
+title: "Margin measures and the R3 check"
+description: Write FreshMart's Cost, Margin and Margin % measures in sm_sales with SUMX, RELATED and CALCULATE, then check the margin of one product and of all sales with a DAX query.
+sidebar:
+  order: 7
+lessonId: M10-L07
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Writing measures and running DAX queries uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model in the workspace stops working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.3" }
+prerequisites: [M10-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write three [measures](/glossary/#measure) in `sm_sales`: `Cost`, `Margin` and `Margin %`. Then you check them with a query.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart knows what it sold, but not what it earned after paying its suppliers ([requirement R3](/use-cases/freshmart/requirements/)).
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L06](/modules/m10-semantic-model/l06-the-star-needs-margin/) done: `unit_cost` loaded in the warehouse, brought into `sm_sales` with **Refresh**, formatted, saved and committed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** You add formulas to the model and run small queries on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+### What FreshMart's margin counts
+
+[Margin](/glossary/#margin) is sales minus what the goods cost. Not every FreshMart product has a supplier cost:
+
+- 88 products have a `unit_cost`. The others are empty.
+- So margin counts **only** the order lines whose product has a cost. This course calls them **covered lines**. There are 4261 of them.
+- Sales of the other lines are left out of the margin. They are not treated as free.
+
+### Just enough DAX
+
+<ConceptBridge lang="dax" title="SUMX, RELATED and CALCULATE, with FreshMart's order lines">
+
+The cost of one order line is its `quantity` times the product's `unit_cost`. The two columns sit in different [DAX](/glossary/#dax) tables, `Sales` and `Product`. In SQL you would join them, then `SUM(quantity * unit_cost)`.
+
+| DAX | What it does | SQL idea |
+|---|---|---|
+| `SUMX(Sales, expression)` | goes through `Sales` one row at a time, works out the expression, then adds up the results | `SUM(expression)` |
+| `RELATED('Product'[unit_cost])` | from the current order line, follows the [relationship](/glossary/#relationship) to its one product and fetches a value | the `JOIN` to `Product` |
+| `ISBLANK(x)` | true when `x` is empty | `x IS NULL` |
+| `NOT` | turns true into false, and false into true | `NOT` |
+
+The "current row" that `SUMX` is working on is called the **[row context](/glossary/#row-context)**. `RELATED` only works where there is one.
+
+**[Blank](/glossary/#blank-dax)** is DAX's empty value, much like [NULL](/glossary/#null). A line whose product has no cost gives a blank, and `SUMX` skips it.
+
+You met two more functions in M10-L04:
+
+- `CALCULATE(measure, filter)` works out a measure with one filter added. Here, `CALCULATE([Sales amount], NOT ISBLANK('Product'[unit_cost]))` means sales of covered lines only. It is like adding `WHERE unit_cost IS NOT NULL`.
+- `DIVIDE(a, b)` divides, and gives a blank instead of an error when `b` is zero or blank.
+
+</ConceptBridge>
+
+### Part 1: write the measures
+
+<Step id="open-project" title="1. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on the project, with `Product` and `Sales` in the **Data** pane, and `unit_cost` under `Product`.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the [PBIP](/glossary/#power-bi-project-pbip) (your project files), which hold your committed work. The other copy is replaced.
+- Sign-in fails or the model is not found: use the work user, not a personal account, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the [XMLA endpoint](/glossary/#xmla-endpoint) or write permission: check it is still **Read Write** on your trial capacity (set in M10-L02).
+- There is no `unit_cost` under `Product`: select **Refresh** on the **Home** ribbon. If it is still missing, finish M10-L06 first.
+
+</Troubleshoot>
+
+**Change `sm_sales` only through this project, never in the browser.** Your measures reach the workspace at once. Your files change when you select **Save**.
+
+<Step id="measure-cost" title="2. Create the measure Cost">
+
+In the **Data** pane, right-click the table `Sales` and select **New measure**. In the **formula bar** (the typing box above the page), replace all the text with this, then press **Enter**. It is typed into the formula bar, not saved as a file of its own.
+
+```dax title="m10-semantic-model/measures/04-cost.dax"
+Cost = SUMX(Sales, Sales[quantity] * RELATED('Product'[unit_cost]))
+```
+
+You should now see: `Cost` under `Sales` in the **Data** pane, with a calculator icon.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that `unit_cost` cannot be found: the column is not in the model. Select **Refresh** on the **Home** ribbon, then edit the formula again.
+- An error about `RELATED` or a missing relationship: open **Model** view and check the line from `Sales` to `Product` exists and is solid (M10-L03).
+- A message that the name is already used: the measure exists from an earlier try. Select it, make its formula match, and delete the extra new one.
+- The measure landed under another table: select it, and on the **Measure tools** ribbon set **Home table** to `Sales`.
+
+</Troubleshoot>
+
+<Step id="measure-margin" title="3. Create the measure Margin">
+
+Right-click `Sales`, select **New measure**, replace the text in the formula bar with this, and press **Enter**.
+
+```dax title="m10-semantic-model/measures/05-margin.dax"
+Margin = CALCULATE([Sales amount], NOT ISBLANK('Product'[unit_cost])) - [Cost]
+```
+
+You should now see: `Margin` with a calculator icon under `Sales`.
+
+</Step>
+
+The first part is the sales of covered lines. `[Cost]` is the measure you just wrote. Taking one from the other gives the margin.
+
+<Step id="measure-margin-pct" title="4. Create the measure Margin %">
+
+Right-click `Sales`, select **New measure**, replace the text with this, and press **Enter**.
+
+```dax title="m10-semantic-model/measures/06-margin-pct.dax"
+Margin % = DIVIDE([Margin], CALCULATE([Sales amount], NOT ISBLANK('Product'[unit_cost])))
+```
+
+You should now see: `Cost`, `Margin` and `Margin %` under `Sales`.
+
+</Step>
+
+It divides the margin by the sales of the same covered lines. Dividing by all sales would mix two different sets of lines.
+
+<Troubleshoot>
+
+- An error that `Sales amount`, `Cost` or `Margin` cannot be found: create the missing measure first (`Sales amount` is from M10-L04).
+- A red error under the formula bar: compare every bracket and quote with the block above, then press **Enter** again.
+
+</Troubleshoot>
+
+<Step id="format-money" title="5. Format Cost and Margin">
+
+Switch to **[Model view](/glossary/#model-view)** (an icon on the left edge). Hold **Ctrl** and select only `Cost` and `Margin` in the **Data** pane. In the **Properties** pane, under **Formatting**, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `#,0.00`
+
+Then press **Enter**.
+
+You should now see: `#,0.00` in the custom format box while both measures are selected.
+
+</Step>
+
+A [format string](/glossary/#format-string) sets how a number is shown: here, thousands separators and two decimals.
+
+<Step id="format-pct" title="6. Format Margin %">
+
+In the **Data** pane, click `Margin %` without holding **Ctrl**, so only it is selected. Under **Formatting**, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `0.0%`
+
+Then press **Enter**.
+
+You should now see: `0.0%` in the custom format box for `Margin %`.
+
+</Step>
+
+`0.0%` shows a share as a percentage with one decimal, so 0.5 would show as 50.0%.
+
+<Troubleshoot>
+
+- No **Properties** pane: turn it on from the **View** ribbon.
+- No **Formatting** section: you selected a table or a column. Select a measure with the calculator icon.
+- You cannot select two measures at once: do the same two fields for one measure, then for the other.
+
+</Troubleshoot>
+
+### Part 2: the R3 check
+
+R3 says a product with a known price and cost must show the right margin. You check one product, Cheddar Large, and then all products together.
+
+<Step id="create-query-file" title="7. Create the R3 check file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**. Expand `m10-semantic-model`, right-click the folder `queries`, choose **New File** and name it `r3-check.dax`. Paste this in and save with **Ctrl+S**.
+
+```dax title="m10-semantic-model/queries/r3-check.dax"
+// R3: sales, cost and margin of one product that has a cost: Cheddar Large (product 46)
+EVALUATE
+SUMMARIZECOLUMNS(
+    'Product'[product_id],
+    'Product'[product_name],
+    TREATAS({ 46 }, 'Product'[product_id]),
+    "Sales amount", [Sales amount],
+    "Cost", [Cost],
+    "Margin", [Margin]
+)
+
+// All products. Margin and Margin % count only order lines whose product has a cost.
+EVALUATE
+SUMMARIZECOLUMNS(
+    "Sales with a cost", CALCULATE([Sales amount], NOT ISBLANK('Product'[unit_cost])),
+    "Cost", [Cost],
+    "Margin", [Margin],
+    "Margin %", [Margin %]
+)
+```
+
+You should now see: `r3-check.dax` inside `m10-semantic-model/queries`, with no dot on its tab.
+
+</Step>
+
+Reading the file (you met these words in M10-L04):
+
+- A line starting `//` is a comment. DAX skips it.
+- `EVALUATE` means "return this table". There are two, so there are two results.
+- In the first, `SUMMARIZECOLUMNS` groups by product ID and name. `TREATAS` filters to product 46, like `WHERE product_id = 46`.
+- The second has no group-by column and no product filter, so it covers all products.
+- Each name in quotes is a heading for the measure that follows it.
+
+<Step id="copy-query" title="8. Copy the query">
+
+In VS Code, click in `r3-check.dax`, press **Ctrl+A**, then **Ctrl+C**.
+
+You should now see: all the lines highlighted.
+
+</Step>
+
+<Step id="new-query-tab" title="9. Open a new query tab">
+
+Switch to Power BI Desktop, select the **[DAX query view](/glossary/#dax-query-view)** icon on the left edge, then select **+** beside the query tabs.
+
+You should now see: a new, empty query tab.
+
+</Step>
+
+<Step id="run-query" title="10. Paste and run">
+
+Press **Ctrl+V**, then select **Run**.
+
+You should now see: a **Results** grid with one row: product **46**, **Cheddar Large**, sales **593.19**, cost **422.37** and margin **170.82**.
+
+</Step>
+
+The grid does not apply your format strings.
+
+<Troubleshoot>
+
+- An error that a table, column or measure cannot be found: check the table is named `Product` and the measures are `Sales amount`, `Cost` and `Margin`.
+- An error that mentions permission or XMLA: press **Ctrl+S** first, so your measures are in the project files. Then check **XMLA Endpoint** is **Read Write** (M10-L02), close Desktop and open the project again.
+- **Cost** and **Margin** are empty: `unit_cost` holds no value. In the warehouse `{{WAREHOUSE}}`, run `EXEC etl.usp_load_dim_product;` (M10-L06), which refills the column. Then select **Refresh** in Desktop and run the query again.
+- Sales is right but cost is different: the loader in the warehouse may not be the M10-L06 version. Redo its loader steps, then **Refresh**.
+- Only part ran: some text was selected. Click once in the editor, then select **Run** again.
+
+</Troubleshoot>
+
+<Step id="check-by-hand" title="11. Check the margin by hand">
+
+Open the Windows **Calculator** app and work out `593.19 - 422.37`.
+
+You should now see: **170.82**, the same as the `Margin` column.
+
+</Step>
+
+<Step id="second-result" title="12. Look at the second result">
+
+Back in Desktop, open the **Result** dropdown above the grid and choose the second result.
+
+You should now see: one row with sales with a cost **29705.69**, cost **19904.01**, margin **9801.68**, and `Margin %` as a decimal that rounds to **0.330**, which is **33.0%**.
+
+</Step>
+
+So FreshMart keeps about a third of the money on covered lines after paying for the goods. Sales of all lines are 38505.36, and the margin says nothing about the lines outside the 29705.69.
+
+<Troubleshoot>
+
+- Sales with a cost shows **38505.36**: the `NOT ISBLANK` filter is missing from the query. Copy the whole file again.
+- `Margin` is bigger than 9801.68: the measure `Margin` is missing its `CALCULATE` part. Compare it with step 3's block and fix it.
+- Only `Margin %` differs: compare the measure `Margin %` with its block. It divides by covered sales, not by `[Sales amount]` alone.
+
+</Troubleshoot>
+
+### Part 3: save and commit
+
+<Step id="save-project" title="13. Save the project">
+
+Press **Ctrl+S** (**Save**).
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+**Save** writes your measures, formats and query tabs into the project's text files.
+
+<Step id="commit-push" title="14. Commit and push">
+
+In VS Code's terminal (**Terminal**, **New Terminal**), run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L07: margin measures and the R3 check query"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new and changed files in that folder for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save the query file (step 7) or the project (step 13). Save, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull`, which downloads and joins them, then `git push` again.
+
+</Troubleshoot>
+
+What you have now: `sm_sales` can show sales, cost, margin and margin percent, and a saved query proves R3 for one product. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does `Cost` use `SUMX` and not just `SUM`?">
+
+`SUM` adds up one column. The cost of a line needs `quantity` times `unit_cost`, which must be worked out line by line first. `SUMX` does that, then adds the results.
+
+</QA>
+
+<QA q="What does `RELATED('Product'[unit_cost])` fetch, and why does it need `SUMX` in this measure?">
+
+The unit cost of the one product linked to the current order line. It needs a current row (a row context) to start from, and `SUMX` supplies it.
+
+</QA>
+
+<QA q="In SQL terms, what does `NOT ISBLANK('Product'[unit_cost])` do inside `CALCULATE`?">
+
+It acts like `WHERE unit_cost IS NOT NULL`: only the lines whose product has a cost are counted.
+
+</QA>
+
+<QA q="Why does `Margin` not simply take `Cost` away from `Sales amount`?">
+
+`Sales amount` includes lines whose product has no cost, while `Cost` cannot include them. Their whole sales would look like profit.
+
+</QA>
+
+<QA q="Cheddar Large shows sales of 593.19 and cost of 422.37. What is its margin, and which requirement does this check?">
+
+170.82, which is 593.19 minus 422.37. It checks R3: a product with a known price and cost shows the right margin.
+
+</QA>
+
+<QA q="`Margin %` is 33.0%. Is that the margin on all of FreshMart's sales?">
+
+No. It is the margin divided by the sales of covered lines, 29705.69. Lines whose product has no cost are in neither number.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, a new measure can be refused because the name is taken, or an old formula can stay. On a first try there is nothing to remove. Old query tabs in DAX query view do no harm, because you open a new one.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open. FreshMart's project is closed and its saved work stays.
+2. Open your SwiftShip repo folder `{{REPO}}` in File Explorer, go into `m10-semantic-model`, and double-click `sm_parcels.pbip`. Sign in with your work user if asked.
+
+   You should now see: Power BI Desktop open on SwiftShip's tables, including `Parcels` and `Route`.
+
+   If Desktop warns that the definitions differ, choose your local project files (the PBIP).
+3. In the **Data** pane, expand `Parcels` and look for `On-time rate`, `On-time shipments` and `Delivered shipments`.
+
+   You should now see: most likely none of the three.
+4. Only if one of those three is there from an earlier try, right-click it, choose **Delete from model** and confirm. Delete `On-time rate` first, then the other two. It is safe, because you write them again now. If you already did M10-L08 or later, delete nothing, and only check that each measure matches its row in the brief's table.
+
+   You should now see: none of the three names under `Parcels` (or, after a later lesson, all three kept).
+5. Press **Ctrl+S**, so any deletion is written to your files.
+
+   You should now see: no save prompt and no error.
+6. In VS Code, open `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `queries`.
+
+   You should now see: the query files, most likely with no `on-time-check.dax`.
+7. Only if `on-time-check.dax` is there, right-click it and choose **Delete**.
+
+   You should now see: no `on-time-check.dax` in the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip promises a delivery date for each shipment. Operations wants the share of delivered shipments that arrived on or before it ([R3](/use-cases/swiftship/requirements/)).
+
+You need `Parcels` to show the columns `is_delivered` and `is_on_time` (your M10-L06 turn). Add three measures to the `Parcels` table of `sm_parcels`:
+
+| Measure | What it must give | Format string |
+|---|---|---|
+| `Delivered shipments` | the number of different shipments that are delivered (`is_delivered` is true) | `#,0` |
+| `On-time shipments` | the number of different shipments that were delivered on or before the promised date (`is_on_time` is true) | `#,0` |
+| `On-time rate` | on-time shipments divided by delivered shipments | `0.0%` |
+
+Then, in VS Code inside the SwiftShip repo, create the file `m10-semantic-model/queries/on-time-check.dax` (right-click the `queries` folder, **New File**). Write two queries:
+
+- the three new measures over all routes
+- `On-time rate` for route 4 only
+
+Save the file with **Ctrl+S**, run it in a new tab of DAX query view, then save the project, commit and push.
+
+Done looks like:
+
+- All routes: **1045** delivered shipments, **862** on time, and an on-time rate of **82.5%**.
+- Route 4: an on-time rate of **79.5%**.
+- The results grid shows the rates as decimals: they round to 0.825 and 0.795.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- You already have `Shipment count`. Each of the first two measures is that measure with one filter added by `CALCULATE`.
+- A true/false column is filtered by comparing it with `TRUE()`, which is DAX for the value true: `Parcels[a_column] = TRUE()`.
+- For the rate, use the function that divides safely.
+- To run your file: select all in VS Code, copy, open a new tab with **+** in DAX query view, paste, then **Run**. Switch results with the **Result** dropdown.
+- For route 4, your FreshMart one-product query is the pattern. The route is `route_id` in the `Route` table.
+- Columns missing: select **Refresh** on the **Home** ribbon. If they are still missing, finish your M10-L06 SwiftShip turn.
+- `On-time shipments` is blank: `is_on_time` is still empty. In the warehouse `{{WAREHOUSE}}`, run `EXEC etl.usp_load_fact_parcels;`, which refills the parcel table, including that column. Then select **Refresh** in Desktop.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, select **Save**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L07: SwiftShip on-time rate"
+   git push
+   ```
+
+   - `git add` puts the folder's changed and new files on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L07
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L07` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L07 - SwiftShip on-time rate
+     [PASS] The three on-time measures are in the model - the model in m10-semantic-model/sm_parcels.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix the measure in Desktop, **Save**, and run the command again.
+
+The script checks that the measures exist. It does not run your query, so check the numbers yourself and tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps and functions were read on [Measures in Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measures), [Custom format strings](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-custom-format-strings), [DAX query view](https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view), [SUMX](https://learn.microsoft.com/en-us/dax/sumx-function-dax), [RELATED](https://learn.microsoft.com/en-us/dax/related-function-dax), [CALCULATE](https://learn.microsoft.com/en-us/dax/calculate-function-dax), [ISBLANK](https://learn.microsoft.com/en-us/dax/isblank-function-dax), [DIVIDE](https://learn.microsoft.com/en-us/dax/divide-function-dax) and [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the **Formatting** section heading and the label of the custom format box in the **Properties** pane
+- selecting two measures with **Ctrl** and formatting them together
+- right-clicking a table to select **New measure**, the ribbon that holds the **Home table** box, and the **Delete from model** menu entry
+- the **+** button for a new query tab, the entries in the **Result** dropdown, and the column headings in the grid
+- how many decimals the grid shows
+- the wording of the "definitions differ" warning
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: a live edit of `sm_sales` through your files. Why: the PBIP is the model's home since M10-L02. Alternative: none for changes you want in Git.
+- **Step 2, `Cost`.** What: worked out each line's cost and added them up. Why: the answer then follows any store, day or category filter. Alternative: a **calculated column** (a column the model works out and stores on every row) for line cost, then `SUM` it. It takes memory, and a Direct Lake table is usually extended in the warehouse instead.
+- **Step 3, `Margin`.** What: covered sales minus cost. Why: both sides then describe the same lines. Alternative: work out `quantity * (unit_price - unit_cost)` inside one `SUMX`. It must still skip blank costs, or a missing cost counts as zero.
+- **Step 4, `Margin %`.** What: margin as a share of covered sales. Why: it lets you compare a large category with a small one. Alternative: the `/` operator, which can raise an error or give an infinity result when the bottom is zero.
+- **Steps 5 and 6, formats.** What: set the look in the model. Why: every report starts the same. Alternative: format each visual in a report, which other reports do not get.
+- **Steps 7 and 8, the query file and copy.** What: saved the R3 check as text, then copied it. Why: anyone can rerun it after a change. Alternative: type it into DAX query view, which risks a typing mistake.
+- **Step 9, new query tab.** What: made an empty place for the check. Why: your quick checks stay apart from each other. Alternative: reuse an old tab, and risk running leftover text.
+- **Step 10, paste and run.** What: asked for one product. Why: R3's test is "a product with a known price and cost". Alternative: a table visual in **Report** view filtered to the product.
+- **Step 11, by hand.** What: a subtraction outside the model. Why: it confirms that `Margin` is sales minus cost for this product. Alternative: recompute the sales and cost with a T-SQL query in the warehouse, which also checks the two inputs.
+- **Step 12, all products.** What: showed the totals and which sales they rest on. Why: a percentage is only meaningful with its base. Alternative: DAX Studio, a free tool you meet in M10-L14.
+- **Step 13, Save.** What: wrote the definitions to your files. Why: Git sees only files. Alternative: none for a PBIP.
+- **Step 14, commit and push.** What: recorded the change. Why: you can see when a margin rule changed. Alternative: VS Code's **Source Control** view.
+
+### Row by row, then added up
+
+[Filter context](/glossary/#filter-context) means the filters in force (M10-L04).
+
+<Flow id="m10-l07-cost-per-line" />
+
+Compare the two kinds of context:
+
+| | Filter context | Row context |
+|---|---|---|
+| What it is | the filters in force | the one row being worked on |
+| Who makes it | the report or query | functions such as `SUMX` |
+| FreshMart example | only Cheddar Large | this single order line |
+
+`SUMX` first takes the rows allowed by the filter context, then steps through them one at a time.
+
+### Products with no cost
+
+<Compare id="m10-l07-missing-cost" />
+
+R3 also asks for margin per category. The measures already answer that: group by `Product[category]` in a report or query. With the data you loaded, the expected margins are:
+
+| Category | Margin |
+|---|---|
+| Bakery | 960.92 |
+| Dairy | 2063.84 |
+| Drinks | 1893.09 |
+| Fruit | 1557.61 |
+| Household | 2452.93 |
+| Vegetables | 873.29 |
+
+### What a real company would do
+
+The course takes the lowest supplier price as each product's cost, and uses it for every sale. A real company would usually go further:
+
+- use the price of the **preferred supplier**, or of the delivery that the goods really came from
+- use the **cost that was valid on the sale date**, so that a new price list does not change last month's margin
+- agree with the finance team what to do when a cost is missing, and show the covered share beside the margin
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's `Sales` fact table has `quantity`, and the `Product` dimension has `unit_cost`. A measure must give total cost for any filter. Which pattern works?">
+
+`SUMX` over `Sales`, multiplying `quantity` by `RELATED('Product'[unit_cost])`. `SUMX` gives the row context, and `RELATED` follows the many-to-one relationship. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart analyst writes margin as total sales minus total cost. Some products have no cost, and the margin looks too high. How do you correct the measure?">
+
+Take the sales only for lines whose product has a cost, for example with `CALCULATE` and `NOT ISBLANK` on the cost column, then subtract the cost. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's star has one fact row per parcel, and a shipment can have several parcels. A manager wants the share of delivered shipments that were on time. What should the two parts of the division count?">
+
+Distinct shipments, not parcel rows: on-time delivered shipments divided by all delivered shipments, each as a distinct count with a filter. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.3 (build a star schema for a semantic model), here the measures on the star's fact table that combine it with a dimension column. See which lessons cover which skills on the [Exam Map](/exam-map/).

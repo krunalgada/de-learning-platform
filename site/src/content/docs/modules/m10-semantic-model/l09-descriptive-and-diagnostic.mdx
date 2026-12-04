@@ -1,0 +1,570 @@
+---
+title: "Descriptive and diagnostic analysis"
+description: Drill from FreshMart's regions into the stores of one region, break total sales apart with a decomposition tree, and write down what happened, where it comes from and what is still unknown.
+sidebar:
+  order: 9
+lessonId: M10-L09
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Reading sm_sales, republishing one report and viewing it use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01), and the Power BI individual trial that comes with it. No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the report and model in the workspace stop working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: visualise
+exams:
+  - { exam: DP-600, skill: "4.1.1" }
+prerequisites: [M10-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will dig into FreshMart's `rep_sales` report: from regions to the stores of one region, then through a tree that splits total sales apart. You write down what you find.
+- Time: about 25 minutes, plus a minute or two of waiting while Desktop opens and publishes. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers can see that South sells the most, and their next question is "why?".
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/) done: the [report](/glossary/#report) `rep_sales` saved in `{{REPO}}/m10-semantic-model/`, published, committed and pushed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Two questions, two kinds of analysis
+
+- **[Descriptive analysis](/glossary/#descriptive-analysis)** says **what happened**: South sold the most. Your three visuals from M10-L08 do this.
+- **[Diagnostic analysis](/glossary/#diagnostic-analysis)** asks **why**: which parts of South make that number so big?
+
+Two new words for how you dig:
+
+- To **[drill down](/glossary/#drill-down)** is to pick one item and see the smaller parts inside it. It is like adding `WHERE region = 'South'` and then grouping by store. To **[drill up](/glossary/#drill-up)** is to go back.
+- A **[decomposition tree](/glossary/#decomposition-tree)** is a visual that splits one total into parts, one level at a time, in the order you choose.
+
+<Compare id="m10-l09-drill-or-tree" />
+
+<CostNote>
+
+**This lesson costs nothing.** The report asks `sm_sales` for totals on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+This lesson does **not** change `sm_sales`, so you do not open `sm_sales.pbip`.
+
+### Part 1: drill from region to store
+
+<Step id="open-report" title="1. Open your report project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_sales.pbip`.
+
+You should now see: Power BI Desktop open on your page, with the card at **38,505.36**, the column chart and the matrix.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user** from M01, not a personal account.
+- Visuals show an error about the connection: check that `sm_sales` still opens in `{{WORKSPACE}}` (the name is on the My Names page), and that your trial has not ended.
+- There is no `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+
+</Troubleshoot>
+
+<Step id="add-store-level" title="2. Put store name under region">
+
+Select the column chart, then drag `store_name` (under `Store` in the **Data** pane) into **X-axis**, **below** `region`.
+
+You should now see: the same six region columns, and small arrow icons at the top or bottom of the chart when you point at it.
+
+</Step>
+
+`region` above `store_name` is now a **[hierarchy](/glossary/#hierarchy)** on this chart: levels, each one inside the level above. A store sits inside a region.
+
+<Step id="drill-south" title="3. Drill down into South">
+
+Right-click the **South** column and select **Drill down**.
+
+You should now see: columns for the stores of South only, with **FreshMart Brighton Market** the tallest.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Drill down** in the menu: you right-clicked empty space, or `store_name` is not in **X-axis** below `region`. Fix the box and right-click the column itself.
+- You see store names first, not regions: the order is reversed. In **X-axis**, drag `region` above `store_name`.
+- The other visuals changed and the chart did not drill: you clicked instead of right-clicking. Click the same column again to clear it.
+
+</Troubleshoot>
+
+<Step id="drill-up" title="4. Drill back up">
+
+Right-click any column and select **Drill up**.
+
+You should now see: the six region columns again.
+
+</Step>
+
+### Part 2: break the total apart with a tree
+
+<Step id="new-page" title="5. Add a second page">
+
+At the bottom of the window, select the **+** button next to the page tab (a **page tab** is the label you click to switch pages).
+
+You should now see: a second, empty page.
+
+</Step>
+
+A department is FreshMart's wider group of product categories.
+
+<Step id="add-tree" title="6. Add a decomposition tree">
+
+In the **Visualizations** pane, select the **Decomposition tree** icon, then fill its two boxes from the **Data** pane.
+
+- **Analyze** (the number to split): `Sales amount` from `Sales`
+- **Explain by** (the ways you may split it): `region` and `store_name` from `Store`, and `department` from `Product`
+
+You should now see: a box for `Sales amount` showing 38,505.36 (it may be shortened with K), with a **+** next to it.
+
+</Step>
+
+Each box in the tree is called a **[node](/glossary/#tree-node)**. The first one, holding the whole total, is the **root**.
+
+<Troubleshoot>
+
+- No **+** appears: **Explain by** is empty. Drag the three fields into it.
+- You cannot find the icon: hold the mouse over each icon in **Visualizations** until the tip says **Decomposition tree**.
+- The tree is cramped: drag the visual's corner to make it bigger.
+
+</Troubleshoot>
+
+The tree may shorten numbers (K means thousands). Point at a node to read the full number.
+
+<Step id="split-department" title="7. Split the total by department">
+
+Select the **+** next to the `Sales amount` node and choose `department`.
+
+You should now see: **Fresh food** at **22,097.73**, **Home** at **9,652.43** and **Cupboard** at **6,755.20**.
+
+</Step>
+
+<Troubleshoot>
+
+- The list also offers **High value** and **Low value**, with a light bulb: those let Power BI pick the split for you. Choose the field name instead. If you already chose one, remove that level with the **X** on its heading, then press **+** and choose `department`.
+- You see one **(Blank)** node, or every node shows the total: the model is missing a link. Press **Ctrl+S** in the report. Open `sm_sales.pbip` from `m10-semantic-model` (if Desktop warns the definitions differ, choose your local project files). Redo the Sales to Product relationship from M10-L03, press **Ctrl+S**, then in VS Code open `{{REPO}}` with **File**, **Open Folder**, choose **Terminal**, **New Terminal**, and run `git add m10-semantic-model` (lists the fix), `git commit -m "M10-L09: restore Sales to Product relationship"` (saves it), `git push` (copies it to GitHub). Back in `rep_sales`, select **Refresh** on the **Home** ribbon. Never change the model in the browser.
+
+</Troubleshoot>
+
+<Step id="remove-department" title="8. Remove the department level">
+
+At the top of the tree, hold the mouse over the **department** heading and select its **X**.
+
+You should now see: only the `Sales amount` node again, with its **+**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **X** appears: select the tree, press the **Delete** key, add the decomposition tree again with the same **Analyze** and **Explain by** fields, and continue with the next step.
+
+</Troubleshoot>
+
+<Step id="split-region" title="9. Split the total by region">
+
+Select the **+** next to the `Sales amount` node and choose `region`.
+
+You should now see: a node for each region, with **South** at **8,083.02**.
+
+</Step>
+
+<Step id="split-store" title="10. Split South by store">
+
+Select the **+** next to the **South** node and choose `store_name`.
+
+You should now see: a level of South's stores, with **FreshMart Brighton Market** at **1,105.13**.
+
+</Step>
+
+<Troubleshoot>
+
+- Stores from another region appear: you used another node's **+**. Remove the `store_name` level with the **X** on its heading, then use the **+** beside **South**.
+- Brighton shows a different number: check the **Filters** pane for a filter you added, and remove it.
+
+</Troubleshoot>
+
+<Step id="split-store-department" title="11. Split Brighton by department">
+
+Select the **+** next to the **FreshMart Brighton Market** node and choose `department`.
+
+You should now see: a third level under the `department` heading, with nodes named after departments, such as **Fresh food**.
+
+</Step>
+
+### Part 3: write it down, publish and commit
+
+<Step id="create-notes" title="12. Create the notes file">
+
+In VS Code, open `{{REPO}}` with **File**, **Open Folder**, right-click the folder `m10-semantic-model`, choose **New File**, type `diagnostic-notes.md` and press **Enter**.
+
+You should now see: an empty tab called `diagnostic-notes.md`.
+
+</Step>
+
+<Step id="paste-notes" title="13. Paste the notes outline">
+
+Paste this into the file.
+
+```markdown
+# Diagnostic notes (FreshMart)
+
+## What happened (descriptive)
+Total sales 38,505.36. The highest region is South with 8,083.02.
+
+## Why (diagnostic)
+Inside South, the top store is FreshMart Brighton Market with 1,105.13.
+Biggest department at that store: ...
+
+## What this does not prove
+The tree shows where the sales come from, not why shoppers buy more there.
+
+## Next question
+...
+```
+
+You should now see: the heading `# Diagnostic notes (FreshMart)`.
+
+</Step>
+
+<Step id="write-notes" title="14. Fill in the blanks and save">
+
+Replace the two `...` lines with what you see in your tree, and press **Ctrl+S**.
+
+You should now see: no `...` lines and no unsaved dot on the tab.
+
+</Step>
+
+<Step id="save-report" title="15. Save the report">
+
+Go back to Power BI Desktop and press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="publish-report" title="16. Publish again">
+
+Update the page in your **dev** workspace:
+
+- On the **Home** ribbon, select **Publish**.
+- Choose `{{WORKSPACE}}`, then **Select**.
+- If it asks to replace `rep_sales`, select **Replace**. That swaps the old published report for this one.
+
+You should now see: a success message with a link to the report.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window appears: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+- A replace question names the model `sm_sales`: choose **Cancel**. Your report must be connected live to the model, as in M10-L08.
+- Publishing fails: your saved files are safe. Wait a minute and select **Publish** again.
+
+</Troubleshoot>
+
+<Step id="commit-work" title="17. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L09: drill path, decomposition tree and diagnostic notes"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed report files and your new notes for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: a file is not saved in this repo. Press **Ctrl+S** in Desktop and in VS Code, check both files are under `{{REPO}}`, and run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a report that says what happened and lets a manager dig into where it came from, plus honest notes, all in Git. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="South sold the most. Is that sentence descriptive or diagnostic?">
+
+Descriptive. It says what happened. Opening South to see which stores and departments make up the number is diagnostic.
+
+</QA>
+
+<QA q="What does drilling down on South do, in SQL terms?">
+
+It keeps only South, like `WHERE region = 'South'`, and groups by the next level, `store_name`.
+
+</QA>
+
+<QA q="Why did you drag store_name below region, and not above it?">
+
+The order in **X-axis** is the order of the levels. Region is the bigger group, and each store sits inside one.
+
+</QA>
+
+<QA q="In the decomposition tree, what goes in Analyze and what goes in Explain by?">
+
+**Analyze** holds the number being split, here `Sales amount`. **Explain by** holds the columns you may split it by, here region, store name and department.
+
+</QA>
+
+<QA q="Which store is the top one in South, and what are its sales?">
+
+FreshMart Brighton Market, with 1,105.13.
+
+</QA>
+
+<QA q="Does the tree prove why Brighton sells more than other South stores?">
+
+No. It shows where the sales come from. The cause, such as opening hours or local shoppers, needs more evidence that this model may not hold.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, you may commit old notes or an old page as if they were new. On a first try there is nothing to remove. You only touch this lesson's notes file and the extra things on your `rep_parcels` report. Your model `sm_parcels` and its data are not touched, and anything you committed before can still be found in Git's history.
+
+If you already did M10-L10 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: `rep_parcels.pbip`, and on a first try no `diagnostic-notes.md`.
+3. Only if `diagnostic-notes.md` is there, right-click it and choose **Delete**. You will write it again.
+
+   You should now see: no `diagnostic-notes.md` in the list.
+4. In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `rep_parcels.pbip`.
+
+   You should now see: your SwiftShip report open in Power BI Desktop.
+5. Only if there is a second page from an earlier try, right-click its page tab, choose **Delete page** and confirm. This removes only that page's visuals.
+
+   You should now see: only your first page.
+6. Only if the column chart's **X-axis** box holds `depot_name`, select the chart and remove that field with the **X** beside it. The column stays in the model.
+
+   You should now see: only `area` in **X-axis**.
+7. Press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+
+<Troubleshoot>
+
+- There is no `rep_parcels.pbip`: build the report first, from the brief in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/), then return here.
+- A sign-in window appears: use your **work user**, and check the workspace `{{WORKSPACE}}` on the My Names page.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations managers see that one area handles far more parcels than the others. They ask where inside that area the work is.
+
+In your report `rep_parcels` (open it from `m10-semantic-model` in `{{REPO}}`):
+
+- On the column chart of `Parcel count` by `area`, add `depot_name` as a second level, drill down into the biggest area, and find its biggest depot.
+- On a new page, add a decomposition tree that analyzes `Parcel count`, explained by `area` and `depot_name` from `Depot`. Open the path from the total to the biggest area, then to its depots.
+- In VS Code, create `diagnostic-notes.md` inside the folder `m10-semantic-model` of your SwiftShip repo. Use four headings: what happened, why, what this does not prove, and the next question. Give your numbers.
+- Save the report, publish it to `{{WORKSPACE}}`, and commit and push.
+
+Do not change the model `sm_parcels`.
+
+Done looks like:
+
+- The area totals are England **1,580**, Scotland **642** and Wales **524**.
+- The biggest depot inside the biggest area has **378** parcels. Finding its name is your job.
+- Your notes keep "what happened" and "why" apart.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The order of fields on the axis decides which level comes first.
+- The right-click menu on a column has a way to go down one level.
+- The tree has one box for the number and another for the ways to split it.
+- Use the plus sign beside the area you care about, not the one beside the total, for the depot level.
+- If a number ends in K, hold the mouse over it.
+- "Why" in your notes means where the volume sits. Say what you still do not know.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. On the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}`, select **Select**, and if asked to replace `rep_parcels`, select **Replace**.
+
+   You should now see: a success message with a link to the report.
+
+   <Troubleshoot>
+
+   - A sign-in window appears: use your **work user**.
+   - `{{WORKSPACE}}` is not in the list: type its name in the search box, and check it on the My Names page.
+   - A replace question names the model `sm_parcels`: choose **Cancel**. Your report must be connected live to the model, as in M10-L08.
+   - Publishing fails: your saved files are safe. Wait a minute and publish again.
+
+   </Troubleshoot>
+
+3. In VS Code, with the SwiftShip repo `{{REPO}}` open, save your notes with **Ctrl+S**.
+
+   You should now see: no unsaved dot on the `diagnostic-notes.md` tab.
+4. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L09: SwiftShip diagnostic notes and tree"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: a file is not saved in your SwiftShip repo. Save in Desktop and in VS Code, check the files are under `{{REPO}}`, and run the commands again.
+   - `rejected` after `git push`: GitHub has commits you do not have. In the SwiftShip repo `{{REPO}}`, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+5. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L09
+   ```
+
+   `check.py` looks in your repo for the notes file and prints a pass or fail. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L09` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L09 - SwiftShip diagnostic notes
+     [PASS] diagnostic-notes.md exists - found m10-semantic-model/diagnostic-notes.md
+
+   1 passed, 0 failed
+   ```
+
+If the line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot read your findings or see your report, so tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [drill mode](https://learn.microsoft.com/en-us/power-bi/explore-reports/end-user-drill) (written for the browser), [the decomposition tree](https://learn.microsoft.com/en-us/power-bi/visuals/power-bi-visualization-decomposition-tree), [types of data analytics](https://learn.microsoft.com/en-us/training/modules/data-analytics-microsoft/2-data-analysis), [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop) and [the Fabric trial](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- that Desktop's right-click menu says **Drill down** and **Drill up** exactly as the browser's does
+- the **+** button for a new page, and the **Delete page** menu entry
+- the icon tip **Decomposition tree** in Desktop, and the **X** on a tree level's heading
+- how the tree shortens large numbers in your version
+- the wording of the publish success message and replace question
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: reopened your report files. Why: you change the saved report, not a copy. Alternative: **File**, **Open** inside Desktop.
+- **Step 2, store under region.** What: made two levels on one chart. Why: drilling needs somewhere to go. Alternative: build the hierarchy once in the model, so every report gets it.
+- **Step 3, drill down.** What: showed only South's stores. Why: it narrows "why" to one place. Alternative: turn on drill mode (a switch that makes a click drill instead of filter) with its icon, then click a column.
+- **Step 4, drill up.** What: returned to regions. Why: leaves the chart showing the top level when you save. Alternative: the **Drill up** arrow icon.
+- **Step 5, second page.** What: gave the tree its own space. Why: page one describes, page two investigates. Alternative: squeeze it onto page one.
+- **Step 6, decomposition tree.** What: named the number and the ways to split it. Why: the reader chooses the order of questions. Alternative: a matrix with the same columns on rows, which can be expanded level by level.
+- **Step 7, split by department.** What: checked the whole company by department. Why: it gives a baseline before you narrow down. Alternative: a column chart of `department`.
+- **Step 8, remove the level.** What: cleared that split. Why: you start the next path from the total. Alternative: delete the tree and build it again.
+- **Step 9, split by region.** What: found South again. Why: the tree must agree with page one. Alternative: choose **High value** and let Power BI pick the field; it may pick a different one from `region`.
+- **Step 10, split South by store.** What: found the top store. Why: it names where to look next. Alternative: the drilled column chart from Part 1.
+- **Step 11, split by department.** What: showed what one store's sales are made of. Why: the mix may differ from the company's. Alternative: click Brighton in a chart and watch other visuals filter.
+- **Step 12, create the notes.** What: made a text file beside the report. Why: findings should outlive your memory. Alternative: a text box on the report page.
+- **Step 13, paste the outline.** What: put four headings in the file. Why: it separates fact, drill result and unknown. Alternative: type the headings yourself.
+- **Step 14, fill in and save.** What: added what you saw. Why: readers mistake "where" for "why". Alternative: a list of questions for the store manager.
+- **Step 15, save.** What: wrote the new page into the files. Why: Publish and Git need the saved version. Alternative: none for a project.
+- **Step 16, publish.** What: updated the dev workspace report. Why: managers can dig in the browser. Alternative: Fabric Git integration (M14), which brings files from Git into a workspace.
+- **Step 17, commit and push.** What: recorded report and notes together. Why: you can see which page went with which finding. Alternative: VS Code's **Source Control** view.
+
+<Flow id="m10-l09-drill-path" />
+
+### What a drill can and cannot tell you
+
+For a plain sum such as `Sales amount`, all the parts of a drill or tree level add back to the number above, so it is good at saying **where** a total sits. It cannot say **cause**.
+
+South may be on top because it has many stores, or because a few stores are very busy. Count the stores you see under South and compare with another region before you claim either.
+
+A cause needs evidence from outside the split, such as a promotion calendar or a store refit date. Writing "we do not know yet" is a good result.
+
+### AI splits
+
+In the tree's **+** list, **High value** and **Low value** ask Power BI to choose the field that gives the highest or lowest part. Learn calls these AI splits and marks them with a light bulb.
+
+Treat the answer as a suggestion about where to look. It is not an explanation. The tree shows only the top ten nodes in a level, according to Learn.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="A FreshMart manager sees that South has the highest sales and wants to click that column and see its stores in the same chart. What should the author set up?">
+
+A hierarchy on the chart's axis, region then store name, so the manager can drill down. [DP-600 4.1.1](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst wants to split Parcel count by area, depot or route, choosing the order while exploring. Which visual fits best?">
+
+A decomposition tree, with `Parcel count` in **Analyze** and the columns in **Explain by**. [DP-600 4.1.1](/exam-map/).
+
+</QA>
+
+<QA q="Which is diagnostic: a card of total FreshMart sales, or opening the South node to find which store contributes most?">
+
+Opening the South node. The card is descriptive. [DP-600 4.1.1](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson completes DP-600 4.1.1 (descriptive and diagnostic analysis), which started in M10-L08. See which lessons cover which skills on the [Exam Map](/exam-map/).

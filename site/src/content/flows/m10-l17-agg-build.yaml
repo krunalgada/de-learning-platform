@@ -1,0 +1,25 @@
+title: "How FreshMart's Sales agg gets its rows"
+nodes:
+  - { id: wh, label: "Warehouse", x: 70, y: 120 }
+  - { id: query, label: "Grouping query", x: 300, y: 120 }
+  - { id: agg, label: "Sales agg", x: 530, y: 60 }
+  - { id: sales, label: "Sales", x: 530, y: 190 }
+edges:
+  - { from: query, to: wh }
+  - { from: wh, to: agg }
+  - { from: query, to: agg }
+  - { from: sales, to: wh }
+steps:
+  - narration: "The Sales agg query says: take fact.sales and group it by date_key and store_key."
+    highlight: [query]
+  - narration: "With query folding, Power Query turns that into a query the warehouse runs itself."
+    highlight: [query, wh]
+    token: { from: query, to: wh }
+  - narration: "The warehouse sends back the totals. In Import mode the model stores them in memory: 1520 rows."
+    highlight: [wh, agg]
+    token: { from: wh, to: agg }
+  - narration: "Sales is different. It is DirectQuery: its 5790 rows stay in the warehouse."
+    highlight: [sales, wh]
+    token: { from: sales, to: wh }
+  - narration: "For now Sales amount still reads Sales. In M10-L18 the model learns that Sales agg holds some of its totals."
+    highlight: [agg, sales]

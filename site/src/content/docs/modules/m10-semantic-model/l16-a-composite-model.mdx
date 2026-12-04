@@ -1,0 +1,640 @@
+---
+title: A composite model
+description: Build a second FreshMart sales model in Power BI Desktop that leaves the sales rows in the warehouse with DirectQuery, sets the dimensions to Dual, and gives the same day total as before.
+sidebar:
+  order: 16
+lessonId: M10-L16
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Power BI Desktop is a free program. Its queries run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is published, no refresh is scheduled and nothing keeps running once Desktop is closed. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model cannot query the warehouse until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.8" }
+  - { exam: DP-600, skill: "3.1.1" }
+prerequisites: [M10-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build a second sales model, `sm_sales_large`, where the sales rows stay in the warehouse and the four [dimension tables](/glossary/#star-schema) are set to [Dual](/glossary/#dual-storage-mode). A model that mixes modes like this is a [composite model](/glossary/#composite-model).
+- Time: about 25 minutes, plus a few minutes of waiting while Desktop connects and loads. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart asks what happens when `Sales` has a billion rows instead of 5790, and one answer is to leave those rows where they are.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your work from [M10-L15](/modules/m10-semantic-model/l15-deploy-through-xmla/) committed and pushed, the file `freshmart-warehouse.pbids` from [M10-L13](/modules/m10-semantic-model/l13-reusable-assets/) with your warehouse address in it, and the query file `queries/r2-r9-check.dax` from M10-L04.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Today you do not open or change `sm_sales`.** You build a separate practice model beside it.
+
+### The idea
+
+- A table's **[storage mode](/glossary/#storage-mode)** says where its rows come from when a question is asked.
+- In **[DirectQuery](/glossary/#directquery)** mode the model keeps no rows. It sends a SQL query to the warehouse each time.
+- In **[Dual](/glossary/#dual-storage-mode)** mode a table can do either: answer from a copy held in the model's memory, or join to other tables inside the warehouse.
+- A **[composite model](/glossary/#composite-model)** is a model whose tables use more than one storage mode.
+
+<Compare id="m10-l16-dimension-modes" />
+
+<CostNote>
+
+**This lesson costs nothing.** Power BI Desktop is free, and the queries run on the free trial [capacity](/glossary/#capacity). Nothing is published or scheduled.
+
+</CostNote>
+
+This is practice on your laptop against your **Dev** warehouse. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+### Part 1: connect with DirectQuery
+
+Start with Power BI Desktop closed.
+
+<Step id="open-pbids" title="1. Open the data source file">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `freshmart-warehouse.pbids`.
+
+You should now see: Power BI Desktop opening, then the **[Navigator](/glossary/#navigator)**, a window listing the warehouse's tables.
+
+</Step>
+
+That file asks for [DirectQuery](/glossary/#directquery), so you do not have to choose it.
+
+<Troubleshoot>
+
+- A sign-in window appears first: select **Microsoft account**, then **Sign in**, pick your **work user** from M01, and select **Connect**. Never choose **Database**, which asks for a database user name and password.
+- "You do not have access", or the wrong account signed in: select **File**, **Options and settings**, **Data source settings**, select your warehouse's entry, select **Clear permissions**, then double-click the file again.
+- "Cannot connect": the `server` line must hold your warehouse's [SQL connection string](/glossary/#sql-connection-string) and `database` must be `{{WAREHOUSE}}` (My Names page). Also check your trial has not ended.
+- The file is missing or will not open: in a blank report select **Get data**, **SQL Server**. Paste the connection string in **Server**, type `{{WAREHOUSE}}` in **Database**, choose **DirectQuery** under **Data Connectivity mode**, and select **OK**.
+
+</Troubleshoot>
+
+<Step id="load-tables" title="2. Load the five star tables">
+
+In the Navigator, expand the list and fill in:
+
+- tick `dim.calendar`
+- tick `dim.store`
+- tick `dim.product`
+- tick `dim.customer`
+- tick `fact.sales`
+
+Then select **Load**.
+
+You should now see: after a short wait, five tables in the **Data** pane on the right, with names containing `calendar`, `store`, `product`, `customer` and `sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- A window asks you to choose a connection setting: pick **DirectQuery**, not **Import**.
+- You ticked an extra table: right-click it in the **Data** pane and choose **Delete from model**.
+- A table is missing from the Navigator: check you see the **warehouse** `{{WAREHOUSE}}`, and that your M09 load scripts ran.
+
+</Troubleshoot>
+
+<Step id="save-pbip" title="3. Save as a Power BI project">
+
+Select **File**, then **Save as**, and browse to your repo. Fill in:
+
+- folder: `{{REPO}}`, then `m10-semantic-model`
+- file name: `sm_sales_large`
+- **Save as type**: the **Power BI project** type, ending in `.pbip`
+
+Then select **Save**.
+
+You should now see: `sm_sales_large` in the window's title bar.
+
+</Step>
+
+A [Power BI project (PBIP)](/glossary/#power-bi-project-pbip) saves the model as text files for [Git](/glossary/#git). This model lives on your laptop. It is not in the workspace.
+
+<Troubleshoot>
+
+- No `.pbip` type in the list: look under **File**, **Options and settings**, **Options**, **Preview features** for **Power BI Project**, turn it on, and restart Desktop. Repeat from "Open the data source file".
+- An error about a path that is too long, or about OneDrive: keep your repo in a short local folder that is not synced.
+
+</Troubleshoot>
+
+<Step id="rename-tables" title="4. Rename the five tables">
+
+Select the **[Model view](/glossary/#model-view)** icon on the left edge. In the **Data** pane, right-click each table, choose **Rename**, type the new name and press **Enter**:
+
+- the calendar table becomes `Calendar`
+- the store table becomes `Store`
+- the product table becomes `Product`
+- the customer table becomes `Customer`
+- the sales table becomes `Sales`
+
+You should now see: exactly those five names in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A name snaps back to small letters: rename it to `Sales1` (or similar), press **Enter**, then rename it again.
+- You renamed a column: right-click it, choose **Rename** and type the old name back.
+
+</Troubleshoot>
+
+### Part 2: join Sales to its dimensions
+
+These are the same four [relationships](/glossary/#relationship) as in M10-L03. Desktop may have made some already.
+
+<Step id="rel-calendar" title="5. Link Sales to Calendar">
+
+On the **Home** tab, select **Manage relationships**, then **New relationship**. Fill in:
+
+- First table: `Sales`, column `date_key`
+- Second table: `Calendar`, column `date_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save** (on some screens **OK**).
+
+You should now see: `Sales` and `Calendar` listed together in **Manage relationships**.
+
+</Step>
+
+<Troubleshoot>
+
+- **The relationship already exists**: do not add a second one. Select it, then **Edit**, and make it match the list above. Do the same in the next three steps.
+- A line you do not need, or a second line between the same two tables: select it, choose **Delete** and confirm.
+- Cardinality offers **Many to many**: you picked a wrong column. Use the key with the same name on both sides.
+
+</Troubleshoot>
+
+<Step id="rel-store" title="6. Link Sales to Store">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales`, column `store_key`
+- Second table: `Store`, column `store_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save**.
+
+You should now see: `Sales` and `Store` listed together.
+
+</Step>
+
+<Step id="rel-product" title="7. Link Sales to Product">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales`, column `product_key`
+- Second table: `Product`, column `product_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save**.
+
+You should now see: `Sales` and `Product` listed together.
+
+</Step>
+
+<Step id="rel-customer" title="8. Link Sales to Customer">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales`, column `customer_key`
+- Second table: `Customer`, column `customer_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Select **Save**, then **Close** the **Manage relationships** window.
+
+You should now see: four lines from `Sales`, each with `*` at the `Sales` end and `1` at the other.
+
+</Step>
+
+### Part 3: set the dimensions to Dual
+
+<Step id="save-before-dual" title="9. Save before changing modes">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+In a model like this one, a table changed from DirectQuery to Dual or Import cannot be set back to DirectQuery. This save is your way back.
+
+<Step id="set-dual" title="10. Set the four dimensions to Dual">
+
+In Model view, hold **Ctrl** and select the boxes `Calendar`, `Store`, `Product` and `Customer`. Do not select `Sales`. In the **Properties** pane, expand **Advanced** and fill in:
+
+- **Storage mode**: **Dual**
+
+You should now see: **Storage mode** showing **Dual** while the four tables are selected.
+
+</Step>
+
+`Sales` stays in DirectQuery. The four small tables can now also be answered from memory.
+
+<Troubleshoot>
+
+- A box warns about changing the storage mode: check that only dimensions are selected, then select **OK**. Loading their rows can take a minute.
+- **Storage mode** is missing with several tables selected: set one table at a time, the same way.
+- You chose **Import**, or you changed `Sales`: close Desktop and choose **Don't save**. Double-click `sm_sales_large.pbip` in `m10-semantic-model` and repeat this step. Your last save has the names and relationships.
+- A sign-in window: select **Microsoft account** and use your **work user**.
+
+</Troubleshoot>
+
+### Part 4: one measure, one proof
+
+<Step id="measure-sales-amount" title="11. Create the measure Sales amount">
+
+In the **Data** pane, right-click `Sales` and select **New measure**. In the formula bar, replace all the text with this, then press **Enter**. It is typed into the formula bar, not saved as a file of its own.
+
+```dax title="m10-semantic-model/measures/01-sales-amount.dax"
+Sales amount = SUM(Sales[line_amount])
+```
+
+You should now see: `Sales amount` with a calculator icon under `Sales`.
+
+</Step>
+
+It is the same [measure](/glossary/#measure) as in `sm_sales`: add up the money on the order lines. In DirectQuery, the warehouse does the adding.
+
+<Troubleshoot>
+
+- An error naming `Sales` or `line_amount`: check the table and column names in the **Data** pane.
+- The measure landed under another table: select it, and on the **Measure tools** tab set **Home table** to `Sales`.
+
+</Troubleshoot>
+
+<Step id="format-sales-amount" title="12. Format Sales amount">
+
+In Model view, select `Sales amount` in the **Data** pane. In the **Properties** pane, under **Formatting**, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `#,0.00`
+
+Then press **Enter**.
+
+You should now see: `#,0.00` in the custom format box.
+
+</Step>
+
+<Step id="copy-query" title="13. Copy your check query">
+
+In VS Code, with `{{REPO}}` open, open `m10-semantic-model/queries/r2-r9-check.dax`, press **Ctrl+A** and then **Ctrl+C** (select all, copy).
+
+You should now see: the whole file highlighted, with two blocks that start with `EVALUATE`.
+
+</Step>
+
+<Troubleshoot>
+
+- The file is missing: in a VS Code terminal run `git restore m10-semantic-model/queries/r2-r9-check.dax` (brings the file back from your last commit). If Git does not know it, create it as in M10-L04.
+
+</Troubleshoot>
+
+<Step id="run-query" title="14. Run it in the new model">
+
+1. In Power BI Desktop, select the **[DAX query view](/glossary/#dax-query-view)** icon on the left edge.
+2. Click in the empty query tab and press **Ctrl+V** (paste).
+3. Select **Run**.
+4. Use the result selector above the grid to look at each of the two results.
+
+You should now see: two results. The first, store 7 on 15 October 2026, is **23.15**. The second, all stores that day, is **500.17**.
+
+</Step>
+
+The numbers match `sm_sales`, although no sales row was copied into this model.
+
+<Troubleshoot>
+
+- An error that a table or measure cannot be found: compare the names in the **Data** pane with `Calendar`, `Store`, `Sales` and `Sales amount`.
+- A message that a table needs to be refreshed or processed: select **Refresh** on the **Home** tab, then **Run** again.
+- Both results show one huge total, or the first shows a different number: check the `Store` and `Calendar` relationships against steps 5 and 6.
+- The total differs only a little: your warehouse differs from the course data. Check `fact.sales` was loaded fully (M09-L09).
+
+</Troubleshoot>
+
+<Step id="save-project" title="15. Save the project">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="commit-push" title="16. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L16: sm_sales_large composite model"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the new project files for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message saying what changed.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+The files hold your warehouse address, not a password. The copy of the dimension rows sits in `.pbi/cache.abf`, which the [.gitignore](/glossary/#gitignore) from M10-L02 keeps out of Git.
+
+<Troubleshoot>
+
+- `nothing to commit`: the project was not saved under `{{REPO}}`. In Desktop use **File**, **Save as** into `m10-semantic-model`, then run the commands again.
+- Before committing you can run `git status` (shows what changed). If a file named `cache.abf` is listed, do not commit: check the `.gitignore` in `m10-semantic-model` as in M10-L02.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: `sm_sales_large`, a composite model saved in Git, with the sales rows still in the warehouse. M10-L17 adds a small summary table to it. You can close Desktop.
+
+## Stage 2 — Check yourself
+
+<QA q="In sm_sales_large, where are FreshMart's sales rows when a manager asks for a total?">
+
+In the warehouse. `Sales` is DirectQuery, so the model sends a SQL query and receives the result.
+
+</QA>
+
+<QA q="What can a Dual table such as Store do that a DirectQuery table cannot?">
+
+Answer from its own copy in memory. It can also join to `Sales` inside the warehouse, like a DirectQuery table.
+
+</QA>
+
+<QA q="What makes sm_sales_large a composite model?">
+
+Its tables use more than one storage mode: `Sales` is DirectQuery and the four dimensions are Dual.
+
+</QA>
+
+<QA q="Why is Sales not set to Dual or Import too?">
+
+The point of this model is that a very large fact table is not copied. Both of those modes would load the sales rows into the model.
+
+</QA>
+
+<QA q="A store is renamed in the warehouse. Why might a list of stores in sm_sales_large still show the old name?">
+
+`Store` is Dual, so the list can come from the copy in memory. The copy is only as new as the last refresh.
+
+</QA>
+
+<QA q="You got 500.17 for all stores on 15 October 2026. What does that prove?">
+
+That the new model, with its relationships and measure, gives the same answer as `sm_sales` for that day (FreshMart requirement R9). It does not prove every other question is right.
+
+</QA>
+
+<QA q="FreshMart wants the new model to use the same measure rules everywhere. Did Sales amount come across from sm_sales automatically?">
+
+No. `sm_sales_large` is a separate model, so you typed the measure again. Two models mean two places to keep in step.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. These are files on your laptop only. Nothing was published to Fabric, so it costs nothing. If you skip it, you may end up checking an old half-built model. On a first try there is nothing to delete, and you only look. `sm_parcels` and `rep_parcels` stay.
+
+If you already did M10-L17 or later, delete nothing: skip the numbered steps below and check your existing work against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Don't save** for an unnamed report or `sm_parcels_large`. For any other project, choose **Save**.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your SwiftShip files, including `swiftship-warehouse.pbids`.
+3. Only if `sm_parcels_large.pbip` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `sm_parcels_large.pbip` in the list.
+4. Only if the folder `sm_parcels_large.SemanticModel` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no such folder.
+5. Only if the folder `sm_parcels_large.Report` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no such folder.
+
+<Troubleshoot>
+
+- You deleted the wrong file or folder: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by its path. It brings it back from your last commit, if it was ever committed.
+- Windows says a file is in use: a Power BI Desktop window is still open. Close it and try again.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip expects its parcel history to grow very large. Build a practice model that leaves the parcel rows in the warehouse `{{WAREHOUSE}}`.
+
+- Start from `swiftship-warehouse.pbids`, signed in with your work user.
+- Load `fact.parcels`, `dim.calendar`, `dim.depot`, `dim.route` and `dim.customer` in DirectQuery.
+- Save as a Power BI project named `sm_parcels_large` in `m10-semantic-model` of your SwiftShip repo `{{REPO}}`.
+- Name the tables `Parcels`, `Calendar`, `Depot`, `Route` and `Customer`.
+- Link `Parcels` to each of the other four on its key: many to one, single direction.
+- `Parcels` stays DirectQuery. The four dimensions become Dual.
+- Create two measures on `Parcels`, both with the custom format `#,0`: `Parcel count` (how many parcel rows) and `Shipment count` (how many different shipments).
+- Run your `queries/r2-r10-check.dax` in DAX query view of the new model.
+- Save, commit and push.
+
+Do not open or change `sm_parcels`. Publish nothing. Put no password or key in any file.
+
+Done looks like:
+
+- Your day check gives **1** shipment for route 4 on 1 September 2026, and **34** shipments for all routes that day.
+- A quick query on `Parcel count` gives **2746**: in DAX query view, in its **Data** pane, right-click the measure, then **Quick queries**, **Evaluate**.
+- The project is in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The data source file already asks for DirectQuery.
+- Save the project early, and again just before you change any storage mode.
+- Each key column has the same name in `Parcels` and in its dimension.
+- Storage mode is in the **Advanced** part of the **Properties** pane, in Model view.
+- For the two measures, think back to your M10-L04 turn: one counts rows, one counts distinct values of a column.
+- The query uses your table, column and measure names, so spell them exactly.
+
+</details>
+
+<Troubleshoot>
+
+- Sign-in asks again or picks the wrong account: select **Microsoft account** and your **work user**. To forget a wrong one, use **File**, **Options and settings**, **Data source settings**, **Clear permissions**.
+- The warehouse is not found: copy the address from the settings of SwiftShip's warehouse into the `.pbids` file, with `{{WAREHOUSE}}` (My Names page) as the database.
+- You chose Import by mistake, or changed `Parcels`: close Desktop without saving, open `sm_parcels_large.pbip`, and carry on from your last save.
+- A relationship already exists: edit it so it matches the brief instead of adding another.
+- The query reports a name it cannot find: compare your table and measure names with the brief.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In Power BI Desktop, with `sm_parcels_large` open, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with your SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L16: SwiftShip composite parcel model"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the project was saved somewhere else. In Desktop use **File**, **Save as** into `m10-semantic-model` of the SwiftShip repo, then run the commands again.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L16
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L16` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L16 - SwiftShip composite model
+     [PASS] The fact and the dimensions have the right storage modes - the model in m10-semantic-model/sm_parcels_large.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its reason and `Next step`, fix it in Desktop, save, and run the command again. If it mentions `model.bim`, your project was saved in the older format: look under **File**, **Options and settings**, **Options**, **Preview features** for an option that mentions **TMDL**, turn it on, restart Desktop, open the project, save, and accept the upgrade.
+
+The check reads storage modes only. It cannot run your queries, so tick each box below after you have seen the numbers.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Use composite models in Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-composite-models), [Table storage mode](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-storage-mode), [Model relationships](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationships-understand), [Use DirectQuery](https://learn.microsoft.com/en-us/power-bi/connect-data/desktop-use-directquery), [Create reports on a Fabric warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/create-reports) and [Power BI Desktop projects](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview) (all checked 2026-12-04).
+
+These could not be confirmed on a screen, so match them by meaning:
+
+- what Desktop shows when a `.pbids` file with DirectQuery opens, the Navigator entry names and the table names after **Load**
+- the connection setting window, **Delete from model**, and the preview setting for projects and TMDL
+- setting **Storage mode** with several tables selected, and the wording of any warning box
+- whether a table in Dual loads its rows at once or asks for a **Refresh**
+- how the two query results are switched in DAX query view
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, data source file.** What: opened the warehouse with the address saved earlier. Why: no retyping, and DirectQuery is already chosen. Alternative: **Get data**, **SQL Server**, or pick the warehouse under **OneLake catalog** and choose **Connect to SQL endpoint**.
+- **Step 2, load.** What: added five tables to a new model. Why: one fact table and the dimensions that describe it. Alternative: add the range tables too, if you needed them here.
+- **Step 3, save as a project.** What: wrote the model as text files. Why: Git can show each change. Alternative: a PBIX file, which Git cannot read.
+- **Step 4, rename.** What: gave the tables the course names. Why: the check query and later lessons use them. Alternative: keep source names and rewrite every query.
+- **Steps 5 to 8, relationships.** What: joined `Sales` to each dimension. Why: filters travel along them. Alternative: let Desktop detect them, then check each one.
+- **Step 9, save.** What: made a point to return to. Why: you cannot set a changed table back to DirectQuery here. Alternative: commit here too.
+- **Step 10, Dual.** What: let the dimensions answer from memory or join in the warehouse. Why: lists can come from memory and the joins to `Sales` stay strong, which Import would not allow. Alternative: leave them in DirectQuery and accept more queries to the warehouse.
+- **Step 11, measure.** What: added `Sales amount`. Why: a known measure makes a fair comparison. Alternative: a quick sum of the column, which has no shared name.
+- **Step 12, format.** What: set how it is shown. Why: the same look as in `sm_sales`. Alternative: leave the general format.
+- **Steps 13 and 14, check.** What: ran your saved query. Why: the same question with known answers (R2 and R9). Alternative: build a table visual and filter it by hand.
+- **Step 15, save.** What: wrote the measure to the files. Why: Git sees only saved files. Alternative: **File**, **Save**.
+- **Step 16, commit and push.** What: saved the model to Git and GitHub. Why: M10-L17 builds on it. Alternative: VS Code's **Source Control** view.
+
+### Where a question goes
+
+<Flow id="m10-l16-query-routes" />
+
+- A question about a Dual table alone, such as the list of regions, can be answered from memory.
+- A question that needs `Sales` and `Store` is sent to the warehouse as one query with a join and a `GROUP BY`, because pushing the whole job to the source returns far fewer rows.
+
+### Why Dual, not Import, for the dimensions
+
+- A **source group** is a set of tables that Power BI can join in one place. Imported tables form one group (the model's memory). The warehouse's DirectQuery tables form another.
+- A relationship inside one group, with a unique "one" side, is a **[regular relationship](/glossary/#regular-relationship)**.
+- A relationship across groups is a **[limited relationship](/glossary/#limited-relationship)**: slower, with some DAX not allowed, and rows without a match dropped from the join.
+- A Dual table belongs to whichever side the question needs, so `Sales` to `Store` stays regular.
+- If you switch `Sales` (the many side) to Import, Desktop can offer to set the dimensions on the one side to Dual.
+
+### What it costs you
+
+- **Speed.** Every question about sales waits for the warehouse. A visual can send several queries.
+- **Freshness.** `Sales` is read at question time, but a Dual copy is only as new as its last refresh. The two can disagree until you refresh.
+- **Limits.** DirectQuery restricts some [Power Query](/glossary/#power-query) steps and some DAX in calculated columns (columns worked out by a DAX formula and stored row by row). Results returned from a cloud source are capped in rows.
+- **Security.** In a model that mixes sources, values from one source can be sent inside queries to another. Think before mixing confidential files with a database.
+- **Tidying skipped.** To save time you did not hide key columns, mark the date table or sort the months, as you did in M10-L03. A model for real report writers needs that.
+
+### Composite models and Direct Lake
+
+- `sm_sales` uses [Direct Lake](/glossary/#direct-lake) on OneLake. Microsoft Learn says Import and Direct Lake tables can be combined in web modeling, and DirectQuery and Direct Lake tables only through the XMLA endpoint.
+- Direct Lake on SQL tables cannot be part of a composite model.
+- This is why `sm_sales_large` is a separate Desktop model. It does not touch `sm_sales`.
+- The next lesson adds an **aggregation table**: a small imported summary that answers common questions without querying the warehouse.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's sales fact is too big to import, but the small Store table fills slicers that feel slow. Both come from the warehouse. What do you set?">
+
+Keep the fact in DirectQuery and set `Store` (and the other dimensions) to Dual. Lists in [slicers](/glossary/#slicer) can come from memory and joins to the fact stay in the source. [DP-600 3.1.1](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip imports its Route table while Parcels stays DirectQuery. What happens to the relationship, and what is the fix?">
+
+It crosses two source groups, so it becomes a limited relationship. Set `Route` to Dual. [DP-600 3.1.8](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip wants one model where Parcels is queried in the warehouse, dimensions can be cached, and later a cached summary table answers monthly totals. What kind of model is this?">
+
+A composite model with aggregations: a DirectQuery fact, Dual dimensions and an Import aggregation table. [DP-600 3.1.8](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.1 (choose a storage mode) and 3.1.8 (build composite models that include aggregations; the aggregation table itself comes in M10-L17 and M10-L18). See which lessons cover which skills on the [Exam Map](/exam-map/).

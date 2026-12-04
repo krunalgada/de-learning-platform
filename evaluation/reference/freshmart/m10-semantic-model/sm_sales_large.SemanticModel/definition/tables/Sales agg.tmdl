@@ -1,0 +1,86 @@
+table 'Sales agg'
+	isHidden
+
+	refreshPolicy
+		policyType: basic
+		rollingWindowGranularity: year
+		rollingWindowPeriods: 3
+		incrementalGranularity: day
+		incrementalPeriods: 10
+		sourceExpression =
+				let
+				    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+				    fact_sales = Source{[Schema = "fact", Item = "sales"]}[Data],
+				    #"Filtered Rows" = Table.SelectRows(
+				        fact_sales,
+				        each [date_key] >= DateKey(RangeStart) and [date_key] < DateKey(RangeEnd)
+				    ),
+				    #"Grouped Rows" = Table.Group(
+				        #"Filtered Rows",
+				        {"date_key", "store_key"},
+				        {
+				            {"line_amount", each List.Sum([line_amount]), type nullable number},
+				            {"quantity", each List.Sum([quantity]), Int64.Type},
+				            {"order_lines", each Table.RowCount(_), Int64.Type}
+				        }
+				    )
+				in
+				    #"Grouped Rows"
+
+	column date_key
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column store_key
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column line_amount
+		dataType: double
+		formatString: #,0.00
+		summarizeBy: sum
+		sourceColumn: line_amount
+
+		alternateOf
+			summarization: sum
+			baseColumn: Sales.line_amount
+
+	column quantity
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: quantity
+
+	column order_lines
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: order_lines
+
+		alternateOf
+			summarization: count
+			baseTable: Sales
+
+	partition 'Sales agg' = m
+		mode: import
+		source =
+				let
+				    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+				    fact_sales = Source{[Schema = "fact", Item = "sales"]}[Data],
+				    #"Filtered Rows" = Table.SelectRows(
+				        fact_sales,
+				        each [date_key] >= DateKey(RangeStart) and [date_key] < DateKey(RangeEnd)
+				    ),
+				    #"Grouped Rows" = Table.Group(
+				        #"Filtered Rows",
+				        {"date_key", "store_key"},
+				        {
+				            {"line_amount", each List.Sum([line_amount]), type nullable number},
+				            {"quantity", each List.Sum([quantity]), Int64.Type},
+				            {"order_lines", each Table.RowCount(_), Int64.Type}
+				        }
+				    )
+				in
+				    #"Grouped Rows"

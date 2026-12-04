@@ -1,0 +1,555 @@
+---
+title: "First measures (DAX) and the R2/R9 checks"
+description: Write FreshMart's first three DAX measures in sm_sales, then prove with a DAX query that the model gives the same sales for a store and a day as the lakehouse and warehouse.
+sidebar:
+  order: 4
+lessonId: M10-L04
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Writing measures and running DAX queries uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model in the workspace stops working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.3" }
+prerequisites: [M10-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write FreshMart's first three [measures](/glossary/#measure) in `sm_sales`, then check two sales numbers with a query.
+- Time: about 25 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** FreshMart's managers will only trust a report if "sales" for a store and a day matches the shop's own number.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales.pbip` in `{{REPO}}` as you left it in M10-L03: seven renamed tables, four [relationships](/glossary/#relationship) from `Sales`, hidden key columns and a date table, saved and committed.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**This lesson costs nothing.** Queries run on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+### Just enough DAX
+
+<ConceptBridge lang="dax" title="Measures, filter context and queries">
+
+**[DAX](/glossary/#dax)** is the formula and query language of semantic models.
+
+**Measure or column?**
+
+| | Column | Measure |
+|---|---|---|
+| What it holds | one stored value on every row | a calculation with a name |
+| When it is worked out | before any report asks | when a report or query asks |
+| FreshMart example | `line_amount` on each order line | `Sales amount` |
+
+**[Filter context](/glossary/#filter-context)** is the set of filters in force at the moment a measure is worked out. It is like a `WHERE` clause that the report or query writes for you.
+
+With no filter, `Sales amount` covers every order line. Pick one store, and the filter travels along the relationship from `Store` to `Sales`, so only that store's lines are added. The animated picture of this is in [M10-L03](/modules/m10-semantic-model/l03-shape-the-star/).
+
+**Your three functions,** next to the SQL you know:
+
+| DAX | SQL idea |
+|---|---|
+| `SUM(Sales[line_amount])` | `SUM(line_amount)` |
+| `COUNTROWS(Sales)` | `COUNT(*)` |
+| `DISTINCTCOUNT(Sales[order_id])` | `COUNT(DISTINCT order_id)` |
+
+`Sales[line_amount]` means the column `line_amount` in the table `Sales`. There is no `FROM`: the function names its own table.
+
+**Two functions you will type in M10-L07:**
+
+- `DIVIDE(a, b)` divides, and gives an empty result instead of an error when `b` is zero.
+- `CALCULATE(measure, filter)` works out a measure with one filter added or replaced. `CALCULATE([Sales amount], Store[region] = "South")` means sales for the South region only.
+
+**Queries** ask the model for a table of results:
+
+- `EVALUATE` means "return this table". It plays the part of `SELECT`.
+- `SUMMARIZECOLUMNS` builds that table: the columns to group by, then any filters, then a name in quotes and the measure for each result column. It is close to `GROUP BY`.
+- `TREATAS({ 7 }, Store[store_id])` takes the list in `{ }` and uses it as a filter on that column, like `WHERE store_id = 7`.
+- `DATE(2026, 10, 15)` is the date 15 October 2026.
+
+</ConceptBridge>
+
+### Part 1: open the project
+
+<Step id="open-project" title="1. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open in **Report** view, with seven tables, including `Sales` and `Store`, in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the PBIP's definition, which holds your committed work. If you changed `sm_sales` in the web since your last commit, that change is replaced.
+- Sign-in fails or the model is not found: use the work user, not a personal account, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the XMLA endpoint or write permission: check it is still **Read Write** on your trial capacity (set in M10-L02).
+- The tables still have names such as `sales` and `store`: finish M10-L03 first.
+
+</Troubleshoot>
+
+You are editing the model in the workspace through your project. Changes reach the workspace at once, and your files change when you select **Save**.
+
+### Part 2: write three measures
+
+<Step id="measure-sales-amount" title="2. Create the measure Sales amount">
+
+In the **Data** pane, right-click the table `Sales` and select **New measure**. In the **formula bar** (the typing box above the page), replace all the text with this, then press **Enter**. It is typed into the formula bar, not saved as a file of its own.
+
+```dax title="m10-semantic-model/measures/01-sales-amount.dax"
+Sales amount = SUM(Sales[line_amount])
+```
+
+You should now see: `Sales amount` under the table `Sales` in the **Data** pane, with a calculator icon.
+
+</Step>
+
+The name goes before `=`, the calculation after it. This one adds up the money on the order lines.
+
+<Troubleshoot>
+
+- An error naming `Sales` or `line_amount`: the table or column name differs. Check the names in the **Data** pane against M10-L03.
+- The measure landed under another table: select it, and on the **Measure tools** ribbon set **Home table** to `Sales`.
+- A message that the name is already used: the measure exists from an earlier try. Select it, check its formula matches, and delete the extra new one.
+
+</Troubleshoot>
+
+<Step id="measure-order-lines" title="3. Create the measure Order lines">
+
+Right-click `Sales` again, select **New measure**, replace the text in the formula bar with this, and press **Enter**.
+
+```dax title="m10-semantic-model/measures/02-order-lines.dax"
+Order lines = COUNTROWS(Sales)
+```
+
+You should now see: `Order lines` with a calculator icon under `Sales`.
+
+</Step>
+
+It counts rows. One row of `Sales` is one order line: one product on one order.
+
+<Step id="measure-order-count" title="4. Create the measure Order count">
+
+Right-click `Sales`, select **New measure**, replace the text with this, and press **Enter**.
+
+```dax title="m10-semantic-model/measures/03-order-count.dax"
+Order count = DISTINCTCOUNT(Sales[order_id])
+```
+
+You should now see: three measures under `Sales`: `Order count`, `Order lines` and `Sales amount`.
+
+</Step>
+
+It counts each order once, however many lines it has.
+
+A **[format string](/glossary/#format-string)** is a pattern that says how a number is shown. `#,0.00` means thousands separators and two decimals. `#,0` means no decimals.
+
+<Step id="format-sales-amount" title="5. Format Sales amount">
+
+Switch to **Model** view (an icon on the left edge). In the **Data** pane select `Sales amount`, then in the **Properties** pane, under **Formatting**, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `#,0.00`
+
+Then press **Enter**.
+
+You should now see: **Format** showing **Custom**, with `#,0.00` in the box below it.
+
+</Step>
+
+<Step id="format-counts" title="6. Format the two counts together">
+
+Hold **Ctrl** and select `Order lines` and `Order count`, so only those two are selected. Under **Formatting** in the **Properties** pane, fill in:
+
+- **Format**: **Custom**
+- the custom format box: `#,0`
+
+Then press **Enter**.
+
+You should now see: `#,0` in the custom format box while both measures are selected.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Properties** pane: turn it on from the **View** ribbon.
+- No **Formatting** section: you selected a table or a column. Select the measure with the calculator icon.
+- You cannot select both at once: do the same two fields for one measure, then for the other.
+
+</Troubleshoot>
+
+### Part 3: check the numbers
+
+**[DAX query view](/glossary/#dax-query-view)** is the page in Power BI Desktop where you run DAX queries and see the rows that come back.
+
+<Step id="quick-total" title="7. Ask for the total with no filter">
+
+Select the **DAX query view** icon on the left edge. In its **Data** pane, right-click `Sales amount`, then select **Quick queries**, then **Evaluate**.
+
+You should now see: a new query tab with `EVALUATE` and `SUMMARIZECOLUMNS` in it, and in the **Results** grid the value **38505.36**.
+
+</Step>
+
+Desktop wrote and ran that query for you. It has no filter, so this is every order line FreshMart has loaded. The grid does not apply your format string, so you see no thousands separator.
+
+<Troubleshoot>
+
+- An error in the grid that mentions permission or XMLA: press **Ctrl+S** first, so your measures are in the project files. Then check the **XMLA Endpoint** setting (M10-L02), close Desktop and open the project again.
+- A different number: check the formula of `Sales amount`. The warehouse `fact.sales` must hold the rows you loaded in M09.
+
+</Troubleshoot>
+
+Now two of FreshMart's [requirements](/use-cases/freshmart/requirements/):
+
+- **R2:** show sales by store and day (also by product and category, which come later).
+- **R9:** match the till. The total for a day equals the shop's total for that day.
+
+<Step id="create-query-file" title="8. Create the check query file">
+
+In VS Code, open `{{REPO}}`, right-click `m10-semantic-model`, choose **New File**, and name it `queries/r2-r9-check.dax`. Paste this in and save with **Ctrl+S**.
+
+```dax title="m10-semantic-model/queries/r2-r9-check.dax"
+// R2: sales of store 7 on 2026-10-15
+EVALUATE
+SUMMARIZECOLUMNS(
+    Store[store_id],
+    TREATAS({ 7 }, Store[store_id]),
+    TREATAS({ DATE(2026, 10, 15) }, 'Calendar'[calendar_date]),
+    "Sales amount", [Sales amount]
+)
+
+// R9: sales of all stores on the same day
+EVALUATE
+SUMMARIZECOLUMNS(
+    TREATAS({ DATE(2026, 10, 15) }, 'Calendar'[calendar_date]),
+    "Sales amount", [Sales amount]
+)
+```
+
+You should now see: the folder `queries` inside `m10-semantic-model`, holding `r2-r9-check.dax` with no dot on its tab.
+
+</Step>
+
+Reading the query:
+
+- A line starting `//` is a comment. DAX skips it.
+- The first query groups by `Store[store_id]` and filters to store 7 and one day.
+- The second keeps only the day filter, so it covers all stores.
+- `'Calendar'` has quotes because DAX also uses that word as a name of its own. `[Sales amount]` in square brackets is your measure.
+
+<Step id="copy-query" title="9. Copy the query">
+
+In VS Code, click in `r2-r9-check.dax`, press **Ctrl+A**, then **Ctrl+C**.
+
+You should now see: all the lines highlighted.
+
+</Step>
+
+<Step id="run-check" title="10. Run the checks">
+
+Switch to Power BI Desktop. In DAX query view, select **+** beside the query tabs at the bottom, press **Ctrl+V**, then select **Run**.
+
+You should now see: a **Results** grid with one row holding store **7** and **23.15**.
+
+</Step>
+
+That is the same **23.15** you saw in the lakehouse in M08 and in the warehouse in M09.
+
+<Troubleshoot>
+
+- The first result is **500.17**: the store filter does not reach `Sales`. Check the relationship from `Sales` to `Store` (M10-L03).
+- The first result is far larger than 23.15, or the second result (step 11) shows **38505.36**: the day filter does not reach `Sales`. Check the relationship from `Sales` to `Calendar`.
+- An error that a table or column cannot be found: the names in the query differ from your model. Table names need the renames from M10-L03.
+- Only part of the query ran: some text was selected. Click once in the editor to clear the selection, then select **Run** again.
+
+</Troubleshoot>
+
+<Step id="second-result" title="11. Look at the second result">
+
+Open the **Result** dropdown above the grid and choose the second result.
+
+You should now see: one row with `Sales amount` **500.17**.
+
+</Step>
+
+**500.17** is all stores on 15 October. In M08 you matched it against bronze, the untouched copy of the shop data. R9 holds for this day.
+
+### Part 4: save and commit
+
+<Step id="save-project" title="12. Save the project">
+
+Select **Save** (or press **Ctrl+S**).
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+**Save** writes your measures, formats and query tabs into the project's text files.
+
+<Step id="commit-push" title="13. Commit and push">
+
+In VS Code's terminal (**Terminal**, **New Terminal**), run these three commands:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L04: first measures and the R2/R9 check query"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed and new files in that folder for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit), with a message that says what changed.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save in Desktop (step 12) or the query file (step 8). Save, then run the commands again.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull`, which downloads and joins them, then `git push` again.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between the column `line_amount` and the measure `Sales amount`?">
+
+`line_amount` is a value stored on every order line. `Sales amount` is a named calculation that adds those values when a report or query asks, for the rows currently in view.
+
+</QA>
+
+<QA q="`Sales amount` showed 38505.36 in the quick query and 23.15 in your check query. The formula did not change. What did?">
+
+The filter context. The quick query had no filter, so every line counted. Your query filtered to store 7 and 15 October, and those filters travelled along the relationships to `Sales`.
+
+</QA>
+
+<QA q="Why would `Order lines` be a bigger number than `Order count`?">
+
+`COUNTROWS(Sales)` counts every line. `DISTINCTCOUNT(Sales[order_id])` counts each order once, and one order can have several lines.
+
+</QA>
+
+<QA q="In SQL terms, what does `TREATAS({ 7 }, Store[store_id])` do in the check query?">
+
+It filters like `WHERE store_id = 7`: the list holding 7 is used as a filter on the `store_id` column of `Store`.
+
+</QA>
+
+<QA q="The first query lists `Store[store_id]` as a column to group by. The second does not. What difference does that make to the result?">
+
+The first returns a row that shows the store next to its sales. The second returns the day's sales for all stores as a single value.
+
+</QA>
+
+<QA q="Which requirement does 500.17 check, and why is it convincing?">
+
+R9, match the till. It is the same total that M08 compared with bronze and M09 got from the warehouse, so the model agrees with both.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. It costs nothing. If you skip it, a new measure can be refused because the name is taken, or an old formula can stay. On a first try there is nothing to remove.
+
+1. Close every Power BI Desktop window. This closes FreshMart's project. Your saved work stays.
+
+   You should now see: no Power BI Desktop window open.
+2. Open your SwiftShip repo folder `{{REPO}}` in File Explorer, go into `m10-semantic-model`, and double-click `sm_parcels.pbip`. Sign in with your work user if asked.
+
+   You should now see: Power BI Desktop open on SwiftShip's seven tables, including `Parcels` and `Depot`.
+
+   If Desktop warns that the definitions differ, choose your local project files (the PBIP).
+3. In the **Data** pane, expand `Parcels` and look for items with a calculator icon.
+
+   You should now see: most likely none. If there are none, skip the next step.
+4. Only if `Parcel count`, `Shipment count` or `Total weight kg` is there from an earlier try, right-click it and choose **Delete from model**, then confirm. Do this for each of those three. It is safe because you write them again now. If you already did M10-L07 or later, delete nothing, because other measures use these.
+
+   You should now see: none of those three names under `Parcels`.
+5. In VS Code, open `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `queries` if it exists.
+
+   You should now see: the folder's contents, most likely with no `r2-r10-check.dax`.
+6. Only if `r2-r10-check.dax` is there, right-click it and choose **Delete**.
+
+   You should now see: no `r2-r10-check.dax` in the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's operations team wants one agreed way to count its work, and proof that the model matches the booking system (requirements [R2 and R10](/use-cases/swiftship/requirements/)).
+
+Add three measures to the `Parcels` table of `sm_parcels`:
+
+| Measure | What it must give | Format string |
+|---|---|---|
+| `Parcel count` | the number of parcels | `#,0` |
+| `Shipment count` | the number of different shipments (one shipment can hold several parcels) | `#,0` |
+| `Total weight kg` | the total weight of the parcels | `#,0.0` |
+
+Then write a query file `m10-semantic-model/queries/r2-r10-check.dax` with two queries on `Shipment count`:
+
+- shipments on route 4 booked on 2026-09-01
+- shipments on all routes booked on the same day
+
+Create this file in VS Code inside the SwiftShip repo, paste in your two queries, and save it with **Ctrl+S**.
+
+Done looks like:
+
+- With no filter: 2746 parcels, 1650 shipments and 34322.4 kg.
+- Your day queries: **1** shipment for route 4, and **34** for all routes.
+- The project is saved, and the files are committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Each measure uses one of the three functions in the DAX box. Ask: am I adding values, counting rows, or counting different values?
+- To see a total with no filter, use a quick query on the measure in DAX query view.
+- The route is identified by `route_id` in the `Route` table. The day is `calendar_date` in `'Calendar'`.
+- The first query needs a group-by column and two filters. The second needs one filter.
+- If a day query gives the all-time total, check the relationship that carries that filter to `Parcels`.
+
+</details>
+
+### How to submit
+
+1. In Power BI Desktop, select **Save**.
+
+   You should now see: no save prompt and no error.
+2. In the SwiftShip repo's terminal, run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L04: SwiftShip first measures and check query"
+   git push
+   ```
+
+   - `git add` puts the folder's changed and new files on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+3. Run the check script:
+
+   ```powershell
+   python check.py M10-L04
+   ```
+
+   `check.py` reads the files in your repo and prints a pass or fail for each thing this lesson asks for. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L04` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L04 - SwiftShip first measures
+     [PASS] The first three measures are in the model - the model in m10-semantic-model/sm_parcels.SemanticModel has everything listed
+     [PASS] The requirement check query is saved - found m10-semantic-model/queries/r2-r10-check.dax
+
+   2 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it and run the command again.
+
+The script checks that the measures and the file exist. It does not run your query, so check the numbers yourself and tick each box below only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Measures in Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-measures), [Create your own measures](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-tutorial-create-measures), [Custom format strings](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-custom-format-strings), [DAX query view](https://learn.microsoft.com/en-us/power-bi/transform-model/dax-query-view), [Editing Direct Lake models in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop) and [TREATAS](https://learn.microsoft.com/en-us/dax/treatas-function-dax) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the label of the box for typing a custom format string, and the **Formatting** section heading in the **Properties** pane
+- selecting two measures with **Ctrl** and formatting them together
+- the **Home table** box and the ribbon it sits on, and the **Delete from model** menu entry
+- the **+** button for a new query tab and where it sits, and the exact column headings and entries in the **Result** dropdown
+- the wording of the "definitions differ" warning
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: a live edit of `sm_sales` that also keeps your files. Why: the PBIP is the model's home since M10-L02. Alternative: edit in the web, which would be overwritten the next time you open the project, so do not.
+- **Steps 2 to 4, three measures.** What: shared definitions of money, lines and orders, kept with the fact table. Why: every report then gives the same answer. Alternative: **New measure** on the **Home** ribbon, after selecting `Sales`.
+- **Steps 5 and 6, format strings.** What: set how the numbers look, in the model. Why: every report starts with the same look. Alternative: format one visual in one report, which other reports do not get.
+- **Step 7, quick query.** What: Desktop wrote an `EVALUATE` query for one measure. Why: a first check with no filter, and a pattern to copy. Alternative: put the measure on a card visual (a box on a report that shows one number) in **Report** view.
+- **Step 8, the query file.** What: saved the checks as text in your repo. Why: anyone can rerun them after a change. Alternative: keep only the query tab. Learn says a PBIP saves each tab as a `.dax` file in a `DAXQueries` folder, but a file with a clear name is easier to find.
+- **Step 9, copy.** What: put the saved query on the clipboard. Why: you run exactly what is in the file. Alternative: type the query in DAX query view, which risks a typing mistake.
+- **Steps 10 and 11, run and read.** What: compared the model with M08 and M09. Why: a model with a missing relationship still returns numbers, just wrong ones. Alternative: DAX Studio, a free tool you meet in M10-L14.
+- **Step 12, Save.** What: wrote the model's definition to your files. Why: the workspace already had the measures, but Git can only see files. Alternative: none for a PBIP.
+- **Step 13, commit and push.** What: recorded the change. Why: you can see later when a definition changed. Alternative: VS Code's **Source Control** view.
+
+### Where a total should live
+
+<Compare id="m10-l04-where-a-total-lives" />
+
+A measure is not stored as numbers. The model keeps the formula and works out the result for each cell of a report in that cell's filter context. That is why three measures can answer questions about any store, day or product, without a new `GROUP BY` for each.
+
+Two more things worth knowing:
+
+- Where there is nothing to add up, DAX returns a blank (shown as empty), much like `NULL` from `SUM` in SQL.
+- A measure belongs to a **home table** only to make it easy to find. It can use columns from other tables.
+
+This module teaches only the DAX the model needs. More advanced calculations and making DAX faster (DP-600 3.1.5 and 3.1.6) go deeper in the DAX track (M23).
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart has a star: one `Sales` fact table and the dimensions around it. Managers want total sales by any store, region or day. Do you add a total column to `Store`, or a measure?">
+
+A measure such as `Sales amount`. It is worked out in whatever filter context the report gives, and the filters flow from the dimensions to the fact table. A stored column on `Store` could only answer one fixed question. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="In SwiftShip's star, a filter on a route changes no numbers from a measure on `Parcels`: every route shows the same total. What is the first thing to check?">
+
+The relationship between `Parcels` and `Route`: it should exist, and its filter should run from the dimension to the fact table. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst needs the number of shipments, and the fact table has one row per parcel. Which gives it: counting rows, or counting distinct shipment IDs?">
+
+Counting distinct shipment IDs. The [grain](/glossary/#grain) of the fact table is one parcel, so counting rows counts parcels. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.3 (build a star schema for a semantic model), here the measures on the star's fact table and the check that filters reach it. See which lessons cover which skills on the [Exam Map](/exam-map/).

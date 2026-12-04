@@ -1,0 +1,573 @@
+---
+title: "Shape the star: relationships, keys, the date table"
+description: Rename the seven tables of sm_sales, link the sales table to its four dimensions, hide the key columns, mark the date table and put the months in calendar order.
+sidebar:
+  order: 3
+lessonId: M10-L03
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Editing the semantic model and trying one table visual use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No data is copied, no refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model in the workspace stops working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.1.3" }
+prerequisites: [M10-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart's [semantic model](/glossary/#semantic-model) `sm_sales` friendly table names, link the sales table to its four [dimensions](/glossary/#star-schema), hide the key columns and set up the calendar.
+- Time: about 25 minutes, plus a few minutes of waiting for Power BI Desktop to open. Your SwiftShip turn: about 25 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** until the tables are linked, a FreshMart manager who picks London would still see the sales of every store. The links turn seven separate tables into one [star schema](/glossary/#star-schema) that reports can trust.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need M10-L02 done: the file `sm_sales.pbip` in `{{REPO}}/m10-semantic-model/`, committed and pushed, and your trial capacity's **[XMLA Endpoint](/glossary/#xmla-endpoint)** (the connection Desktop uses to change the model) still on **Read Write**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Change `sm_sales` only through `sm_sales.pbip` in Power BI Desktop.** Never change it in the browser, whether the button there says **Open data model** or **Open semantic model**. Your project files would later overwrite that change.
+
+### The words you need
+
+- A **[fact table](/glossary/#star-schema)** holds the events you add up (`sales`). A **dimension table** describes them (`calendar`, `store`, `product`, `customer`).
+- A **[relationship](/glossary/#relationship)** in a model is a link between one column in each of two tables. It is like a JOIN saved once, so reports never type it.
+- **Many to one** means many rows on one side point at one row on the other: many sales lines, one store. This count is called [cardinality](/glossary/#cardinality).
+- **[Cross filter direction](/glossary/#cross-filter-direction)** is which way a filter travels along that link.
+- A **[slicer](/glossary/#slicer)** is a list on a report that you tick to filter it.
+
+This is what the links will do. Press **Next** to step through it.
+
+<Flow id="m10-l03-measure-filter" />
+
+The direction is a real choice:
+
+<Compare id="m10-l03-filter-direction" />
+
+All four links you make today use **Single**.
+
+<CostNote>
+
+**This lesson costs nothing.** You change the model's definition and read a small amount of data for one test table. It all runs on the free trial [capacity](/glossary/#capacity). Nothing is scheduled.
+
+</CostNote>
+
+### Part 1: open and rename
+
+Start with Power BI Desktop closed.
+
+<Step id="open-pbip" title="1. Open the project">
+
+In File Explorer, go to `{{REPO}}`, open `m10-semantic-model` and double-click `sm_sales.pbip`.
+
+You should now see: Power BI Desktop open on the project, with the seven tables in the **Data** pane on the right.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose the [PBIP](/glossary/#power-bi-project-pbip) (your project files). It holds your committed work, and the other copy is replaced by it.
+- Desktop asks you to create or select a semantic model: choose the existing `sm_sales` in `{{WORKSPACE}}`, as in M10-L02.
+- A sign-in window: use your **work user** from M01, not a personal account.
+- A message about the XMLA endpoint or write permission: check that **XMLA Endpoint** on your trial capacity is still **Read Write** (M10-L02), wait a few minutes and open the file again.
+
+</Troubleshoot>
+
+You are [live editing](/glossary/#remote-modeling): each change goes into the workspace model at once. Your files in Git change only when you select **Save**.
+
+<Step id="rename-tables" title="2. Rename the seven tables">
+
+Select the **Model view** icon on the left edge ([Model view](/glossary/#model-view) shows the tables as boxes). In the **Data** pane, right-click each table, choose **Rename**, type the new name and press **Enter**:
+
+- `calendar` becomes `Calendar`
+- `store` becomes `Store`
+- `product` becomes `Product`
+- `customer` becomes `Customer`
+- `sales` becomes `Sales`
+- `product_range` becomes `Product range`
+- `product_range_bridge` becomes `Product range bridge`
+
+You should now see: the seven new names in the **Data** pane and on the boxes in the diagram.
+
+</Step>
+
+<Troubleshoot>
+
+- A name snaps back to small letters: rename it to a temporary name such as `Sales1`, press **Enter**, then rename it to `Sales`.
+- You renamed a column instead of a table: right-click it, choose **Rename** and type the old column name back.
+
+</Troubleshoot>
+
+Only the names in the model change. The warehouse tables keep their names.
+
+### Part 2: link Sales to its dimensions
+
+Each link starts at `Sales` (the many side) and ends at a dimension (the one side).
+
+<Step id="rel-calendar" title="3. Link Sales to Calendar">
+
+On the **Home** tab, select **Manage relationships**, then **New relationship**. Fill in the window:
+
+- First table: `Sales`, column `date_key`
+- Second table: `Calendar`, column `date_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active** (use this link by default): ticked
+
+Then select **Save** (on some screens **OK**).
+
+You should now see: `Sales` and `Calendar` listed together in the **Manage relationships** window.
+
+</Step>
+
+<Troubleshoot>
+
+- **The relationship already exists** (Fabric or Desktop may have added some for you): do not add a second one. In **Manage relationships**, select it, then **Edit**. Check that the many side is `Sales`, the one side is the dimension, both columns are the same key, the direction is **Single** and it is active. Fix what differs and save.
+- A line you do not need, such as one that touches `Product range` or `Product range bridge`, or a second link from `Sales` to the same dimension on another column: select it in **Manage relationships**, select **Delete** and confirm. You build the range links in M10-L05.
+- Cardinality offers **Many to many**: you picked a wrong column. Both columns must be the key with the same name.
+- A message that the data types do not match, or that a column needs unique values: check that you chose `date_key` on both sides, not `calendar_date`.
+
+</Troubleshoot>
+
+<Step id="rel-store" title="4. Link Sales to Store">
+
+In **Manage relationships**, select **New relationship** and fill in:
+
+- First table: `Sales`, column `store_key`
+- Second table: `Store`, column `store_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save**.
+
+You should now see: `Sales` and `Store` listed together in the window.
+
+</Step>
+
+<Step id="rel-product" title="5. Link Sales to Product">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales`, column `product_key`
+- Second table: `Product`, column `product_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Then select **Save**.
+
+You should now see: `Sales` and `Product` listed together in the window.
+
+</Step>
+
+<Step id="rel-customer" title="6. Link Sales to Customer">
+
+Select **New relationship** and fill in:
+
+- First table: `Sales`, column `customer_key`
+- Second table: `Customer`, column `customer_key`
+- **Cardinality**: **Many to one (*:1)**
+- **Cross filter direction**: **Single**
+- **Make this relationship active**: ticked
+
+Select **Save**, then **Close** the **Manage relationships** window.
+
+You should now see: four lines in the diagram from `Sales` to `Calendar`, `Store`, `Product` and `Customer`, each with `*` at the `Sales` end, `1` at the other end and one arrow pointing towards `Sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- A line has arrows both ways: double-click the line, set **Cross filter direction** to **Single** and save.
+- A line is dashed: the link is not active. Double-click it, tick **Make this relationship active** and save.
+- Already there before you started this step: use the "relationship already exists" advice under step 3.
+
+</Troubleshoot>
+
+### Part 3: tidy keys and dates
+
+A **key column** is a column that exists to link tables. Report writers have no use for numbers such as `store_key`, so you hide them. Hidden columns still work in relationships.
+
+<Step id="hide-keys" title="7. Hide the key columns">
+
+In the **Data** pane, expand the tables. Hold **Ctrl** and select every column below, then switch **Is hidden** to **Yes** in the **Properties** pane:
+
+- `Calendar`: `date_key`
+- `Store`: `store_key`
+- `Product`: `product_key`
+- `Customer`: `customer_key`
+- `Sales`: `date_key`, `store_key`, `product_key`, `customer_key`
+- `Product range`: `range_key`
+- `Product range bridge`: `range_key`, `product_key`
+
+You should now see: those eleven columns marked with a crossed-out eye, or greyed, in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- **Ctrl** selection will not span tables, or there is no **Is hidden** switch: right-click one column at a time and choose **Hide in report view**.
+- You hid a column by mistake: right-click it and choose **Unhide**.
+
+</Troubleshoot>
+
+A **[date table](/glossary/#date-table)** is the table you tell the model to trust for dates. It needs one date column with no blanks, no repeats and no missing days. FreshMart's `Calendar` has one row for every day of 2026.
+
+<Step id="mark-date-table" title="8. Mark Calendar as the date table">
+
+In the **Data** pane, right-click `Calendar`, choose **Mark as date table** (then **Mark as date table** again if a second menu opens). Fill in the window:
+
+- Date column: `calendar_date`
+
+Then select **Save** (on some screens **OK**).
+
+You should now see: the window closed with no error message.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Mark as date table** in the menu: look under **Calendar options**, on the ribbon (the strip of buttons across the top) or in the same menu.
+- A message that the column is not valid: you chose the wrong column, or days are missing or repeated. Check you picked `calendar_date`. In the [warehouse](/glossary/#warehouse), `dim.calendar` must hold one row per day (M09-L04).
+
+</Troubleshoot>
+
+Without help, months sort by the alphabet: April comes before January. **[Sort by column](/glossary/#sort-by-column)** orders one column by the values of another.
+
+<Step id="sort-months" title="9. Sort month_name by month_number">
+
+Select the **Report view** icon on the left edge. In the **Data** pane, expand `Calendar` and select the name `month_name`. On the **Column tools** tab, select **Sort by column**, then `month_number`.
+
+You should now see: no error message, and `month_name` still selected in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Column tools** tab: you are not in **Report view**, or you selected the table instead of the column.
+
+</Troubleshoot>
+
+### Part 4: prove the links, then save
+
+<Step id="test-filter" title="10. Build a test table">
+
+In **Report view**, select the **Table** icon in the **Visualizations** pane. Then, in the **Data** pane:
+
+- tick `region` under `Store`
+- tick `line_amount` under `Sales`
+
+A **visual** is one chart or table on a report. Adding up a column this way, with no formula, is called an [implicit measure](/glossary/#implicit-measure).
+
+You should now see: one row for each of six regions, including **London** at **5,174.45**, **North** at **7,585.25** and **South** at **8,083.02**, with a total of **38,505.36**.
+
+</Step>
+
+<Troubleshoot>
+
+- Every region shows the same number (**38,505.36**): the `Sales` to `Store` link is missing or wrong. Switch to **Model view** and check it against step 4.
+- An error about a missing relationship: do the same check.
+- The totals are different but each region has its own number: your warehouse sales differ from the course data. In the warehouse, check that `fact.sales` was loaded fully (M09-L09).
+- No **Table** icon or the visual stays empty: click an empty spot on the page first, then select the icon and tick the two columns again.
+
+</Troubleshoot>
+
+<Step id="remove-test" title="11. Remove the test table">
+
+Select the table visual on the page and press **Delete**.
+
+You should now see: an empty report page. The relationships stay in the model.
+
+</Step>
+
+<Step id="save-project" title="12. Save the project">
+
+Press **Ctrl+S** (**Save**).
+
+You should now see: no save prompt and no error. Your files now match the workspace model.
+
+</Step>
+
+<Step id="commit" title="13. Commit and push">
+
+Open `{{REPO}}` in VS Code, open a terminal (**Terminal**, **New Terminal**) and run these lines one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L03: shape the sm_sales star"
+git push
+```
+
+You should now see: a line such as `files changed` with a number before it, and after the push a line ending in your branch name, such as `main -> main`.
+
+</Step>
+
+- `git add m10-semantic-model` puts every change in that folder, including new, renamed and deleted files, on the list for the next [commit](/glossary/#commit). [Git](/glossary/#git) saves only what is on the list.
+- `git commit -m "..."` saves that list as one snapshot, with a message that says what changed.
+- `git push` sends the snapshot to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the project was not saved. Open `sm_sales.pbip`, press **Ctrl+S** and run the commands again.
+- `not a git repository`: the terminal is in the wrong folder. Open `{{REPO}}` with **File**, **Open Folder**, then open a new terminal.
+- A table file keeps its old small-letter name, such as `sales.tmdl`: Windows treats the two spellings as one file name. The text inside has the new name, so carry on.
+- `rejected` after `git push`: run `git pull`, which downloads and joins the commits you do not have, then `git push` again.
+
+</Troubleshoot>
+
+What you have now: `sm_sales` with seven clearly named tables, four relationships, hidden keys, a date table and months in order, all saved in Git. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="In the link between Sales and Store, which table is the many side, and why?">
+
+`Sales`. Many sales lines carry the same `store_key`, while `Store` has exactly one row for each key.
+
+</QA>
+
+<QA q="A manager picks London in a region slicer. How does the total of line_amount know?">
+
+The pick filters `Store`. The relationship carries that filter from `Store` (one side) to `Sales` (many side), so only London's lines are added up.
+
+</QA>
+
+<QA q="What does Cross filter direction: Single mean for the link between Sales and Product?">
+
+A filter travels only from `Product` to `Sales`. A pick on `Sales` does not filter the `Product` table.
+
+</QA>
+
+<QA q="You hid Sales[store_key]. Does the relationship to Store stop working?">
+
+No. Hiding only takes the column out of the lists report writers see. The model still uses it.
+
+</QA>
+
+<QA q="Why can FreshMart's Calendar table be marked as a date table?">
+
+Its `calendar_date` column has one row for every day of 2026, with no blanks, no repeats and no missing days.
+
+</QA>
+
+<QA q="A chart shows April before January. What did you set to prevent that?">
+
+**Sort by column** on `month_name`, using `month_number`.
+
+</QA>
+
+<QA q="You renamed sales to Sales in the model. What happened to fact.sales in the warehouse?">
+
+Nothing. The model has its own table names. It still reads the same warehouse table.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you work on SwiftShip's project and start from saved work. You delete nothing in this cleanup. Skipping it risks editing FreshMart's model by mistake, or mixing two sets of changes in one commit. It costs nothing.
+
+1. Close every Power BI Desktop window. This closes FreshMart's project. Your saved files are safe.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open the SwiftShip repo `{{REPO}}` with **File**, **Open Folder**.
+
+   You should now see: the SwiftShip folder name at the top of the file list.
+3. Open a terminal (**Terminal**, **New Terminal**) and run:
+
+   ```powershell
+   git status --short m10-semantic-model
+   ```
+
+   This lists files in that folder that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your M10-L02 work is committed.
+
+If lines are listed, they are work you have not committed. If they are left from M10-L02, finish that lesson's How to submit first, then run `git status --short m10-semantic-model` again. If they come from a half-finished try of this lesson, leave them: names and links already made stay, and you finish the rest. If `sm_parcels.pbip` is not in the folder, finish M10-L02 first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers need to filter parcels by day, depot, route and customer type ([SwiftShip's requirements](/use-cases/swiftship/requirements/), R2). Shape `sm_parcels` so those filters work.
+
+- Open `sm_parcels.pbip` from `m10-semantic-model` in the SwiftShip repo. Never change this model in the browser.
+- Rename the tables to `Calendar`, `Depot`, `Route`, `Customer`, `Parcels`, `Route group` and `Route group bridge`.
+- Make four relationships from the parcels fact table to its calendar, depot, route and customer dimensions. Each goes many to one, with **Single** direction, on the matching key.
+- Leave the route group tables unlinked. If links to them already exist, delete them: you build them in M10-L05.
+- Hide every column whose name ends in `_key`.
+- Mark `Calendar` as the date table, using `calendar_date`.
+- Sort `month_name` by `month_number`.
+- Prove it: in **Report view**, build a table visual of depot `area` against a **Count** (not distinct count) of `shipment_id` from `Parcels`. Then delete the visual.
+- Save, commit and push.
+
+Done looks like: your test table showed **England** 1,580, **Scotland** 642 and **Wales** 524, a total of 2,746 parcels, and the commit is on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Relationships are made from **Model view**, through **Manage relationships**.
+- The parcels table is the many side of every one of the four links.
+- In the test table, dragging `shipment_id` may list every value. Use the arrow next to it in the **Values** box and pick **Count**. Each row of `Parcels` is one parcel, so counting rows counts parcels.
+- The same total on every row means a link is missing.
+- **Sort by column** lives on the **Column tools** tab, in **Report view** only.
+- If Desktop warns that definitions differ, choose your local project files.
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+S** in Power BI Desktop.
+
+   You should now see: no save prompt and no error.
+2. In the SwiftShip repo's terminal, run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L03: SwiftShip star in the model"
+   git push
+   ```
+
+   - `git add` puts every change in the folder on the list for the next commit.
+   - `git commit` saves the list as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+3. Run the check script:
+
+   ```powershell
+   python check.py M10-L03
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It works on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L03` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L03 - SwiftShip star in the model
+     [PASS] The star has its tables, relationships and storage mode - the model in m10-semantic-model/sm_parcels.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read what it says is missing and its `Next step` line, fix it in Desktop, **Save**, and run the command again.
+
+The check reads the table names, the relationships and the storage mode of `Parcels`. It does not check cross filter direction, hidden columns, the date table, the month order or your test numbers, so look at those yourself: each of your four lines has one arrow, pointing towards `Parcels`.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Direct Lake in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop), [Direct Lake in a Power BI Project (preview)](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-project), [Direct Lake overview](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-overview), [Create and manage relationships](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-create-and-manage-relationships), [Model view](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-relationship-view), [Date tables](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-date-tables), [Sort one column by another](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-sort-by-column) and [Star schema in Power BI](https://learn.microsoft.com/en-us/power-bi/guidance/star-schema) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- the labels in the new relationship window (Learn writes **Manage relationships**, then **New**, and ends with **OK**; **New relationship**, **From table** or **Save** may appear instead)
+- whether relationships are added automatically to a model made from a warehouse
+- whether Desktop accepts a rename that changes only capital letters, and what the table files are then called
+- selecting columns across tables with **Ctrl**, and the **Is hidden** and **Hide in report view** labels in a Direct Lake project
+- how a marked date table looks in the **Data** pane, and the buttons in its window
+- how the test table behaves while live editing a Direct Lake model, and how its numbers are formatted
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the project.** What: Desktop connected your files to the workspace model. Why: the project file is the model's home. Alternative: none for changes you want in Git.
+- **Step 2, rename.** What: readable names such as `Product range`. Why: report writers see these names every day, and later lessons use them. Alternative: rename in the warehouse instead, but a source rename removes the model table at the next schema refresh (the model's check for changed columns).
+- **Step 3, Sales to Calendar.** What: dates now filter sales, through the whole-number `date_key`. Why: both tables already hold it from M09. Alternative: link on a date column, but `fact.sales` stores the key.
+- **Step 4, Sales to Store.** What: store, city and region filter sales. Why: one row per store gives a clean one side. Alternative: copy `region` into `Sales`, which repeats text on every line.
+- **Step 5, Sales to Product.** What: category and department filter sales. Why: same pattern. Alternative: separate category tables chained behind `Product` (a snowflake), which Learn says is usually worse than one table.
+- **Step 6, Sales to Customer.** What: city and loyalty tier filter sales. Why: see the next section. Alternative: link on `customer_id`, which would fail because it repeats.
+- **Step 7, hide keys.** What: shorter field lists. Why: nobody should add up a key. Alternative: a naming habit alone, which does not stop mistakes.
+- **Step 8, date table.** What: the model trusts `Calendar` for dates. Why: Learn says a table linked on whole-number date keys needs marking for time calculations such as year to date. Alternative: Power BI's newer calendar-based time intelligence (preview), which can work without marking in many cases.
+- **Step 9, sort months.** What: month names follow the calendar. Why: text sorts by alphabet. Alternative: sort inside one chart, which you would repeat in every chart.
+- **Step 10, test table.** What: a number that only comes out right if the link works. Why: a wrong or missing link raises no error in the model view. Alternative: a DAX query (DAX is the model's query language), which you start in M10-L04.
+- **Step 11, remove it.** What: left the project's report empty. Why: reports get their own project later. Alternative: keep it, and carry test clutter in Git.
+- **Step 12, save.** What: wrote the model's definition to your files. Why: live edits reach the workspace at once, but the files only on **Save**. Alternative: none.
+- **Step 13, commit and push.** What: recorded the change. Why: you can now see exactly what changed, and go back. Alternative: VS Code's **Source Control** view.
+
+### A relationship is a saved JOIN
+
+When a report asks for sales by region, the model does the work you would write in SQL like this:
+
+```sql
+SELECT s.region, SUM(f.line_amount) AS sales
+FROM fact.sales AS f
+JOIN dim.store AS s ON s.store_key = f.store_key
+GROUP BY s.region;
+```
+
+The relationship holds the `ON` part. The model also needs the one side to be unique: Microsoft's docs say queries on a Direct Lake model fail if it finds a repeated value there, and the two columns must have the same data type.
+
+### Why customer_key makes Type 2 work
+
+In M09 `dim.customer` became a [Type 2 dimension](/glossary/#slowly-changing-dimension): a customer who changes tier gets a new row with a new [surrogate key](/glossary/#surrogate-key).
+
+- `customer_id` (the [natural key](/glossary/#natural-key) from the shop system) repeats across those rows, so it cannot be a one side.
+- `customer_key` is unique, one per version.
+- The fact load already chose the version that was true on the order date.
+
+So the plain relationship on `customer_key` is enough: old sales stay with the old tier, new sales go to the new one. Walk-in sales point at the [unknown member](/glossary/#unknown-member), key `-1`, so they are not lost.
+
+To count one person once across versions, count `customer_id`, not `customer_key`.
+
+### What you left for later
+
+- `Product range` and `Product range bridge` have no links yet. M10-L05 adds them, and one of them uses **Both**.
+- Only one link between two tables can be active. A second date on a fact table (say, a delivery date) would need an inactive link, used by a special formula, or a second date table.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's model has Sales and Store, linked on store_key. How should the relationship be set so that a Store filter changes the sales total, without letting sales picks filter stores?">
+
+Many to one from `Sales` to `Store`, with **Single** cross filter direction. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip analyst joins the parcels fact table to the customer dimension on customer_id, and the relationship fails. The dimension keeps history. What should be used?">
+
+The surrogate key, `customer_key`. A Type 2 dimension repeats `customer_id`, so it cannot be the one side. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+<QA q="FreshMart's fact table joins its date dimension on a whole-number key such as 20261015, and time calculations behave wrongly. What setting is missing?">
+
+Mark the date dimension as the **date table**, choosing its real date column, which must be unique with no blanks or gaps. [DP-600 3.1.3](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.1.3 (build a star schema for a semantic model). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Design semantic models for scale in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/design-semantic-models-scale/) covers the wider topic.

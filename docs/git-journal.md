@@ -247,3 +247,70 @@ later on GitHub as a *pull request*.
 - Same pattern as before: `git add <exact paths>` and `git commit` for each lesson, the navigation change, and the review fix wave (`580e209`). The Opus review found a Critical bug in the schema script, so the fix wave got its own commit and a fresh `verify`.
 - `git push` sent the branch to the private repo after each batch. `gh pr create` opens the pull request that asks GitHub to merge `feat/m09-warehouse` into `main` once `verify` passes. You click Merge; `main` is never pushed to directly.
 - After the merge: `git switch main && git pull` to update your copy, then `git branch -d feat/m09-warehouse` to delete the finished branch locally.
+
+## 2026-12-02 — Plan 10 merged; Plan 11 plan written (M10)
+
+- You merged PR #12 on GitHub (`344fa46`), so `main` now has M09. This session started on an up-to-date, clean `main`.
+- `git switch -c feat/m10-semantic-model` made a new branch for Plan 11 and moved onto it, so `main` stays untouched until the pull request is merged.
+- `git add <exact paths>` staged the plan file, the progress page, `CLAUDE.md` and this journal; `git commit` saved them as the branch's first commit.
+- `git push -u origin feat/m10-semantic-model` sent the branch to GitHub. `-u` remembers the link, so later pushes from this branch need only `git push`.
+
+## 2026-12-03 — Plan 11 run session 1 (Tasks 1–3, M10-L01 and L02)
+
+- `git add <exact paths>` and `git commit` saved each finished task and each reviewed lesson as its own snapshot on `feat/m10-semantic-model`.
+- `git push origin feat/m10-semantic-model` copied those commits to the private GitHub repo: once after Tasks 1–3 and once after the first lesson batch. `main` is untouched until you merge the pull request.
+
+## 2026-12-03 — Plan 11 run session 2 (from M10-L03)
+
+- `git add <exact paths>` and `git commit` saved M10-L03 and M10-L04 as one snapshot each, only those files, on `feat/m10-semantic-model`.
+- `git push origin feat/m10-semantic-model` after each batch copies the commits to the private GitHub repo. `main` is untouched until you merge the pull request.
+- Lessons M10-L05 to L07 were each committed on their own after review; the renumbering from the L06 split went into the L05 commit.
+
+## 2026-12-03 — Plan 11 run session 3 (M10-L08, L09)
+
+- Plan 11's branch was already checked out in the main folder, so `git switch -c m10-run-3 origin/feat/m10-semantic-model` made a local branch in a worktree (a second working folder of the same repo) starting at the same commit.
+- `git add <exact paths>` and `git commit` saved each reviewed lesson as its own snapshot.
+- `git push origin m10-run-3:feat/m10-semantic-model` sends the local branch into the branch of that name on GitHub. The main folder needs `git pull` to catch up.
+
+## 2026-12-04 — Plan 11 run session 4 (M10-L10, L11)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c claude/m10-run4 origin/feat/m10-semantic-model` made a local branch in this worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved the renumbering for ruling P8, then each reviewed lesson, as separate snapshots.
+- `git push origin claude/m10-run4:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
+
+## 2026-12-04 — Plan 11 run session 5 (M10-L12, L13)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c m10-run-5 origin/feat/m10-semantic-model` made a local branch in this worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson as its own snapshot.
+- `git push origin m10-run-5:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 6 (M10-L14, L15)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c claude/plan11-run6 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson as its own snapshot.
+- `git push origin claude/plan11-run6:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 7 (M10-L16 to L18)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c claude/plan11-run7 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson, and the lesson renumbering, as its own snapshot.
+- `git push origin claude/plan11-run7:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 8 (M10-L19 to L21)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c plan11-run8 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson, and each lesson renumbering, as its own snapshot.
+- `git push origin plan11-run8:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 9 (M10-L22 to L24)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c run9/m10-semantic-model origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved each reviewed lesson, and the lesson renumbering, as its own snapshot.
+- `git push origin run9/m10-semantic-model:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 10 (M10-L25, finish, pull request)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c plan11-run10 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved L25, the navigation change, the review fixes and the closing documents as separate snapshots.
+- `git push origin plan11-run10:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
+- `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.

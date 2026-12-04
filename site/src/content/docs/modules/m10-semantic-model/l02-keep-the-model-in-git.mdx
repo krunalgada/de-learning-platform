@@ -1,0 +1,523 @@
+---
+title: "Keep the model in Git: export a Power BI project"
+description: Open sm_sales in Power BI Desktop, export it as a Power BI project (PBIP) into your repo, read one table file written in TMDL, and commit it.
+sidebar:
+  order: 2
+lessonId: M10-L02
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Opening and exporting the semantic model uses the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). No refresh is scheduled and nothing keeps running. The Azure SQL database is not used and stays asleep. You change one setting on your own trial capacity (XMLA Endpoint to Read Write), which costs nothing. When the trial ends, your files in Git stay but the model in the workspace stops working until you have a capacity. Dev only: test and prod come later through deployment pipelines (M14).'
+lastVerified: 2026-12-03
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "1.3.2" }
+prerequisites: [M10-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will save FreshMart's [semantic model](/glossary/#semantic-model) `sm_sales` as plain text files in `{{REPO}}`, read one of them, and commit them with Git.
+- Time: about 25 minutes, plus a few minutes of waiting for Power BI Desktop to open. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It runs on the free trial capacity and leaves nothing running.
+:::
+
+**Why this matters:** `sm_sales` lives only in the Fabric workspace, so FreshMart cannot see who changed it or go back to yesterday's version. Files in Git fix that.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales` in `{{WORKSPACE}}` with its seven tables (M10-L01), Power BI Desktop ([M01-L01](/setup/m01-l01-install-your-tools/)), VS Code, and your repo `{{REPO}}` pushed to GitHub (M02).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Three new words, one line each:
+
+- A **[Power BI Project (PBIP)](/glossary/#power-bi-project-pbip)** is a way to save a model or report as a folder of text files, instead of one closed file.
+- **[TMDL](/glossary/#tmdl)** (Tabular Model Definition Language) is the plain-text format those model files are written in.
+- **[Remote modeling](/glossary/#remote-modeling)** means Power BI Desktop edits the model that sits in your workspace, and also keeps a copy of its definition in your files.
+
+Editing a [Direct Lake](/glossary/#direct-lake) model through a Power BI Project is marked **preview** on Microsoft Learn: it works, but Microsoft may still change it.
+
+There are three places you could edit `sm_sales` from. Pick with this box:
+
+<Compare id="m10-l02-where-to-edit" />
+
+**The rule from the end of this lesson on:** change `sm_sales` only by opening `sm_sales.pbip` in Power BI Desktop. **Never use Open data model in the web to change it again.** Opening the project sends your local files to the workspace, so a web change would be overwritten and lost.
+
+<CostNote>
+
+**This lesson costs nothing.** Exporting and saving a model reads its definition, not your sales rows. Nothing is scheduled. It all runs on the free trial [capacity](/glossary/#capacity).
+
+</CostNote>
+
+### Part 1: allow Desktop to edit the model
+
+Power BI Desktop talks to a workspace model through the **[XMLA endpoint](/glossary/#xmla-endpoint)**, a connection address that tools use to read and change semantic models. Microsoft Learn says editing a Direct Lake model in Desktop needs it set to **Read Write**. The usual default is read-only.
+
+<Step id="open-capacity" title="1. Open your trial capacity">
+
+In Fabric (signed in as your work user), select the gear icon, then **Admin portal**, then **Capacity settings**, then the **Trial** tab, and select your trial capacity's name (the path from [M04-L04](/modules/m04-azure-foundations/l04-capacity-and-gateways/)).
+
+You should now see: the capacity's page, with settings you can expand, including **Power BI workloads**.
+
+</Step>
+
+<Step id="xmla-read-write" title="2. Set the XMLA endpoint to Read Write">
+
+Expand **Power BI workloads** and fill in:
+
+- Under **Semantic models**, **XMLA Endpoint**: **Read Write**
+
+Then select **Apply**. If it already says **Read Write**, change nothing.
+
+You should now see: **XMLA Endpoint** showing **Read Write**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Admin portal**: you are not signed in as the work user. Use the work user from M01-L05, not a personal account.
+- No **Capacity settings** in the list: look for **OneLake catalog**, then **Govern**, then **Capacities**.
+- No **Power BI workloads** or **XMLA Endpoint** on your trial capacity: go on to step 3. If step 4 or step 8 then fails with a message about XMLA or permission, stop here and write down the exact message. This lesson cannot continue without the setting. Do not work around it by editing in the web.
+
+</Troubleshoot>
+
+Leave it on **Read Write** until the end of M10-L24, where you set it back to **Read Only**. Until then you need it each time you open the project. It only helps people who already have permission to change the model, and this is your own trial capacity.
+
+### Part 2: export the project
+
+<Step id="open-data-model" title="3. Open sm_sales in the web, to look only">
+
+Open `{{WORKSPACE}}`, open the **...** menu next to the semantic model `sm_sales`, and select **Open data model**.
+
+You should now see: the model diagram with seven tables, in **Viewing** mode. Change nothing.
+
+</Step>
+
+<Step id="edit-in-desktop" title="4. Select Edit in Desktop">
+
+Select **Edit in Desktop** near the top right. Allow your browser to open Power BI Desktop, and sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on `sm_sales`, with its seven tables in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- Nothing opens: your browser blocked the pop-up. Look for a message in the address bar, allow it, and select **Edit in Desktop** again.
+- Desktop is not installed: install it from the Microsoft Store (see M01-L01), then select **Edit in Desktop** again.
+- First sign-in shows the wrong account, or `sm_sales` cannot be found: sign in with the work user, not a personal account, and check the workspace name `{{WORKSPACE}}` on the My Names page.
+- A message about the XMLA endpoint or write permission: check step 2, wait a few minutes, close Desktop, and try again.
+
+</Troubleshoot>
+
+You are now **live editing**: any change made here goes straight into the workspace model. So change nothing yet.
+
+<Step id="export-pbip" title="5. Export the Power BI Project">
+
+Select **File**, then **Export**, then **Power BI Project (PBIP)**. In the window that opens:
+
+- Folder: **Documents**, then `{{REPO}}`, then `m10-semantic-model` (create the folder if it is missing)
+
+Then select **Export**.
+
+You should now see: File Explorer open on `m10-semantic-model`, holding `sm_sales.pbip` and the folders `sm_sales.Report` and `sm_sales.SemanticModel`.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Export** or no **Power BI Project** entry: update Power BI Desktop from the Microsoft Store, then repeat step 4.
+- Desktop saved to `Microsoft Fabric\repos\...` in your user folder (its default): run the export again and pick `m10-semantic-model`.
+- An error about a path that is too long, or about OneDrive: your repo is in a deep or synced folder. Keep it in a short local folder.
+- The files landed one folder deeper than `m10-semantic-model`: close Desktop, then move `sm_sales.pbip` and both `sm_sales` folders up into `m10-semantic-model`.
+
+</Troubleshoot>
+
+`sm_sales.Report` is an empty report that comes with the export. Leave it alone.
+
+### Part 3: connect the project to the model
+
+<Step id="close-live-edit" title="6. Close Power BI Desktop">
+
+Close every Power BI Desktop window.
+
+You should now see: no Power BI Desktop icon marked as running on the taskbar.
+
+</Step>
+
+<Step id="open-pbip" title="7. Open the project file">
+
+In File Explorer, in `m10-semantic-model`, double-click `sm_sales.pbip`.
+
+You should now see: Power BI Desktop starting, then a prompt to create a new semantic model or select an existing one for remote modeling.
+
+</Step>
+
+<Step id="pick-remote-model" title="8. Pick the existing sm_sales">
+
+Choose the option for an **existing** semantic model, select `sm_sales` in `{{WORKSPACE}}`, and confirm.
+
+You should now see: Power BI Desktop open on the project, with a **Report** view and the seven tables in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- Desktop asks you to sign in: use the work user, then look for `{{WORKSPACE}}`.
+- A warning says the definitions differ: choose the PBIP's definition only if you made no change in the web since the export. If you did, cancel, close Desktop, repeat the export from step 3 into the same folder, and agree to replace the files.
+- You picked the wrong model: close Desktop. In VS Code open `m10-semantic-model/sm_sales.SemanticModel/.pbi/localSettings.json`, delete the line with `remoteModelingObjectId`, save, and open `sm_sales.pbip` again. If the file then shows a red error, remove the comma left before the closing brace.
+
+</Troubleshoot>
+
+<Step id="save-project" title="9. Save the project">
+
+Select **Save** (or press Ctrl+S).
+
+You should now see: the window title naming `sm_sales`, with no save prompt and no error.
+
+</Step>
+
+### Part 4: read it and commit it
+
+<Step id="project-gitignore" title="10. Give the project its .gitignore">
+
+In VS Code, open `{{REPO}}`, right-click `m10-semantic-model`, choose **New File**, and name it `.gitignore` (if one is already there, open it). Make it hold these two lines, then save with Ctrl+S.
+
+```text
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+```
+
+You should now see: the file with those two lines and no dot on its tab.
+
+</Step>
+
+What the two lines keep out of [Git](/glossary/#git), using a [.gitignore](/glossary/#gitignore) file:
+
+- `localSettings.json` holds settings for your laptop only, such as which workspace model you picked in step 8.
+- `cache.abf` is a local copy of the model with its data. It is not part of the definition.
+- `**/` means "in any folder under this one", and `.pbi` is the hidden settings folder inside each project folder.
+
+<Step id="read-table-file" title="11. Read one table file">
+
+In VS Code, expand `sm_sales.SemanticModel`, then `definition`, then `tables`, and select `store.tmdl`.
+
+You should now see: seven `.tmdl` files in `tables`, and `store.tmdl` open as plain text starting with `table store`.
+
+</Step>
+
+<Troubleshoot>
+
+- You see a single file `model.bim` and no `definition` folder: your project was saved in the older format (TMSL). Update Power BI Desktop, then look under **File**, **Options and settings**, **Options**, **Preview features** for an option that mentions **TMDL**, turn it on and restart Desktop. Open `sm_sales.pbip`, select **Save**, and accept the offer to upgrade. `check.py` needs the `definition` folder.
+- Fewer than seven table files: the model was created with fewer tables. Go back to M10-L01 and check which tables it has.
+
+</Troubleshoot>
+
+This is an **example** of what `store.tmdl` holds, shortened. This course has not run the export, so your lines may differ, and your file will have extra ones such as `lineageTag` (an ID that Desktop adds; leave it alone).
+
+```text
+table store
+
+	column store_id
+		dataType: int64
+		sourceColumn: store_id
+
+	column store_name
+		dataType: string
+		sourceColumn: store_name
+
+	partition store = entity
+		mode: directLake
+		source
+			entityName: store
+			schemaName: dim
+			expressionSource: 'DirectLake - warehouse'
+```
+
+Read it in plain words:
+
+| Line | Meaning |
+|---|---|
+| `table store` | one model table, named `store` |
+| `column store_id` | a column of that table |
+| `dataType: int64` | it holds whole numbers |
+| `sourceColumn: store_id` | the column it comes from in the warehouse |
+| `partition store = entity` | where the table's rows come from: one table in the source |
+| `mode: directLake` | read straight from OneLake, with no copy into the model |
+| `entityName`, `schemaName` | the source table is `dim.store` |
+| `expressionSource` | the name of the shared connection to the warehouse |
+
+The tabs matter: they show what belongs to what, much like indented bullet points. **There are no sales rows and no password in these files.** They hold the definition only.
+
+<Step id="git-status" title="12. Check what Git will take">
+
+In VS Code, open a terminal (**Terminal**, **New Terminal**) and run:
+
+```powershell
+git status --short --untracked-files=all m10-semantic-model
+```
+
+You should now see: a list of lines starting with `??`, including `sm_sales.pbip` and several `.tmdl` files, and **no** line with `localSettings.json` or `cache.abf`.
+
+</Step>
+
+`git status` shows what changed without changing anything. `--short` gives one line per file, `--untracked-files=all` lists each new file instead of only the folder, and `??` means "new, not tracked yet".
+
+<Troubleshoot>
+
+- `localSettings.json` or `cache.abf` is listed: the `.gitignore` from step 10 is not saved, is in the wrong folder, or was named `.gitignore.txt`. Fix it and run the command again.
+- `not a git repository`: the terminal is in the wrong folder. Open `{{REPO}}` with **File**, **Open Folder**, then open a new terminal.
+- No lines at all: the export went to another folder. Check where `sm_sales.pbip` is.
+
+</Troubleshoot>
+
+<Step id="commit-project" title="13. Commit and push">
+
+Run these three commands:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L02: keep sm_sales as a Power BI project"
+git push
+```
+
+You should now see: a summary of files created, then after the push a line ending in your branch name, such as `main -> main`.
+
+</Step>
+
+- `git add m10-semantic-model` puts every file in that folder (except the ignored ones) on the list for the next [commit](/glossary/#commit). Git saves only what you add.
+- `git commit -m "..."` saves that list as one snapshot, with a message that says what and why.
+- `git push` sends the commit to GitHub, so a copy exists away from your laptop.
+
+<Troubleshoot>
+
+- Warnings that `LF will be replaced by CRLF` are about line endings. They are harmless.
+- `git push` asks you to sign in: sign in to GitHub in the window that opens.
+- `rejected` after `git push`: GitHub has commits you do not have. Run `git pull`, which downloads and joins them, then `git push` again.
+
+</Troubleshoot>
+
+From now on, your routine for any change to `sm_sales` is: open `sm_sales.pbip`, change, **Save**, commit.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a Power BI Project (PBIP), and what does FreshMart gain from it?">
+
+A model or report saved as a folder of text files. Git can keep every version of those files, so the team can see what changed, who changed it, and go back.
+
+</QA>
+
+<QA q="A colleague wants to rename a column in sm_sales using Open data model in the web. Why is that a problem now?">
+
+The change would reach the workspace model only, not the files in Git. The next time anyone opens `sm_sales.pbip`, the local files overwrite the workspace model, so the rename is lost. Make the change through `sm_sales.pbip`, then Save and commit.
+
+</QA>
+
+<QA q="Which two files does the project's .gitignore keep out of Git, and why?">
+
+`.pbi/localSettings.json`, which holds settings for one laptop, and `.pbi/cache.abf`, a local copy of the model and its data. Neither is part of the shared definition.
+
+</QA>
+
+<QA q="In store.tmdl, what does mode: directLake tell you?">
+
+The table reads its rows straight from OneLake. The model does not keep its own imported copy.
+
+</QA>
+
+<QA q="You commit m10-semantic-model. Did you just back up FreshMart's sales rows?">
+
+No. The files hold the model's definition: tables, columns, connections. The rows stay in the warehouse, which Git does not copy.
+
+</QA>
+
+<QA q="What does git add m10-semantic-model do, and why is it needed before git commit?">
+
+It puts the new and changed files in that folder on the list for the next snapshot. A commit saves only what is on that list.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart, or from an earlier try, gets in the way. It costs nothing. Skipping it can leave two half-made projects that confuse you.
+
+1. Close every Power BI Desktop window. This closes FreshMart's project. Your saved files are safe.
+
+   You should now see: no Power BI Desktop window open.
+2. In VS Code, open the SwiftShip repo `{{REPO}}` with **File**, **Open Folder**.
+
+   You should now see: the SwiftShip folder name at the top of the file list.
+3. Expand `m10-semantic-model` and look for `sm_parcels.pbip`.
+
+   You should now see: your M10-L01 note `storage-mode.md`, and most likely no `sm_parcels.pbip`.
+
+   If there is no `sm_parcels.pbip`, go to the brief.
+4. Only if `sm_parcels.pbip` is there from an earlier try of **this** lesson, remove that try with this step and the next two. This is safe because the model itself stays in the workspace and you export it again. Do not delete `storage-mode.md`. If you already did a later M10 lesson, delete nothing. Right-click the file `sm_parcels.pbip` and choose **Delete**.
+
+   You should now see: `sm_parcels.pbip` gone, and `storage-mode.md` still in the folder.
+5. Right-click the folder `sm_parcels.Report` and choose **Delete**.
+
+   You should now see: no `sm_parcels.Report` folder in the list.
+6. Right-click the folder `sm_parcels.SemanticModel` and choose **Delete**.
+
+   You should now see: no `sm_parcels.SemanticModel` folder, and `storage-mode.md` still there.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers need one trusted model, and the team wants every change to it recorded. Put `sm_parcels` in Git.
+
+- Open `sm_parcels` from `{{WORKSPACE}}` in Power BI Desktop.
+- Export it as a Power BI Project into `m10-semantic-model` in the SwiftShip repo `{{REPO}}`.
+- Reopen it from the project file and connect it to the same model in the workspace.
+- Make sure the two local files are kept out of Git, then read one table file.
+- Save the project, then commit and push it (see How to submit).
+
+Done looks like: `sm_parcels.pbip` and a `definition` folder with seven table files pushed to GitHub, and no `localSettings.json` in Git. After this, never change `sm_parcels` with **Open data model** in the web.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The route into Desktop goes through the web model's viewing mode.
+- The export is under the **File** menu in Desktop.
+- The XMLA setting you changed belongs to the capacity, so it already covers SwiftShip's workspace.
+- When Desktop asks about a remote model, pick the existing one with SwiftShip's name.
+- FreshMart's `.gitignore` does not cover SwiftShip. The SwiftShip project folder needs its own.
+- Run `git status` on the folder before you add it.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo's terminal, run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L02: SwiftShip model as a Power BI project"
+   git push
+   ```
+
+   - `git add` puts the folder's files on the list for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+2. Run the check script:
+
+   ```powershell
+   python check.py M10-L02
+   ```
+
+   `check.py` looks in your repo for the files this lesson asks for and prints a pass or fail for each. It reads files on your laptop and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L02` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L02 - SwiftShip model in Git
+     [PASS] sm_parcels.pbip exists - found m10-semantic-model/sm_parcels.pbip
+     [PASS] The model definition is saved as TMDL - found m10-semantic-model/sm_parcels.SemanticModel/definition/model.tmdl
+
+   2 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it and run the command again.
+
+The check only tests that the files exist. It cannot see your Fabric workspace, so the rest is self-check. Tick each box below that is true for you, only after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The steps were read on [Direct Lake in a Power BI Project (preview)](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-project), [Editing Direct Lake models in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop), [Direct Lake in web modeling](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-web-modeling), [Power BI Desktop projects](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-overview), [the semantic model folder](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-dataset), [the XMLA endpoint](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools) and [TMDL](https://learn.microsoft.com/en-us/analysis-services/tmdl/tmdl-overview) (all checked 2026-12-03).
+
+These could not be confirmed from Learn:
+
+- where **XMLA Endpoint** sits on a trial capacity's page, and whether your trial shows it
+- the browser's prompt after **Edit in Desktop**
+- the exact menu text (Learn writes both **Power BI Project** and **Power BI Project (PBIP)**) and the export window's labels
+- the wording of the remote model prompt and of the "definitions differ" warning, and its button names
+- the exact table file names and the lines inside `store.tmdl`, including the connection name
+- the name of the TMDL option under **Preview features**, and the upgrade offer, if your Desktop still saves `model.bim`
+
+Now each step: what it did, why, and one alternative.
+
+- **Steps 1 and 2, the XMLA endpoint.** What: you allowed tools to change models on your capacity. Why: Learn lists **Read Write** as a requirement for editing a Direct Lake model in Desktop. Alternative: keep read-only and edit only in the web, but then you get no project files this way. You set it back to **Read Only** at the end of M10-L24.
+- **Step 3, Open data model.** What: you looked at the model in viewing mode. Why: it is the door to **Edit in Desktop**, and viewing mode stops accidental changes. Alternative: in Desktop, use the **OneLake catalog**, pick `sm_sales`, and choose **Connect**, then **Edit**.
+- **Step 4, Edit in Desktop.** What: a live edit of the workspace model. Why: the export starts from an open model. Alternative: the OneLake catalog route above.
+- **Step 5, export.** What: Desktop wrote the definition (and an empty report) to your folder. Why: a live edit keeps no local file. Alternative: Fabric's [Git integration](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/intro-to-git-integration), which commits workspace items from Fabric itself. You meet it in M14.
+- **Step 6, close Desktop.** What: ended the live edit. Why: one window editing the model avoids two sets of changes fighting. Alternative: leave it open and never touch it, which is easy to get wrong.
+- **Steps 7 and 8, open the project and pick the model.** What: you told the project which workspace model it edits. Why: a Direct Lake model cannot run on your laptop alone, so Desktop needs a model in a workspace. Alternative: create a new model for the project. Learn suggests each developer uses a private one in a team.
+- **Step 9, Save.** What: wrote the definition to your files. Why: workspace changes happen at once, but your files change only on **Save**. Alternative: none for Git; unsaved changes cannot be committed.
+- **Step 10, .gitignore.** What: kept local files out. Why: Desktop makes its own `.gitignore` only if the folder and its parent repository have none, and `{{REPO}}` already has one at the top. Alternative: add the two lines to the top-level `.gitignore`.
+- **Step 11, read a file.** What: you saw the model as text. Why: you can only review a change you can read. Alternative: **TMDL view** in Desktop shows the same language, and a TMDL extension for VS Code adds colours.
+- **Steps 12 and 13, check, commit, push.** What: confirmed the list, then saved it. Why: a file once committed stays in history, so look first. Alternative: VS Code's **Source Control** view does the same with clicks.
+
+### Why a web edit gets lost
+
+<Flow id="m10-l02-web-edit-lost" />
+
+The project and the workspace model are two copies of one definition. Opening the project makes your files win. Desktop warns you if the two differ, but the safe habit is to have one place for changes.
+
+You also cannot **Publish** this model from Desktop. Learn says to move PBIP files to a workspace with Fabric Git integration or the Fabric APIs (a way for scripts to give Fabric instructions). You do not need that here, because remote modeling already changes the model in your dev workspace. Test and prod come later through deployment pipelines (M14).
+
+### PBIP, PBIX and TMDL
+
+- A **PBIX** is the older single-file form of Power BI work. Git can store it, but cannot show which line changed.
+- A **PBIP** is the folder form. Learn describes the format as generally available (GA: finished and fully supported), while editing a Direct Lake model this way is still marked preview. The GA alternative without local files is live editing, with **Version history** (the workspace's list of earlier saved versions of the model) to go back.
+- **TMDL** gives one file per table, so two people changing two tables rarely collide. The older **TMSL** form puts the whole model in one `model.bim` file.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants line-by-line history of changes to sm_sales. Which way of saving gives it: a PBIX file in a shared folder, or a PBIP with TMDL in a Git repository?">
+
+The PBIP with TMDL in Git. The definition is split into text files, so Git can show each change. [DP-600 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip developer commits a PBIP and finds cache.abf in the repository. What should have prevented it?">
+
+A `.gitignore` with `**/.pbi/cache.abf` (and `**/.pbi/localSettings.json`), checked before the first commit. [DP-600 1.3.2](/exam-map/).
+
+</QA>
+
+<QA q="After exporting a Direct Lake model to a PBIP, a developer edits the model in the web, then opens the PBIP. What happens?">
+
+Desktop compares the two definitions and warns, and continuing writes the local files over the workspace model. The web edit is lost. [DP-600 1.3.2](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 1.3.2 (create and maintain Power BI Desktop project files). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's Learn module [Manage the semantic model development lifecycle](https://learn.microsoft.com/en-us/training/modules/manage-semantic-model-lifecycle/) covers the wider topic.

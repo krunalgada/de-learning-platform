@@ -1,0 +1,552 @@
+---
+title: "Fabric IQ and ontologies"
+description: Read what an ontology is in Microsoft Fabric IQ, sketch FreshMart's business words and how they bind to the sales model, and see why the course builds nothing here.
+sidebar:
+  order: 25
+lessonId: M10-L25
+module: M10
+useCase: both
+estMinutes: 22
+costNote: 'Free. This lesson is read-only: you read two Microsoft Learn pages and write one text file in VS Code. Nothing is created or changed in Fabric, nothing runs, and nothing keeps running. The Azure SQL database is not used and stays asleep.'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: serve
+  reporting: model
+exams: []
+prerequisites: [M10-L24]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will learn what an ontology is and sketch FreshMart's Store, Product, Customer and Sale, tied to your `sm_sales` model. Read-only: you build nothing in Fabric.
+- Time: about 22 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. You only read web pages and write a text file.
+:::
+
+**Why this matters:** FreshMart's report, a notebook and an AI helper should all mean the same thing by "a sale", and an ontology is Fabric's place to write that meaning down once.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- [M10-L24](/modules/m10-semantic-model/l24-describe-the-measures/) done: `sm_sales` has its descriptions, committed and pushed
+- your FreshMart repo `{{REPO}}` on your laptop, and VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+You do not open Power BI Desktop or any Fabric item, so your XMLA setting stays as M10-L24 left it.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+**[Fabric IQ](/glossary/#fabric-iq)** is the part of Microsoft Fabric that gives people and **[AI agents](/glossary/#ai-agent)** (programs that use AI to answer questions or act) the business meaning of data. Two of its [items](/glossary/#item) matter here: the [semantic model](/glossary/#semantic-model), which you built, and the ontology.
+
+An **[ontology](/glossary/#ontology)** is a written map of a business in its own words. Learn marks the Fabric ontology item as **preview**: not finished, and able to change. The generally available alternative today is the semantic model with descriptions, which you already have.
+
+You would use an ontology as well as the semantic model to share FreshMart's business words, such as `Store` and `Sale`, across several data sources and AI agents. `sm_sales` still owns the `Sales amount` formula.
+
+| Word | Plain meaning | FreshMart example |
+|---|---|---|
+| [Entity type](/glossary/#entity-type) | a kind of business thing | `Store` |
+| [Entity instance](/glossary/#entity-instance) | one real thing of that kind | store 7 |
+| [Property](/glossary/#property-ontology) | a named fact about an entity type | `region` |
+| [Relationship type](/glossary/#relationship-type) | how two entity types connect | Store takes Sale |
+| [Entity type key](/glossary/#entity-type-key) | the property or properties that tell instances apart | `store_id` |
+| [Data binding](/glossary/#data-binding) | the link from these words to real data | `Store` reads the `Store` table in `sm_sales` |
+| [Metric](/glossary/#metric-ontology) | a calculation attached to an entity type | `Sales amount` on `Sale` |
+
+Here is the whole sketch you will write. Each box is an entity type and each line is a relationship type. As in M03, `||` means exactly one and `o{` means zero or many.
+
+```mermaid
+erDiagram
+    STORE ||--o{ SALE : takes
+    PRODUCT ||--o{ SALE : "is sold as"
+    CUSTOMER ||--o{ SALE : makes
+    STORE {
+        int store_id
+        string store_name
+        string region
+    }
+    PRODUCT {
+        int product_id
+        string product_name
+        string category
+    }
+    CUSTOMER {
+        int customer_key
+        int customer_id
+        string loyalty_tier
+    }
+    SALE {
+        int order_id
+        int line_no
+        int quantity
+        decimal line_amount
+    }
+```
+
+<CostNote>
+
+**This lesson costs nothing.** You read two public web pages and write a file on your laptop. You do not create an ontology.
+
+</CostNote>
+
+### Part 1: sketch the entity types
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer, with `m10-semantic-model` in the list.
+
+</Step>
+
+<Step id="create-sketch" title="2. Create the sketch file">
+
+In the Explorer, select **New File**, type `m10-semantic-model/ontology-sketch.md` and press **Enter**.
+
+You should now see: an empty file `ontology-sketch.md` open in a tab, inside `m10-semantic-model`.
+
+</Step>
+
+<Troubleshoot>
+
+- A second folder called `m10-semantic-model` appears inside the first: you had that folder selected. Delete only the new inner folder (right-click, **Delete**). Click an empty part of the Explorer, then do this step again.
+
+</Troubleshoot>
+
+<Step id="paste-sketch" title="3. Paste the diagram">
+
+Paste this into the file. It is the text form of the picture above, written in [Mermaid](/glossary/#mermaid).
+
+````markdown
+# FreshMart ontology sketch
+
+Read-only sketch. Nothing is built in Fabric.
+
+```mermaid
+erDiagram
+    STORE ||--o{ SALE : takes
+    PRODUCT ||--o{ SALE : "is sold as"
+    CUSTOMER ||--o{ SALE : makes
+    STORE {
+        int store_id
+        string store_name
+        string region
+    }
+    PRODUCT {
+        int product_id
+        string product_name
+        string category
+    }
+    CUSTOMER {
+        int customer_key
+        int customer_id
+        string loyalty_tier
+    }
+    SALE {
+        int order_id
+        int line_no
+        int quantity
+        decimal line_amount
+    }
+```
+````
+
+You should now see: the text in the tab, including the two lines that start with three backticks.
+
+</Step>
+
+<Step id="preview-sketch" title="4. Preview the drawing">
+
+With the `ontology-sketch.md` tab selected, press **Ctrl+Shift+V**.
+
+You should now see: a preview tab with the heading "FreshMart ontology sketch" and four boxes, STORE, PRODUCT, CUSTOMER and SALE, with three lines meeting at SALE.
+
+</Step>
+
+<Troubleshoot>
+
+- Plain text instead of boxes: your VS Code is too old to draw Mermaid. Choose **Help**, **Check for Updates**, restart, and press **Ctrl+Shift+V** again. Version 1.121 or newer draws it.
+- A diagram error: a `{` or `}` or a backtick line is missing. Delete the file's text and paste step 3 again.
+
+</Troubleshoot>
+
+### Part 2: bind it to the sales model
+
+<Step id="add-binding" title="5. Add the binding table">
+
+Click the `ontology-sketch.md` tab, press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Binding to the semantic model
+
+| Entity type | Model table in sm_sales | Key | Metric |
+|---|---|---|---|
+| Store | Store | store_id | |
+| Product | Product | product_id | |
+| Customer | Customer | customer_key | |
+| Sale | Sales | order_id and line_no | Sales amount |
+
+Check: Sales amount for all sales is 38505.36. For the South region it is 8083.02.
+```
+
+You should now see: the table below the diagram, ending with the two check numbers.
+
+</Step>
+
+`Customer` uses `customer_key` because your model keeps one row for each version of a customer, so `customer_id` can repeat.
+
+### Part 3: check what Fabric would need
+
+<Step id="read-overview" title="6. Read the ontology overview">
+
+In your browser, open [What is ontology (preview)?](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview) and read down to the end of **Core concepts**.
+
+You should now see: the page title with **(Preview)** in it, and a **Core concepts** heading with **Entity type**, **Property** and **Data binding** below it.
+
+</Step>
+
+<Troubleshoot>
+
+- The page has moved or looks different: search Microsoft Learn for "ontology preview Fabric IQ". Preview pages change often.
+
+</Troubleshoot>
+
+<Step id="read-settings" title="7. Read the required settings">
+
+Open [Required tenant settings for ontology (preview)](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview-tenant-settings) and read it. Do not change any setting.
+
+You should now see: the headings **Users can create Fabric items** and **Users can create ontology (preview) items**.
+
+</Step>
+
+A **[tenant setting](/glossary/#tenant-setting)** is a switch for your whole organisation's Fabric, which a Fabric administrator (the person who manages Fabric for the organisation) controls.
+
+A [capacity](/glossary/#capacity) is the paid or trial computing power a Fabric workspace runs on.
+
+<Step id="add-why" title="8. Write why you build nothing">
+
+Click the `ontology-sketch.md` tab, press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Why FreshMart does not build it yet
+
+- The ontology item is in preview and can change.
+- It needs a workspace on a Fabric-enabled capacity. The Microsoft Learn pages checked for this lesson do not say whether a trial capacity is enough.
+- A Fabric administrator must turn on two tenant settings.
+- None of FreshMart's requirements R1 to R9 needs it.
+```
+
+You should now see: a heading "Why FreshMart does not build it yet" with four bullets.
+
+</Step>
+
+### Part 4: save and commit
+
+<Step id="save-sketch" title="9. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `ontology-sketch.md`.
+
+</Step>
+
+<Step id="commit-push" title="10. Commit and push">
+
+Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model/ontology-sketch.md
+git commit -m "M10-L25: FreshMart ontology sketch"
+git push
+```
+
+You should now see: a line saying one file changed, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model/ontology-sketch.md` marks only this new file for the next snapshot, so nothing else slips in.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with a message saying what it is.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: the file name or folder differs. Check step 2, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a one-page sketch of FreshMart's business words, saved in Git. Nothing in Fabric changed.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between an entity type and an entity instance?">
+
+An entity type is a kind of thing, such as `Store`. An entity instance is one real thing of that kind, such as store 7.
+
+</QA>
+
+<QA q="What does a data binding do?">
+
+It links the ontology's words to real data. In your sketch, the entity type `Sale` is tied to the `Sales` table in `sm_sales`.
+
+</QA>
+
+<QA q="Why does `Sale` need both `order_id` and `line_no` as its key?">
+
+One order can have several lines, so `order_id` repeats. The two together tell one line apart from every other.
+
+</QA>
+
+<QA q="Why is `customer_id` not the key of your `Customer` entity type?">
+
+The model keeps one row for each version of a customer, so the same `customer_id` can appear on more than one row. `customer_key` is different on every row.
+
+</QA>
+
+<QA q="Where does the formula for the `Sales amount` metric live?">
+
+In the semantic model. Learn says a metric comes from a DAX measure, and the source semantic model stays the owner of that formula.
+
+</QA>
+
+<QA q="Give two reasons this course does not build an ontology.">
+
+Any two of: it is in preview; it needs tenant settings that an administrator turns on; the Microsoft Learn pages checked for this lesson do not say whether a trial capacity is enough; no FreshMart requirement needs it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you write in the right repo and start from saved work. You delete nothing and nothing costs money. The only thing you might reset is a half-written sketch file from an earlier try. If you skip this, you could put SwiftShip's sketch in FreshMart's repo, or mix old changes into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short m10-semantic-model
+   ```
+
+   This lists the files in that folder that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+3. In the Explorer, open the `m10-semantic-model` folder and look for `ontology-sketch.md`.
+
+   You should now see: either no such file, or one left from an earlier try.
+4. Only if the file is there, open it.
+
+   You should now see: its old text in a tab.
+5. Press **Ctrl+A**, then **Delete** (if there was no file, skip steps 4 to 6). This empties your old try so you start again. **Ctrl+Z** brings the text back if you change your mind.
+
+   You should now see: an empty tab.
+6. Press **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+
+<Troubleshoot>
+
+- Lines for other files appear in step 2: finish that lesson's How to submit first, then run the command again. A line for `ontology-sketch.md` alone is your earlier try, so carry on.
+- No `m10-semantic-model` folder: you opened the wrong folder. Repeat step 1.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+Write SwiftShip's ontology sketch in `m10-semantic-model/ontology-sketch.md` in your repo `{{REPO}}`. It is a text file only. Create nothing in Fabric and change nothing in `sm_parcels`.
+
+The file holds:
+
+- one Mermaid `erDiagram` with the entity types `DEPOT`, `ROUTE`, `PARCEL` and `CUSTOMER`
+- at least two properties in each box, using column names from your `sm_parcels` model
+- relationship lines between the entity types, each with a short business verb, based on the [SwiftShip business brief](/use-cases/swiftship/)
+- a binding table: for each entity type, its model table in `sm_parcels` and the property or properties you would use as its key
+- one measure from `sm_parcels` named as a metric, the entity type it belongs to, and one value it gave you in an earlier turn
+- two or three bullets saying why SwiftShip does not build it yet
+
+Done looks like: the preview draws four boxes joined by labelled lines, the binding table has one row per entity type, and the file is committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To see column and measure names without opening Fabric, look in VS Code under `m10-semantic-model/sm_parcels.SemanticModel/definition/tables`.
+- The links the model really has are listed in `definition/relationships.tmdl` in the same model folder. A business link you want to draw may not be there. Draw it if the business brief supports it, and note the difference.
+- A relationship line looks like `A ||--o{ B : verb`. A verb of two words goes in double quotes.
+- A key must be different on every row of its table. Think about what happens when a customer changes.
+- Lost the value from an earlier turn? You do not need to open Power BI. `m10-semantic-model/diagnostic-notes.md` (your M10-L09 turn) records `Parcel count` totals. For `On-time rate`, use the result you checked in your [M10-L07](/modules/m10-semantic-model/l07-margin-measures/) turn: the **Done looks like** list there shows it, and `queries/on-time-check.dax` holds the query, not the result.
+- Preview with **Ctrl+Shift+V**.
+
+</details>
+
+<Troubleshoot>
+
+- The preview shows a diagram error: check every box has one `{` and one `}`, and each property line has a type and then a name.
+- You cannot find the model files: finish your M10-L02 SwiftShip turn, which saved the project.
+
+</Troubleshoot>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo `{{REPO}}`, run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model/ontology-sketch.md
+   git commit -m "M10-L25: SwiftShip ontology sketch"
+   git push
+   ```
+
+   - `git add` marks your sketch for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L25
+   ```
+
+   `check.py` reads the file in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L25` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L25 - SwiftShip ontology sketch
+     [PASS] The ontology sketch shows the SwiftShip entity types - found all 4 in m10-semantic-model/ontology-sketch.md
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix the file, save, commit, push and run the command again.
+
+The script checks only the four entity types in the diagram. It cannot judge your lines, keys or reasons, so tick those yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The Fabric facts were read on [What is Fabric IQ?](https://learn.microsoft.com/en-us/fabric/iq/overview), [What is ontology (preview)?](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview), [Required tenant settings](https://learn.microsoft.com/en-us/fabric/iq/ontology/overview-tenant-settings), [Generate ontology from semantic models](https://learn.microsoft.com/en-us/fabric/iq/ontology/how-to-generate-from-semantic-models), [Bind data](https://learn.microsoft.com/en-us/fabric/iq/ontology/how-to-bind-data), [Troubleshoot ontology](https://learn.microsoft.com/en-us/fabric/iq/ontology/resources-troubleshooting) and [Fabric trial capacity](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) (all checked 2026-12-04).
+
+These could not be confirmed:
+
+- whether an ontology can be created on a Fabric trial capacity
+- whether data binding works with a Direct Lake model built on a warehouse, like `sm_sales`
+- every Fabric label for ontology, such as **Generate Ontology**, because nothing here was clicked
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open the repo.** What: opened FreshMart's folder. Why: the sketch belongs with the model it describes. Alternative: a separate design folder, if several models share one sketch.
+- **Step 2, create the file.** What: made a Markdown file (plain text with simple marks for headings and tables). Why: text in Git shows every later change. Alternative: a drawing tool, whose picture Git cannot compare line by line.
+- **Step 3, the diagram.** What: wrote four entity types and three relationship types. Why: agreeing the words comes before any tool. Alternative: a plain list of sentences, such as "a store takes sales".
+- **Step 4, preview.** What: drew the text. Why: typing slips show at once. Alternative: view the file on GitHub, which also draws Mermaid.
+- **Step 5, binding.** What: matched each entity type to a model table, a key and a metric. Why: words without data cannot answer a question. Alternative: bind to the warehouse or lakehouse tables, but then the measures are not carried over from the model.
+- **Step 6, overview.** What: checked the words and the preview label at the source. Why: preview features change quickly. Alternative: the Learn training module, linked below.
+- **Step 7, settings.** What: saw what an administrator must switch on. Why: Learn lists them as required for ontology. Alternative: ask your Fabric administrator which are on.
+- **Step 8, the reasons.** What: wrote down why you stopped at a sketch. Why: a decision with reasons can be revisited. Alternative: try it later in a workspace on a paid capacity, in dev only.
+- **Steps 9 and 10, save, commit and push.** What: stored the sketch. Why: it survives your laptop and can be reviewed. Alternative: VS Code's **Source Control** view.
+
+### How a question would travel
+
+<Flow id="m10-l25-question-path" />
+
+This is a simplified picture; see the data agent known issue below.
+
+Learn says the ontology stores definitions and bindings and is not itself a query engine. The query runs against the bound source.
+
+### What generating from `sm_sales` would do
+
+You can build an ontology by hand, or generate one from a semantic model. Learn says generating creates:
+
+- an entity type for each table, with a property for each column and a data binding
+- relationship types that follow the model's relationships
+- metrics from the DAX measures
+
+Learn then asks you to finish by hand: check the keys, bind the relationship types, give friendly names and review everything. A generated ontology would not stop at your four entity types: `sm_sales` has more tables, such as `Calendar`.
+
+Things Learn warns about that would touch FreshMart:
+
+- Binding is not supported for Import mode models, or for Direct Lake models whose lakehouse sits in a workspace with inbound public access (reaching it from the open internet) disabled.
+- If no entity types appear, check that the model is published, its tables are visible and it has relationships. Generation does not work from **My workspace**.
+- Graph in Microsoft Fabric, a store of things and the links between them that an ontology can use, does not handle the `Decimal` data type: Learn says queries on such properties return empty values. `line_amount` is a decimal column.
+- You need both Read permission (open the model) and Build permission (create new things on top of it) on the semantic model.
+
+### Why read-only here
+
+- **Preview.** Learn also says the earlier ontology experience retires on January 31, 2027, so older screenshots may not match.
+- **Access.** Two tenant settings are required: **Users can create Fabric items** and **Users can create ontology (preview) items**.
+- **Capacity.** The how-to pages ask for a workspace on a Fabric-enabled capacity. Learn's trial page says [data agents](https://learn.microsoft.com/en-us/fabric/data-science/concept-data-agent) (chat helpers you set up over your data) are not supported on a trial. It does not name ontology either way.
+- **Agents.** Learn lists a known issue: a data agent does not work with an ontology bound to semantic models.
+- **Cost.** Learn says refreshing the graph behind an ontology uses capacity, so a refresh schedule would keep using it.
+
+### Sketch, model or ontology
+
+<Compare id="m10-l25-where-meaning-lives" />
+
+Microsoft Learn's modules [Understand Microsoft Fabric IQ fundamentals](https://learn.microsoft.com/en-us/training/modules/understand-fabric-iq-fundamentals/) and [Create an ontology with Fabric IQ](https://learn.microsoft.com/en-us/training/modules/create-ontology-with-fabric-iq/) go further.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on what you read.
+
+<QA q="FreshMart wants `Store` and `Sale` defined once and used by reports and AI agents, tied to data that stays where it is. Which Fabric item is meant for this?">
+
+An ontology (preview) in Fabric IQ. It defines entity types, properties and relationship types and binds them to existing sources.
+
+</QA>
+
+<QA q="SwiftShip generates an ontology from a semantic model and finds no entity types. What do you check in the model first?">
+
+That the model is published, its tables are visible rather than hidden, and its relationships are defined.
+
+</QA>
+
+<QA q="A SwiftShip analyst wants to change how `On-time rate` is calculated, and the ontology shows it as a metric. Where do you change the formula?">
+
+In the semantic model's DAX measure. The model owns the formula, and the ontology keeps a link to it.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). It is the course's read-only look at Microsoft Learn's two Fabric IQ modules, linked in Stage 4.

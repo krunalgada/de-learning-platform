@@ -1,0 +1,451 @@
+---
+title: Look at the partitions
+description: Open FreshMart's published sm_sales_large in Tabular Editor 2 through the XMLA endpoint, find the partitions your incremental refresh policy made in Sales agg, and close without saving.
+sidebar:
+  order: 21
+lessonId: M10-L21
+module: M10
+useCase: both
+estMinutes: 12
+costNote: 'Free. Tabular Editor 2 is a free program. It reads the definition of a model already published on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is refreshed, scheduled or saved, and nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the tool cannot reach the model until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: monitor
+exams:
+  - { exam: DP-600, skill: "3.2.4" }
+prerequisites: [M10-L20]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will open the published `sm_sales_large` in [Tabular Editor 2](/glossary/#tabular-editor-2) and find the [partitions](/glossary/#partition-semantic-model) your policy made in `Sales agg`.
+- Time: about 12 minutes. Your SwiftShip turn: about 10 more minutes.
+- Cost: nothing. You only look, and you save nothing in the model.
+:::
+
+**Why this matters:** a green refresh does not show FreshMart how its history is stored, and the slices are the proof that the policy is at work.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M10-L20](/modules/m10-semantic-model/l20-publish-and-refresh-once/) done: `sm_sales_large` published to `{{WORKSPACE}}`, with a refresh history that says **Completed**. You also need Tabular Editor 2 from [M10-L14](/modules/m10-semantic-model/l14-dax-studio-over-xmla/).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea
+
+- A **[partition](/glossary/#partition-semantic-model)** is one slice of a table, here a period of time, that can be refreshed on its own.
+- Your first refresh in the workspace used the [incremental refresh](/glossary/#incremental-refresh) policy to split `Sales agg` into such slices.
+- Power BI Desktop and the browser do not show them. Tabular Editor 2 does, through the **[XMLA endpoint](/glossary/#xmla-endpoint)**: the address tools use to reach models in a workspace.
+- The endpoint is already **Read Write** from M10-L02. Change nothing on the [capacity](/glossary/#capacity).
+
+<CostNote>
+
+**This lesson costs nothing.** Tabular Editor 2 is free, and looking at a model on the free trial capacity starts no refresh.
+
+</CostNote>
+
+:::caution[Look only]
+**Never press Ctrl+S or a Save button in Tabular Editor 2 today.** For a model opened from the workspace, Save writes straight into it.
+:::
+
+This is your **Dev** workspace. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+<Step id="open-from-db" title="1. Open Tabular Editor 2 on your workspace">
+
+Select **Start**, type `Tabular Editor`, open **Tabular Editor 2**, and choose **File**, **Open**, **From DB...** ("DB" means database: here, a model on a server). In **Connect to Tabular Server**, fill in:
+
+- **Server**: paste the [workspace connection address](/glossary/#workspace-connection-address) below. It is not a password.
+- **Authentication**: **Microsoft Entra MFA**
+
+```text
+powerbi://api.powerbi.com/v1.0/myorg/{{WORKSPACE}}
+```
+
+Then select **OK**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No sign-in window, and a list of models appears: you are signed in already. Skip the next step.
+- "Could not connect to server": check the address ends with your workspace's exact name, `{{WORKSPACE}}` (the My Names page shows yours). Write `%20` in place of any space.
+- You can also copy the address from the workspace's **Workspace settings**, **License info** (Learn calls it **Premium**), **Workspace Connection**.
+
+</Troubleshoot>
+
+<Step id="te-sign-in" title="2. Sign in with your work user">
+
+Choose your **work user** and finish signing in, with the [second check](/glossary/#mfa) if asked.
+
+You should now see: a window called **Choose Database**, listing the models in the workspace.
+
+</Step>
+
+<Troubleshoot>
+
+- A personal account or "no access": close Tabular Editor, start again from **File**, **Open**, **From DB...**, and pick the **work user**. Never choose **Username and Password**.
+- An error about the capacity: check your trial has not ended (M07-L01).
+
+</Troubleshoot>
+
+<Step id="te-choose" title="3. Choose sm_sales_large">
+
+In **Choose Database**, select `sm_sales_large`, then select **OK**.
+
+You should now see: a tree of objects on the left that includes **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+- `sm_sales_large` is missing: check the address names your FreshMart workspace, and that you published the model in M10-L20.
+
+</Troubleshoot>
+
+The **tree** is a list you can open level by level. `Sales agg` is hidden, so the tree may leave it out until you ask for hidden objects.
+
+<Step id="partitions" title="4. Find the partitions of Sales agg">
+
+Press **Ctrl+5** to show hidden objects, then expand **Tables**, `Sales agg` and **Partitions**.
+
+You should now see: more than one partition, with names that point to periods of time.
+
+</Step>
+
+Your names and how many there are depend on the day you ran the refresh, so do not compare them with anyone else's.
+
+<Troubleshoot>
+
+- `Sales agg` is not listed: press **Ctrl+5** once more. The key switches hidden objects on and off.
+- No **Partitions** folder: on the **View** menu, switch **Partitions** on.
+- Only one partition: follow the list below.
+
+  **Check the refresh history**
+
+  1. Close Tabular Editor without saving.
+  2. In the workspace, open the three dots of the semantic model `sm_sales_large` and select **Settings**.
+  3. Select **Refresh history**.
+  4. Only if there is no **Completed** entry: select **Refresh now**, wait for **Completed**, then skip to step 19.
+
+  **Re-apply the policy and save**
+
+  5. Open `sm_sales_large.pbip` from `{{REPO}}`, `m10-semantic-model`.
+  6. Select **Table view**.
+  7. Right-click `Sales agg` (use **View hidden** if needed) and select **Incremental refresh**.
+  8. Check that it shows **On**, 3 **Years** and 10 **Days**.
+  9. Select **Apply**.
+  10. Press **Ctrl+S**.
+
+  **Delete the report, then the model**
+
+  11. In the workspace, delete the report `sm_sales_large` (three dots, **Delete**, confirm).
+  12. Delete the semantic model `sm_sales_large` the same way.
+
+  **Publish, set the sign-in, refresh once**
+
+  13. In Desktop, publish to `{{WORKSPACE}}`.
+  14. In the new model's **Settings**, expand **Data source credentials** and select **Edit credentials**.
+  15. Choose **OAuth2** and leave single sign-on off.
+  16. Select **Sign in** and pick your work user.
+  17. Select **Refresh now** once.
+  18. Wait until **Refresh history** shows **Completed**.
+
+  **Reopen**
+
+  19. Open the model in Tabular Editor 2 again from **File**, **Open**, **From DB...**.
+
+</Troubleshoot>
+
+<Step id="close-editor" title="5. Close Tabular Editor without saving">
+
+Close the window with the **X** at the top right. If it asks whether to save changes, answer **No**.
+
+You should now see: no Tabular Editor window.
+
+</Step>
+
+<Troubleshoot>
+
+- You saved by mistake: your files in Git are not touched. Connect DAX Studio to the workspace and run the rows and total query, both as in M10-L20. If it no longer shows **1520** and **38505.36**, delete the report and then the semantic model `sm_sales_large` in the workspace, then open `sm_sales_large.pbip` in Desktop and repeat the publish, sign-in and refresh. Publish only after both items are deleted, then reconnect DAX Studio.
+
+</Troubleshoot>
+
+<Step id="write-note" title="6. Write the note">
+
+In VS Code, open `{{REPO}}`, right-click `m10-semantic-model`, choose **New File**, and name it `partitions.md`. Paste this, replace each `...` with what you saw, and press **Ctrl+S**.
+
+```markdown
+# Partitions (FreshMart)
+
+- Model: sm_sales_large, table Sales agg, opened in Tabular Editor 2 from the workspace.
+- Partitions listed: ... (one, or more than one)
+- What their names point to: ...
+- How I closed it: ...
+```
+
+You should now see: `partitions.md` under `m10-semantic-model`, with no unsaved dot on its tab.
+
+</Step>
+
+<Step id="commit-push" title="7. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L21: partitions of Sales agg"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your new note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the note is not saved under `{{REPO}}` in `m10-semantic-model`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you have seen the slices your policy made, changed nothing in the published model, and noted it in Git.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a partition in a semantic model?">
+
+One slice of a table, often a period of time, that can be refreshed on its own.
+
+</QA>
+
+<QA q="What made the partitions in Sales agg appear?">
+
+The first refresh in the workspace applied the incremental refresh policy and split the table by period of time.
+
+</QA>
+
+<QA q="Why did you use Tabular Editor 2 and not Power BI Desktop?">
+
+Desktop and the browser do not show partitions. Tabular Editor 2 reads the published model through the XMLA endpoint.
+
+</QA>
+
+<QA q="Why did you close Tabular Editor 2 without saving?">
+
+You only wanted to look. Save would write into the published `sm_sales_large`.
+
+</QA>
+
+<QA q="Why might a colleague's list of partitions differ from yours?">
+
+The slices depend on the day the refresh ran, because the policy counts years and days back from that day.
+
+</QA>
+
+<QA q="Tabular Editor shows only one partition under Sales agg. What do you check first?">
+
+The model's refresh history. Without a **Completed** refresh in the workspace, the policy has not been applied.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. Here that is one note file on your laptop. Deleting it is safe: you write it again in this turn, and the published model is not touched. It costs nothing. If you skip it, you may think an old note is your new one. On a first try there is nothing to delete, and you only look.
+
+Keep the published `sm_parcels_large` in your workspace: you look inside it now.
+
+If you already did M10-L22 or later, delete nothing: skip the numbered steps and only check your note against the brief.
+
+1. Close Tabular Editor if it is open. If it asks whether to save changes, answer **No**.
+
+   You should now see: no Tabular Editor window.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your SwiftShip model folders and notes.
+3. Only if `partitions.md` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `partitions.md` in the list.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants proof that the policy split its parcel totals. You need your published and refreshed `sm_parcels_large` from your M10-L20 turn, in your SwiftShip workspace `{{WORKSPACE}}`.
+
+- Open that model in Tabular Editor 2 through the workspace address, signed in with your work user.
+- Find the partitions of `Parcels agg`.
+- Close without saving.
+- In VS Code, create `m10-semantic-model/partitions.md` in your SwiftShip repo `{{REPO}}`, with the headings **What I saw** (include what the partitions correspond to) and **How I closed it**. Copy no partition names or password into it.
+- Commit and push.
+
+Done looks like:
+
+- More than one partition is listed under `Parcels agg`.
+- Nothing was saved from Tabular Editor 2.
+- The note is in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The same workspace address form works, with SwiftShip's workspace name.
+- A hidden table needs a key press before the tree lists it.
+- Look under the table for a folder named after what this lesson is about.
+- Think about which setting in your policy decides what each slice covers.
+
+</details>
+
+<Troubleshoot>
+
+- The model is not listed: check the workspace address, wait a few minutes if you published just now, and reconnect.
+- Only one partition: close without saving. In the workspace, open the three dots of the semantic model `sm_parcels_large`, **Settings**, **Refresh history**. No **Completed** entry: select **Refresh now** and wait for **Completed**. Already **Completed**: open `sm_parcels_large.pbip` from `{{REPO}}`, `m10-semantic-model`; select **Table view**, right-click `Parcels agg` (use **View hidden** if needed), **Incremental refresh**; check **On**, 3 **Years**, 10 **Days**; select **Apply**, press **Ctrl+S**. In the workspace, delete the report and then the semantic model `sm_parcels_large`. Only then publish to `{{WORKSPACE}}`, set the sign-in (**Data source credentials**, **Edit credentials**, **OAuth2**, work user, single sign-on off) and select **Refresh now** once. After **Completed**, open the model in Tabular Editor 2 again from **File**, **Open**, **From DB...**.
+- You saved by mistake: connect DAX Studio to your workspace, choose `sm_parcels_large`, and check that `Parcels agg` has 1161 rows and `parcel_rows` sums to 2746. If not, delete the report and then the model; only then open `sm_parcels_large.pbip`, publish, set the sign-in and refresh once.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In VS Code, with your SwiftShip repo `{{REPO}}` open, click the `partitions.md` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L21: SwiftShip partitions of Parcels agg"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the note is not saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L21
+   ```
+
+   `check.py` looks in your repo for the note and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L21` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L21 - SwiftShip look at the partitions
+     [PASS] partitions.md exists - found m10-semantic-model/partitions.md
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot see your workspace, so tick each box below after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Incremental refresh with the XMLA endpoint](https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-xmla), [XMLA endpoint connectivity](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools) and the [Tabular Editor 2 project](https://github.com/TabularEditor/TabularEditor) (all checked 2026-12-04).
+
+These could not be confirmed, so match them by meaning:
+
+- Tabular Editor 2's labels and layout, **Ctrl+5**, the **View** menu choice and the **Partitions** folder (read in the tool's source code, not on a screen)
+- the sign-in window and the question the tool asks when closing
+- that a trial capacity shows the partitions of this model
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open from a server.** What: gave the tool your workspace address. Why: the slices you want are in the published model. Alternative: SQL Server Management Studio, which Learn also names.
+- **Step 2, sign in.** What: proved who you are with Microsoft Entra ID. Why: what you may open depends on your account. Alternative: none you should use here.
+- **Step 3, choose the model.** What: loaded the definition of `sm_sales_large`. Why: one workspace holds many models. Alternative: none for this tool's window.
+- **Step 4, partitions.** What: listed the slices. Why: this shows the policy was applied. Alternative: none inside Desktop or the browser.
+- **Step 5, close.** What: left without saving. Why: Save would write into the published model. Alternative: none you should use here.
+- **Step 6, note.** What: recorded what you saw. Why: the next person needs to know the table is sliced. Alternative: a screenshot, which is harder to compare in Git.
+- **Step 7, commit and push.** What: stored the evidence. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### How the slices came about
+
+<Flow id="m10-l21-slices" />
+
+- Until the first refresh in the workspace, the published table has a single partition.
+- Learn says the first refresh creates historical partitions for complete periods and refresh partitions for the recent ones.
+- Later refreshes reload only the recent ones. As whole periods close, smaller partitions are merged into larger ones.
+- A change to old data is not picked up by a normal refresh. Tools using the XMLA endpoint can refresh one older partition.
+- For a very large table, Learn describes loading the partitions in small batches through the endpoint, so the first load does not run out of time.
+
+### Choosing where to look
+
+<Compare id="m10-l21-see-partitions" />
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart wants to confirm that its incremental refresh policy was applied to a published table. What can it look at, and with what?">
+
+The table's partitions, using a tool such as Tabular Editor or SQL Server Management Studio through the XMLA endpoint. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A SwiftShip correction changes parcels from a year ago. The policy refreshes only the last 10 days. How can that period be reloaded without reloading everything?">
+
+Refresh just the partition holding that period through the XMLA endpoint. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart model with incremental refresh was just published and not yet refreshed. How many partitions does the policy table have, and why?">
+
+One. The service has not applied the policy yet; the first refresh creates the historical and refresh partitions. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.2.4 (incremental refresh for a semantic model). See which lessons cover which skills on the [Exam Map](/exam-map/).

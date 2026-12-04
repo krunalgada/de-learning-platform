@@ -32,15 +32,21 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   See `docs/handoff/2026-12-02-after-plan-9.md`.
 - **Owner-paced addition:** real-run Part E is M08-L01–L15 on the Fabric
   trial; first check `spark.conf.get("spark.sql.ansi.enabled")` (ruling P8).
-- **Plan 10 (finished, PR open on branch `feat/m09-warehouse`, waiting for the
-  owner to merge):** M09 Warehouse and T-SQL serving ×17, each with a
+- **Plan 10 (merged, PR #12, `344fa46`):** M09 Warehouse and T-SQL serving ×17, each with a
   `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
   8 new exam skills + 5 Learn modules; 64 of 179 skills covered, 84 lessons.
   Rulings W1–W12 and P1–P5 are in `docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md`.
   Recursion is taught in Azure SQL because the Fabric warehouse can't run it
   (W3). Real-run Part F is M09-L01–L17. See
   `docs/handoff/2026-12-02-after-plan-10.md`.
-- **Next:** the owner merges the PR; then a Plan 11 plan session (Opus, high) for M10.
+- **Plan 11 (finished, PR open on branch `feat/m10-semantic-model`, waiting for
+  the owner to merge):** M10 Semantic model, DAX and Power BI ×25, each with a
+  `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
+  14 new DP-600 skills + 5 Learn modules; 78 of 179 skills covered, 109 lessons.
+  Rulings SM1–SM11 and P1–P18 are in
+  `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`.
+  Real-run Part G is M10-L01–L25. See `docs/handoff/2026-12-04-after-plan-11.md`.
+- **Next:** the owner merges the PR; then a Plan 12 plan session (Opus, high) for M11.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -223,6 +229,15 @@ Writers must get these right the first time; `lesson-author` and
   - `CREATE SCHEMA` is wrapped as `IF SCHEMA_ID('x') IS NULL EXEC('CREATE SCHEMA x');` (it must be alone in its batch).
   - Publishing the SQL project reruns the M05 `MERGE`, which puts December's renamed store (SwiftShip: depot) back; any later lesson that publishes reruns `customers_2026-12-changes.sql`.
   - Glossary anchors are the heading slug (`#common-table-expression-cte`); a wrong one fails the link check.
+- **Semantic model lessons (Plan 11):**
+  - DAX, Power Query M and JSON are tested code: a titled `dax`/`powerquery`/`json` block `m10-semantic-model/<path>` equals `evaluation/reference/freshmart/m10-semantic-model/`, or its stage snapshot under `stages/<lessonId>/m10-semantic-model/`. A titled warehouse `sql` block in an M10 lesson is checked like M09's. TMDL has no code grammar: show it in a `text` block.
+  - The reference TMDL folders (`sm_sales`, `sm_sales_large`) are hand-written, not exports. Copy measure expressions, format strings, names and descriptions from them; `semantic-model.test.ts` ties the `.dax` and `.pq` files to them.
+  - Model, table, measure, report and file names are fixed course names (SM3), not tokens.
+  - After M10-L02 the PBIP in Git is the model's home (SM4): open `sm_sales.pbip` first, **Save** and commit last, and never **Open data model** in the web (opening the PBIP overwrites the workspace model).
+  - `check.py` `tmdl_defines` (SM6) reads a `*.SemanticModel` folder; names compare without case, with `_` and space equal. It needs the TMDL format, not `model.bim`.
+  - The XMLA endpoint is Read Only after M10-L24 (P4). A later lesson that reopens `sm_sales.pbip` or `sm_parcels.pbip` sets it to Read Write first and back to Read Only last.
+  - Never republish `sm_sales_large` or `sm_parcels_large` from Desktop over the published model (incremental refresh policy); delete its report and model first, as in the M10-L20 recovery.
+  - `sm_sales_large` has no hidden keys and no marked date table (P12).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.
