@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-04 — Plan 11 review fixes done; full verify and pull request next (run session 10)",
+  updated: "2026-12-04 — Plan 11 finished; pull request open, waiting for you to merge (run session 10)",
   phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09); Plan 11 (M10, 25 lessons) finished, pull request next: 109 lessons, 78/179 exam skills; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: all 25 M10 lessons written, Opus branch review done (no critical problems), fixes applied. Now: the final full verify and the pull request, which waits for you to merge. Also waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  now: "Plan 11 (M10, 25 lessons) is finished: full verify passed (725 unit, 75 browser tests) and the pull request is open. Waiting on you: merge it; then a Plan 12 (M11) plan session on Opus. Also waiting: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -113,7 +113,7 @@ window.PROGRESS = {
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
       ["T4–T13 lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
-      ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+      ["T14 navigation, branch review + fix wave, verify, PR (done; rulings P1–P18 confirmed, P19 added)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
 
@@ -159,7 +159,7 @@ window.PROGRESS = {
     { item: "Real run Part D: M07-L01–L12 on the Fabric trial (workspace, lakehouse, shortcut, pipelines, schedule, event trigger, mirroring) — confirms the Fabric UI labels flagged in each lesson's Stage 4", kind: "Owner task", gate: "After Parts A and C", status: "planned" },
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
-    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 25 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "Running", status: "active" },
+    { item: "Plan 11: M10 semantic model, DAX and Power BI report — 25 lessons; plan in docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md, branch feat/m10-semantic-model", kind: "Run session", gate: "PR open: you merge", status: "waiting" },
     { item: "Real run Part G: M10-L01–L25 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11 finished: full verify EXIT 0 (725 unit, 75 browser tests), pushed, pull request opened. Ruling P19: unit test time limit raised to 30 s" },
     { when: "2026-12-04", what: "Plan 11: Opus branch review (no critical problems, rulings P1–P18 confirmed) and one fix wave done" },
     { when: "2026-12-04", what: "Plan 11: M10-L25 Fabric IQ (read-only) written, review PASS after 1 fix round; M10 added to the sidebar and start-here route; Opus whole-branch review started" },
     { when: "2026-12-04", what: "Plan 11 batch 10 pushed (verify EXIT 0: 723 unit, 75 browser tests). Run session 9 hands off here" },
