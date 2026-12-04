@@ -24,7 +24,7 @@ interface Company {
   whatIfTable: string;
   relationships: [string, string][]; // [many side, one side]
   bothWays: [string, string];
-  starTables: string[]; // described (L23)
+  starTables: string[]; // described (tables L23, measures L24)
   largeModes: Record<string, string>;
   aggTable: string;
   aggQuery: string; // the incremental Power Query file of the aggregation table
