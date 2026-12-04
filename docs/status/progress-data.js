@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-04 — Plan 11 batch 10 (M10-L22–L24) written; run session 9",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 25 lessons, 14 skills) in progress: 24 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: M10-L01–L24 of 25 done and pushed (full verify passed: 723 unit, 75 browser tests). Next: a fresh Sonnet run session writes M10-L25 (Fabric IQ, read-only) and does Task 14 (navigation, handoff), then the Opus branch review. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-04 — Plan 11: all 25 M10 lessons written; Opus branch review running (run session 10)",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 25 lessons, 14 skills): all lessons written, final review before the pull request; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11: M10-L01–L25 written and reviewed, navigation done. Now: the Opus review of the whole branch, then one fix wave, a full verify and the pull request. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -112,7 +112,7 @@ window.PROGRESS = {
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty lessons in batches of two (L01–L24 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11: M10-L25 Fabric IQ (read-only) written, review PASS after 1 fix round; M10 added to the sidebar and start-here route; Opus whole-branch review started" },
     { when: "2026-12-04", what: "Plan 11 batch 10 pushed (verify EXIT 0: 723 unit, 75 browser tests). Run session 9 hands off here" },
     { when: "2026-12-04", what: "Plan 11 batch 10: M10-L22 a very large model, L23 describe the tables and L24 describe the measures and prepare for AI, reviewed and fixed. Rulings P16 (no hands-on Q&A synonyms), P17 (Prep data for AI read-only), P18 (split: M10 is 25 lessons)" },
     { when: "2026-12-04", what: "Plan 11 batch 9 pushed (verify EXIT 0: 720 unit, 75 browser tests). Run session 8 hands off here" },
