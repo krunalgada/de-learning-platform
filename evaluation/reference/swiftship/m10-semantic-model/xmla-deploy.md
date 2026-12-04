@@ -2,7 +2,7 @@
 
 ## XMLA setting
 1. XMLA Endpoint is already Read Write on the capacity (set in M10-L02). I did not change it. It goes back
-   to Read Only at the end of M10-L21.
+   to Read Only at the end of M10-L22.
 
 ## Opened
 2. Tabular Editor 2 opened sm_parcels from the workspace address. I read Shipment count and changed nothing.
