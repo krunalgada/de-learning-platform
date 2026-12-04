@@ -236,7 +236,7 @@ Writers must get these right the first time; `lesson-author` and
   - After M10-L02 the PBIP in Git is the model's home (SM4): open `sm_sales.pbip` first, **Save** and commit last, and never **Open data model** in the web (opening the PBIP overwrites the workspace model).
   - `check.py` `tmdl_defines` (SM6) reads a `*.SemanticModel` folder; names compare without case, with `_` and space equal. It needs the TMDL format, not `model.bim`.
   - The XMLA endpoint is Read Only after M10-L24 (P4). A later lesson that reopens `sm_sales.pbip` or `sm_parcels.pbip` sets it to Read Write first and back to Read Only last.
-  - Never republish `sm_sales_large` or `sm_parcels_large` from Desktop: they carry an incremental refresh policy.
+  - Never republish `sm_sales_large` or `sm_parcels_large` from Desktop over the published model (incremental refresh policy); delete its report and model first, as in the M10-L20 recovery.
   - `sm_sales_large` has no hidden keys and no marked date table (P12).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has

@@ -112,7 +112,7 @@ window.PROGRESS = {
       ["T1 star columns (margin, on-time) expected numbers, m10-expected.json (done, 598878e, review clean; ruling P1)", "implementer (Sonnet 5.5)"],
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
