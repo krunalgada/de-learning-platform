@@ -1,0 +1,642 @@
+---
+title: Set up incremental refresh
+description: Give FreshMart's Sales agg table two date parameters, a filtered query and an incremental refresh policy in Power BI Desktop, ready to publish in the next lesson.
+sidebar:
+  order: 19
+lessonId: M10-L19
+module: M10
+useCase: both
+estMinutes: 25
+costNote: 'Free. Power BI Desktop is a free program. Its queries run on the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). Nothing is published, no refresh is scheduled and nothing keeps running once Desktop is closed. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the model cannot query the warehouse until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: model
+exams:
+  - { exam: DP-600, skill: "3.2.4" }
+  - { exam: DP-600, skill: "3.1.7" }
+prerequisites: [M10-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give `Sales agg` an [incremental refresh](/glossary/#incremental-refresh) policy: a rule that later reloads only recent days and keeps older totals as they are.
+- Time: about 25 minutes, plus a few minutes of waiting while Desktop loads. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. It stays on your laptop and the free trial capacity. Nothing is published today.
+:::
+
+**Why this matters:** FreshMart does not want to reload years of old totals every time a few new days of sales arrive.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales_large` as [M10-L18](/modules/m10-semantic-model/l18-map-the-aggregation/) left it: `Sales agg` imported, hidden and mapped, saved, committed and pushed. You also need `freshmart-warehouse.pbids` from [M10-L13](/modules/m10-semantic-model/l13-reusable-assets/) with your warehouse address in it.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Today you do not open or change `sm_sales`.**
+
+### The idea
+
+- Today `Sales agg` is reloaded in full each time the model is refreshed (loaded again from the warehouse).
+- You will add two dates that mark the start and end of what to load, and a filter that uses them.
+- A **policy** (a saved rule) then says how much history to keep and how many recent days to reload.
+- **The policy does its work only after publishing**, in M10-L20. Today you define it.
+
+<CostNote>
+
+**This lesson costs nothing.** Power BI Desktop is free, and the queries run on the free trial [capacity](/glossary/#capacity). Nothing is published or scheduled.
+
+</CostNote>
+
+This is practice on your laptop against your **Dev** warehouse. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+### Part 1: two dates and a helper
+
+<Step id="open-project" title="1. Open the large model">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales_large.pbip`.
+
+You should now see: `sm_sales_large` in the title bar, and `Sales` in the **Data** pane. `Sales agg` is hidden, so it may be greyed or not listed.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window: select **Microsoft account**, pick your **work user** from M01 and select **Connect**.
+- "You do not have access", or the wrong account: select **File**, **Options and settings**, **Data source settings**, your warehouse's entry, **Clear permissions**, then open the file again.
+- A yellow bar says some tables need data or a refresh: select **Refresh now** on the bar, or **Refresh** on the **Home** tab.
+- `Sales agg` is not listed: it is hidden. Right-click an empty space in the **Data** pane and select **View hidden**. If it is still missing, finish [M10-L17](/modules/m10-semantic-model/l17-build-an-aggregation-table/) and M10-L18 first.
+
+</Troubleshoot>
+
+<Step id="open-power-query" title="2. Open Power Query Editor">
+
+On the **Home** tab, select **Transform data**.
+
+You should now see: the **Power Query Editor** window, with `Sales agg` in the **Queries** list.
+
+</Step>
+
+A **[Power Query parameter](/glossary/#power-query-parameter)** is a named value that queries can use. Incremental refresh needs two, with exactly these names: `RangeStart` and `RangeEnd`.
+
+<Step id="parameters" title="3. Create the two parameters">
+
+On the **Home** tab, open **Manage Parameters** and select **New Parameter**. Fill in:
+
+- **Name**: `RangeStart` (capital R and S)
+- **Type**: **Date/Time**
+- **Current Value**: 1 November 2026, at midnight
+- select **New** for a second parameter
+- **Name**: `RangeEnd`
+- **Type**: **Date/Time**
+- **Current Value**: 1 December 2026, at midnight
+
+Then select **OK**.
+
+You should now see: `RangeStart` and `RangeEnd` in the **Queries** list, each with its date beside the name.
+
+</Step>
+
+These values only choose what **Desktop** loads: one month, November 2026. After publishing, the service puts its own dates in.
+
+<Troubleshoot>
+
+- The date reads as January: your computer writes the day first, or the month first. Select the parameter, and retype the value in the order your computer uses.
+- A message that the name already exists: you made it before. Select the existing parameter and check its type and value.
+- Later errors mention the name: the capitals must match `RangeStart` and `RangeEnd` exactly.
+
+</Troubleshoot>
+
+`Sales` and `Sales agg` store each date as a whole number such as `20261101` (the `date_key` column). The parameters are real dates. A small helper translates one into the other.
+
+<Step id="blank-query" title="4. Add an empty query called DateKey">
+
+On the **Home** tab, open **New Source** and select **Blank Query**. In the **Query Settings** pane, set **Name** to `DateKey` and press **Enter**.
+
+You should now see: `DateKey` in the **Queries** list.
+
+</Step>
+
+<Step id="datekey-file" title="5. Save the helper's text in your repo">
+
+In VS Code, with `{{REPO}}` open, create the file `m10-semantic-model/power-query/date-key.pq`, paste this into it and press **Ctrl+S**.
+
+```powerquery title="m10-semantic-model/power-query/date-key.pq"
+(x as datetime) => Date.Year(x)*10000 + Date.Month(x)*100 + Date.Day(x)
+```
+
+You should now see: `date-key.pq` beside `sales-agg.pq`.
+
+</Step>
+
+This line is [M](/glossary/#m-power-query-formula-language), Power Query's language. It is a **function**: a recipe that takes a value and gives one back.
+
+| Part | What it means |
+|---|---|
+| `(x as datetime)` | It takes one value, called `x`, which must be a date and time |
+| `=>` | "gives back" |
+| `Date.Year(x)*10000` | The year, moved four places to the left |
+| `Date.Month(x)*100` | The month, moved two places to the left |
+| `Date.Day(x)` | The day. Adding all three gives a number like `20261101` |
+
+<Step id="datekey-paste" title="6. Put the helper into DateKey">
+
+With `DateKey` selected in Power Query Editor, select **View**, then **Advanced Editor**. Select all the text, paste the line from `date-key.pq` over it, and select **Done**.
+
+You should now see: `DateKey` marked as a function, with a box asking for a value `x`.
+
+</Step>
+
+Leave the box empty.
+
+<Troubleshoot>
+
+- A syntax error: some old text is left. Open **Advanced Editor**, press **Ctrl+A**, and paste the one line again.
+- A new query such as **Invoked Function** appeared: you selected **Invoke**. Right-click that new query and choose **Delete**.
+
+</Troubleshoot>
+
+### Part 2: filter before grouping
+
+<Step id="agg-file" title="7. Save the new query's text in your repo">
+
+In VS Code, create the file `m10-semantic-model/power-query/sales-agg-incremental.pq`, paste this into it and press **Ctrl+S**.
+
+```powerquery title="m10-semantic-model/power-query/sales-agg-incremental.pq"
+let
+    Source = Sql.Database("<your-warehouse-sql-connection-string>", "{{WAREHOUSE}}"),
+    fact_sales = Source{[Schema = "fact", Item = "sales"]}[Data],
+    #"Filtered Rows" = Table.SelectRows(
+        fact_sales,
+        each [date_key] >= DateKey(RangeStart) and [date_key] < DateKey(RangeEnd)
+    ),
+    #"Grouped Rows" = Table.Group(
+        #"Filtered Rows",
+        {"date_key", "store_key"},
+        {
+            {"line_amount", each List.Sum([line_amount]), type nullable number},
+            {"quantity", each List.Sum([quantity]), Int64.Type},
+            {"order_lines", each Table.RowCount(_), Int64.Type}
+        }
+    )
+in
+    #"Grouped Rows"
+```
+
+Leave the placeholder address in this file.
+
+You should now see: `sales-agg-incremental.pq` in the `power-query` folder.
+
+</Step>
+
+| Line | What it means |
+|---|---|
+| `let`, `Source`, `fact_sales` | As in M10-L17: connect and take `fact.sales` |
+| `#"Filtered Rows" = Table.SelectRows(` | A new step that keeps only some rows, like `WHERE`. `#"..."` is a step name with a space |
+| `fact_sales,` | The rows to filter |
+| `each [date_key] >= DateKey(RangeStart)` | For each row: its date is on or after the start |
+| `and [date_key] < DateKey(RangeEnd)` | ...and before the end. The end day itself is left out |
+| `),` | The filter step ends |
+| `#"Grouped Rows" = Table.Group(` | Group, like `GROUP BY` |
+| `#"Filtered Rows",` | Group the filtered rows, not the whole table |
+| The column list and three totals | As in M10-L17 |
+| `in #"Grouped Rows"` | Give back the grouped result |
+
+Only one side has `=`: `>=` at the start, `<` at the end. A day on a border then belongs to one slice only, never two.
+
+<Step id="agg-paste" title="8. Replace the Sales agg query">
+
+In Power Query Editor, select `Sales agg`, then **View**, **Advanced Editor**. Select all the text, copy the block from step 7 with its copy button, and paste it over. Do not select **Done** yet.
+
+You should now see: the new text in the editor, including a `#"Filtered Rows"` step and `<your-warehouse-sql-connection-string>`.
+
+</Step>
+
+<Step id="address" title="9. Put your warehouse address in">
+
+In VS Code, open `m10-semantic-model/freshmart-warehouse.pbids` and copy the `server` value, without its quotes. In the Advanced Editor, paste it over `<your-warehouse-sql-connection-string>`, keeping the quotes there, and select **Done**.
+
+You should now see: the columns `date_key`, `store_key`, `line_amount`, `quantity` and `order_lines`, with no error.
+
+</Step>
+
+<Troubleshoot>
+
+- An error about connecting: the address still holds `<` or `>`, or lost a quote. Open **Advanced Editor** and fix the `Source` line. It must match the `Source` step of your `Sales` query.
+- A sign-in or **Edit Credentials** prompt: choose **Microsoft account** and your **work user** from M01. Never choose **Database**.
+- `DateKey`, `RangeStart` or `RangeEnd` "wasn't recognized": check those three names in the **Queries** list, capitals included.
+- An error comparing a number with a date: the filter must call `DateKey(...)` around both parameters.
+
+</Troubleshoot>
+
+<Step id="close-apply" title="10. Load the change into the model">
+
+On the **Home** tab, select **Close & Apply**.
+
+You should now see: Power Query Editor closed, and `Sales` still in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A load error naming a column: select **Transform data** and compare `Sales agg` with `sales-agg-incremental.pq`.
+- A message that tables need a refresh: select **Refresh** on the **Home** tab.
+
+</Troubleshoot>
+
+### Part 3: check, then set the policy
+
+You replaced the whole query. Microsoft Learn does not say whether the [aggregation mappings](/glossary/#manage-aggregations) survive that, so look.
+
+<Step id="check-mappings" title="11. Check the two mappings">
+
+In the **Data** pane, right-click `Sales agg` and select **Manage aggregations**. Check these rows, then select **Cancel**.
+
+If `Sales agg` is not listed, show hidden tables as in the box under step 1.
+
+| Aggregation column | Summarization | Detail table | Detail column |
+|---|---|---|---|
+| `line_amount` | **Sum** | `Sales` | `line_amount` |
+| `order_lines` | **Count table rows** | `Sales` | empty |
+
+You should now see: both rows as in the table, and then the window closed.
+
+</Step>
+
+<Troubleshoot>
+
+- A row is empty or different: open the window again, fill it in as above, select **Apply all**, then press **Ctrl+S**.
+- `Sales agg` is not greyed (hidden) any more: **Apply all** hides it again. If both mappings were fine, right-click `Sales agg` and select **Hide**.
+- In **Model view**, `Sales agg` should still show **Storage mode** **Import** (under **Properties**, **Advanced**) and two lines, to `Calendar` and `Store`. If a line is missing, add it as in M10-L17: same key column on both sides, many to one, **Single**. If **Storage mode** is not **Import**, set it to **Import**, select **Refresh** on the **Home** tab, then press **Ctrl+S**.
+
+</Troubleshoot>
+
+<ConceptBridge lang="dax" title="One total, one row">
+
+`ROW("agg total", SUM('Sales agg'[line_amount]))` makes a one-row result with one column, like `SELECT SUM(line_amount) AS agg_total`. `EVALUATE` shows it.
+
+</ConceptBridge>
+
+<Step id="check-total" title="12. See that Desktop holds November only">
+
+1. Select the **[DAX query view](/glossary/#dax-query-view)** icon on the left edge.
+2. Select **+** for a new query tab.
+3. Paste this into the tab.
+4. Select **Run**.
+
+```dax
+EVALUATE
+ROW("agg total", SUM('Sales agg'[line_amount]))
+```
+
+You should now see: an agg total of **3462.42**, which is FreshMart's November sales.
+
+</Step>
+
+The smaller number is correct today: your two parameters let in only November. **Until the refresh in M10-L20, a question answered from `Sales agg` in Desktop shows November's money only.** Do not use this model for reports yet.
+
+<Troubleshoot>
+
+- **38505.36** (all sales): select **Transform data**. Check that `Sales agg` has the `#"Filtered Rows"` step, and that `RangeStart` is 1 November 2026 and `RangeEnd` is 1 December 2026. If the step is missing, replace the `Sales agg` query again: redo the paste and the warehouse address. If a date is wrong, select that parameter and retype its value. Then select **Close & Apply**, then **Refresh** on the **Home** tab, and run the query again.
+- Blank: check the two parameter values. The start must be November 2026 and the end December 2026.
+- A tiny tail of extra decimals: that is how decimal numbers are held. It is the same total.
+- A message that the table needs data: select **Refresh** on the **Home** tab, then **Run**.
+
+</Troubleshoot>
+
+<Step id="policy" title="13. Define the policy">
+
+Select the **Table view** icon on the left edge. In the **Data** pane, right-click `Sales agg` and select **Incremental refresh**. Fill in:
+
+- **Select table**: `Sales agg`
+- **Incrementally refresh this table**: **On**
+- **Archive data starting**: `3` **Years** before the refresh date
+- **Incrementally refresh data starting**: `10` **Days** before the refresh date
+- leave every optional box unticked, including real-time data
+
+Then select **Apply**.
+
+You should now see: the window closed with no error. No data is loaded by this button.
+
+</Step>
+
+- **Archive** is the history to keep. **Incrementally refresh** is the recent slice to reload each time.
+- Real-time data would add a live DirectQuery slice. This course does not use it.
+
+<Troubleshoot>
+
+- The **On** switch is greyed out: the table's query has no filter using `RangeStart` and `RangeEnd`. Redo "Replace the Sales agg query" and the two steps after it.
+- `Sales agg` is not listed: show hidden tables as in the box under step 1.
+- No **Incremental refresh** in the menu: right-click the table name, not a column.
+- A warning that [query folding](/glossary/#query-folding) (the warehouse doing the filtering itself) cannot be confirmed: compare your query with the file. The filter must come before the grouping. If it matches, you can continue.
+
+</Troubleshoot>
+
+<Step id="save-project" title="14. Save the project">
+
+Press **Ctrl+S**. **Do not select Publish.**
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="commit-push" title="15. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L19: incremental refresh policy on Sales agg"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists the changed model files and your two query files for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: check the project and both `.pq` files are saved under `{{REPO}}`.
+- `git status` (shows what changed) lists a file named `cache.abf`: do not commit. It is the model's local copy of imported rows. Check the [.gitignore](/glossary/#gitignore) in `m10-semantic-model` as in M10-L02.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a model with a refresh policy, saved in Git and **not published**. Desktop holds November only. You can close it. M10-L20 publishes it once and runs the first refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What are RangeStart and RangeEnd for?">
+
+They mark the start and end of the rows a query loads. In Desktop you set them. After publishing, the service sets them for each slice it loads.
+
+</QA>
+
+<QA q="Why did you need the DateKey function?">
+
+The parameters are dates with times, but `date_key` is a whole number such as 20261101. `DateKey` turns a date into that kind of number so the two can be compared.
+
+</QA>
+
+<QA q="Why does the filter use >= at the start and < at the end?">
+
+So a row on a border date falls into exactly one slice. With `=` on both sides it could be loaded twice.
+
+</QA>
+
+<QA q="Why is the filter written before the grouping?">
+
+The warehouse can then filter first and group only those rows. The model asks for less.
+
+</QA>
+
+<QA q="After the Close & Apply, why was the Sales agg total 3462.42 and not all sales?">
+
+Desktop loaded only what lies between the two parameter values, which is November 2026.
+
+</QA>
+
+<QA q="In your policy, what do 3 years and 10 days mean?">
+
+Keep three years of history in the table, and on each refresh reload only the last ten days.
+
+</QA>
+
+<QA q="Has the policy changed any data yet?">
+
+No. Selecting **Apply** only saves the rule. It takes effect at the first refresh after publishing.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. Here that is two text files on your laptop. They cost nothing. If you skip it, you may think an old file is your new one. On a first try there is nothing to delete, and you only look.
+
+Parameters, a `DateKey` query or a policy from an earlier try need no removal: while doing the brief, open each one, correct it, and do not create a second copy.
+
+If you already did M10-L20 or later, delete nothing and publish nothing: skip the numbered steps and only check your files against the brief.
+
+1. Close every Power BI Desktop window. If one asks whether to save, choose **Don't save** for an unnamed report. For a named project, choose **Save**.
+
+   You should now see: no Power BI Desktop window.
+2. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`, then `power-query`.
+
+   You should now see: your earlier query files, such as `parcels-agg.pq`.
+3. Only if `date-key.pq` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `date-key.pq` in the folder.
+4. Only if `parcels-agg-incremental.pq` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `parcels-agg-incremental.pq` in the folder.
+
+<Troubleshoot>
+
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its parcel totals ready for incremental refresh. Work in `sm_parcels_large` in your SwiftShip repo `{{REPO}}`.
+
+- Create the two date parameters that incremental refresh needs. In Desktop they let in November 2026 only.
+- Add the `DateKey` function.
+- Change the `Parcels agg` query so it keeps only rows inside the two dates (start included, end left out), then groups as before into the same columns.
+- Make sure both aggregation mappings are still there: `weight_kg` as the total of the same column in `Parcels`, and `parcel_rows` as the number of rows of `Parcels`.
+- Give `Parcels agg` a policy: keep 3 years, refresh the last 10 days, no real-time data.
+- Save the two query texts as `date-key.pq` and `parcels-agg-incremental.pq` in `m10-semantic-model/power-query`. In the saved query file, the address inside the first quotes of the `Source` line is `<your-warehouse-sql-connection-string>`.
+- Save the project, commit and push.
+
+**Publish nothing.** Do not open or change `sm_parcels`. Put no password or key in any file.
+
+Done looks like:
+
+- The sum of `parcel_rows` in `Parcels agg` is **255**, which is November's parcels.
+- Both mappings are listed in **Manage aggregations**.
+- The policy is saved, and the files are in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The helper works for any company. Nothing in it names a table.
+- Start from your own `Parcels agg` query and add one step before the grouping. Point the grouping at the new step.
+- Your own warehouse address is in your SwiftShip data source file.
+- To check the total, adapt the `ROW` query to your table and column.
+- The policy window opens from a right-click on the aggregation table in **Table view**.
+
+</details>
+
+<Troubleshoot>
+
+- `Parcels agg` is not listed: it is hidden. Right-click an empty space in the **Data** pane and select **View hidden**.
+- The policy switch is greyed out: your query does not use both parameters in a filter.
+- The total is all parcels, not November's: the filter step is not used by the grouping step.
+- The total is blank: check the parameter values and their month order.
+- A mapping row is empty: enter it again, select **Apply all**, then save.
+- Sign-in is asked for: use your **work user** and **Microsoft account**.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In Power BI Desktop, with `sm_parcels_large` open, press **Ctrl+S**.
+
+   You should now see: no save prompt and no error.
+2. In VS Code, with your SwiftShip repo `{{REPO}}` open, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L19: SwiftShip incremental refresh policy"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: check the model and the query files are saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L19
+   ```
+
+   `check.py` reads the model files in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L19` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L19 - SwiftShip set up incremental refresh
+     [PASS] The aggregation table has an incremental refresh policy - the model in m10-semantic-model/sm_parcels_large.SemanticModel has everything listed
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its reason and `Next step`, fix it in Desktop, save, and run the command again.
+
+The check only sees that a policy exists. It cannot see your total or your mappings, so tick each box below after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Configure incremental refresh](https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-configure), [Incremental refresh overview](https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-overview) and [User-defined aggregations](https://learn.microsoft.com/en-us/power-bi/transform-model/aggregations-advanced) (all checked 2026-12-04).
+
+These could not be confirmed, so match them by meaning:
+
+- **whether the aggregation mappings, the Import mode, the hidden setting and the relationships stay after the query is replaced.** Learn does not say. That is why you checked.
+- the labels in **Manage Parameters**, how a date value is typed, and how a function query looks
+- the **Advanced Editor** and **Close & Apply** in the older and newer Power Query layouts
+- the exact wording in the incremental refresh window, any folding warning, and the **Hide** menu choice
+- the **View hidden** label, and whether a hidden table is greyed or left out of the **Data** pane in each view
+- how the policy is written in the project files has not been compared with a real Desktop save
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open.** What: reopened the practice model. Why: the policy belongs to its table. Alternative: **File**, **Open** in Desktop.
+- **Step 2, Power Query Editor.** What: opened the table recipes. Why: parameters and filters live there. Alternative: **Edit query** from the table's menu.
+- **Step 3, parameters.** What: made two dates with reserved names. Why: the service looks for those names. Alternative: none for the names; you could choose a different practice month.
+- **Step 4, blank query.** What: made a place for the helper. Why: a function is a query of its own. Alternative: write the conversion directly inside the filter.
+- **Step 5, helper file.** What: kept a readable copy in Git. Why: a reviewer can read it without Desktop. Alternative: rely on the project files.
+- **Step 6, paste the helper.** What: turned the empty query into a function. Why: the filter calls it twice. Alternative: type it into the formula bar after an `=` sign.
+- **Step 7, query file.** What: kept the new recipe beside the old one. Why: you can compare the two. Alternative: overwrite `sales-agg.pq` and use Git history to see the old text.
+- **Step 8, replace.** What: swapped the whole recipe. Why: pasting tested text avoids editing slips. Alternative: add the filter with Power Query's filter menu and then edit its formula to call `DateKey`.
+- **Step 9, address.** What: pointed the query at your warehouse. Why: the file holds only a placeholder. Alternative: copy the address from the `Sales` query's `Source` step.
+- **Step 10, Close & Apply.** What: reloaded the table with the filter. Why: the model must hold the new recipe. Alternative: **Apply** and keep the editor open.
+- **Step 11, mappings.** What: confirmed the model still knows what the columns mean. Why: without them every question goes to `Sales`. Alternative: rerun M10-L18's hit test, which reads only November from the aggregation for now.
+- **Step 12, total.** What: proved the filter worked. Why: a policy on a filter that does nothing would reload everything. Alternative: look at the rows in **Table view**.
+- **Step 13, policy.** What: saved the keep and reload rule. Why: the service builds its slices from it. Alternative: other lengths, for example months, to suit how late changes arrive.
+- **Step 14, save.** What: wrote everything to the project files. Why: Git sees only saved files. Alternative: **File**, **Save**.
+- **Step 15, commit and push.** What: stored the work. Why: M10-L20 publishes from it. Alternative: VS Code's **Source Control** view.
+
+### What the policy will do
+
+<Flow id="m10-l19-refresh-window" />
+
+- A **[partition](/glossary/#partition-semantic-model)** is one slice of a table, often a period of time, that can be refreshed on its own. After publishing, the first refresh splits `Sales agg` into partitions by date. Later refreshes reload only the recent ones.
+- The "refresh date" is the day the refresh runs. By default the service takes that time in UTC (world standard time).
+- The window moves forward. History older than the archive period is removed from the model, not from the warehouse.
+- FreshMart's course sales end in November 2026. A 10-day window on any later run finds no new rows. Real shop data would arrive every day.
+- With 3 years archived, a refresh run in 2030 or later would drop the 2026 rows. On such a run, choose a longer archive period.
+
+<Compare id="m10-l19-refresh-choices" />
+
+### Why filtering must reach the warehouse
+
+- [Query folding](/glossary/#query-folding) means the warehouse runs the filter and the grouping itself.
+- Without it, Power Query may have to fetch every row and filter afterwards, which defeats the purpose.
+- The parameters must be **Date/Time** even though `date_key` is a whole number. That is the reason for `DateKey`.
+
+### Before you ever publish again
+
+- Learn says that once such a model is published, you cannot publish it from Desktop again without losing the partitions and data already built in the service.
+- You also cannot download the published model back to Desktop as a `.pbix` file.
+- So M10-L20 publishes once. Real teams change a published model with tools that alter only its definition, through the [XMLA endpoint](/glossary/#xmla-endpoint).
+- Learn lists incremental refresh for these Power BI plans: Pro and Premium per user (paid licences for one person), and Premium and Embedded (paid capacity, where Embedded is meant for showing reports inside other apps). The real-time option is not available on Pro.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart's imported sales summary holds years of history, and only the last few days ever change. What do you configure so a refresh does not reload everything?">
+
+Parameters `RangeStart` and `RangeEnd`, a filter on the table's date column that uses them, and an incremental refresh policy with a long archive period and a short refresh period. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's fact table has only a whole-number date key like 20261105. How can its query still use the date/time parameters?">
+
+Write a function that turns a date into the same number form, and call it on `RangeStart` and `RangeEnd` in the filter, keeping `=` on one boundary only. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A very large FreshMart model refreshes slowly even with a policy, and the warehouse log shows whole-table reads. What is the likely cause?">
+
+The filter is not folding to the source, for example because an earlier step prevents it. Move the parameter filter next to the source and check that the warehouse receives it. [DP-600 3.1.7](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.2.4 (incremental refresh for a semantic model) and 3.1.7 (design a model for a very large dataset). See which lessons cover which skills on the [Exam Map](/exam-map/).
