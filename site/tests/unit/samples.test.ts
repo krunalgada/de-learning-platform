@@ -110,7 +110,7 @@ describe('repo layout (one template, two repos)', () => {
     for (const l of ['M09-L12', 'M09-L13']) expect(rubrics[l].checks[0].path, l).toBe('m05-source-db');
   });
   it('all twenty-four M10 lessons have a rubric with a self-check; L24 checks the ontology sketch', () => {
-    const ids = Array.from({ length: 24 },(_, i) => 'M10-L' + String(i + 1).padStart(2, '0'));
+    const ids = Array.from({ length: 24 }, (_, i) => 'M10-L' + String(i + 1).padStart(2, '0'));
     const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
     for (const l of ids) {
       expect(rubrics[l], l).toBeDefined();

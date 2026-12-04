@@ -1,0 +1,572 @@
+---
+title: Publish and refresh once
+description: Publish FreshMart's sm_sales_large to your Fabric workspace, give it a sign-in for the warehouse, refresh it once by hand, and check that the total now covers all its sales.
+sidebar:
+  order: 20
+lessonId: M10-L20
+module: M10
+useCase: both
+estMinutes: 22
+costNote: 'Free. Power BI Desktop and DAX Studio are free programs. The published model, its one refresh and your queries use the free Fabric trial capacity, which lasts 60 days from the day you started it (M07-L01). You refresh once by hand and set no schedule, so nothing keeps running. The Azure SQL database is not used and stays asleep. When the trial ends, your files in Git stay but the published model stops answering until you have a capacity. Dev only: test and prod come later through deployment pipelines with approvals (M14).'
+lastVerified: 2026-12-04
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "3.2.4" }
+prerequisites: [M10-L19]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will [publish](/glossary/#publish-power-bi) `sm_sales_large` to your workspace, refresh it once by hand, and check that your [incremental refresh](/glossary/#incremental-refresh) policy loaded the history.
+- Time: about 22 minutes, plus a few minutes of waiting for the publish and the refresh. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing. One manual refresh on the free trial capacity, and no schedule.
+:::
+
+**Why this matters:** FreshMart's policy is only a saved rule until the service in your workspace runs it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need `sm_sales_large` as [M10-L19](/modules/m10-semantic-model/l19-set-up-incremental-refresh/) left it: the policy on `Sales agg` saved, committed and pushed. You also need DAX Studio from [M10-L14](/modules/m10-semantic-model/l14-dax-studio-over-xmla/).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+**Today you do not open or change `sm_sales`.** The [XMLA endpoint](/glossary/#xmla-endpoint) (the address tools use to reach models in a workspace) is already **Read Write** from M10-L02. Change nothing on the capacity.
+
+### The idea
+
+- Publishing copies the model from your laptop to the workspace.
+- The workspace cannot use your laptop's sign-in. You give it one of its own for the warehouse.
+- A **refresh** there loads the model's rows again from the warehouse. The first one reads your policy and loads the history it asks for into `Sales agg`.
+- Then you ask the published model for its total, from outside.
+
+<CostNote>
+
+**This lesson costs nothing.** It uses the free trial [capacity](/glossary/#capacity). You refresh once by hand. **Do not switch on a scheduled refresh** (a refresh that repeats at set times).
+
+</CostNote>
+
+:::caution[Publish once]
+After the first refresh in the workspace, **do not publish `sm_sales_large` from Desktop again**. Republishing removes the history the service built.
+:::
+
+This is your **Dev** workspace. Real releases go Dev, then Test, then Prod, with approvals (M14).
+
+### Part 1: publish and sign in
+
+<Step id="open-project" title="1. Open the large model">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales_large.pbip`.
+
+You should now see: `sm_sales_large` in the title bar, and `Sales` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window: select **Microsoft account**, pick your **work user** from M01 and select **Connect**.
+- "You do not have access", or the wrong account: select **File**, **Options and settings**, **Data source settings**, your warehouse's entry, **Clear permissions**, then open the file again.
+- A yellow bar says some tables need data or a refresh: select **Refresh now** on the bar, or **Refresh** on the **Home** tab.
+
+</Troubleshoot>
+
+<Step id="publish" title="2. Publish to your workspace">
+
+On the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}` in the list, and select **Select**.
+
+You should now see: after a short wait, a success message with a link to Power BI.
+
+</Step>
+
+Publishing a project sends the semantic model `sm_sales_large`, and usually its empty [report](/glossary/#report) of the same name too. An empty report is fine.
+
+The published model needs **[data source credentials](/glossary/#data-source-credentials)**: the sign-in the service keeps so it can read your warehouse. You set them in the next two steps.
+
+<Troubleshoot>
+
+- Desktop asks to save first: select **Save**.
+- A sign-in window: use your **work user**, not a personal account.
+- `{{WORKSPACE}}` is not listed: type its name in the search box, and check it on the My Names page.
+- The success message also warns about credentials: expected. You set them next.
+- It asks to **replace** an existing model: first look at that model in the workspace: its three dots, **Settings**, then **Refresh history**. If its history has no **Completed** entry, replacing is safe. If it has one, select **Cancel** and carry on with the next step.
+- Publishing fails: check your trial has not ended (M07-L01), wait a minute and try again.
+
+</Troubleshoot>
+
+<Step id="open-settings" title="3. Open the published model's settings">
+
+In your browser, open `{{WORKSPACE}}` at `https://app.fabric.microsoft.com`, find `sm_sales_large` with the type **Semantic model**, select its three dots (**...**), and choose **Settings**.
+
+You should now see: a settings page for `sm_sales_large`, with a section called **Data source credentials**.
+
+</Step>
+
+<Troubleshoot>
+
+- The model is not listed: press **F5** to reload the page, and check you are in `{{WORKSPACE}}`.
+- No **Settings** in the menu: you opened the menu of the report. Use the row typed **Semantic model**.
+- A **Take over** button: another account owns the model. Select it, signed in as your work user.
+
+</Troubleshoot>
+
+For this sign-in you will use **[OAuth2](/glossary/#oauth2)**: you sign in with your Microsoft account, and the service receives a pass (a token) instead of a password typed into Power BI.
+
+**[Single sign-on (SSO)](/glossary/#single-sign-on-sso)** is a different option: each report reader's own identity would be sent to the warehouse. **Leave it off.** Microsoft Learn says Power BI ignores imported aggregation tables such as `Sales agg` for a source with single sign-on switched on.
+
+<Step id="set-credentials" title="4. Give the model its sign-in">
+
+Expand **Data source credentials** and select **Edit credentials** beside your warehouse's source. Fill in:
+
+- **Authentication method**: **OAuth2**
+- **Privacy level setting for this data source**: leave what is shown (if it must be chosen, pick **Organizational**, meaning data of your own company)
+- any box about end users' own credentials or single sign-on: **unticked**
+
+Then select **Sign in** and pick your **work user**.
+
+You should now see: the window closed, and no error message under **Data source credentials**.
+
+</Step>
+
+<Troubleshoot>
+
+- It signs in a personal account: select **Edit credentials** again and choose the **work user**. Never pick **Basic** and never type a key or a database password.
+- A pop-up does nothing: allow pop-ups for the Fabric site, then try again.
+- Two sources are listed: set each one the same way.
+- No **Data source credentials**, only a section about gateways and cloud connections: your warehouse is a cloud source, so you need no gateway (a helper program for sources inside a company network). Choose the cloud connection option and create or edit its sign-in with **OAuth 2.0** and your work user, single sign-on off.
+
+</Troubleshoot>
+
+### Part 2: refresh once
+
+<Step id="refresh-now" title="5. Start one refresh">
+
+At the top of the same settings page, select **Refresh now**.
+
+You should now see: a sign that the refresh has started, such as a message or a running indicator.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Refresh now** there: go to the `{{WORKSPACE}}` item list, hover over the semantic model `sm_sales_large`, and select the refresh icon.
+- A message about credentials: set the sign-in again with **Edit credentials**, then select **Refresh now**.
+
+</Troubleshoot>
+
+<Step id="refresh-history" title="6. Check that it finished">
+
+The **refresh history** is the list of past refreshes and how each one ended. On the settings page, select **Refresh history**.
+
+You should now see: the newest entry with the status **Completed**.
+
+</Step>
+
+<Troubleshoot>
+
+- Still running: close the window, wait a minute and open **Refresh history** again.
+- **Failed**: open the entry and read the message. For a sign-in message, redo **Give the model its sign-in**. For a capacity message, check your trial (M07-L01). Then select **Refresh now** again.
+- No settings page open any more: open it again from the model's three dots, **Settings**.
+
+</Troubleshoot>
+
+### Part 3: ask the published model
+
+<Step id="connect" title="7. Connect DAX Studio to your workspace">
+
+Select **Start**, type `DAX Studio`, and open it. In the **Connect** window, fill in:
+
+- Select **Tabular Server**.
+- In its box, paste this [workspace connection address](/glossary/#workspace-connection-address). It is not a password.
+
+```text
+powerbi://api.powerbi.com/v1.0/myorg/{{WORKSPACE}}
+```
+
+Then select **Connect**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Connect** window: on the **Home** ribbon, select **Connect**.
+- The workspace name contains a space: write `%20` in place of each space.
+- No sign-in window and the connection succeeds: you were signed in already. Skip the next step.
+
+</Troubleshoot>
+
+<Step id="sign-in" title="8. Sign in with your work user">
+
+Choose your **work user** and finish signing in.
+
+You should now see: DAX Studio's main window, with a **Database** list in the left pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A personal account or "no access": close DAX Studio, open it again and pick the **work user**.
+- "Cannot connect" or workspace not found: copy the address again from the workspace's **Workspace settings**, **License info** (Learn calls it **Premium**), **Workspace Connection**.
+
+</Troubleshoot>
+
+<Step id="choose-model" title="9. Choose sm_sales_large">
+
+In the **Database** list, select `sm_sales_large`.
+
+You should now see: the list showing `sm_sales_large`, with its tables below.
+
+</Step>
+
+<Troubleshoot>
+
+- It is not listed: a new model can take a few minutes to appear to tools. Wait, then reconnect.
+
+</Troubleshoot>
+
+<ConceptBridge lang="dax" title="Two numbers in one row">
+
+`ROW` makes a one-row result from pairs of a name and a value, like `SELECT COUNT(*) AS agg_rows, SUM(line_amount) AS agg_total`. `COUNTROWS` counts a table's rows. `EVALUATE` shows the result.
+
+</ConceptBridge>
+
+<Step id="run-total" title="10. Ask for rows and total">
+
+Paste this into the query page and press **F5** (run).
+
+```dax
+EVALUATE
+ROW(
+    "agg rows", COUNTROWS('Sales agg'),
+    "agg total", SUM('Sales agg'[line_amount])
+)
+```
+
+You should now see: one row in **Results** with agg rows **1520** and agg total **38505.36**.
+
+</Step>
+
+In Desktop the total was 3462.42, November only. The service chose its own dates and loaded the history, so all of FreshMart's sales are there.
+
+<Troubleshoot>
+
+- **3462.42** and no **Completed** entry: the refresh has not finished or failed. Check **Refresh history**, and select **Refresh now** if nothing is running. When it says **Completed**, press **F5** again.
+- **Completed** but still 3462.42: in Desktop, select **Table view**, right-click `Sales agg` (if it is not listed, right-click an empty space in the **Data** pane and select **View hidden**), and select **Incremental refresh**. Check **On**, 3 **Years**, 10 **Days**, select **Apply** and press **Ctrl+S**. In the workspace, delete the report and then the semantic model `sm_sales_large` (three dots, **Delete**, confirm). Only then publish again, set the sign-in, refresh once, wait for **Completed**, reconnect DAX Studio and run the query again.
+- A tiny tail of extra decimals: that is how decimal numbers are held. It is the same total.
+- `Sales agg` cannot be found: check that the **Database** list shows `sm_sales_large`.
+- You are running this in 2030 or later and the result is blank or too small: three kept years no longer reach 2026. In Desktop, select **Table view**, right-click `Sales agg` (hidden: if it is not listed, right-click an empty space in the **Data** pane and select **View hidden**), and select **Incremental refresh**. Raise **Archive data starting** until it reaches 2026, select **Apply** and press **Ctrl+S**. In the workspace, delete the report and then the semantic model `sm_sales_large`. Publish again, set the sign-in, refresh once, reconnect DAX Studio and run the query again. This is safe because the published model is deleted first.
+
+</Troubleshoot>
+
+### Part 4: keep the evidence
+
+<Step id="write-note" title="11. Write the note">
+
+In VS Code, open `{{REPO}}`, right-click `m10-semantic-model`, choose **New File**, and name it `incremental-refresh.md`. Paste this, replace each `...` with what you saw, and press **Ctrl+S**.
+
+```markdown
+# Incremental refresh (FreshMart)
+
+- Model: sm_sales_large, table Sales agg (3 years kept, last 10 days refreshed).
+- Sign-in in the service: OAuth2 with my work user. Single sign-on: ...
+- Before the refresh, Desktop showed: ...
+- After one Refresh now: history said ... ; Sales agg has ... rows and line_amount sums to ...
+- The last 10 days brought ... because ...
+- No schedule is set. I will not publish this model from Desktop again.
+```
+
+You should now see: `incremental-refresh.md` under `m10-semantic-model`, with no unsaved dot on its tab.
+
+</Step>
+
+FreshMart's course sales end in November 2026, so a 10-day window on a later date finds no new rows. Real shop data would arrive every day.
+
+<Step id="commit-push" title="12. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M10-L20: publish sm_sales_large and refresh once"
+git push
+```
+
+You should now see: a summary of changed files, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add m10-semantic-model` lists your new note for the next snapshot.
+- `git commit -m "..."` saves that list as one [commit](/glossary/#commit) with a message.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `nothing to commit`: the note is not saved under `{{REPO}}` in `m10-semantic-model`.
+- `git status` (shows what changed) lists a file named `cache.abf`: do not commit it. It is a local copy of rows. Check the [.gitignore](/glossary/#gitignore) in `m10-semantic-model` as in M10-L02.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a published model that refreshed once under your policy, and a note in Git. No schedule is set. Close DAX Studio and Desktop; if Desktop asks to save, choose **Don't save**, and do not publish. Leave the published model in the workspace: [M10-L21](/modules/m10-semantic-model/l21-look-at-the-partitions/) looks inside it.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the published model need credentials when Desktop already worked?">
+
+Desktop used the sign-in kept on your laptop. The service runs the refresh itself, so it needs its own stored sign-in for the warehouse.
+
+</QA>
+
+<QA q="Why did you leave single sign-on off?">
+
+Microsoft Learn says Power BI ignores imported aggregation tables for a source with single sign-on switched on. `Sales agg` would stop helping with questions on `Sales`.
+
+</QA>
+
+<QA q="Before the refresh Desktop showed 3462.42. After it, the published model showed 38505.36. Why?">
+
+Desktop loaded only the dates between your two parameter values. The service set its own dates from the policy and loaded the history too.
+
+</QA>
+
+<QA q="Why did the last 10 days add no rows?">
+
+FreshMart's course sales end in November 2026, so the recent window holds nothing to load.
+
+</QA>
+
+<QA q="A colleague wants to publish sm_sales_large from Desktop again to add a measure. What do you tell them?">
+
+Do not. Republishing removes the history the service built.
+
+</QA>
+
+<QA q="You ran one refresh. Will another one happen tonight?">
+
+Not from this lesson. You selected **Refresh now** once and set no schedule.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+Add a few minutes of waiting for the publish and the refresh.
+
+<Cleanup>
+
+Cleanup means removing anything left from an earlier try of **this** lesson, so you start clean. Here that is up to two items in your SwiftShip workspace and one note file. They cost nothing, with no schedule set. If you skip it, you may check an old model and think it is your new one. On a first try there is nothing to delete, and you only look.
+
+Deleting the published model and its report is safe: your project is in Git, and the rows can be loaded again from the warehouse. These two named `sm_parcels_large` are the only workspace items you delete; never delete the warehouse, the lakehouse, `sm_parcels` or `rep_parcels`.
+
+If you already did M10-L21 or later, delete nothing: skip the numbered steps and only check your work against the brief.
+
+1. Close every Power BI Desktop and DAX Studio window. If one asks whether to save, choose **No** or **Don't save**.
+
+   You should now see: neither program open.
+2. In your browser, open your SwiftShip workspace `{{WORKSPACE}}` and press **F5** to reload it.
+
+   You should now see: the list of items in the workspace.
+3. Only if a **report** named exactly `sm_parcels_large` is listed, open its three dots (**...**), choose **Delete**, check the name in the box, and confirm.
+
+   You should now see: no report named `sm_parcels_large`.
+4. Only if a **semantic model** named exactly `sm_parcels_large` is listed, open its three dots, choose **Delete**, check the name in the box, and confirm.
+
+   You should now see: no item named `sm_parcels_large`, and `sm_parcels` still there.
+5. In VS Code, open your SwiftShip repo `{{REPO}}` with **File**, **Open Folder**, and expand `m10-semantic-model`.
+
+   You should now see: your SwiftShip model folders.
+6. Only if `incremental-refresh.md` is there, right-click it, choose **Delete**, and confirm.
+
+   You should now see: no `incremental-refresh.md` in the list.
+
+<Troubleshoot>
+
+- A delete box names a different item: select **Cancel** and open the menu on the correct row.
+- You deleted the wrong file: in VS Code choose **Terminal**, **New Terminal**, and run `git restore` followed by that file's path. It brings the file back from your last commit, if it was ever committed.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its parcel totals refreshing in the workspace under your policy. Work with `sm_parcels_large` from your SwiftShip repo `{{REPO}}`.
+
+- Publish it to your SwiftShip workspace `{{WORKSPACE}}`.
+- Give the published model a sign-in for the warehouse: OAuth2 with your work user, single sign-on off.
+- Run **one** refresh by hand and wait until the history says it completed. Set no schedule, and do not publish again afterwards.
+- With DAX Studio on the workspace, get the number of rows in `Parcels agg` and the total of `parcel_rows`.
+- In VS Code, create `m10-semantic-model/incremental-refresh.md` with the headings **Before the refresh** (what Desktop showed in your last lesson), **After one Refresh now** and **The 10-day window**. Say what you saw and why. Put no password or key in it.
+- Commit and push.
+
+Done looks like:
+
+- The refresh history says **Completed**.
+- `Parcels agg` has **1161** rows and `parcel_rows` sums to **2746**.
+- The note is in Git.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The sign-in is set on the published semantic model's settings page, not in Desktop.
+- Your FreshMart query has the right shape. Change the table and the column.
+- The same workspace address form works, with SwiftShip's workspace name.
+- Ask yourself where your data ends, compared with today's date.
+
+</details>
+
+<Troubleshoot>
+
+- The total is November's only: check the history. If there is no **Completed** entry, select **Refresh now**. If there is one, open `sm_parcels_large.pbip`, select **Table view**, right-click `Parcels agg` (use **View hidden** if needed) and select **Incremental refresh**. Check **On**, 3 **Years**, 10 **Days**, select **Apply** and press **Ctrl+S**. In the workspace, delete the report and then the semantic model `sm_parcels_large`. Only then publish, set the sign-in, refresh once, wait for **Completed**, reconnect DAX Studio and run your query again.
+- The refresh fails on sign-in: edit the credentials again with your **work user**.
+- The model is missing in DAX Studio: wait a few minutes, check the workspace address, and reconnect.
+- Desktop asks to replace a model you already refreshed: select **Cancel**.
+
+</Troubleshoot>
+
+### How to submit
+
+1. In VS Code, with your SwiftShip repo `{{REPO}}` open, click the `incremental-refresh.md` tab and press **Ctrl+S**.
+
+   You should now see: no unsaved dot on the tab.
+2. Choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+   ```powershell
+   git add m10-semantic-model
+   git commit -m "M10-L20: SwiftShip publish and refresh once"
+   git push
+   ```
+
+   - `git add` lists the folder's new and changed files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: the note is not saved inside `m10-semantic-model` of the SwiftShip repo.
+   - `rejected` after `git push`: in the SwiftShip repo, run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M10-L20
+   ```
+
+   `check.py` looks in your repo for the note and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M10-L20` instead.
+
+   You should now see: this.
+
+   ```text
+   M10-L20 - SwiftShip publish and refresh once
+     [PASS] incremental-refresh.md exists - found m10-semantic-model/incremental-refresh.md
+
+   1 passed, 0 failed
+   ```
+
+If a line says `[FAIL]`, read its `Next step` line, fix it, and run the command again.
+
+The check only tests that the file exists. It cannot see your workspace, so tick each box below after you have looked.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The facts were read on [Publish from Power BI Desktop](https://learn.microsoft.com/en-us/power-bi/create-reports/desktop-upload-desktop-files), [Data refresh in Power BI](https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data), [Incremental refresh overview](https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-overview), [Incremental refresh with the XMLA endpoint](https://learn.microsoft.com/en-us/power-bi/connect-data/incremental-refresh-xmla), [XMLA endpoint connectivity](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools), [User-defined aggregations](https://learn.microsoft.com/en-us/power-bi/transform-model/aggregations-advanced) and [Azure SQL Database with DirectQuery](https://learn.microsoft.com/en-us/power-bi/connect-data/service-azure-sql-database-with-direct-connect) (all checked 2026-12-04).
+
+These could not be confirmed, so match them by meaning:
+
+- the credentials window for a Fabric warehouse source, including **OAuth2**, the privacy level box, the wording and default of the single sign-on box, and whether your screen shows a gateway and cloud connections section instead
+- the publish success and replace messages, the **Refresh now** button or icon, and the **Refresh history** window
+- the single sign-on rule is stated by Learn for Power BI in general. The single sign-on page read is about Azure SQL, not a Fabric warehouse
+- DAX Studio's labels and layout
+- that a trial capacity runs this refresh, and that the hidden `Sales agg` can be queried this way
+
+Now each step: what it did, why, and one alternative.
+
+- **Step 1, open.** What: reopened the project holding the policy. Why: you publish from it. Alternative: **File**, **Open** in Desktop.
+- **Step 2, publish.** What: sent the model and an empty report to the workspace. Why: only the service applies the policy. Alternative: deploy the definition through the XMLA endpoint, as in M10-L15.
+- **Step 3, settings.** What: found the published model's own settings. Why: sign-ins and refresh belong to the model in the workspace. Alternative: the menu's **Semantic model details** page, then its settings.
+- **Step 4, credentials.** What: stored a Microsoft sign-in for the warehouse. Why: the service reads the warehouse without your laptop. Alternative: a service principal (an account made for programs), which real teams set up so refresh does not depend on one person.
+- **Step 5, Refresh now.** What: asked for one refresh. Why: the first one applies the policy and loads the history. Alternative: a schedule, which this course does not set.
+- **Step 6, history.** What: confirmed the result. Why: a started refresh is not a finished one. Alternative: the warning icon Power BI shows beside a model with refresh problems.
+- **Steps 7 to 9, connect DAX Studio.** What: reached the published model through the XMLA endpoint. Why: you want the service's copy, not your laptop's. Alternative: build a report on the model and read a card.
+- **Step 10, rows and total.** What: showed that the history loaded. Why: a green status alone does not prove the right rows. Alternative: compare month by month.
+- **Step 11, note.** What: recorded before and after. Why: the next person needs to know a policy is live. Alternative: paste screenshots, which are harder to compare in Git.
+- **Step 12, commit and push.** What: stored the evidence. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### From Desktop to the workspace
+
+<Flow id="m10-l20-publish-refresh" />
+
+- The first refresh of a very large table can run for a long time. Learn describes ways to load it in smaller pieces through the XMLA endpoint.
+
+### Which sign-in does the source get?
+
+<Compare id="m10-l20-source-sign-in" />
+
+- With single sign-on off, every question that reaches the warehouse uses the stored sign-in. So warehouse permissions of individual readers do not apply to it.
+- If you need each reader's own warehouse permissions, plan for that before you rely on an imported aggregation.
+
+### After publishing
+
+- Republishing from Desktop removes the history the service built in the published model. You also cannot download it back as a `.pbix` file (Desktop's single-file format).
+- To change only the definition, teams use tools that deploy metadata (the description of the model, not its rows) through the XMLA endpoint, for example the free ALM Toolkit.
+- A write through the XMLA endpoint on a Desktop-made model also stops it being downloaded as a `.pbix` file.
+- FreshMart practice only: your rows can always be loaded again from the warehouse. With years of history, that could take hours.
+- The XMLA endpoint stays **Read Write** until the end of M10-L23.
+
+### How the exam asks about this
+
+These are original practice questions, set in FreshMart and SwiftShip.
+
+<QA q="FreshMart publishes a model with an incremental refresh policy. A manager sees only the Desktop sample in the workspace. What has to happen before the history appears?">
+
+The first refresh in the service, with working data source credentials. It applies the policy and loads the history. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="SwiftShip's published model holds years of loaded history. A developer needs to add one measure without reloading. What approach fits?">
+
+Deploy only the model definition through the XMLA endpoint with a suitable tool. Publishing from Desktop would replace the model and lose that history. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+<QA q="A FreshMart policy keeps 3 years and refreshes the last 10 days. A correction is made to a sale from six months ago. Will a normal refresh pick it up?">
+
+No. It reloads only the recent period. You would refresh that older period through the XMLA endpoint, or choose a policy that covers such late changes. [DP-600 3.2.4](/exam-map/).
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 3.2.4 (incremental refresh for a semantic model). See which lessons cover which skills on the [Exam Map](/exam-map/).
