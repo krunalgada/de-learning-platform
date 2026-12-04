@@ -469,6 +469,14 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
   - New glossary entries needed: "What-if parameter", "Forecast", "Confidence band".
   - Cost if wrong: one more short lesson; merging back means renumbering again.
 
+- **P9 (provisional)** L12 teaches Design ribbon > Import theme (current Learn); the old View > Themes path is in Troubleshoot.
+- **P10 (provisional)** L13 keeps the `.pbit` export of the live-connected `rep_sales`, with a design-only-template fallback (Part G watch list).
+- **P11 (provisional)** L16 connects through the L13 `.pbids` (DirectQuery); the other routes are in Troubleshoot and Stage 4.
+- **P12 (provisional)** L16 does not hide keys, mark the date table or sort months in `sm_sales_large`; it has 16 steps.
+- **P13 (provisional)** The aggregation lesson is split: L17 build the table, L18 map it and prove it (M10 = 22).
+- **P14 (provisional)** Incremental refresh is split: L19 set up in Desktop, L20 publish and refresh once (M10 = 23).
+- **P15 (provisional)** Publish-and-refresh is split again: L20 publish and refresh once, L21 look at the partitions with Tabular Editor 2 (M10 = 24). Very large model = L22, prepare for AI = L23 (now P4's "XMLA back to Read Only" lesson), Fabric IQ = L24. Cost if wrong: merge back and renumber.
+
 ## Execution record
 
 (Run session: fill in at the end, in the Plan 10 shape: built by, result, rulings, branch review, deferred minor items, real-run watch list, process notes.)
