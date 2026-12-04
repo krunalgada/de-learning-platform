@@ -307,3 +307,10 @@ later on GitHub as a *pull request*.
 - `git fetch` downloaded the latest branches from GitHub, and `git switch -c run9/m10-semantic-model origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
 - `git add` and `git commit` saved each reviewed lesson, and the lesson renumbering, as its own snapshot.
 - `git push origin run9/m10-semantic-model:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub. `main` is untouched until you merge the pull request.
+
+## 2026-12-04 — Plan 11, run session 10 (M10-L25, finish, pull request)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git switch -c plan11-run10 origin/feat/m10-semantic-model` made a local branch in a new worktree starting at the Plan 11 branch.
+- `git add` and `git commit` saved L25, the navigation change, the review fixes and the closing documents as separate snapshots.
+- `git push origin plan11-run10:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
+- `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.

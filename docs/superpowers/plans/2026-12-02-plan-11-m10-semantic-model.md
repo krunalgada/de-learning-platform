@@ -482,4 +482,10 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 ## Execution record
 
-(Run session: fill in at the end, in the Plan 10 shape: built by, result, rulings, branch review, deferred minor items, real-run watch list, process notes.)
+- **Built by:** ten Sonnet run sessions; `lesson-author` + `lesson-reviewer` per lesson (Sonnet), `implementer` + `task-reviewer` for code, renumbering and the fix wave, one Opus `branch-reviewer` pass.
+- **Result:** M10 Semantic model, DAX and Power BI = 25 lessons (L01-L25), each with a `lesson-reviewer` PASS. 109 lessons in total. 78 of 179 exam skills covered (14 new, all DP-600) and 5 more Learn modules (the two Fabric IQ ones read-only).
+- **Rulings:** SM1-SM11 stand, with SM8 changed by P4 and the synonyms part of SM8b dropped by P16. The Opus review confirmed P1-P18. Six lessons were split for time (P6, P8, P13, P14, P15, P18), so the plan's 19 became 25.
+- **Branch review (Opus):** no Critical. 2 Important (this record, the handoff note and CLAUDE.md status were not yet written; CLAUDE.md lacked the M10 state later modules rely on) and 4 Minor, plus 1 Important from the Task 14 task review (start-here step 11 used unexplained terms). Fixed in one wave together with two older wording slips (the Fabric trial size in M03-L01 and M04-L04; a module number in M05-L10).
+- **Deferred minor items:** reviewer-exact wording applied by the controller in L20, L21, L24 and L25 was not separately re-reviewed (the branch review re-read L20, L21 and L24).
+- **Real-run watch list (Part G):** in `docs/handoff/2026-12-04-after-plan-11.md`.
+- **Process notes:** writers underestimate form-heavy Desktop and service steps; a writer told to stop and propose a split gave better results than a cramming fix round. `check:content` does not validate `lifecycle` values (only the site build does).

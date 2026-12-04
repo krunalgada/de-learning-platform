@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-04 — Plan 11: all 25 M10 lessons written; Opus branch review running (run session 10)",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 25 lessons, 14 skills): all lessons written, final review before the pull request; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: M10-L01–L25 written and reviewed, navigation done. Now: the Opus review of the whole branch, then one fix wave, a full verify and the pull request. Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-04 — Plan 11 review fixes done; full verify and pull request next (run session 10)",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09); Plan 11 (M10, 25 lessons) finished, pull request next: 109 lessons, 78/179 exam skills; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11: all 25 M10 lessons written, Opus branch review done (no critical problems), fixes applied. Now: the final full verify and the pull request, which waits for you to merge. Also waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
-    { label: "Lessons written (M00–M09)", value: 84, of: 84 },
-    { label: "Lessons run for real", value: 1, of: 84 },
+    { label: "Lessons written (M00–M10)", value: 109, of: 109 },
+    { label: "Lessons run for real", value: 1, of: 109 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 64, of: 179 },
-    { label: "Course modules with lessons", value: 10, of: 17 },
+    { label: "Exam skills taught so far", value: 78, of: 179 },
+    { label: "Course modules with lessons", value: 11, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11: Opus branch review (no critical problems, rulings P1–P18 confirmed) and one fix wave done" },
     { when: "2026-12-04", what: "Plan 11: M10-L25 Fabric IQ (read-only) written, review PASS after 1 fix round; M10 added to the sidebar and start-here route; Opus whole-branch review started" },
     { when: "2026-12-04", what: "Plan 11 batch 10 pushed (verify EXIT 0: 723 unit, 75 browser tests). Run session 9 hands off here" },
     { when: "2026-12-04", what: "Plan 11 batch 10: M10-L22 a very large model, L23 describe the tables and L24 describe the measures and prepare for AI, reviewed and fixed. Rulings P16 (no hands-on Q&A synonyms), P17 (Prep data for AI read-only), P18 (split: M10 is 25 lessons)" },
