@@ -9,6 +9,7 @@ erDiagram
     ROUTE ||--o{ PARCEL : carries
     DEPOT ||--o{ ROUTE : starts
     DEPOT {
+        int depot_id
         string depot_name
         string area
     }
@@ -21,18 +22,29 @@ erDiagram
         decimal weight_kg
     }
     CUSTOMER {
+        int customer_key
         int customer_id
         string account_type
     }
 ```
 
+The Depot to Route line comes from the business brief; sm_parcels has no relationship for it.
+
 ## Binding to the semantic model
 
-| Entity type | Model table in sm_parcels |
-|---|---|
-| Depot | Depot |
-| Route | Route |
-| Parcel | Parcels |
-| Customer | Customer |
+| Entity type | Model table in sm_parcels | Key |
+|---|---|---|
+| Depot | Depot | depot_id |
+| Route | Route | route_id |
+| Parcel | Parcels | parcel_id |
+| Customer | Customer | customer_key |
 
-A measure such as On-time rate would belong to the Parcel entity.
+## Metric
+
+On-time rate is a metric on the Parcel entity type. In the M10-L07 query it gave 82.5% for all routes.
+
+## Why SwiftShip does not build it yet
+
+- The ontology item is in preview and can change.
+- A Fabric administrator must turn on two tenant settings.
+- The Microsoft Learn pages checked for this lesson do not say whether a trial capacity is enough.
