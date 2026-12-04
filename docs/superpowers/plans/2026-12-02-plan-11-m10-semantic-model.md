@@ -476,6 +476,9 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P13 (provisional)** The aggregation lesson is split: L17 build the table, L18 map it and prove it (M10 = 22).
 - **P14 (provisional)** Incremental refresh is split: L19 set up in Desktop, L20 publish and refresh once (M10 = 23).
 - **P15 (provisional)** Publish-and-refresh is split again: L20 publish and refresh once, L21 look at the partitions with Tabular Editor 2 (M10 = 24). Very large model = L22, prepare for AI = L23 (now P4's "XMLA back to Read Only" lesson), Fabric IQ = L24. Cost if wrong: merge back and renumber.
+- **P16 (provisional)** No hands-on Q&A synonyms (Learn: Q&A goes away in February 2027). L24 names the box, says leave it, and explains in Stage 4. This drops the synonyms part of the plan row. Cost if wrong: one step per company.
+- **P17 (provisional)** Prep data for AI stays a read-only walkthrough: it is a preview, service-only for a Direct Lake model, and Copilot is not on trial capacities. Cost if wrong: wording only.
+- **P18 (provisional)** "Prepare for AI" is split: L23 describe the tables, L24 describe the measures and prepare for AI (M10 = 25). L24 is now the "XMLA back to Read Only" lesson (P4); Fabric IQ = L25. Cost if wrong: merge back and renumber.
 
 ## Execution record
 
