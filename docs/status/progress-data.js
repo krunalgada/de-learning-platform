@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-04 — Plan 11 batch 7 (M10-L14, L15) pushed; run session 6",
-  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 15 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
-  now: "Plan 11: M10-L01–L15 of 21 done and pushed (full verify passed: 708 unit, 75 browser tests). Next: a fresh Sonnet run session writes M10-L16 (composite model) and L17 (aggregation table). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
+  updated: "2026-12-04 — Plan 11 M10-L16 committed; run session 7 writing L17",
+  phase: "v0 — Plans 1–10 merged (84 lessons, M00–M09; 64/179 exam skills); Plan 11 (M10, 21 lessons, 14 skills) in progress: 16 lessons done; real Azure run (Parts A–G) and one lesson sign-off pending",
+  now: "Plan 11: M10-L01–L16 of 21 done (L16 committed, not pushed yet). Run session 7 is writing M10-L17 (aggregation table). Still waiting on you: the real run (Parts A–G) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 10, of: 11 },
@@ -202,6 +202,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-04", what: "Plan 11 batch 8: M10-L16 composite model (DP-600 3.1.8 covered, 3.1.1 +L16), review PASS after 1 fix round. Rulings P11 (connect with the .pbids), P12 (no key hiding in sm_sales_large)" },
     { when: "2026-12-04", what: "Plan 11 batch 7 pushed: verify EXIT 0 (708 unit, 75/75 browser). Run session 6 hands off here" },
     { when: "2026-12-04", what: "Plan 11 batch 7: M10-L15 deploy through XMLA with Tabular Editor 2 (DP-600 1.3.5 covered), review PASS after 2 fix rounds" },
     { when: "2026-12-04", what: "Plan 11 batch 7: M10-L14 DAX Studio over XMLA (DP-600 3.1.2 and 4.2.3 covered), review PASS after 1 fix round" },
