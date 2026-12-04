@@ -480,6 +480,8 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P17 (provisional)** Prep data for AI stays a read-only walkthrough: it is a preview, service-only for a Direct Lake model, and Copilot is not on trial capacities. Cost if wrong: wording only.
 - **P18 (provisional)** "Prepare for AI" is split: L23 describe the tables, L24 describe the measures and prepare for AI (M10 = 25). L24 is now the "XMLA back to Read Only" lesson (P4); Fabric IQ = L25. Cost if wrong: merge back and renumber.
 
+- **P19 (provisional)** The unit-test time limit is 30 s (`site/vitest.config.ts`), not Vitest's 5 s: two full `verify` runs each lost one Python-spawning test to a timeout (a different one each time) while every assertion passed. Added after the Opus review. Cost if wrong: a hung test takes longer to fail.
+
 ## Execution record
 
 - **Built by:** ten Sonnet run sessions; `lesson-author` + `lesson-reviewer` per lesson (Sonnet), `implementer` + `task-reviewer` for code, renumbering and the fix wave, one Opus `branch-reviewer` pass.
