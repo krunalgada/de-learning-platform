@@ -24,7 +24,8 @@ function listFiles(dir: string): string[] {
     if (statSync(p).isDirectory()) found.push(...listFiles(p));
     // m08-expected.json is made by m08_expected.py, not generate_data.py (its own test checks it)
     // m09-expected.json and m10-expected.json likewise (m09_expected.py, m10_expected.py, their own tests)
-    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
+    // m11-expected.json too (m11_expected.py, its own test)
+    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && name !== 'm11-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
   }
   return found.sort();
 }
