@@ -1,0 +1,8 @@
+// R4: which shipments are late?
+// Flagged: the latest ping is not "delivered" and the promised date is before today (UTC).
+.create-or-alter function LateShipments() {
+    VanStatus
+    | summarize arg_max(ping_ts, status, promised_date, route_id, van_id) by shipment_id
+    | where status != "delivered" and promised_date < startofday(now())
+    | project shipment_id, route_id, van_id, status, promised_date, last_ping_ts = ping_ts
+}

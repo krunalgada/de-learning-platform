@@ -189,6 +189,21 @@ describe('FreshMart M11 reference KQL', () => {
 });
 
 describe('SwiftShip M11 answer KQL (Task 3)', () => {
+  const read = (f: string) => readFileSync(join(SS, f), 'utf8');
+  it('mirrors the FreshMart files', () => {
+    for (const f of [
+      'checks/01-first-look.kql', 'checks/02-windows.kql', 'checks/03-van-status.kql',
+      '03-van-status.kql', '04-pings-per-route-5m.kql', '05-late-shipments.kql',
+      'dashboard/01-pings-per-route.kql', 'dashboard/02-pings-over-time.kql', 'dashboard/03-late-shipments.kql',
+      'alert-late-shipments.kql',
+    ]) expect(existsSync(join(SS, f)), f).toBe(true);
+  });
+  it('LateShipments takes the latest ping per shipment, not delivered and promised before today (RT2)', () => {
+    const f = read('05-late-shipments.kql');
+    expect(f).toMatch(/arg_max\(ping_ts,[^)]*\) by shipment_id/);
+    expect(f).toContain('status != "delivered"');
+    expect(f).toContain('promised_date < startofday(now())');
+  });
   it('every file follows the rules', () => {
     expect(filesProblems(walk(SS).filter((f) => f.endsWith('.kql')), 'swiftship')).toEqual([]);
   });

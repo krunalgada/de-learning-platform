@@ -252,6 +252,15 @@ describe('FreshMart M11 streaming notebook', () => {
 });
 
 describe('SwiftShip M11 answer notebook (Task 3)', () => {
+  it('nb_van_stream has the four cells of ruling RT8', () => {
+    const cells = notebookCodeCells(join(REF, 'swiftship', 'm11-real-time', 'nb_van_stream.ipynb'));
+    expect(cells).toHaveLength(4);
+    expect(cells[0]).toContain('spark.readStream.table("bronze.van_pings")');
+    expect(cells[2]).toContain('.outputMode("append")');
+    expect(cells[2]).toContain('"Files/checkpoints/van_status_live"');
+    expect(cells[2]).toContain('.toTable("silver.van_status_live")');
+    expect(cells[3]).toContain("run_id = 'M11-L10'");
+  });
   it('every .ipynb code cell follows the rules', () => {
     const nbs = cellFiles(join(REF, 'swiftship', 'm11-real-time')).filter((f) => f.endsWith('.ipynb'));
     expect(nbs.flatMap((f) => fileProblems(f, ROOT))).toEqual([]);

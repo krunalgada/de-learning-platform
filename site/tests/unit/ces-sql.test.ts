@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Plan 12 ruling RT6: the three change event streaming scripts. */
-const DIR = join(__dirname, '..', '..', '..', 'evaluation', 'reference', 'freshmart', 'm11-real-time', 'sql');
-const read = (f: string) => readFileSync(join(DIR, f), 'utf8');
-const code = (f: string) => read(f).replace(/\r\n/g, '\n').replace(/--[^\n]*/g, '').trim();
+const COMPANIES = [
+  { company: 'freshmart', name: 'FreshMart', table: 'orders', group: 'sg_orders', test: '02-test-order.sql', key: 'order_id', values: /VALUES \(900001, 7, SYSUTCDATETIME\(\), N'card'\)$/ },
+  { company: 'swiftship', name: 'SwiftShip', table: 'shipments', group: 'sg_shipments', test: '02-test-shipment.sql', key: 'shipment_id', values: /VALUES \(900001, 110, 4, SYSUTCDATETIME\(\), CAST\(DATEADD\(day, 3, SYSUTCDATETIME\(\)\) AS date\), N'booked'\)$/ },
+];
 const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
 
-describe('FreshMart change event streaming scripts', () => {
+describe.each(COMPANIES)('$name change event streaming scripts', ({ company, table, group, test, key, values }) => {
+  const DIR = join(__dirname, '..', '..', '..', 'evaluation', 'reference', company, 'm11-real-time', 'sql');
+  const read = (f: string) => readFileSync(join(DIR, f), 'utf8');
+  const code = (f: string) => read(f).replace(/\r\n/g, '\n').replace(/--[^\n]*/g, '').trim();
+
   it('01 guards the change feed, uses no key password, signs in as the managed identity, adds one table', () => {
     const s = code('01-enable-ces.sql');
     expect(s).toMatch(/is_change_feed_enabled = 1/);
@@ -17,7 +22,8 @@ describe('FreshMart change event streaming scripts', () => {
     expect(s).toContain("IDENTITY = 'Managed Identity'");
     expect(s).toContain("N'AzureEventHubs'");
     expect(count(s, /sp_add_object_to_event_stream_group/g)).toBe(1);
-    expect(s).toContain("N'dbo.orders'");
+    expect(s).toContain(`N'dbo.${table}'`);
+    expect(s).toContain(`N'${group}'`);
     expect(s).not.toMatch(/^GO$/m); // one batch, so THROW stops the whole script
   });
   it('01 stops before any change while the placeholders are still there, and holds them in one place', () => {
@@ -44,20 +50,21 @@ describe('FreshMart change event streaming scripts', () => {
     // the group drop is not behind an "is streaming on" test: it sits in its own TRY
     expect(s).toMatch(/\nBEGIN TRY\s+EXEC sys\.sp_drop_event_stream_group/);
   });
-  it('01 stops before any change when dbo.orders is not there', () => {
+  it('01 stops before any change when its table is not there', () => {
     const s = code('01-enable-ces.sql');
-    expect(s).toMatch(/IF OBJECT_ID\(N'dbo\.orders'\) IS NULL\s+THROW 50002, N'dbo\.orders not found\.', 1;/);
+    expect(s).toMatch(new RegExp(String.raw`IF OBJECT_ID\(N'dbo\.${table}'\) IS NULL\s+THROW 50002, N'dbo\.${table} not found\.', 1;`));
     expect(s.indexOf('THROW 50002')).toBeLessThan(s.indexOf('CREATE MASTER KEY'));
   });
   it('01 and 03 use no undocumented changefeed table', () => {
     for (const f of ['01-enable-ces.sql', '03-disable-ces.sql']) expect(code(f), f).not.toContain('changefeed.');
   });
-  it('02 starts with its delete and only touches order 900001', () => {
-    const statements = code('02-test-order.sql').split(';').map((x) => x.trim()).filter(Boolean);
+  it('02 starts with its delete and only touches row 900001', () => {
+    const statements = code(test).split(';').map((x) => x.trim()).filter(Boolean);
     expect(statements.map((x) => x.split(/\s+/)[0])).toEqual(['DELETE', 'INSERT', 'UPDATE', 'DELETE']);
     for (const s of statements) expect(s).toContain('900001');
-    for (const s of statements.filter((x) => !x.startsWith('INSERT'))) expect(s).toMatch(/WHERE order_id = 900001$/);
-    expect(statements[1]).toMatch(/VALUES \(900001, 7, SYSUTCDATETIME\(\), N'card'\)$/);
+    for (const s of statements.filter((x) => !x.startsWith('INSERT'))) expect(s).toMatch(new RegExp(`WHERE ${key} = 900001$`));
+    expect(statements[1]).toMatch(values);
+    expect(statements[2]).not.toMatch(/\bstatus\b/); // a status change would fire the M05 trigger and leave a log row
   });
   it('03 removes the table, drops the group and disables streaming', () => {
     const s = code('03-disable-ces.sql');
@@ -66,7 +73,7 @@ describe('FreshMart change event streaming scripts', () => {
     }
   });
   it('no script contains TRUNCATE, PASSWORD or SECRET', () => {
-    for (const f of ['01-enable-ces.sql', '02-test-order.sql', '03-disable-ces.sql']) {
+    for (const f of ['01-enable-ces.sql', test, '03-disable-ces.sql']) {
       expect(read(f), f).not.toMatch(/TRUNCATE|PASSWORD|SECRET/i);
     }
   });

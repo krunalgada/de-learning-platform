@@ -1,0 +1,15 @@
+// 1. The table for the typed rows
+.create-merge table VanStatus (event_id: string, run_id: string, van_id: int, route_id: int, shipment_id: int, status: string, promised_date: datetime, lat: real, lon: real, ping_ts: datetime, sent_ts: datetime)
+
+// 2. The function that turns raw events into typed rows
+.create-or-alter function ParseVanPings() {
+    VanPings
+    | extend van_id = toint(van_id), route_id = toint(route_id), shipment_id = toint(shipment_id)
+    | extend lat = todouble(lat), lon = todouble(lon), promised_date = todatetime(promised_date)
+    | extend ping_ts = todatetime(ping_ts), sent_ts = todatetime(sent_ts)
+    | project event_id = tostring(event_id), run_id = tostring(run_id), van_id, route_id, shipment_id, status = tostring(status), promised_date, lat, lon, ping_ts, sent_ts
+}
+
+// 3. The update policy: run the function on every new batch in VanPings
+.alter table VanStatus policy update
+```[{"IsEnabled": true, "Source": "VanPings", "Query": "ParseVanPings()", "IsTransactional": false}]```
