@@ -137,7 +137,11 @@ def stop(code, message):
 def read_env(path, keys):
     values = {}
     if path.is_file():
-        for line in path.read_text(encoding="utf-8-sig").splitlines():
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except UnicodeError:
+            stop(2, f"{path} is not UTF-8 text: save it again as UTF-8 (keys: {', '.join(keys)})")
+        for line in text.splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 name, value = line.split("=", 1)
@@ -179,7 +183,7 @@ def key_header(connection_string, url):
     if not name or not key:
         stop(2, "EVENTSTREAM_CONNECTION_STRING is not complete: copy it again from the custom endpoint")
     resource = urllib.parse.quote(url, safe="")
-    expires = int(time.time()) + 3600 * 2
+    expires = int(time.time()) + 3600 * 6
     digest = hmac.new(key.encode(), f"{resource}\n{expires}".encode(), hashlib.sha256).digest()
     signature = urllib.parse.quote(base64.b64encode(digest).decode(), safe="")
     return f"SharedAccessSignature sr={resource}&sig={signature}&se={expires}&skn={urllib.parse.quote(name, safe='')}"
@@ -197,7 +201,8 @@ def post(url, header, events):
                 return
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
-                stop(3, f"The endpoint refused the sign-in (HTTP {error.code}): see the Troubleshoot box: sign-in")
+                stop(3, f"The endpoint refused the sign-in (HTTP {error.code}): see the Troubleshoot box: sign-in. "
+                        "The sign-in may have expired: run the command again.")
             problem = f"HTTP {error.code}"
         except Exception as error:  # only the type: a message could repeat the sign-in header
             problem = type(error).__name__
@@ -224,11 +229,11 @@ def send(events, args):
     try:
         while sent < len(events):
             time.sleep(max(0.0, next_send - time.monotonic()))
-            next_send += 1
             now = datetime.now(timezone.utc)
             batch = [timed(item, now + timedelta(milliseconds=j))
                      for j, item in enumerate(events[sent:sent + args.per_second])]
             post(url, header, batch)
+            next_send = max(next_send + 1, time.monotonic())
             before, sent = sent, sent + len(batch)
             if sent // 100 > before // 100:
                 print(f"{sent // 100 * 100} events sent...", flush=True)
@@ -293,4 +298,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("Stopped.", file=sys.stderr)
+        sys.exit(0)

@@ -41,7 +41,8 @@ let tmp: string;
 let server: Server;
 let base: string;
 let status = 201;
-let requests: { url: string; headers: IncomingHttpHeaders; body: string }[] = [];
+let requests: { url: string; headers: IncomingHttpHeaders; body: string; at: number }[] = [];
+let firstDelay = 0; // milliseconds before the fake server answers its next request
 
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'sim-'));
@@ -55,11 +56,13 @@ beforeAll(async () => {
   }
   server = createServer((req, res) => {
     let body = '';
+    const at = Date.now();
     req.on('data', (d) => (body += d));
     req.on('end', () => {
-      requests.push({ url: req.url ?? '', headers: req.headers, body });
+      requests.push({ url: req.url ?? '', headers: req.headers, body, at });
       res.statusCode = status;
-      res.end();
+      setTimeout(() => res.end(), firstDelay);
+      firstDelay = 0;
     });
   });
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
@@ -248,6 +251,58 @@ describe.each(SCRIPTS)('$name simulator', ({ script, ts, wrongScenario, fields }
     expect(decodeURIComponent(sr)).toBe(`${base}/es_1`);
     expect(decodeURIComponent(sig)).toBe(createHmac('sha256', FAKE_KEY).update(`${sr}\n${se}`).digest('base64'));
     expectNoSecrets(r.out);
+    const lifetime = Number(se) - Date.now() / 1000;
+    expect(lifetime).toBeGreaterThan(6 * 3600 - 120);
+    expect(lifetime).toBeLessThanOrEqual(6 * 3600);
+  });
+
+  it('a .env file saved as UTF-16 exits 2 with a plain message', async () => {
+    const p = join(tmp, 'utf16.env');
+    writeFileSync(p, Buffer.from('\ufeffEVENTSTREAM_NAMESPACE=x.servicebus.windows.net\r\n', 'utf16le'));
+    const r = await live(script, ['--env-file', p]);
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toContain(`${p} is not UTF-8 text: save it again as UTF-8`);
+    expect(r.out).toContain('EVENTSTREAM_NAMESPACE');
+    expect(r.out).toContain('EVENTSTREAM_HUB');
+    expect(r.out).not.toContain('Traceback');
+  });
+
+  it.each([
+    ['sign-in', 'subprocess.run', [] as string[]],
+    ['--dry-run', 'json.dumps', ['--dry-run']],
+    ['--to-files', 'json.dumps', ['--to-files', 'never']],
+  ])('Ctrl+C during %s exits 0 without a traceback', (_name, target, args) => {
+    const code = [
+      'import json, runpy, subprocess, sys',
+      'def interrupt(*a, **k): raise KeyboardInterrupt',
+      `${target} = interrupt`,
+      'sys.argv = sys.argv[1:]',
+      "runpy.run_path(sys.argv[0], run_name='__main__')",
+    ].join('\n');
+    const env = { ...process.env };
+    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    env[pathKey] = join(tmp, 'bin') + delimiter + env[pathKey];
+    const r = spawnSync(PYTHON, ['-B', '-c', code, script, '--env-file', goodEnv(), ...args], { encoding: 'utf8', env, cwd: tmp });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr.trim()).toBe('Stopped.');
+  });
+
+  it('prints a progress line every 100 events', async () => {
+    status = 201;
+    const r = await live(script, ['--env-file', goodEnv(), '--max-events', '100', '--per-second', '20']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('100 events sent...');
+  });
+
+  it('after a slow send the next batches are still about a second apart', async () => {
+    requests = [];
+    status = 201;
+    firstDelay = 2500;
+    const r = await live(script, ['--env-file', goodEnv(), '--max-events', '4', '--per-second', '1']);
+    expect(r.code, r.out).toBe(0);
+    expect(requests.length).toBe(4);
+    expect(requests[2].at - requests[1].at).toBeGreaterThan(800);
+    expect(requests[3].at - requests[2].at).toBeGreaterThan(800);
   });
 
   it.each([401, 403])('a %i exits 3 without printing secrets', async (code) => {
@@ -256,6 +311,7 @@ describe.each(SCRIPTS)('$name simulator', ({ script, ts, wrongScenario, fields }
       const r = await live(script, [...args, '--max-events', '3']);
       expect(r.code).toBe(3);
       expect(r.out).toContain('sign-in');
+      expect(r.out).toContain('may have expired: run the command again');
       expectNoSecrets(r.out);
     }
   });
