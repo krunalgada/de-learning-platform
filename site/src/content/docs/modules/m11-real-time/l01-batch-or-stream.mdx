@@ -1,0 +1,476 @@
+---
+title: "Batch or stream?"
+description: Decide how FreshMart's till sales should travel, choose a streaming engine, write the design down and create the eventhouse that will hold the events.
+sidebar:
+  order: 1
+lessonId: M11-L01
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). You create one empty eventhouse. No data is sent and nothing is set to run. The Azure SQL database is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.1" }
+  - { exam: DP-700, skill: "2.1.3" }
+prerequisites: [M10-L25]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will choose how FreshMart's till sales travel, write the design in one file, and create the eventhouse `{{EVENTHOUSE}}` that will hold them.
+- Time: about 24 minutes. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing on the Fabric trial. No data flows yet.
+:::
+
+**Why this matters:** FreshMart's shelves run empty for hours before head office hears about it. Requirement [R4](/use-cases/freshmart/requirements/) asks for a list of products at risk of a [stock-out](/glossary/#stock-out) in each store, refreshed at least every hour during opening times.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the [workspace](/glossary/#workspace) `{{WORKSPACE}}` on the Fabric trial ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/))
+- your FreshMart repo `{{REPO}}` on your laptop, and VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Two ways to move data
+
+So far you have used **[batch processing](/glossary/#batch-processing)**: wait, then move many rows in one go, such as a nightly copy of the day's orders.
+
+The other way is a **[stream](/glossary/#stream)**: each thing is sent as soon as it happens. One such message is an **[event](/glossary/#event-streaming)**, here one line scanned at a till.
+
+An event carries two times:
+
+- **[Event time](/glossary/#event-time):** when it happened at the till
+- **[Arrival time](/glossary/#arrival-time):** when it reached the system, which can be later
+
+Step through one sale below.
+
+<Flow id="m11-l01-batch-vs-stream" />
+
+### Choose the engine
+
+An **engine** here means the part of Fabric that does the work on the data. Three words in the picker are new:
+
+- An **[eventstream](/glossary/#eventstream)** is a Fabric item that receives events and passes them on.
+- An **[eventhouse](/glossary/#eventhouse)** is a Fabric store for timestamped events, queried with **[KQL](/glossary/#kql)** (Kusto Query Language). You learn KQL in M11-L04.
+- **[Spark Structured Streaming](/glossary/#spark-structured-streaming)** is Spark code that keeps processing rows as they arrive.
+
+A [pipeline](/glossary/#pipeline) is the list of jobs you scheduled in M07. [Capacity](/glossary/#capacity) is the computing power your Fabric work runs on.
+
+Answer the picker's two questions for R4.
+
+<Compare id="m11-l01-engines" />
+
+FreshMart's choice is **Eventstream + Eventhouse**. An hourly pipeline would only just meet R4. With events, the answer can be minutes old, while there is still time to refill the shelf.
+
+FreshMart is not changing its till software. In this course a small program on your laptop plays the till, starting in the next lesson.
+
+### Part 1: write the design
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="create-design" title="2. Create the design file">
+
+In the Explorer, select **New File**, type `m11-real-time/streaming-design.md` and press **Enter**.
+
+You should now see: an empty tab `streaming-design.md`, inside a new folder `m11-real-time`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folder appears inside another folder: that folder was selected. Drag `m11-real-time` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-source" title="3. Write the need and the source">
+
+Paste this into the file. It is Markdown, plain text with simple marks: `#` makes a heading and `-` makes a bullet.
+
+```markdown
+# FreshMart streaming design
+
+## Need
+- R4: list products at risk of a stock-out in each store, at least every hour.
+
+## Source
+- The tills in the stores. One event is one till line.
+- In this course a simulator on a laptop plays the tills.
+- Each event has an event time (till_ts) and the time it was sent (sent_ts).
+```
+
+You should now see: three headings, the first one "FreshMart streaming design".
+
+</Step>
+
+`sent_ts` is when the till program sends the event, so it stands in for the arrival time.
+
+<Step id="paste-engine" title="4. Write the engine and why">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Engine
+- Eventstream receives the events. Eventhouse stores them and answers in KQL.
+
+## Why
+- An hourly copy only just meets R4: a sale can wait almost an hour.
+- Not Spark Structured Streaming for the stock-out list: it needs more code, and the question is mostly counting by time.
+```
+
+You should now see: the headings "Engine" and "Why" at the bottom.
+
+</Step>
+
+<Step id="paste-pattern" title="5. Write how events are stored">
+
+A **[loading pattern](/glossary/#loading-pattern)** is the rule for how new data gets into a store. Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Storage and loading pattern
+- Eventhouse {{EVENTHOUSE}}: append each event as one new row. Do not edit old rows.
+- Keep the raw events. Build cleaned and totalled copies from them later.
+- Count by event time, so a late sale lands in the right minutes.
+- Every event has an event_id, so a repeated send can be spotted.
+- Later: a second copy goes to the lakehouse for Spark.
+```
+
+You should now see: five bullets under "Storage and loading pattern".
+
+</Step>
+
+- **Append** means add new rows after the old ones.
+- A network can send the same event twice, which is why each event has its own `event_id`.
+
+<Step id="save-design" title="6. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `streaming-design.md`.
+
+</Step>
+
+### Part 2: create the eventhouse
+
+<CostNote>
+
+**Nothing is billed.** The eventhouse runs on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit). Learn says an eventhouse suspends itself when not in use, so leave its capacity settings as they are.
+
+Nothing sends data yet. From M11-L03 an eventstream stays published (switched on and running) until M11-L14, where you learn to pause it.
+
+This is the dev setup only. Test and prod come later (M14): a Fabric tool copies your items there only after someone approves.
+
+</CostNote>
+
+<Step id="open-workspace" title="7. Open your workspace">
+
+Go to `https://app.fabric.microsoft.com`, sign in with your work user and select `{{WORKSPACE}}` in the left menu.
+
+You should now see: the workspace page, with the workspace name in the header.
+
+</Step>
+
+<Troubleshoot>
+
+- Asked to sign in, or `{{WORKSPACE}}` is missing: sign in with your work user from [M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/), not a personal account. Then select **Workspaces** in the left menu.
+
+</Troubleshoot>
+
+<Step id="pick-eventhouse" title="8. Start a new eventhouse">
+
+Select **New item**, search for **Eventhouse** and select it.
+
+You should now see: a dialog with a name box and a **Create** button.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Eventhouse** in the list: the workspace may not be on a capacity. Check the workspace type and trial days left as in [M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/).
+
+</Troubleshoot>
+
+<Step id="create-eventhouse" title="9. Name it and create it">
+
+Type `{{EVENTHOUSE}}` in the name box and select **Create**.
+
+You should now see: the new eventhouse open on its **System overview** page, after a short wait.
+
+</Step>
+
+<Troubleshoot>
+
+- The name is refused: use only letters, digits and underscores.
+- An item with that name exists: you made it earlier. Close the dialog and open that eventhouse from the workspace list.
+
+</Troubleshoot>
+
+<Step id="open-database" title="10. Open its KQL database">
+
+In the eventhouse's left pane, under **KQL Databases**, select `{{EVENTHOUSE}}`.
+
+You should now see: the database's details page, and in the left pane a **queryset** item named after the database.
+
+</Step>
+
+Fabric made a **[KQL database](/glossary/#kql-database)** with the same name as the eventhouse. The eventhouse is the container; the database holds the tables. It has no tables yet.
+
+A **[KQL queryset](/glossary/#kql-queryset)** is a saved page where you write and run KQL queries.
+
+<Troubleshoot>
+
+- No left pane or no **KQL Databases** heading: go to the workspace list and open the item of type **KQL Database** with the same name.
+
+</Troubleshoot>
+
+### Part 3: commit the design
+
+<Step id="commit-push" title="11. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m11-real-time/streaming-design.md
+git commit -m "M11-L01: FreshMart streaming design"
+git push
+```
+
+You should now see: a line saying one file changed, then after the push a line ending in your branch name.
+
+</Step>
+
+- `git add` marks only this file for the next snapshot, so nothing else slips in.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with a message saying what it is.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 2, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a written design for FreshMart's till stream, and an empty eventhouse ready for it.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between batch processing and a stream?">
+
+Batch processing waits and then moves many rows at once. A stream sends each event as it happens.
+
+</QA>
+
+<QA q="A till line is scanned at 10:00:05 and reaches Fabric at 10:03:05. Which is the event time?">
+
+10:00:05. It is when the sale happened. 10:03:05 is the arrival time.
+
+</QA>
+
+<QA q="Why should FreshMart count sales by event time?">
+
+So a sale that arrives late is still counted in the minutes when it really happened.
+
+</QA>
+
+<QA q="R4 says at least every hour. Why not simply schedule an hourly pipeline?">
+
+It would only just meet R4. A sale made just after one run waits almost an hour, which leaves little time to refill the shelf.
+
+</QA>
+
+<QA q="What is the difference between an eventhouse and its KQL database?">
+
+The eventhouse is the container. The KQL database inside it holds the tables you query. Fabric creates one database with the same name.
+
+</QA>
+
+<QA q="Why does each event need its own `event_id`?">
+
+A network can send the same event twice. The id lets you spot the repeat.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking you are in the right place and starting from saved work. You delete nothing. If you skip it, you could put SwiftShip's design in FreshMart's repo, or mix old changes into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+3. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`.
+
+   You should now see: its item list. An eventhouse `{{EVENTHOUSE}}` from an earlier try is fine to keep and use.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work from an earlier lesson. Finish that lesson's How to submit first. A line for `m11-real-time/` alone is an earlier try at this one, so carry on.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R4](/use-cases/swiftship/requirements/): flag shipments that are still not delivered after their promised date, refreshed at least every hour during office hours.
+
+The source is a **ping** (a short "here I am" message) from each delivery van. One ping carries its own id (`event_id`), the shipment, its status, its promised date, the van's position, the time of the ping (`ping_ts`) and the time it was sent (`sent_ts`).
+
+Do both:
+
+- In your SwiftShip repo `{{REPO}}`, create `m11-real-time/streaming-design.md` in VS Code. It says the need, the source, the engine, why, and where and how the events are stored.
+- In your SwiftShip workspace `{{WORKSPACE}}`, create the eventhouse `{{EVENTHOUSE}}`, if it is not there already.
+
+Done looks like: the file is committed and pushed, and the eventhouse shows a KQL database with the same name and no tables.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Use the same headings as your FreshMart file, and write your own sentences under them.
+- Ask the picker's two questions about late shipments.
+- What happens to a customer service lead who learns of a late parcel an hour after they could have?
+- Which of the two times says where the van really was at that moment? What could repeat?
+- **New item** in the workspace is where an eventhouse starts.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m11-real-time/streaming-design.md
+   git commit -m "M11-L01: SwiftShip streaming design"
+   git push
+   ```
+
+   - `git add` marks your design for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: after the push, a line ending in your branch name.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M11-L01
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M11-L01` instead.
+
+   You should now see: a `[PASS]` line for `streaming-design.md`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot see Fabric or judge your reasons, so tick those yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Fabric facts were read on [Create an eventhouse](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/create-eventhouse), [Eventhouse overview](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/eventhouse), [Create a KQL database](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/create-database) and [Streaming data in a lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/get-started-streaming) (checked 2026-12-07).
+
+These labels could not be confirmed on a real screen: the title of the new eventhouse dialog, the **System overview** heading, the **KQL Databases** pane, the database details page and the queryset's exact name (Learn shows the database name followed by `_queryset`).
+
+- **Steps 1 and 2, open the repo and make the file.** What: a home for the design. Why: a decision in Git can be reviewed and changed. Alternative: a team wiki, which is harder to keep next to the code.
+- **Step 3, need and source.** What: wrote what R4 asks and where events come from. Why: the engine follows from the need, not the other way round. Alternative: a data flow diagram, as in M03.
+- **Step 4, engine and why.** What: recorded the choice and a rejected option. Why: the next person sees what was considered. Alternative: Spark Structured Streaming, if the work were mostly code.
+- **Step 5, loading pattern.** What: append, keep raw, count by event time, spot repeats. Why: these are hard to add after data has piled up. Alternative: keep only totals, but then you cannot re-check or recount them.
+- **Step 6, save.** What: wrote the file to disk. Why: Git only sees saved text. Alternative: turn on **File**, **Auto Save** in VS Code.
+- **Step 7, workspace.** What: opened FreshMart's dev workspace. Why: the eventhouse belongs beside the lakehouse. Alternative: a separate workspace for real-time items, if another team owns them.
+- **Steps 8 and 9, create the eventhouse.** What: made the store for events. Why: it is built for timestamped rows arriving all day. Alternative: a lakehouse table only, which suits Spark more than live questions.
+- **Step 10, KQL database.** What: saw where tables will appear. Why: later lessons point the eventstream at this database. Alternative: add more databases to one eventhouse to group projects.
+- **Step 11, commit and push.** What: stored the design. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### Engines, side by side
+
+A pipeline is not wrong. For R1 (yesterday's totals by 7am), a scheduled batch is the right tool, and streaming would add work for nothing.
+
+Spark Structured Streaming earns its place when events need heavier code on the way into lakehouse tables. You try it in M11-L11, in a mode that processes what is waiting and then stops.
+
+Streaming does not replace your batch load. FreshMart's reports still come from the warehouse; the stream answers the "right now" question.
+
+### Late and repeated events
+
+- A late event changes a total you may already have shown. A count for 10:00 can rise at 10:03.
+- Appending is simple and fast, but repeats stay in the raw table until a query or a shaped copy removes them.
+- An eventhouse also records when each row arrived, so both times can be compared.
+
+Microsoft Learn's module [Get started with Real-Time Intelligence](https://learn.microsoft.com/en-us/training/modules/get-started-kusto-fabric/) goes further.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.1: FreshMart wants to see unusual till sales within a few minutes and explore them with new questions typed on the spot. Which engine fits best?">
+
+Eventstream into an eventhouse, queried with KQL. An hourly pipeline is too slow, and Spark would mean writing and running code for what is mostly time-based querying.
+
+</QA>
+
+<QA q="DP-700 2.3.1: SwiftShip's engineers already write PySpark and need to join each van ping to lakehouse tables with complex code, saving the result as Delta. Which engine?">
+
+Spark Structured Streaming. It processes the stream in code and writes to Delta tables in the lakehouse.
+
+</QA>
+
+<QA q="DP-700 2.1.3: A FreshMart till resends some lines after a network drop, and some arrive minutes late. What should the loading design include?">
+
+A unique id on each event so repeats can be found, totals based on event time, and a raw copy kept so results can be worked out again.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skills 2.3.1 (pick a streaming engine) and 2.1.3 (design how continuous data arrives and is stored). See the [Exam Map](/exam-map/).

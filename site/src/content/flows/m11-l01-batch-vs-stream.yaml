@@ -1,0 +1,30 @@
+title: "One till sale, as a stream and as a batch"
+nodes:
+  - { id: till, label: "Till, store 7", x: 80, y: 100 }
+  - { id: stream, label: "Eventstream", x: 280, y: 50 }
+  - { id: house, label: "Eventhouse", x: 480, y: 50 }
+  - { id: shop, label: "Shop database", x: 280, y: 160 }
+  - { id: batch, label: "Hourly copy", x: 480, y: 160 }
+edges:
+  - { from: till, to: stream }
+  - { from: stream, to: house }
+  - { from: till, to: shop }
+  - { from: shop, to: batch }
+steps:
+  - narration: "At 10:00:05 a till in store 7 scans 3 of product 62. That is one event. Its event time (till_ts) is 10:00:05."
+    highlight: [till]
+  - narration: "Stream: the event is sent straight away to an eventstream, which passes it on."
+    highlight: [till, stream]
+    token: { from: till, to: stream }
+  - narration: "It lands in the eventhouse as one new row, normally soon after the sale. You can query it while the shelf can still be refilled."
+    highlight: [stream, house]
+    token: { from: stream, to: house }
+  - narration: "A poor connection can hold an event back. Sent at 10:03:05, it still says 10:00:05. The later moment is its arrival time."
+    highlight: [till, stream]
+    token: { from: till, to: stream }
+  - narration: "Batch: the sale is saved in the shop database and waits there with all the others."
+    highlight: [till, shop]
+    token: { from: till, to: shop }
+  - narration: "An hourly copy picks up everything new at once. A sale made just after one run waits almost an hour for the next."
+    highlight: [shop, batch]
+    token: { from: shop, to: batch }
