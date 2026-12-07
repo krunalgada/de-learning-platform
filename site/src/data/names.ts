@@ -8,6 +8,7 @@ export type DerivedToken =
   | 'WORKSPACE'
   | 'LAKEHOUSE'
   | 'WAREHOUSE'
+  | 'EVENTHOUSE'
   | 'REPO';
 export type Token = BaseToken | DerivedToken;
 
@@ -27,6 +28,7 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
   WORKSPACE: 'ws-{{PROJECT}}-{{ENV}}',
   LAKEHOUSE: 'lh_{{PROJECT}}',
   WAREHOUSE: 'wh_{{PROJECT}}',
+  EVENTHOUSE: 'eh_{{PROJECT}}',
   REPO: '{{PROJECT}}-data-platform',
 };
 
@@ -43,10 +45,11 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   WORKSPACE: { label: 'Fabric workspace', help: 'Workspace name (1-128 characters).' },
   LAKEHOUSE: { label: 'Lakehouse', help: 'Starts with a letter; letters, digits and underscores only.' },
   WAREHOUSE: { label: 'Warehouse', help: 'Starts with a letter; letters, digits and underscores only.' },
+  EVENTHOUSE: { label: 'Eventhouse', help: 'Starts with a letter; letters, digits and underscores only.' },
   REPO: { label: 'Git repository', help: 'Repository name: letters, digits, dot, underscore, hyphen.' },
 };
 
 export const ALL_TOKENS: Token[] = [
   'LEARNER', 'PROJECT', 'SS_PROJECT', 'ENV', 'REGION',
-  'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'REPO',
+  'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'REPO',
 ];

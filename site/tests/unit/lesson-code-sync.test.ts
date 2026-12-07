@@ -83,7 +83,7 @@ function orphanProblems(
   langs: string[] = ['sql'],
   stageSub = '',
 ): string[] {
-  const EXTENSIONS: Record<string, string[]> = { python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
+  const EXTENSIONS: Record<string, string[]> = { kql: ['.kql'], python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
   const exts = langs.flatMap((l) => EXTENSIONS[l] ?? ['.' + l]);
   const quoted = new Map<string, Set<string>>(); // lessonId -> quoted paths
   for (const f of mdxFiles) {
@@ -398,5 +398,57 @@ describe('M10 lessons quote the FreshMart semantic model files exactly', () => {
   });
   it('every M10 stage file is quoted by a block in its own lesson', () => {
     expect(orphanProblems(mdx(), STAGES, 'm10-semantic-model', M10_LANGS, 'm10-semantic-model')).toEqual([]);
+  });
+});
+
+const M11_LANGS = ['kql', 'python', 'sql'];
+const m11Problems = (files: string[], ref: string, stages: string) => {
+  const all = M11_LANGS.map((lang) => syncProblems(files, ref, stages, lang, 'm11-real-time', 'm11-real-time'));
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+
+describe('kql, python and sql blocks titled m11-real-time/ (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m11-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  mkdirSync(join(ref, 'kql'), { recursive: true });
+  mkdirSync(join(stages, 'M11-L06', 'm11-real-time', 'kql'), { recursive: true });
+  writeFileSync(join(ref, 'kql', 'a.kql'), 'TillEvents | count\n');
+  writeFileSync(join(stages, 'M11-L06', 'm11-real-time', 'kql', 'a.kql'), 'TillEvents | take 1\n');
+  const lesson = (name: string, id: string, body: string) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n\`\`\`kql title="m11-real-time/kql/a.kql"\n${body}\n\`\`\`\n`);
+    return p;
+  };
+
+  it('passes an equal kql block and fails a different one', () => {
+    expect(m11Problems([lesson('ok.mdx', 'M11-L04', 'TillEvents | count')], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(m11Problems([lesson('bad.mdx', 'M11-L04', 'TillEvents')], ref, stages).problems[0]).toContain('block differs from kql/a.kql');
+  });
+  it('uses the stage file, and the orphan guard names an unquoted .kql stage file', () => {
+    const f = lesson('stage.mdx', 'M11-L06', 'TillEvents | take 1');
+    expect(m11Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(orphanProblems([f], stages, 'm11-real-time', M11_LANGS, 'm11-real-time')).toEqual([]);
+    const other = join(dir, 'orphan.mdx');
+    writeFileSync(other, '---\nlessonId: M11-L06\n---\n');
+    expect(orphanProblems([other], stages, 'm11-real-time', M11_LANGS, 'm11-real-time')[0]).toContain('kql/a.kql');
+  });
+});
+
+describe('M11 lessons quote the FreshMart real-time files exactly', () => {
+  const REF_RT = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm11-real-time');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m11-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference real-time folder exists', () => {
+    expect(existsSync(REF_RT)).toBe(true);
+  });
+  it('every titled kql, python and sql block matches its reference file (zero blocks passes)', () => {
+    expect(m11Problems(mdx(), REF_RT, STAGES).problems).toEqual([]);
+  });
+  it('every M11 stage file is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm11-real-time', M11_LANGS, 'm11-real-time')).toEqual([]);
   });
 });

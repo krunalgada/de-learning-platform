@@ -1,0 +1,15 @@
+// R4: which products are selling much faster than usual in a store?
+// Flagged: items in the last window are at least 2 times the usual number, and at least 10.
+.create-or-alter function StockOutRisk(window:timespan, lookback:timespan) {
+    let recent = TillSales
+        | where till_ts > now() - window
+        | summarize recent_items = sum(quantity) by store_id, product_id;
+    let earlier = TillSales
+        | where till_ts > now() - lookback and till_ts <= now() - window
+        | summarize earlier_items = sum(quantity) by store_id, product_id;
+    recent
+    | join kind=leftouter earlier on store_id, product_id
+    | extend usual_items = coalesce(earlier_items, 0) / ((lookback - window) / window)
+    | where recent_items >= 10 and recent_items >= 2 * usual_items
+    | project store_id, product_id, recent_items, usual_items
+}

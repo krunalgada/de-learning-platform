@@ -732,6 +732,38 @@ def check_tmdl_defines(check, repo, names):
     return True, "the model in %s has everything listed" % rel
 
 
+# ---------------------------------------------------------------- kql
+KQL_NAME = r"[\[\'\"]*(\w+)"
+KQL_WITH = r"(?:with\s*\((?:[^()\"\']|\"[^\"]*\"|\'[^\']*\')*\)\s*)?"
+KQL_COMMENT_RE = re.compile(r"""("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|//[^\n]*""")
+# rubric key -> (word used in the message, pattern for the command that creates it)
+KQL_KINDS = {
+    "tables": ("no table", r"\.create(?:-merge)?\s+table\s+" + KQL_NAME),
+    "functions": ("no function", r"\.create-or-alter\s+function\s+" + KQL_WITH + KQL_NAME),
+    "materialized_views": ("no materialized view",
+                           r"\.create-or-alter\s+materialized-view\s+" + KQL_WITH + KQL_NAME),
+    "update_policies": ("no update policy on",
+                        r"\.alter\s+table\s+" + KQL_NAME + r"[\]\'\"]*\s+policy\s+update\b"),
+}
+
+
+def check_kql_defines(check, repo, names):
+    """`path` is a folder. Every *.kql under it is read; names compare without case."""
+    rel = fill(check["path"], names)
+    folder = repo / rel
+    if not folder.is_dir():
+        return False, "no folder at " + rel
+    text = "\n".join(read_text(p) for p in sorted(folder.rglob("*.kql")) if p.is_file())
+    code = KQL_COMMENT_RE.sub(lambda m: m.group(1) or "", text)
+    problems = []
+    for key, (missing, pattern) in KQL_KINDS.items():
+        found = {n.lower() for n in re.findall(r"^[ \t]*" + pattern, code, re.M | re.I)}
+        problems.extend("%s %s" % (missing, w) for w in check.get(key) or [] if w.lower() not in found)
+    if problems:
+        return False, "; ".join(problems)
+    return True, "the .kql files in %s have everything listed" % rel
+
+
 # ---------------------------------------------------------------- git
 NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
@@ -888,6 +920,18 @@ def check_git_conflict_resolved(check, repo, names):
     return False, "no merge commit shows a resolved conflict"
 
 
+@_git_check
+def check_git_ignored(check, repo, names):
+    """The path is ignored and not tracked. The file does not have to exist."""
+    rel = fill(check["path"], names)
+    if git(repo, "ls-files", "--", rel).strip():
+        return False, "%s is tracked by Git: remove it from Git with git rm --cached, then commit" % rel
+    code, _ = git_run(repo, "check-ignore", "-q", "--", rel)
+    if code == 0:
+        return True, rel + " is ignored by Git"
+    return False, rel + " is not ignored by Git"
+
+
 CHECKS = {
     "file_exists": check_file_exists,
     "mermaid_entities": check_mermaid_entities,
@@ -895,6 +939,8 @@ CHECKS = {
     "mermaid_keys": check_mermaid_keys,
     "sql_defines": check_sql_defines,
     "tmdl_defines": check_tmdl_defines,
+    "kql_defines": check_kql_defines,
+    "git_ignored": check_git_ignored,
     "git_min_commits": check_git_min_commits,
     "git_branch_merged": check_git_branch_merged,
     "git_min_merges": check_git_min_merges,
@@ -980,7 +1026,7 @@ def run(argv):
         print("")
         print(ascii_only("%s - %s" % (rub["lessonId"], rub["title"])))
         for check in rub["checks"]:
-            rel = fill(check["path"], names) if check.get("path") else None
+            rel = fill(check["path"], names) if check.get("path") and check.get("type") != "git_ignored" else None
             if rel and rel in missing_files:  # the file is already reported missing: say so once, no repeated hints
                 print(ascii_only("  [FAIL] %s - needs %s first" % (fill(check["label"], names), rel)))
                 failed += 1

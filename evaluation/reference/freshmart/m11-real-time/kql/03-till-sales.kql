@@ -1,0 +1,15 @@
+// 1. The table for the typed rows
+.create-merge table TillSales (event_id: string, run_id: string, basket_id: string, store_id: int, product_id: int, quantity: int, unit_price: real, line_amount: real, till_ts: datetime, sent_ts: datetime)
+
+// 2. The function that turns raw events into typed rows
+.create-or-alter function ParseTillEvents() {
+    TillEvents
+    | extend store_id = toint(store_id), product_id = toint(product_id), quantity = toint(quantity)
+    | extend unit_price = todouble(unit_price), till_ts = todatetime(till_ts), sent_ts = todatetime(sent_ts)
+    | extend line_amount = quantity * unit_price
+    | project event_id = tostring(event_id), run_id = tostring(run_id), basket_id = tostring(basket_id), store_id, product_id, quantity, unit_price, line_amount, till_ts, sent_ts
+}
+
+// 3. The update policy: run the function on every new batch in TillEvents
+.alter table TillSales policy update
+```[{"IsEnabled": true, "Source": "TillEvents", "Query": "ParseTillEvents()", "IsTransactional": false}]```

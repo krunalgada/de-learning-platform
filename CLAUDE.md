@@ -244,6 +244,12 @@ Writers must get these right the first time; `lesson-author` and
   - The XMLA endpoint is Read Only after M10-L24 (P4). A later lesson that reopens `sm_sales.pbip` or `sm_parcels.pbip` sets it to Read Write first and back to Read Only last.
   - Never republish `sm_sales_large` or `sm_parcels_large` from Desktop over the published model (incremental refresh policy); delete its report and model first, as in the M10-L20 recovery.
   - `sm_sales_large` has no hidden keys and no marked date table (P12).
+- **Real-time lessons (Plan 12):**
+  - Simulators (`site/public/streaming/`) sign in with Microsoft Entra through `az`; the git-ignored `m11-real-time/.env` holds only endpoint names (a key only as the Troubleshoot fallback). They stop by themselves.
+  - Change event streaming is turned on and off in the same lesson (M11-L13), which ends with the Paused check.
+  - `es_till` stays published L03–L14; the Activator rule is stopped in the lesson that creates it.
+  - A stream in a notebook always has `trigger(availableNow=True)`, a `checkpointLocation` and `toTable("silver.…")` (`notebook-cells.test.ts`).
+  - KQL is tested code: a titled `kql` block `m11-real-time/kql/<path>` equals `evaluation/reference/freshmart/m11-real-time/`, or its stage snapshot. Only `.create-merge table`, `.create-or-alter function`/`materialized-view` and `.alter table … policy update`. Check queries filter `run_id`; quote only per-run numbers.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

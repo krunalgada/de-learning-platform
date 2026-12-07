@@ -10,6 +10,9 @@ describe('names', () => {
     expect(n.LAKEHOUSE).toBe('lh_fm');
     expect(n.WAREHOUSE).toBe('wh_fm');
     expect(n.REPO).toBe('fm-data-platform');
+    expect(n.EVENTHOUSE).toBe('eh_fm');
+    expect(validateName('EVENTHOUSE', 'eh-fm')).toEqual(expect.any(String));
+    expect(validateName('EVENTHOUSE', 'eh_fm')).toBeNull();
   });
   it('base change flows into derived', () => {
     const n = resolveNames({ base: { PROJECT: 'ss', LEARNER: 'kp', ENV: 'test' }, overrides: {} });
