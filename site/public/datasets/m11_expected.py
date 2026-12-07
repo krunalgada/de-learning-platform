@@ -36,6 +36,7 @@ FRESHMART_KEYS = {
     "M11-L06": ["sales_amount", "top_product_id"],
     "M11-L10": ["sales_amount"],
 }
+DRY_RUN_LESSON, DRY_RUN = "M11-L02", (4, 300)  # lesson: (seed, events), nothing is sent
 R4_RUN = {"seed": 9, "per_second": 5, "minutes": 8}
 R4_LESSON = "M11-L09"
 WINDOW, LOOKBACK, MIN_ITEMS, SPIKE_STORE_ID = 5, 30, 10, 7  # minutes, minutes, items, store
@@ -65,6 +66,18 @@ def amount(event):
 
 def money(value):
     return str(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def dry_run_example(script, happened):
+    """M11-L02: the late count of its dry run, and its first late event."""
+    seed, count = DRY_RUN
+    events = simulate(script, seed, count, DRY_RUN_LESSON)
+    late = [e for e in events if e[happened] < e["sent_ts"]]
+    # times and promised_date follow the start time, so they are left out
+    example = {k: v for k, v in late[0].items() if k not in (happened, "sent_ts", "promised_date")}
+    example["delay_seconds"] = int((moment(late[0]["sent_ts"]) - moment(late[0][happened])).total_seconds())
+    return {"seed": seed, "max_events": count, "events": len(events),
+            "late_events": len(late), "late_example": example}
 
 
 # ---------- FreshMart ----------
@@ -145,7 +158,8 @@ def build():
     late = simulate("gps_simulator.py", R4_RUN["seed"], count, R4_LESSON, "--scenario", "late")
     return {
         "freshmart": {
-            "runs": {lesson: freshmart_run(lesson, *run) for lesson, run in RUNS.items()},
+            "runs": {DRY_RUN_LESSON: dry_run_example("till_simulator.py", "till_ts"),
+                     **{lesson: freshmart_run(lesson, *run) for lesson, run in RUNS.items()}},
             "r4": {
                 "window": f"{WINDOW}m",
                 "lookback": f"{LOOKBACK}m",
@@ -158,7 +172,8 @@ def build():
             "ces": {"test_order_id": 900001, **CES},
         },
         "swiftship": {
-            "runs": {lesson: swiftship_run(lesson, *run) for lesson, run in RUNS.items()},
+            "runs": {DRY_RUN_LESSON: dry_run_example("gps_simulator.py", "ping_ts"),
+                     **{lesson: swiftship_run(lesson, *run) for lesson, run in RUNS.items()}},
             "r4": {
                 "late_run": {**R4_RUN, "events": len(late)},
                 "late_shipment_ids": late_shipments(late),

@@ -58,8 +58,8 @@ describe('m11-expected.json', () => {
     expect(Object.keys(expected)).toEqual(['freshmart', 'swiftship']);
     expect(Object.keys(fm)).toEqual(['runs', 'r4', 'ces']);
     expect(Object.keys(ss)).toEqual(['runs', 'r4', 'ces']);
-    expect(Object.keys(fm.runs)).toEqual(Object.keys(RUNS));
-    expect(Object.keys(ss.runs)).toEqual(Object.keys(RUNS));
+    expect(Object.keys(fm.runs)).toEqual(['M11-L02', ...Object.keys(RUNS)]);
+    expect(Object.keys(ss.runs)).toEqual(['M11-L02', ...Object.keys(RUNS)]);
     for (const [id, [seed, max]] of Object.entries(RUNS)) {
       expect(Object.keys(fm.runs[id])).toEqual(FM_KEYS[id]);
       expect(Object.keys(ss.runs[id])).toEqual(['seed', 'max_events', 'events', 'late_events', 'routes', 'pings_route_4', 'delivered']);
@@ -106,6 +106,19 @@ describe('m11-expected.json', () => {
     // lessons quote these: a zero would make a poor check
     expect(expected.swiftship.runs[id].pings_route_4).toBeGreaterThan(0);
     expect(expected.swiftship.runs[id].delivered).toBeGreaterThan(0);
+  });
+
+  it('M11-L02 dry run: late count and the first late event', () => {
+    for (const [company, script, ts] of [['freshmart', 'till_simulator.py', 'till_ts'], ['swiftship', 'gps_simulator.py', 'ping_ts']]) {
+      const all = simulate(script, 4, 300, 'M11-L02');
+      const late = all.filter((e) => e[ts] < e.sent_ts);
+      // times and promised_date follow the start time, so they are left out
+      const { [ts]: happened, sent_ts, promised_date, ...fields } = late[0];
+      expect(expected[company].runs['M11-L02']).toEqual({
+        seed: 4, max_events: 300, events: all.length, late_events: late.length,
+        late_example: { ...fields, delay_seconds: (Date.parse(sent_ts) - Date.parse(happened)) / 1000 },
+      });
+    }
   });
 
   it('RT2: StockOutRisk(5m, 30m) at the spike run end flags only the spike pair', () => {

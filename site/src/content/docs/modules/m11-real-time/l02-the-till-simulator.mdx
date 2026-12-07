@@ -1,0 +1,439 @@
+---
+title: The till simulator on your laptop
+description: Download a small Python script that plays FreshMart's tills, keep its settings file out of Git, run it without sending anything, and read the events it makes.
+sidebar:
+  order: 2
+lessonId: M11-L02
+module: M11
+useCase: both
+estMinutes: 22
+costNote: 'Free. Everything runs on your laptop. Nothing is sent to Azure or Fabric, and nothing is left running.'
+lastVerified: 2026-12-07
+whereAmI: laptop
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.1.3" }
+prerequisites: [M11-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import Compare from '../../../../components/Compare.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will download a ready-made script that pretends to be FreshMart's tills, run it without sending anything, and read the events it makes.
+- You will also stop Git from ever saving the file that will hold your connection settings.
+- Time: about 22 minutes. Your SwiftShip turn: about 12 more minutes.
+- Cost: nothing. It all happens on your laptop.
+:::
+
+**Why this matters:** FreshMart's stock-out warning (M11-L01) needs a flow of till sales, and you have no real tills, so a script plays their part.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need Python and Git on your laptop ([M01-L01](/setup/m01-l01-install-your-tools/)) and your FreshMart repo `{{REPO}}` on GitHub (M02). A [repo](/glossary/#repository) is a project folder whose history Git keeps.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some messages slightly differently. Match them by meaning.
+
+<CostNote>
+
+**Free.** The script only prints text on your screen in this lesson. Nothing is sent, so nothing can keep running or cost money.
+
+</CostNote>
+
+Two words first:
+
+- An **event** is a small record of one thing that happened, sent as soon as it happens. For FreshMart: one line on one [till](/glossary/#till-point-of-sale) receipt.
+- A **simulator** is a program that makes realistic, invented events, so you can practise without a real shop. Its stores, products and prices are the ones in your [seed data](/glossary/#seed-data).
+
+<ConceptBridge lang="python" title="running a script someone else wrote">
+
+- A **script** is a file of instructions that a program runs from top to bottom. [Python](/glossary/#python) scripts end in `.py`. You will run this one, not write it.
+- `python till_simulator.py` means: Python, run this file.
+- An **argument** is an extra word after the file name that changes what the script does. `--max-events 5` means "stop after 5 events". `--dry-run` means "print, do not send".
+- A **`.env` file** is a small text file of settings, one `NAME=value` per line. The script reads it instead of you typing the settings into the code.
+
+</ConceptBridge>
+
+### Part 1: set up the folder
+
+<Step id="open-repo" title="1. Open the FreshMart repo in VS Code">
+
+In VS Code, click **File**, then **Open Folder...**, and choose your `{{REPO}}` folder.
+
+You should now see: the folder name at the top of the **Explorer** panel on the left.
+
+</Step>
+
+<Step id="open-terminal" title="2. Open a terminal">
+
+Click **Terminal**, then **New Terminal**. A [terminal](/glossary/#terminal) is where you type commands.
+
+You should now see: a panel at the bottom with a prompt that ends in your `{{REPO}}` folder name.
+
+</Step>
+
+<Step id="make-folder" title="3. Make the module folder">
+
+Run this. `New-Item -ItemType Directory` makes a folder. `-Force` means "no complaint if it is already there".
+
+```powershell
+New-Item -ItemType Directory -Force m11-real-time
+```
+
+You should now see: `m11-real-time` in the Explorer panel.
+
+</Step>
+
+<Step id="download" title="4. Download the simulator into the folder">
+
+Right-click [till_simulator.py](/streaming/till_simulator.py), choose **Save link as**, and save it inside `{{REPO}}\m11-real-time`.
+
+You should now see: `till_simulator.py` under `m11-real-time` in the VS Code Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser warns that this type of file can be harmful: it is the course's own script, and you can open it and read it. Choose **Keep**.
+- The file is called `till_simulator.py.txt`: in the Explorer, right-click it, choose **Rename** and remove `.txt`.
+- It is not in the Explorer: it probably went to your **Downloads** folder. Drag it from there onto `m11-real-time`.
+
+</Troubleshoot>
+
+<Step id="gitignore" title="5. Tell Git to ignore the .env file">
+
+Run this. `Set-Content` writes the text into a file, replacing what was there. A [.gitignore](/glossary/#gitignore) file lists files Git must never save.
+
+```powershell
+Set-Content m11-real-time/.gitignore ".env"
+```
+
+Why: from M11-L03 the `.env` file tells the script where to send. Later, if signing in with your work account does not work, the file may also hold a secret key (a password for programs).
+
+You should now see: a file `.gitignore` under `m11-real-time`, with the one line `.env`.
+
+</Step>
+
+<Step id="make-env" title="6. Make an empty-for-now .env file">
+
+Already have a `.env` with settings (you did M11-L03)? **Skip this step**: the command replaces the whole file.
+
+Run this. It writes one comment line. A line that starts with `#` is a note, and the script skips it.
+
+```powershell
+Set-Content m11-real-time/.env "# FreshMart endpoint names go here in M11-L03"
+```
+
+You should now see: a file `.env` under `m11-real-time`, probably greyed out because Git ignores it.
+
+</Step>
+
+### Part 2: run it and read the events
+
+A **dry run** is a practice run: the script does its work and shows the result, but sends nothing.
+
+<Step id="dry-run-5" title="7. Dry run five events">
+
+Run this. `--dry-run` prints the events and sends nothing. `--max-events 5` stops after five.
+
+```powershell
+python m11-real-time/till_simulator.py --dry-run --max-events 5
+```
+
+You should now see: five lines, each starting with `{"event_id":` and a run name made from today's date and time.
+
+</Step>
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is "not recognized": type `py` in place of `python`, here and below.
+- `can't open file`: the terminal is not in `{{REPO}}`, or the download is not in `m11-real-time`. Check step 4.
+
+</Troubleshoot>
+
+<Step id="read-event" title="8. Read the first event, field by field">
+
+Look at the first line. It is [JSON](/glossary/#json): named values inside curly braces. Find each name in this table. Your values differ.
+
+| Field | Meaning |
+|---|---|
+| `event_id` | the unique label of this one event |
+| `run_id` | the label of this run of the script |
+| `basket_id` | one shopper's receipt; several lines can share it |
+| `store_id` | which FreshMart store |
+| `product_id` | which product |
+| `quantity` | how many were bought |
+| `unit_price` | the price of one |
+| `till_ts` | when the till rang it up (**event time**) |
+| `sent_ts` | when it was sent (**arrival time**, near enough) |
+
+Times are in **UTC**, the world's shared clock; the `Z` at the end says so. It may differ from your own clock.
+
+You should now see: on each line, `till_ts` equals `sent_ts`. None of these five was delayed.
+
+</Step>
+
+<Step id="dry-run-300" title="9. Dry run 300 events with a seed">
+
+Run this. `--seed 4` picks one fixed set of "random" choices. `--run-id M11-L02` names the run, in place of the date and time.
+
+```powershell
+python m11-real-time/till_simulator.py --dry-run --seed 4 --max-events 300 --run-id M11-L02
+```
+
+You should now see: many lines scroll past. The last one has `"event_id": "M11-L02-00300"`.
+
+</Step>
+
+<Step id="find-late" title="10. Find one late event">
+
+About 2 in every 100 events are sent late, as when a till loses its connection for a while. This run has 6 late events, and event 53 is the first.
+
+Run this. It runs the script again. The `|` passes the output to `Select-String`, which keeps only the lines that contain the text.
+
+```powershell
+python m11-real-time/till_simulator.py --dry-run --seed 4 --max-events 300 --run-id M11-L02 | Select-String -Pattern '-00053'
+```
+
+You should now see: one line with store `17`, product `109`, quantity `2`. Its `till_ts` is **1 minute 10 seconds before** its `sent_ts`.
+
+This run was a second run, and the sale is the same as in the first: **same seed and same number of events, same sales**. Only the clock times are new.
+
+</Step>
+
+<Troubleshoot>
+
+- A different store or product: check both `--seed 4` and `--max-events 300` are typed exactly. Changing either changes the events.
+- No line at all: check the quotes and the minus sign in `'-00053'`.
+
+</Troubleshoot>
+
+### Part 3: save your work
+
+<Step id="git-status" title="11. Check that Git does not see .env">
+
+`git status` shows what Git would save next. It changes nothing. `-u` lists every new file, not only the folder name.
+
+```powershell
+git status -u
+```
+
+You should now see: `m11-real-time/.gitignore` and `m11-real-time/till_simulator.py` in the list, and **no** `m11-real-time/.env`.
+
+</Step>
+
+<Troubleshoot>
+
+`.env` is in the list: open `m11-real-time/.gitignore` and check it holds exactly `.env`, save, and run `git status -u` again. Do not go to step 12 while it is listed.
+
+</Troubleshoot>
+
+<Step id="commit" title="12. Commit and push">
+
+Run these three lines. `git add` chooses what goes into the next snapshot. `git commit` saves that snapshot with a message. `git push` copies it to GitHub as a backup.
+
+```powershell
+git add m11-real-time
+git commit -m "M11-L02: add the till simulator, ignore .env"
+git push
+```
+
+You should now see: after the push, a line that ends with your branch name, such as `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- A browser window asks you to sign in to GitHub: sign in, then the push carries on.
+- `rejected` with "fetch first": GitHub has a commit your laptop lacks. Run `git pull` (it brings that commit down), then `git push` again. If an editor opens for a merge message, save and close it.
+
+</Troubleshoot>
+
+What you have now: a till simulator in your repo, a `.env` file Git ignores, and nothing running anywhere.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the argument `--dry-run` change?">
+
+The script prints the events on your screen and sends nothing. You do not need a sign-in or an eventstream.
+
+</QA>
+
+<QA q="Why is `.env` listed in `.gitignore` before it holds anything secret?">
+
+So there is never a moment when Git could save it. Git keeps history, so removing a committed secret later is much harder than never committing it.
+
+</QA>
+
+<QA q="One event has `till_ts` two minutes before `sent_ts`. What happened, and which one is the time of the sale?">
+
+The event was sent late. The sale happened at `till_ts` (event time). `sent_ts` is only when it set off for Fabric.
+
+</QA>
+
+<QA q="You run seed 4 with 300 events today and again tomorrow. What is the same and what differs?">
+
+The stores, products, quantities and prices are the same, and so is which events are late. The clock times differ, because they come from the moment you run it.
+
+</QA>
+
+<QA q="Several events share one `basket_id`. Why is that not a duplicate?">
+
+A basket is one shopper's receipt. Each event is one line on it, with its own `event_id`.
+
+</QA>
+
+<QA q="A FreshMart colleague changes `--seed 4` to `--seed 5`. Should they expect your store 17 sale at event 53?">
+
+No. A different seed gives a different set of invented sales.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup means making sure an earlier try does not get in the way. Nothing is running and nothing costs money, so you only look.
+
+1. In VS Code, click **File**, then **Open Folder...**, and choose your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. Look inside `m11-real-time` for `gps_simulator.py`, `.gitignore` or `.env`.
+
+   You should now see: either none of them, or files from an earlier try. Keep them. Downloading again may replace the script, which is safe. Do not overwrite a `.env` that already has settings.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's vans send a **ping**: a small event saying where a van is and what happened to one shipment. Get the van simulator ready on your laptop.
+
+- Save [gps_simulator.py](/streaming/gps_simulator.py) into `{{REPO}}\m11-real-time\` (create the folder if it is missing).
+- Create `m11-real-time/.gitignore` that ignores `.env`, then a `.env` file holding one comment line.
+- Dry run 5 events, and say to yourself what each field means.
+- Dry run 300 events with seed 4 and run id `M11-L02`. Find a ping that was sent late: here the event time is called `ping_ts`.
+- Check that Git does not list `.env`, then commit and push.
+
+Done looks like: the script and `.gitignore` are on GitHub, `.env` is not, and you have seen one late ping.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Run the commands from the top folder of the repo, in a VS Code terminal.
+- The script takes the same arguments as the till one: `--dry-run`, `--max-events`, `--seed`, `--run-id`.
+- `New-Item -ItemType Directory -Force m11-real-time` makes the folder, and `Set-Content` writes a small file.
+- To keep one line of the output, pipe it into `Select-String -Pattern` with the end of an event id.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have looked)</summary>
+
+- Seed 4 with 300 events has 6 late pings.
+- Event `M11-L02-00002` is one of them: shipment `500005` on route `5`, with `ping_ts` 1 minute 43 seconds before `sent_ts`.
+
+</details>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It reads your laptop only. It checks that the simulator is there, runs a 3-event dry run, and asks Git whether `.env` is ignored.
+
+```powershell
+python check.py M11-L02
+```
+
+You should now see: this.
+
+```text
+M11-L02 - SwiftShip GPS simulator on your laptop
+  [PASS] gps_simulator.py exists - found m11-real-time/gps_simulator.py
+  [PASS] The simulator dry run works - works
+  [PASS] Git ignores m11-real-time/.env - m11-real-time/.env is ignored by Git
+
+3 passed, 0 failed
+```
+
+<Troubleshoot>
+
+- If you see `[FAIL]`, follow its `Next step` line and run the check again. If it does not know `M11-L02`, copy the newest `check.py` and `checks` folder from the course's learner template.
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M11-L02`. If only the dry run line still says FAIL, turn off the `python.exe` app execution alias in Windows Settings, make sure Python is on PATH ([M01-L01](/setup/m01-l01-install-your-tools/)), and open a new terminal.
+
+</Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The script's dry run was run and its output read; the browser, VS Code and Git screens were not. The PowerShell commands were read on [Set-Content](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/set-content) and [Select-String](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/select-string). These labels could not be confirmed: **Save link as** and **Keep** in your browser, and the greyed-out look of an ignored file.
+
+- **Steps 1 and 2, open the repo and a terminal.** What: commands now run inside `{{REPO}}`. Why: the paths in the lesson start there. Alternative: open the folder in File Explorer, right-click and choose **Open in Terminal**.
+- **Step 3, the folder.** What: one folder for the module. Why: the check script and later lessons look there. Alternative: **New Folder** in the VS Code Explorer.
+- **Step 4, download.** What: one self-contained script, with no extra packages to install. Why: the lesson is about the events, not about writing Python. Alternative: copy the text into a new file by hand.
+- **Steps 5 and 6, `.gitignore` and `.env`.** What: the rule first, the file second. Why: the order means Git never sees the file as new. Your repo's top `.gitignore` already lists `.env` (M02); this second one travels with the folder. Alternative: rely on the top file only.
+- **Steps 7 and 8, five events.** What: you read the shape of one event. Why: every later table in Fabric has these columns. Alternative: `--to-files out` and open a file.
+- **Steps 9 and 10, seed and late event.** What: a repeatable run, and one delayed sale. Why: a test is only useful if you know what should come out. Alternative: no seed, which gives new sales every time.
+- **Steps 11 and 12, status and commit.** What: you proved `.env` is left out, then saved the rest. Why: check before you commit, not after. Alternative: `git check-ignore -v m11-real-time/.env` names the rule that ignores it.
+
+### How the events will arrive
+
+This is the design side of the exam skill: how continuous data arrives.
+
+- **In small batches.** When it sends for real, the script posts once a second, 5 events in each post by default. See [Send batch events](https://learn.microsoft.com/en-us/rest/api/eventhub/send-batch-events).
+- **Late.** An event can arrive minutes after it happened. Anything that adds up sales per minute must decide: count by `till_ts` or by arrival? FreshMart cares about when the shopper bought, so it uses `till_ts`.
+- **Maybe twice.** If a post seems to fail, the script tries again. If the first try had in fact arrived, the events arrive twice. `event_id` is what lets you spot that.
+- **With a label.** `run_id` separates one test from another, so you can count only today's run.
+- **With an end.** It stops by itself after 5,000 events unless you say otherwise, and never takes more than 20,000. **Ctrl+C** stops it early.
+
+### Three ways to run it
+
+<Compare id="m11-l02-run-modes" />
+
+### How the exam asks about this
+
+<QA q="A FreshMart till is offline for three minutes, then sends its sales. A report of sales per minute must show when shoppers bought. Which time should it group by? (DP-700 2.1.3)">
+
+The event time, `till_ts`. Grouping by arrival time would pile three minutes of sales into one minute.
+
+</QA>
+
+<QA q="SwiftShip's sender retries a failed post. What should the design include so a van ping is not counted twice? (DP-700 2.1.3)">
+
+A unique id on each ping (`event_id`), kept when the ping is stored, so repeats can be found and removed.
+
+</QA>
+
+<QA q="FreshMart wants to test a loading design with the same sales each time. What does the test data need? (DP-700 2.1.3)">
+
+It must be repeatable: a fixed seed and size, plus a run id to filter on, so the expected result is known in advance.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.1.3**, design how continuous data arrives and gets stored: this lesson covers the arriving part (events, event time, late and repeated events). M11-L01 and M11-L14 cover the rest.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).
