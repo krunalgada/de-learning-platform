@@ -39,14 +39,20 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   Recursion is taught in Azure SQL because the Fabric warehouse can't run it
   (W3). Real-run Part F is M09-L01–L17. See
   `docs/handoff/2026-12-02-after-plan-10.md`.
-- **Plan 11 (finished, PR open on branch `feat/m10-semantic-model`, waiting for
-  the owner to merge):** M10 Semantic model, DAX and Power BI ×25, each with a
+- **Plan 11 (merged, PR #13, `fda0910`):** M10 Semantic model, DAX and Power BI ×25, each with a
   `lesson-reviewer` PASS and an Opus whole-branch review plus one fix wave.
   14 new DP-600 skills + 5 Learn modules; 78 of 179 skills covered, 109 lessons.
   Rulings SM1–SM11 and P1–P18 are in
   `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`.
   Real-run Part G is M10-L01–L25. See `docs/handoff/2026-12-04-after-plan-11.md`.
-- **Next:** the owner merges the PR; then a Plan 12 plan session (Opus, high) for M11.
+- **Plan 12 (written, branch `feat/m11-real-time`):** M11 Real-time ×14
+  planned: a laptop till simulator (Entra sign-in, no keys in Git) →
+  Eventstream → Eventhouse/KQL, a Real-Time Dashboard, an Activator alert,
+  Spark Structured Streaming, and Azure SQL change event streaming turned on
+  and off in one lesson. 7 exam skills + 4 Learn modules (85 of 179 when done).
+  Rulings RT1–RT12 are in `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`.
+  Real-run Part H is M11-L01–L14.
+- **Next:** a Plan 12 run session (Sonnet, medium) executes it from Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the

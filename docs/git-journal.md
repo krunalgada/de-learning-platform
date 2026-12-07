@@ -314,3 +314,10 @@ later on GitHub as a *pull request*.
 - `git add` and `git commit` saved L25, the navigation change, the review fixes and the closing documents as separate snapshots.
 - `git push origin plan11-run10:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
 - `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.
+
+## 2026-12-07 — Plan 12 plan session (M11 real-time)
+
+- PR #13 is merged (`fda0910`): M10 is on `main`.
+- `git switch -c feat/m11-real-time` made a new branch for Plan 12, starting from the merged `main`. All Plan 12 work goes on this branch, so `main` changes only when you merge its pull request.
+- `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
+- `git push -u origin feat/m11-real-time` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
