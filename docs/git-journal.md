@@ -327,3 +327,4 @@ later on GitHub as a *pull request*.
 - `git fetch` downloaded the latest branches from GitHub, and `git merge --ff-only origin/feat/m11-real-time` moved this worktree's branch up to the plan commit without creating a merge commit.
 - `git add` and `git commit` saved each task and each review fix as its own snapshot.
 - `git push origin claude/practical-sutherland-99c508:feat/m11-real-time` sends the local branch into the Plan 12 branch on GitHub. `main` is untouched until you merge the pull request.
+- Lesson batches 1 and 2 (M11-L01–L04): one `git commit` per reviewed lesson, then `git push` after each batch, so finished lessons are never only on the laptop.
