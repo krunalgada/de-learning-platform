@@ -321,3 +321,9 @@ later on GitHub as a *pull request*.
 - `git switch -c feat/m11-real-time` made a new branch for Plan 12, starting from the merged `main`. All Plan 12 work goes on this branch, so `main` changes only when you merge its pull request.
 - `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
 - `git push -u origin feat/m11-real-time` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
+
+## 2026-12-07 — Plan 12, run session 1 (Tasks 1–3)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git merge --ff-only origin/feat/m11-real-time` moved this worktree's branch up to the plan commit without creating a merge commit.
+- `git add` and `git commit` saved each task and each review fix as its own snapshot.
+- `git push origin claude/practical-sutherland-99c508:feat/m11-real-time` sends the local branch into the Plan 12 branch on GitHub. `main` is untouched until you merge the pull request.
