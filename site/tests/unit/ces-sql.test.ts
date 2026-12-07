@@ -16,10 +16,31 @@ describe('FreshMart change event streaming scripts', () => {
     expect(s).toMatch(/CREATE MASTER KEY;/);
     expect(s).toContain("IDENTITY = 'Managed Identity'");
     expect(s).toContain("N'AzureEventHubs'");
-    expect(s).toContain("N'<your-eventstream-namespace>:9093/<your-event-hub>'");
     expect(count(s, /sp_add_object_to_event_stream_group/g)).toBe(1);
     expect(s).toContain("N'dbo.orders'");
     expect(s).not.toMatch(/^GO$/m); // one batch, so THROW stops the whole script
+  });
+  it('01 stops before any change while the placeholders are still there, and holds them in one place', () => {
+    const s = code('01-enable-ces.sql');
+    expect(s).toContain("DECLARE @destination nvarchar(4000) = N'<your-eventstream-namespace>:9093/<your-event-hub>';");
+    expect(count(s, /<your-/g)).toBe(2);
+    const stop = s.indexOf("IF CHARINDEX(N'<', @destination) > 0");
+    expect(stop).toBeGreaterThan(-1);
+    expect(stop).toBeLessThan(s.indexOf('CREATE MASTER KEY'));
+    expect(s).toContain('@destination_location = @destination,');
+  });
+  it('01 creates the group and adds the table in one block, clearing a half-finished run first', () => {
+    const s = code('01-enable-ces.sql');
+    const block = s.slice(s.indexOf('AND is_replicated = 0)'));
+    expect(block).toMatch(/^AND is_replicated = 0\)\s*BEGIN\s+BEGIN TRY[\s\S]*sp_drop_event_stream_group[\s\S]*END CATCH;[\s\S]*sp_create_event_stream_group[\s\S]*sp_add_object_to_event_stream_group[\s\S]*\nEND;/);
+  });
+  it('03 disables streaming even when dropping the group fails', () => {
+    const s = code('03-disable-ces.sql');
+    expect(s).toMatch(/BEGIN TRY\s+EXEC sys\.sp_drop_event_stream_group @stream_group_name = N'sg_orders';\s+END TRY\s+BEGIN CATCH\s+PRINT ERROR_MESSAGE\(\);\s+END CATCH;\s+EXEC sys\.sp_disable_event_stream;/);
+    expect(s).toMatch(/is_event_stream_enabled = 1\)\s*BEGIN/);
+  });
+  it('01 and 03 use no undocumented changefeed table', () => {
+    for (const f of ['01-enable-ces.sql', '03-disable-ces.sql']) expect(code(f), f).not.toContain('changefeed.');
   });
   it('02 starts with its delete and only touches order 900001', () => {
     const statements = code('02-test-order.sql').split(';').map((x) => x.trim()).filter(Boolean);
