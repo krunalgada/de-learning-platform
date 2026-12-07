@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-07 — Plan 12 Tasks 1–3 done; first M11 lessons being written (run session 1)",
+  updated: "2026-12-07 — M11-L01 and L02 done and pushed (run session 1)",
   phase: "v0 — Plans 1–11 merged (109 lessons, M00–M10, 78/179 exam skills); Plan 12 (M11, 14 lessons planned) written, run session next; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 12 (M11 real-time): simulators, tested KQL/SQL/notebook code and rubrics are done. Writing lessons M11-L01 and L02. Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 12: M11 lessons 2 of 14 done. Writing M11-L03 (first eventstream) and L04 (eventhouse and first KQL). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 11, of: 12 },
@@ -213,6 +213,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-07", what: "M11-L01 (batch or stream) and M11-L02 (till simulator) written, reviewed, committed and pushed; verify green apart from one stale browser test, fixed (75/75)" },
     { when: "2026-12-07", what: "Plan 12 Tasks 1–3 done and reviewed: till and gps simulators, M11 expected numbers, tested KQL / change-streaming SQL / notebook cells, two new check.py checks, M11 rubrics and SwiftShip answers" },
     { when: "2026-12-07", what: "Plan 12 written (plan session, Opus): M11 = 14 lessons, 7 exam skills + 4 Learn modules; simulators, KQL and change-streaming scripts become tested code; check.py gains kql_defines and git_ignored; branch feat/m11-real-time" },
     { when: "2026-12-07", what: "Plan 11 merged (PR #13, fda0910): M10 semantic model is on main, 109 lessons, 78 of 179 exam skills" },
