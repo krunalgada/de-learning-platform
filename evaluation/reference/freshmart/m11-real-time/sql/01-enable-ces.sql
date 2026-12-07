@@ -11,6 +11,10 @@ DECLARE @destination nvarchar(4000) = N'<your-eventstream-namespace>:9093/<your-
 IF CHARINDEX(N'<', @destination) > 0
     THROW 50001, N'Replace the two placeholders first.', 1;
 
+-- Stop if you are connected to a database that has no orders table
+IF OBJECT_ID(N'dbo.orders') IS NULL
+    THROW 50002, N'dbo.orders not found.', 1;
+
 -- 1. Stop if mirroring's change feed is still on: the two cannot run together
 IF EXISTS (SELECT 1 FROM sys.databases WHERE name = DB_NAME() AND is_change_feed_enabled = 1 AND is_event_stream_enabled = 0)
     THROW 50000, N'The change feed from mirroring is still on. See the Troubleshoot box, then run this script again.', 1;

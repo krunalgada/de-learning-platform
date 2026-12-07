@@ -34,10 +34,20 @@ describe('FreshMart change event streaming scripts', () => {
     const block = s.slice(s.indexOf('AND is_replicated = 0)'));
     expect(block).toMatch(/^AND is_replicated = 0\)\s*BEGIN\s+BEGIN TRY[\s\S]*sp_drop_event_stream_group[\s\S]*END CATCH;[\s\S]*sp_create_event_stream_group[\s\S]*sp_add_object_to_event_stream_group[\s\S]*\nEND;/);
   });
-  it('03 disables streaming even when dropping the group fails', () => {
+  it('03 disables streaming even when removing the table or dropping the group fails', () => {
     const s = code('03-disable-ces.sql');
-    expect(s).toMatch(/BEGIN TRY\s+EXEC sys\.sp_drop_event_stream_group @stream_group_name = N'sg_orders';\s+END TRY\s+BEGIN CATCH\s+PRINT ERROR_MESSAGE\(\);\s+END CATCH;\s+EXEC sys\.sp_disable_event_stream;/);
-    expect(s).toMatch(/is_event_stream_enabled = 1\)\s*BEGIN/);
+    const tried = (call: string) => new RegExp(String.raw`BEGIN TRY\s+EXEC sys\.${call}[^;]*;\s+END TRY\s+BEGIN CATCH\s+PRINT ERROR_MESSAGE\(\);\s+END CATCH;`);
+    expect(s).toMatch(tried('sp_remove_object_from_event_stream_group'));
+    expect(s).toMatch(tried('sp_drop_event_stream_group'));
+    expect(s).toMatch(/is_event_stream_enabled = 1\)\s+EXEC sys\.sp_disable_event_stream;/);
+    expect(s.indexOf('sp_drop_event_stream_group')).toBeLessThan(s.indexOf('sp_disable_event_stream'));
+    // the group drop is not behind an "is streaming on" test: it sits in its own TRY
+    expect(s).toMatch(/\nBEGIN TRY\s+EXEC sys\.sp_drop_event_stream_group/);
+  });
+  it('01 stops before any change when dbo.orders is not there', () => {
+    const s = code('01-enable-ces.sql');
+    expect(s).toMatch(/IF OBJECT_ID\(N'dbo\.orders'\) IS NULL\s+THROW 50002, N'dbo\.orders not found\.', 1;/);
+    expect(s.indexOf('THROW 50002')).toBeLessThan(s.indexOf('CREATE MASTER KEY'));
   });
   it('01 and 03 use no undocumented changefeed table', () => {
     for (const f of ['01-enable-ces.sql', '03-disable-ces.sql']) expect(code(f), f).not.toContain('changefeed.');
