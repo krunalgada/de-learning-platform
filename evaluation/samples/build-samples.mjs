@@ -85,6 +85,12 @@ const m11Files = (skip = []) => ({
   [M11 + 'gps_simulator.py']: readFileSync(SIMULATOR, 'utf8'),
 });
 
+// ... and so are the M12 gen AI scripts, DAB config and notes, found by walking the folder.
+const REFERENCE_AI = join(HERE, '..', 'reference', 'swiftship', 'm12-gen-ai');
+const M12 = 'm12-gen-ai/';
+const m12Files = (skip = []) =>
+  Object.fromEntries(walkFiles(REFERENCE_AI).filter((f) => !skip.includes(f)).map((f) => [M12 + f, readFileSync(join(REFERENCE_AI, f), 'utf8')]));
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -227,6 +233,8 @@ function buildGood(dir) {
   commit(dir, 'M10: add the SwiftShip semantic models, queries and notes', m10Files());
   // M11: the real-time files are copies of the reference answer, plus the published simulator.
   commit(dir, 'M11: add the SwiftShip simulator, KQL, change streaming scripts and notes', m11Files());
+  // M12: the gen AI scripts, DAB config and notes are copies of the reference answer.
+  commit(dir, 'M12: add the SwiftShip gen AI scripts, API config and notes', m12Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -262,6 +270,7 @@ function buildBroken(dir) {
   // M09: every script, query and note is there except 08-usp-load-fact-parcels.sql (so M09-L09 fails).
   // M10: everything is there except swiftship-theme.json (so M10-L12 fails).
   // M11: everything is there except kql/05-late-shipments.kql (so M11-L07 fails).
+  // M12: everything is there except sql/13-vector-index.sql (so M12-L13 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
@@ -271,6 +280,7 @@ function buildBroken(dir) {
     ...m09Files(['08-usp-load-fact-parcels.sql']),
     ...m10Files(['swiftship-theme.json']),
     ...m11Files(['kql/05-late-shipments.kql']),
+    ...m12Files(['sql/13-vector-index.sql']),
   });
   // No context-diagram.md, no branch, no merge.
 }

@@ -430,6 +430,32 @@ describe('broken sample M11', () => {
   }, 60_000);
 });
 
+describe('M12 rubrics and samples', () => {
+  const ids = Array.from({ length: 21 }, (_, i) => `M12-L${String(i + 1).padStart(2, '0')}`);
+
+  it('all twenty-one M12 lessons have a rubric with checks and a self-check', () => {
+    for (const id of ids) {
+      expect(rubrics[id], id).toBeDefined();
+      expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
+      expect(rubrics[id].selfCheck.length, id).toBeGreaterThan(0);
+    }
+  });
+  it('the good sample passes every M12 check', () => {
+    const r = py(['M12'], good);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+  }, 60_000);
+  it('the broken sample fails only the missing vector index', () => {
+    const r = py(['M12'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M12-L12', 'search-defined'));
+    expect(r.out).toContain('[PASS] ' + label('M12-L21', 'deploy-note-exists'));
+    expect(failLine(r.out, 'M12-L13', 'vector-index-defined'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L13 is the only M12 failure
+  }, 60_000);
+});
+
 describe('folder without Git', () => {
   it('Git checks FAIL with the M02 hint while file checks still run', () => {
     const plain = join(out, 'plain');

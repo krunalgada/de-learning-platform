@@ -6,7 +6,7 @@ import { join, relative } from 'node:path';
  * M12 T-SQL is tested code (Plan 13 Task 2, rulings G4-G10).
  * FreshMart reference:   evaluation/reference/freshmart/m12-gen-ai/sql/**.sql
  * Stage snapshots:       evaluation/reference/freshmart/stages/<lessonId>/m12-gen-ai/**.sql
- * SwiftShip answers (Task 3): add 'swiftship' to the checked list below.
+ * SwiftShip answers:     evaluation/reference/swiftship/m12-gen-ai/sql/**.sql
  */
 const REF = join(__dirname, '..', '..', '..', 'evaluation', 'reference');
 
@@ -153,7 +153,7 @@ describe('gen-ai lint (fixtures)', () => {
   });
 });
 
-describe.each(['freshmart'] as Company[])('%s m12-gen-ai SQL', (company) => {
+describe.each(['freshmart', 'swiftship'] as Company[])('%s m12-gen-ai SQL', (company) => {
   const files = [
     ...walk(join(REF, company, 'm12-gen-ai')),
     ...walk(join(REF, company, 'stages')).filter((f) => /[\\/]m12-gen-ai[\\/]/.test(f)),
@@ -192,6 +192,34 @@ describe('FreshMart scripts use the values of m12-expected.json', () => {
       expect(read('17-ask-catalogue.sql')).toContain(`N'${q}'`);
     }
     expect(read('10-change-one-review.sql')).toContain(`WHERE review_id = ${expected.resync.review_id};`);
+    expect(read('checks/05-full-text.sql')).toContain(`CONTAINS(clean_text, N'${expected.full_text.word}')`);
+  });
+});
+
+describe('SwiftShip answers use the values of m12-expected.json', () => {
+  const expected = JSON.parse(readFileSync(join(__dirname, '..', '..', 'public', 'datasets', 'm12-expected.json'), 'utf8')).swiftship;
+  const read = (f: string) => readFileSync(join(REF, 'swiftship', 'm12-gen-ai', 'sql', f), 'utf8');
+
+  it('vectors by hand', () => {
+    const sql = read('06-vectors-by-hand.sql');
+    expect(sql).toContain(`'[${expected.vectors_by_hand.query.join(', ')}]'`);
+    for (const item of expected.vectors_by_hand.items) {
+      expect(sql).toMatch(new RegExp(`N'${item.name}',\\s+'\\[${item.vector.join(', ')}\\]'`));
+    }
+  });
+  it('the two ranked lists', () => {
+    const sql = read('14-hybrid.sql');
+    for (const list of ['keyword', 'vector']) {
+      expected.rrf_demo[list].forEach((id: number, i: number) => expect(sql).toContain(`('${list}', ${id}, ${i + 1})`));
+    }
+  });
+  it('the RAG questions, the resync row and the full-text word', () => {
+    for (const q of [...expected.rag.questions.map((x: { text: string }) => x.text), expected.rag.out_of_scope]) {
+      expect(read('17-ask-policies.sql')).toContain(`N'${q}'`);
+    }
+    expect(read('10-change-one-feedback.sql')).toContain(`WHERE feedback_id = ${expected.resync.review_id};`);
+    // Row 9 is also the redaction example, so the edit keeps its email address.
+    expect(read('10-change-one-feedback.sql')).toContain('aisha.f@example.com');
     expect(read('checks/05-full-text.sql')).toContain(`CONTAINS(clean_text, N'${expected.full_text.word}')`);
   });
 });

@@ -41,6 +41,9 @@ describe('reference PowerShell scripts', () => {
       'freshmart/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
       'freshmart/m12-gen-ai/scripts/21-remove-openai.ps1',
       'swiftship/m06-landing-zone/land-files.ps1',
+      'swiftship/m12-gen-ai/scripts/07-create-openai.ps1',
+      'swiftship/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
+      'swiftship/m12-gen-ai/scripts/21-remove-openai.ps1',
     ]);
   });
 
