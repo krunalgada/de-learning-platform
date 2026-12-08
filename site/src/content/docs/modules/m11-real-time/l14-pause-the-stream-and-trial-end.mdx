@@ -1,0 +1,425 @@
+---
+title: Pause the stream; when the trial ends
+description: Stop everything FreshMart's streaming setup could still be doing, learn what happens to your Fabric items when the trial ends, and write down how to start again.
+sidebar:
+  order: 14
+lessonId: M11-L14
+module: M11
+useCase: both
+estMinutes: 22
+costNote: 'Nothing is billed on the Fabric trial. This lesson pauses the eventstream destinations that can be paused and checks that nothing is sending. Azure SQL is not connected to. Buying a paid capacity is never a course step.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: monitor
+exams:
+  - { exam: DP-700, skill: "2.1.3" }
+prerequisites: [M11-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make sure nothing in FreshMart's streaming setup is still working, and pause what has a pause switch.
+- You will read your trial days left, and write down what stops, what stays and how to start again.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** a stream is built to keep running, so a good data engineer knows how to stop it, and what is lost when the free period ends.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the [eventstreams](/glossary/#eventstream) `es_till` and `es_order_changes` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- the [Activator](/glossary/#activator) `act_stock_out` (M11-L09)
+- M11-L13 finished, so change event streaming is already off
+- your FreshMart repo `{{REPO}}`, with `m11-real-time/streaming-design.md` (M11-L01)
+
+You do not connect to Azure SQL today.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial [capacity](/glossary/#capacity). A capacity is the computing power your items run on.
+
+On a paid capacity, Microsoft says an eventstream stops counting use once no events have flowed in or out for two hours. So the first job is to stop whatever sends.
+
+This is the dev setup only. Test and prod come later (M14), and changes reach them only after someone approves.
+
+</CostNote>
+
+Not every part of an eventstream can be paused. To **[deactivate](/glossary/#deactivate-eventstream-node)** a part means to switch its flow of events off without deleting it.
+
+| Part of your eventstreams | Has a switch? | How it stops |
+|---|---|---|
+| Custom endpoint source (`till_app`, `orders_ces`) | No | Nothing sends to it |
+| Direct ingestion destination (`till_eventhouse`) | No | Nothing arrives to store |
+| Destination with processing first (`till_windows_eventhouse`) | Yes | You switch it off |
+| Lakehouse destination (`till_lakehouse`) | Yes | You switch it off |
+
+### Part 1: stop what sends
+
+<Step id="stop-simulators" title="1. Stop any simulator">
+
+In VS Code, click into each open terminal and press **Ctrl+C**. A [simulator](/glossary/#simulator) stops by itself, but this makes sure.
+
+You should now see: every terminal waiting at an empty prompt.
+
+</Step>
+
+<Step id="close-dashboard" title="2. Close the dashboard tab">
+
+Close any browser tab showing `rtd_till`, because an open [Real-Time Dashboard](/glossary/#real-time-dashboard) keeps asking for data.
+
+You should now see: no `rtd_till` tab in your browser.
+
+</Step>
+
+<Step id="check-rule" title="3. Check the alert rule is stopped">
+
+In `{{WORKSPACE}}`, open `act_stock_out` and select your rule.
+
+You should now see: the rule marked **Stopped**.
+
+</Step>
+
+<Troubleshoot>
+
+- It is running: select **Stop** on the ribbon (the toolbar at the top).
+- There is no `act_stock_out`: look for any other item of type **Activator** and stop its rules. If you used a dashboard tile alert, it lives there too.
+
+</Troubleshoot>
+
+### Part 2: pause the destinations
+
+<Step id="open-es-till" title="4. Open es_till">
+
+In `{{WORKSPACE}}`, open `es_till`. Stay in **live view**, the picture of the running eventstream. Do not select **Edit**.
+
+You should now see: the source `till_app` and your destination boxes. Some boxes have an on/off switch.
+
+</Step>
+
+<Step id="pause-windows" title="5. Deactivate the windows destination">
+
+On the `till_windows_eventhouse` box, turn the switch off.
+
+You should now see: the box marked **Inactive**.
+
+</Step>
+
+<Troubleshoot>
+
+- No switch on this box: you built it with **Direct ingestion** in M11-L05. It cannot be paused. With nothing sending, it does nothing, so go on.
+- **Error** or **Loading** stays: wait a minute and refresh the browser page.
+
+</Troubleshoot>
+
+<Step id="pause-lakehouse" title="6. Deactivate the lakehouse destination">
+
+On the `till_lakehouse` box, turn the switch off.
+
+You should now see: the box marked **Inactive**.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the switch: look in the box's **...** menu, or use **Deactivate All** on the toolbar, which turns off every part that has a switch.
+- The box is still **Active**: refresh the page and try once more.
+
+</Troubleshoot>
+
+When you switch a destination back on later, Fabric asks where to start: **When streaming was last stopped** (reads what arrived during the pause, if still held, one day by default), **Now** (skips it) or **Custom time**.
+
+<Step id="check-ces-stream" title="7. Look at es_order_changes">
+
+In `{{WORKSPACE}}`, open `es_order_changes`. It has only a custom endpoint source, so there is nothing to switch off. It receives nothing, because you turned change event streaming off in M11-L13.
+
+You should now see: the box `orders_ces`, with no destination and no on/off switch.
+
+</Step>
+
+<Troubleshoot>
+
+You are not sure you turned change event streaming off: open `m11-real-time/ces-test.md`, your M11-L13 note. If you did not run the disable script, finish M11-L13 now, including its Paused check.
+
+</Troubleshoot>
+
+### Part 3: count the days
+
+<Step id="read-days" title="8. Read your trial days left">
+
+Select your account picture at the top right of Fabric, and find **Trial status**. Remember the number for the next step.
+
+You should now see: a number of days left.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Trial status**: try **OneLake catalog**, **Govern**, **Capacities**, then the **Trial** tab, column **Days left**.
+- It shows 0 or the trial is gone: follow the "trial ended" box in [M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/), then write the notes below anyway.
+
+</Troubleshoot>
+
+**What happens when it ends.** Microsoft's trial page says:
+
+- You lose the trial capacity, and its workspaces change to the Power BI Pro type.
+- Fabric items, such as your eventhouse, eventstreams, notebooks and lakehouse, stay listed but cannot run.
+- Their content is kept for 14 days. Putting the workspace on a paid capacity in that time brings them back.
+- After that, they may be deleted.
+
+Plan on **7 days**, not 14: other Microsoft wording on the same page still says seven, and M07-L01 quoted that. Paid capacities cost money by the hour, and this course never buys one. A new trial is not guaranteed.
+
+<Flow id="m11-l14-trial-end" />
+
+### Part 4: write it down
+
+<Step id="trial-note" title="9. Write trial-end.md">
+
+In VS Code's Explorer, select **New File**, type `m11-real-time/trial-end.md`, press **Enter**, paste this, put your number in place of `<days>`, and press **Ctrl+S**.
+
+```markdown
+# When the Fabric trial ends
+
+Checked today: <days> days left.
+
+## Stopped now
+- Simulators, dashboard tab, alert rule act_stock_out.
+- es_till destinations till_windows_eventhouse and till_lakehouse (if they have a switch).
+- Change event streaming is off, so es_order_changes receives nothing.
+
+## Stops when the trial ends
+- Everything that needs Fabric capacity: eventhouse, eventstreams, notebooks, activator, lakehouse.
+- Items are kept for a short time (plan on 7 days), then may be deleted, with their data.
+
+## Stays
+- This Git repo, on my laptop and on GitHub.
+- Azure resources, which do not depend on the Fabric trial.
+
+## How to resume
+- Capacity still there: switch each destination back on and choose When streaming was last stopped or Now. Start the alert rule only to test.
+- Items deleted: build them again from this repo and the M11 lessons. The data comes from new simulator runs.
+```
+
+You should now see: your note with a real number and no dot beside the tab name.
+
+</Step>
+
+<Step id="update-design" title="10. Add what you built to the design">
+
+Open `m11-real-time/streaming-design.md`, press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**. Change any line that differs from what you built.
+
+```markdown
+## What was built
+- Source: till simulator to eventstream es_till (custom endpoint till_app).
+- Raw events: appended to TillEvents by direct ingestion. Typed rows: TillSales, by update policy.
+- Totals: TillSales1m (eventstream windows, by arrival time), SalesPerStore5m (materialized view, by event time).
+- Answer to R4: function StockOutRisk, dashboard rtd_till, alert act_stock_out (tested, now stopped).
+- Second copy: bronze.till_events, read by Spark into silver.till_sales_live (run on demand).
+- Database changes: es_order_changes, change event streaming (Preview), tested and turned off.
+```
+
+You should now see: the new heading at the bottom, saved.
+
+</Step>
+
+A **design** that no longer matches the build misleads the next person. Updating it is part of designing a loading pattern.
+
+<Step id="commit" title="11. Commit and push">
+
+In a VS Code terminal in `{{REPO}}`, run these. `git add` picks the two notes for the next snapshot. `git commit` saves the snapshot with a message. `git push` copies it to GitHub, which stays even if the trial ends.
+
+```powershell
+git add m11-real-time/trial-end.md m11-real-time/streaming-design.md
+git commit -m "M11-L14: pause the stream and note the trial end"
+git push
+```
+
+You should now see: a line saying 2 files changed, then the push finishing with your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match`: check the file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a quiet streaming setup, and a written way back.
+
+## Stage 2 — Check yourself
+
+<QA q="Does deactivating a destination delete its table?">
+
+No. It only stops the flow into it. The rows already stored stay.
+
+</QA>
+
+<QA q="The custom endpoint source has no switch. How do you stop events arriving?">
+
+Stop whatever sends them: the simulator, or change event streaming in the database.
+
+</QA>
+
+<QA q="You resume with 'Now'. What happens to events sent during the pause?">
+
+That destination skips them.
+
+</QA>
+
+<QA q="The trial has ended. Can you still query the eventhouse?">
+
+No. It is listed but cannot run until the workspace is on a paid capacity.
+
+</QA>
+
+<QA q="Which of these survives for sure after the trial: your KQL files in Git, or the rows in TillEvents?">
+
+The KQL files. The rows live in Fabric and may be deleted.
+
+</QA>
+
+<QA q="Why update streaming-design.md after building?">
+
+So it says what really exists, including what is switched off and what differs from the first plan.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure nothing old is still working. You delete nothing. If you skip it, a forgotten program can keep sending while you think the stream is quiet.
+
+1. In each VS Code terminal where a program may be running, press **Ctrl+C**.
+
+   You should now see: a prompt waiting for a command.
+2. Close any browser tab showing a dashboard.
+
+   You should now see: no dashboard tab open.
+3. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+4. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`.
+
+   You should now see: its item list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip is taking a break from streaming. Do not connect to the database unless that check fails.
+
+- Open `m11-real-time/ces-test.md` in `{{REPO}}` and check it says `is_event_stream_enabled` is 0 and the database showed Paused. If it does not, run your `03-disable-ces.sql`, disconnect and do the M11-L13 Paused check first.
+- Check that the rule in `act_late_shipments` is stopped.
+- In `es_vans`, deactivate every destination that has a switch.
+- Open `es_shipment_changes` and confirm what, if anything, can be switched off.
+- Read the trial days left.
+- In `{{REPO}}`, create `m11-real-time/trial-end.md` with your number of days, what stops, what stays and how to resume.
+- In the same folder, add a "What was built" section to `streaming-design.md`.
+- Commit and push both files.
+
+Done looks like: nothing sending, the rule stopped, the switches off, change event streaming off, and a note a colleague could follow without asking you.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The switches are on the boxes in live view, not in edit mode.
+- A custom endpoint source and a direct ingestion destination never have a switch.
+- The days left are behind your account picture, under **Trial status**.
+- For the design, list the vans' source, each table, the R4 answer and what is switched off.
+- Save your work with `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop.
+
+```powershell
+python check.py M11-L14
+```
+
+You should now see: one `[PASS]` line, then `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `[FAIL]`: follow its `Next step` line, then run the check again.
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M11-L14`.
+
+</Troubleshoot>
+
+The script cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Pause and resume data streams](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/pause-resume-data-streams), [Eventstream capacity use](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/monitor-capacity-consumption), [Fabric trial capacity](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) and [End, close, cancel](https://learn.microsoft.com/en-us/fabric/enterprise/fabric-close-end-cancel).
+
+These could not be confirmed on a real screen: where each switch sits, the **Inactive** and **Deactivate All** wording, whether switching off asks for confirmation, and where **Trial status** appears for your user. Microsoft's pages do not say whether a report that reads from an inactive item still opens.
+
+- **Steps 1 and 2, stop senders.** What: ended anything that sends or keeps asking. Why: a source without a switch is only as quiet as its senders. Alternative: close VS Code, which also ends its terminals.
+- **Step 3, alert rule.** What: confirmed M11-L09's stop. Why: a rule that runs keeps the eventhouse busy. Alternative: delete the rule, which also ends its small hourly use.
+- **Step 4, live view.** What: opened the running picture. Why: the switches act on the running stream without a publish. Alternative: none needed.
+- **Steps 5 and 6, destinations.** What: switched two flows off. Why: they hold their place for later. Alternative: delete the destination, then add and configure it again later.
+- **Step 7, CES stream.** What: confirmed there is nothing to pause. Why: it only listens. Alternative: delete the eventstream, then rebuild it and redo the address in your script.
+- **Step 8, days left.** What: read the deadline. Why: nothing else tells you when your data becomes at risk. Alternative: put a calendar reminder a week before.
+- **Steps 9 to 11, notes and commit.** What: wrote the state and the design. Why: Git outlives the trial. Alternative: Fabric's Git integration, taught in M14, which saves item definitions (not their data).
+
+The rest of M11 needs no switch: the update policy and materialized view run only when events arrive, the notebook stopped itself after reading what was there, and an [eventhouse](/glossary/#eventhouse) suspends itself when unused.
+
+### Starting again
+
+<Compare id="m11-l14-resume-from" />
+
+An eventstream keeps events only for its **[retention period](/glossary/#retention-period-eventstream)**, one day unless you changed it. So after a long break there is little or nothing to replay.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.1.3: FreshMart pauses its lakehouse destination for two hours and must not lose any sale. How should it resume?">
+
+Choose **When streaming was last stopped**. The events are still inside the retention period.
+
+</QA>
+
+<QA q="DP-700 2.1.3: SwiftShip's design must allow a rebuild after an environment is lost. What should be kept outside Fabric?">
+
+The definitions: KQL commands, notebooks, scripts and a written design, in Git. The data must be able to come from the source again or from a separate copy.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.1.3**, design a loading pattern for streaming data: here, keeping the design true to the build and planning how the stream pauses and resumes.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).
