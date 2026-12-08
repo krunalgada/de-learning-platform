@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — M11-L01–L08 done and pushed (run session 2)",
+  updated: "2026-12-08 — M11-L01–L10 done and pushed (run session 2)",
   phase: "v0 — Plans 1–11 merged (109 lessons, M00–M10, 78/179 exam skills); Plan 12 (M11, 14 lessons planned) written, run session next; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 12: M11 lessons 8 of 14 done and pushed. Next batch: M11-L09 (Activator alert) and L10 (lakehouse destination). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 12: M11 lessons 10 of 14 done and pushed. Next batch: M11-L11 (Spark Structured Streaming) and L12 (change event streaming, Fabric side). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 11, of: 12 },
@@ -213,6 +213,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "M11-L09 (Activator alert, R4 test) and M11-L10 (lakehouse destination) reviewed, committed and pushed; verify green" },
     { when: "2026-12-08", what: "M11-L07 (materialized view, stock-out function) and M11-L08 (Real-Time Dashboard) reviewed, committed and pushed" },
     { when: "2026-12-08", what: "M11-L05 (time windows in the eventstream) and M11-L06 (update policy) reviewed, committed and pushed" },
     { when: "2026-12-07", what: "M11-L03 (first eventstream) and M11-L04 (into the eventhouse, first KQL) reviewed, committed and pushed; full verify green" },
