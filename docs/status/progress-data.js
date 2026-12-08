@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — Plan 13 Task 1 done and reviewed; Task 2 running",
+  updated: "2026-12-08 — Plan 13 Tasks 1–2 done and reviewed; Task 3 running",
   phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 13 run session: Task 1 (M12 data, expected numbers, R10/R11) done and reviewed; Task 2 (tested code, lint, check.py) running. Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 13 run session: Tasks 1–2 done and reviewed; Task 3 (M12 rubrics, SwiftShip answers, samples) running. Chat model is now gpt-5-mini (gpt-4.1-mini is deprecated). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 12, of: 13 },
@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "Plan 13 Task 2 done and reviewed: tested M12 T-SQL, PowerShell and Data API builder config, gen-ai lint, check.py json_has, AOAI name token; chat model changed to gpt-5-mini" },
     { when: "2026-12-08", what: "Plan 13 Task 1 done and reviewed: M12 review inboxes, catalogue pages, search answer keys, m12-expected.json, requirements R10/R11" },
     { when: "2026-12-08", what: "Ruling G2 accepted by you: pay-as-you-go for Azure OpenAI from M12-L07; free-trial fallback with shipped embeddings added as a later follow-up" },
     { when: "2026-12-08", what: "Plan 13 written (plan session, Opus): M12 = 21 lessons, 30 DP-800 skills + 4 Learn modules; new review/catalogue data, tested T-SQL/PowerShell/DAB config, gen-ai lint, check.py json_has; branch feat/m12-gen-ai" },
