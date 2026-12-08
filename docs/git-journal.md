@@ -362,3 +362,9 @@ later on GitHub as a *pull request*.
 - `git switch -c plan13-run origin/feat/m12-gen-ai` (after `git fetch origin`) made a local branch from the Plan 13 branch on GitHub.
 - One `git commit` per reviewed lesson.
 - After each batch of two, `git push origin plan13-run:feat/m12-gen-ai` sends the commits to the Plan 13 branch. `main` is untouched.
+
+## 2026-12-09 — Plan 13, lesson batches 5–7 (M12-L09 to L14)
+
+- `git switch -c run/plan13-b origin/feat/m12-gen-ai`: made a local branch from the plan branch on GitHub, so this session could carry on where the last one stopped.
+- `git add` + `git commit`, once per lesson after its review passed: each commit is one saved, reviewed lesson.
+- `git push origin run/plan13-b:feat/m12-gen-ai`, after each batch: sent the local branch to the plan branch on GitHub. `main` was not touched.

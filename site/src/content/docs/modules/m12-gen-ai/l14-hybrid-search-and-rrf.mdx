@@ -1,0 +1,490 @@
+---
+title: Hybrid search and RRF
+description: Join FreshMart's keyword search and meaning search into one ranked list with reciprocal rank fusion, and see when each kind of search wins.
+sidebar:
+  order: 14
+lessonId: M12-L14
+module: M12
+useCase: both
+estMinutes: 23
+costNote: "Pay per token. Searches by meaning send one short question to the embedding model each (a handful of calls in this lesson), which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.1" }
+  - { exam: DP-800, skill: "3.2.8" }
+  - { exam: DP-800, skill: "3.2.9" }
+prerequisites: [M12-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will join keyword search and meaning search into one FreshMart search.
+- Time: about 23 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a tiny amount per meaning search (pay-as-you-go). Disconnect at the end (step 7).
+:::
+
+**Why this matters:** a FreshMart manager types a description one minute and an order reference the next, and one search box has to cope with both.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the full-text index on `dbo.product_reviews` (M12-L05)
+- the external model `embed_model` (M12-L08) and an embedding for every review (M12-L09 and M12-L10)
+- the procedure `ai.search_reviews` ([M12-L12](/modules/m12-gen-ai/l12-find-similar-complaints/))
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run the meaning searches. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l14-hybrid-search" />
+
+<CostNote>
+
+**Small paid calls.** Every meaning or hybrid search sends your question to the model, which charges per [token](/glossary/#token-ai) (a small piece of text). Keyword search calls no model. Steps 3 to 6 say how many calls each makes. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 2 the database is awake. **If you stop early, do step 7 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Fusing two ranked lists">
+
+[**Hybrid search**](/glossary/#hybrid-search) runs keyword search **and** meaning search, then makes one list from the two.
+
+You cannot just add their scores. A full-text `RANK` is a big number where higher is better. A [distance](/glossary/#vector-distance) is a small number where lower is better.
+
+So [**reciprocal rank fusion**](/glossary/#reciprocal-rank-fusion-rrf) (RRF) ignores the scores and uses only each row's **place** (1st, 2nd, 3rd):
+
+- each list gives a row `1 / (60 + place)`
+- a row adds up what it gets. Not in a list means 0 from that list
+- the biggest total wins
+
+"Reciprocal" means "1 divided by". The 60 is a fixed number that stops 1st place from counting hugely more than 2nd.
+
+Example: review 47 is 2nd in one list and 1st in another. It scores `1/62 + 1/61`.
+
+</ConceptBridge>
+
+<Step id="create-script" title="1. Create the hybrid search script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/14-hybrid.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/14-hybrid.sql"
+-- M12-L14: join keyword search and meaning search with reciprocal rank fusion. Safe to run twice.
+-- First by hand: two lists of five review ids, each in its own order. Score = sum of 1 / (60 + place).
+SELECT v.review_id,
+       CAST(SUM(1.0 / (60 + v.place)) AS decimal(6, 4)) AS score
+FROM (VALUES
+    ('keyword', 12, 1), ('keyword', 47, 2), ('keyword', 5, 3), ('keyword', 88, 4), ('keyword', 23, 5),
+    ('vector', 47, 1), ('vector', 91, 2), ('vector', 12, 3), ('vector', 30, 4), ('vector', 5, 5)
+) AS v (list_name, review_id, place)
+GROUP BY v.review_id
+ORDER BY SUM(1.0 / (60 + v.place)) DESC, v.review_id;
+GO
+
+CREATE OR ALTER PROCEDURE ai.hybrid_search_reviews
+    @query      nvarchar(400),
+    @k          int = 5,
+    @candidates int = 50
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(@query USE MODEL embed_model) AS VECTOR(1536));
+
+    WITH keyword AS
+    (
+        SELECT f.[KEY] AS review_id,
+               ROW_NUMBER() OVER (ORDER BY f.[RANK] DESC, f.[KEY]) AS place
+        FROM FREETEXTTABLE(dbo.product_reviews, clean_text, @query, @candidates) AS f
+    ),
+    nearest AS
+    (
+        SELECT TOP (@candidates) review_id, VECTOR_DISTANCE('cosine', embedding, @qv) AS distance
+        FROM dbo.product_reviews
+        WHERE embedding IS NOT NULL
+        ORDER BY distance, review_id
+    ),
+    meaning AS
+    (
+        SELECT review_id, ROW_NUMBER() OVER (ORDER BY distance, review_id) AS place
+        FROM nearest
+    ),
+    fused AS
+    (
+        SELECT COALESCE(k.review_id, m.review_id) AS review_id,
+               COALESCE(1.0 / (60 + k.place), 0) + COALESCE(1.0 / (60 + m.place), 0) AS score
+        FROM keyword AS k
+        FULL OUTER JOIN meaning AS m ON m.review_id = k.review_id
+    )
+    SELECT TOP (@k) r.review_id, p.product_name, r.rating, r.clean_text,
+           CAST(f.score AS decimal(6, 4)) AS score
+    FROM fused AS f
+    JOIN dbo.product_reviews AS r ON r.review_id = f.review_id
+    JOIN dbo.products AS p ON p.product_id = r.product_id
+    ORDER BY f.score DESC, r.review_id;
+END;
+GO
+
+EXEC ai.hybrid_search_reviews @query = N'squashed bananas';
+GO
+```
+
+The first query does RRF by hand:
+
+- `VALUES` writes a small table inside the query: two made-up lists of five review ids, each with its place. No real table is read.
+- `GROUP BY` and `SUM` add up each id's `1.0 / (60 + place)`. Writing `1.0`, not `1`, keeps the decimals.
+- `CAST(... AS decimal(6, 4))` shows four decimal places. `ORDER BY` puts the biggest total first, and `review_id` settles ties.
+
+The procedure does the same with real lists:
+
+- `CREATE OR ALTER PROCEDURE` saves or replaces a [stored procedure](/glossary/#stored-procedure). `SET NOCOUNT ON` hides the "rows affected" messages.
+- `AI_GENERATE_EMBEDDINGS` turns the question into a [vector](/glossary/#vector). This is the one paid call.
+- `WITH keyword AS (...)` starts [common table expressions](/glossary/#common-table-expression-cte): named results that the rest of the statement can read.
+- `FREETEXTTABLE` is `FREETEXT` that returns a table: `[KEY]` is the row id and `[RANK]` is its score. `@candidates` keeps only the best 50.
+- `ROW_NUMBER() OVER (ORDER BY ...)` numbers the rows 1, 2, 3 in that order. That number is the place.
+- `nearest` picks the 50 closest reviews by meaning, and `meaning` numbers them.
+- [`FULL OUTER JOIN`](/glossary/#full-outer-join) keeps every row from **both** lists, matched or not.
+- `COALESCE(a, b)` gives `a`, or `b` when `a` is NULL. So a missing id comes from the other list, and a missing score is 0.
+- `GO` ends one batch (a group of statements sent together). `EXEC` runs the procedure.
+
+You should now see: `14-hybrid.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-script" title="3. Run the script">
+
+With the `14-hybrid.sql` tab open, click **Run**. If asked for a connection, pick the one from step 2, with the database `{{SQL_DB}}`. This makes one paid call.
+
+You should now see: two result tables.
+
+- The first has seven rows. Id 47 is top with `0.0325`, then 12 with `0.0323`, then 5 with `0.0313`. Ids 91, 30, 88 and 23 are lower, because each is in only one list.
+- The second has five reviews with a `score`, largest first. They should be mostly about damaged fruit. Which rows you get depends on the model.
+
+</Step>
+
+<Troubleshoot>
+
+- An error saying the table is not full-text indexed: open your M12-L05 script `05-full-text.sql`, click **Run**, wait a minute, then run this script again.
+- `Could not find stored procedure` or an error naming `embed_model`: check the database in the status bar is `{{SQL_DB}}`. If it is, redo M12-L08.
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again. The script is safe to run twice.
+- An error mentioning `401`, `403` or `404`: see the boxes in M12-L08 step 7.
+
+</Troubleshoot>
+
+<Step id="two-ingredients" title="4. Look at the two lists on their own">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this into the new, unnamed tab and click **Run**. This makes one paid call.
+
+```sql
+SELECT r.review_id, f.[RANK] AS keyword_rank, r.clean_text
+FROM FREETEXTTABLE(dbo.product_reviews, clean_text, N'squashed bananas', 5) AS f
+JOIN dbo.product_reviews AS r ON r.review_id = f.[KEY]
+ORDER BY f.[RANK] DESC, r.review_id;
+
+EXEC ai.search_reviews @query = N'squashed bananas';
+```
+
+The first query is keyword search alone, best five. The second is your M12-L12 meaning search alone. Both only read.
+
+You should now see: two tables of up to five reviews. Compare their `review_id` values with the hybrid result in the `14-hybrid.sql` tab.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name` or `Could not find stored procedure 'ai.search_reviews'`: the tab is on another database, or M12-L12 was skipped. Check the status bar, then run your `12-similar-reviews.sql`.
+- An error mentioning `429`: wait a minute and click **Run** again.
+
+</Troubleshoot>
+
+Why bother with both? FreshMart's answer key (you load it in M12-L15) marks 68 reviews as damaged-fruit complaints for this question. 52 of them contain neither `squashed` nor `bananas`, so keyword search cannot reach those.
+
+<Step id="exact-code" title="5. Search for an order reference">
+
+In the same unnamed query tab, replace all the text with this and click **Run**. This makes two paid calls.
+
+```sql
+DECLARE @code nvarchar(20) =
+    (SELECT TOP (1) REGEXP_SUBSTR(clean_text, N'FM-[0-9]{6}')
+     FROM dbo.product_reviews
+     WHERE REGEXP_LIKE(clean_text, N'FM-[0-9]{6}')
+     ORDER BY review_id);
+
+SELECT @code AS order_reference, review_id AS review_that_has_it
+FROM dbo.product_reviews
+WHERE clean_text LIKE N'%' + @code + N'%';
+
+SELECT r.review_id, f.[RANK] AS keyword_rank, r.clean_text
+FROM FREETEXTTABLE(dbo.product_reviews, clean_text, @code, 5) AS f
+JOIN dbo.product_reviews AS r ON r.review_id = f.[KEY]
+ORDER BY f.[RANK] DESC, r.review_id;
+
+EXEC ai.search_reviews @query = @code;
+EXEC ai.hybrid_search_reviews @query = @code;
+```
+
+- `REGEXP_LIKE` finds text with a pattern (M12-L03): here `FM-` then six digits. `REGEXP_SUBSTR` cuts out the matching part, so you do not type it.
+- `LIKE` with `%` finds the review that really holds that code. It is your answer to check against.
+
+You should now see: four tables. The first names the code and its review. Look for that review in the other three: keyword search should have it at or near the top, and meaning search may place it lower or miss it. Hybrid may or may not include it. If meaning search did not have it in its 50, its score is at most 1/61, and any review that is in both lists beats that. This is not a mistake in your script.
+
+</Step>
+
+<Troubleshoot>
+
+- `order_reference` is NULL: the tab is on another database, or the reviews were not loaded. Check the status bar shows `{{SQL_DB}}`.
+- An error naming `REGEXP_LIKE`: run your M12-L03 script `03-redact.sql`, which sets what regular expressions need.
+
+</Troubleshoot>
+
+<Step id="candidates" title="6. Shrink the candidate lists">
+
+In the same unnamed query tab, replace all the text with this and click **Run**. This makes one paid call.
+
+```sql
+EXEC ai.hybrid_search_reviews @query = N'squashed bananas', @k = 20, @candidates = 5;
+```
+
+`@k` is how many rows you want back. `@candidates` is how many rows each list may offer before fusing.
+
+You should now see: no more than 10 rows, although you asked for 20. Two lists of five can hold at most ten different reviews.
+
+</Step>
+
+<Troubleshoot>
+
+An error mentioning `429`: wait a minute and click **Run** again.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="7. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+### Which search should you choose?
+
+<Compare id="m12-l14-search-types" />
+
+## Stage 2 — Check yourself
+
+<QA q="Why can you not simply add the full-text rank to the vector distance?">
+
+They are on different scales and point opposite ways: a higher rank is better, a lower distance is better.
+
+</QA>
+
+<QA q="What does RRF use from each list?">
+
+Only each row's place in the list. Each place is worth `1 / (60 + place)`, and a row adds up its values.
+
+</QA>
+
+<QA q="Review A is 1st in one list and missing from the other. Review B is 5th in both. Which scores more?">
+
+B. A gets `1/61`, about 0.016. B gets `1/65` twice, about 0.031.
+
+</QA>
+
+<QA q="Why does the procedure use `FULL OUTER JOIN` and not `JOIN`?">
+
+A plain `JOIN` keeps only rows that are in both lists. A review found by only one search would be lost.
+
+</QA>
+
+<QA q="Which kind of search is the natural winner for an order reference such as one starting `FM-`?">
+
+Keyword search. The code is a word that is either there or not. Meaning search compares what text is about, not exact characters.
+
+</QA>
+
+<QA q="You ask for 20 rows with 5 candidates per list. What is the most you can get?">
+
+10, because only the candidates can be returned.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+Each meaning search is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the script but do not run it.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart procedure and files stay, and later lessons use them.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's support team wants one search that copes with both descriptions and tracking references.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need the full-text index (M12-L05), your feedback embeddings (M12-L09) and `ai.search_feedback` (M12-L12).
+
+Create `m12-gen-ai/sql/14-hybrid.sql`, safe to run twice, with:
+
+- RRF by hand on these two lists, best first: keyword `31, 8, 64, 19, 2` and vector `8, 55, 2, 31, 70`.
+- A procedure `ai.hybrid_search_feedback` with inputs for the question, k (5 if not given) and candidates (50 if not given).
+- It returns, best score first: the feedback id, the depot name, the rating, the clean text and the score.
+- One run of it for `parcel left in the rain`.
+
+Run the file. Then, in a new query (right-click the database > **New Query**), search for one tracking reference (`SS-` and 8 digits) from your own feedback, three ways: keyword, meaning and hybrid. Disconnect.
+
+Done looks like: your hand-made list has seven ids; the hybrid search returns five rows with scores that never rise down the list (equal scores are fine); you can say which search found the tracking reference best; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Each row of your `VALUES` table needs a list name, an id and a place.
+- Which join keeps rows that are in only one of the two lists?
+- `COALESCE` turns a missing score into 0.
+- The depot name is in another table. Join on the depot id.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your procedure in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L14
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L14`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [FREETEXTTABLE](https://learn.microsoft.com/en-us/sql/relational-databases/system-functions/freetexttable-transact-sql) and [hybrid search scoring with RRF](https://learn.microsoft.com/en-us/azure/search/hybrid-search-ranking) (written for Azure AI Search; the formula is the same one you wrote in T-SQL).
+
+- **Step 1, the script.** What: you wrote RRF twice, by hand and as a procedure. Why: the small version lets you check the arithmetic. Alternative: a search service such as Azure AI Search, which does RRF for you but is another thing to pay for and keep in step.
+- **Step 2, connect.** What: you woke the database. Why: both searches run next to the data. Alternative: the query editor in the portal.
+- **Step 3, the run.** What: you checked the hand scores, then ran the real search. Why: a row in both lists beats a row in one. Alternative: add the two result lists with `UNION`, which gives no useful order.
+- **Step 4, the two lists.** What: you saw what each search brings. Why: you cannot judge a fusion without its inputs. Alternative: return each list's place as extra columns.
+- **Step 5, the code.** What: you searched for exact characters. Why: it is where meaning search is weakest. Alternative: spot codes in the question and use an ordinary `WHERE` instead.
+- **Step 6, candidates.** What: you limited what each list offers. Why: more candidates give more chances to overlap, and cost more work. Alternative: keep the default 50.
+- **Step 7, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### Exact or approximate inside the hybrid search
+
+The procedure measures every review (exact search), which is fine for a few hundred rows. On a large table you would build the `nearest` list with `VECTOR_SEARCH` and the vector index from M12-L13. The fusing part stays the same.
+
+### Things to tune
+
+- **The 60.** A smaller number gives top places more weight. Change it only if you can measure the effect.
+- **Weights.** You could multiply one list's value, for example by 2, if that search deserves more trust.
+- **Measure it.** Hybrid is not automatically best. M12-L15 compares all the methods against the answer key.
+- **One-list matches.** With 60 and 50 candidates, even a 1st place found by only one search scores below any row found by both. For exact codes, check for the code with an ordinary `WHERE`, or give the keyword list a larger weight.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart users type product codes and also descriptions such as soft brown fruit. Which search type?">
+
+Hybrid: one box serves both. Full-text brings the codes into the candidates and vectors bring the descriptions. Test exact codes, because a match found by only one list can be ranked low. [DP-800:3.2.1](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip must combine a full-text query and a vector query in T-SQL. What are the main parts?">
+
+Get a top list from each, number each with `ROW_NUMBER()`, `FULL OUTER JOIN` them on the id, add the scores and take the top k. [DP-800:3.2.8](/exam-map/)
+
+</QA>
+
+<QA q="A row is 1st in the keyword list and 3rd in the vector list. With a constant of 60, what is its RRF score?">
+
+`1/61 + 1/63`. The original rank and distance values are not used. [DP-800:3.2.9](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run on the free database offer, and how long a hybrid search takes there
+- passing a variable as the last input of `FREETEXTTABLE` (Learn describes it as an integer value)
+- how full-text search splits a reference with a hyphen into words, so where keyword search places it
+- the wording of error messages
+
+## Exam links
+
+This lesson covers DP-800 skills 3.2.1 (choose between full-text, vector and hybrid search), 3.2.8 (implement hybrid search) and 3.2.9 (reciprocal rank fusion). The matching Microsoft Learn module is [design and implement intelligent search with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/). See the [Exam Map](/exam-map/).
