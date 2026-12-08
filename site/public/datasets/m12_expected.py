@@ -172,6 +172,9 @@ def company(name, spec):
     order = sorted(final)
     has = lambda pattern: [i for i in order if re.search(pattern, final[i])]
     emails = has(r"[A-Za-z0-9._%+-]+@example\.com")
+    # At the end of L03 the misspelled rows are not loaded yet.
+    loaded = set(final) - {item_id for item_id, _ in matched}
+    at_l03 = lambda ids: len(loaded.intersection(ids))
 
     judged = {}
     for query_id, query_text, item_id in read_script(folder / f"{spec['judgements']}.sql"):
@@ -196,6 +199,8 @@ def company(name, spec):
                   "loaded": len(inbox) - not_json - bad_rating - unknown},
         "redact": {"with_email": len(emails), "with_phone": len(has(r"07700 900\d{3}")),
                    "with_order_ref": len(has(spec["order_ref"])), "example_review_id": emails[0]},
+        "redact_at_l03": {"with_email": at_l03(emails), "with_phone": at_l03(has(r"07700 900\d{3}")),
+                          "with_order_ref": at_l03(has(spec["order_ref"]))},
         "fuzzy": {"matched": len(matched), "unmatched": unmatched, "example": min(matched, key=lambda m: m[0])[1]},
         "final_reviews": len(final),
         "full_text": {"word": spec["word"],

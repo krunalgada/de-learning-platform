@@ -179,18 +179,25 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
 });
 
 describePs('M12 scripts against a fake az, under %s', (_name, shell) => {
-  /** A fake az that logs every call, prints "fake-id", and fails calls containing `failOn`. */
-  function run(script: string, args: string[], failOn = 'nothing-matches-this') {
+  /**
+   * A fake az that logs every call and fails calls containing `failOn`. It prints "embed" and "chat" for a
+   * deployment list and "fake-id" for anything else; calls containing one of `empty` print nothing.
+   */
+  function run(script: string, args: string[], failOn = 'nothing-matches-this', empty: string[] = []) {
     const dir = mkdtempSync(join(tmpdir(), 'm12-'));
     const bin = join(dir, 'fakebin');
     mkdirSync(bin);
     const log = join(dir, 'az-calls.txt');
     writeFileSync(log, '');
     if (isWin) {
-      const lines = ['@echo off', `echo %* >> "${log}"`, `echo %* | findstr /C:"${failOn}" >nul`, 'if not errorlevel 1 exit /b 1', 'echo fake-id', 'exit /b 0'];
+      const lines = ['@echo off', `echo %* >> "${log}"`, `echo %* | findstr /C:"${failOn}" >nul`, 'if not errorlevel 1 exit /b 1',
+        ...empty.flatMap((e) => [`echo %* | findstr /C:"${e}" >nul`, 'if not errorlevel 1 exit /b 0']),
+        'echo %* | findstr /C:"deployment list" >nul', 'if errorlevel 1 (echo fake-id) else (echo embed& echo chat)', 'exit /b 0'];
       writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
     } else {
-      const lines = ['#!/bin/sh', `echo "$@" >> "${log}"`, `case "$*" in *"${failOn}"*) exit 1;; esac`, 'echo fake-id'];
+      const lines = ['#!/bin/sh', `echo "$@" >> "${log}"`, `case "$*" in *"${failOn}"*) exit 1;; esac`,
+        ...empty.map((e) => `case "$*" in *"${e}"*) exit 0;; esac`),
+        'case "$*" in *"deployment list"*) echo embed; echo chat;; *) echo fake-id;; esac'];
       writeFileSync(join(bin, 'az'), lines.join('\n') + '\n');
       chmodSync(join(bin, 'az'), 0o755);
     }
@@ -232,18 +239,35 @@ describePs('M12 scripts against a fake az, under %s', (_name, shell) => {
     expect(r.status).toBe(1);
     expect(r.commands).toEqual(['sql server show']);
   });
-  it('21 deletes the deployments and the account, and purges after that', { timeout: 60_000 }, () => {
-    const r = run('21-remove-openai.ps1', [...RG, '-Location', 'uksouth']);
+  const GONE = [...RG, '-Location', 'uksouth'];
+
+  it('21 deletes the listed deployments and the account, and purges after that', { timeout: 60_000 }, () => {
+    const r = run('21-remove-openai.ps1', GONE);
     expect(r.status).toBe(0);
     expect(r.commands).toEqual([
+      'cognitiveservices account list',
+      'cognitiveservices account deployment list',
       'cognitiveservices account deployment delete',
       'cognitiveservices account deployment delete',
       'cognitiveservices account delete',
+      'cognitiveservices account list-deleted',
       'cognitiveservices account purge',
     ]);
+    expect(r.calls[2]).toContain('--deployment-name embed');
+    expect(r.calls[3]).toContain('--deployment-name chat');
+  });
+  it('21 run again when everything is gone: exit 0, no delete, no purge', { timeout: 60_000 }, () => {
+    const r = run('21-remove-openai.ps1', GONE, 'nothing-matches-this', ['account list']);
+    expect(r.status).toBe(0);
+    expect(r.commands).toEqual(['cognitiveservices account list', 'cognitiveservices account list-deleted']);
+  });
+  it('21 after a delete without a purge: only purges', { timeout: 60_000 }, () => {
+    const r = run('21-remove-openai.ps1', GONE, 'nothing-matches-this', ['account list --resource-group']);
+    expect(r.status).toBe(0);
+    expect(r.commands).toEqual(['cognitiveservices account list', 'cognitiveservices account list-deleted', 'cognitiveservices account purge']);
   });
   it('21 does not purge when the delete fails', { timeout: 60_000 }, () => {
-    const r = run('21-remove-openai.ps1', [...RG, '-Location', 'uksouth'], 'account delete');
+    const r = run('21-remove-openai.ps1', GONE, 'account delete');
     expect(r.status).toBe(1);
     expect(r.commands).not.toContain('cognitiveservices account purge');
   });

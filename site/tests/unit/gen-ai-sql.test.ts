@@ -52,8 +52,12 @@ function problems(sql: string, company: Company, isCheck = false): string[] {
   }
 
   for (const batch of batches(code)) {
+    // A guard counts only for the CREATE it precedes: look back to the last `;` or the last CREATE.
+    let previous = 0;
     for (const m of batch.matchAll(CREATES)) {
-      if (!GUARD.test(batch.slice(0, m.index))) out.push(`CREATE ${m[1].replace(/\s+/g, ' ').toUpperCase()} is not guarded`);
+      const from = Math.max(previous, batch.lastIndexOf(';', m.index) + 1);
+      previous = m.index + m[0].length;
+      if (!GUARD.test(batch.slice(from, m.index))) out.push(`CREATE ${m[1].replace(/\s+/g, ' ').toUpperCase()} is not guarded`);
     }
   }
   for (const m of code.matchAll(/\bCREATE\s+(?!OR\s+ALTER\b)(PROCEDURE|PROC|FUNCTION|VIEW)\b/gi)) {
@@ -120,6 +124,8 @@ describe('gen-ai lint (fixtures)', () => {
     ['an unknown name', 'SELECT * FROM dbo.reviews;', 'unknown name dbo.reviews'],
     ['an unguarded table', 'CREATE TABLE dbo.review_inbox (a int);', 'CREATE TABLE is not guarded'],
     ['a guard in an earlier batch only', "IF OBJECT_ID('x') IS NULL PRINT 1;\nGO\nCREATE MASTER KEY;", 'CREATE MASTER KEY is not guarded'],
+    ['a second CREATE behind one guard', "IF OBJECT_ID('x') IS NULL CREATE TABLE dbo.review_inbox (a int)\nCREATE MASTER KEY", 'CREATE MASTER KEY is not guarded'],
+    ['a CREATE after a guarded statement', "IF OBJECT_ID('x') IS NULL PRINT 1;\nCREATE MASTER KEY;", 'CREATE MASTER KEY is not guarded'],
     ['an unguarded vector index', 'CREATE VECTOR INDEX v ON dbo.product_reviews (embedding);', 'CREATE VECTOR INDEX is not guarded'],
     ['a plain CREATE PROCEDURE', 'CREATE PROCEDURE ai.load_reviews AS SELECT 1;', 'PROCEDURE must use CREATE OR ALTER'],
     ['TRUNCATE', 'TRUNCATE TABLE dbo.product_reviews;', 'TRUNCATE is not allowed'],

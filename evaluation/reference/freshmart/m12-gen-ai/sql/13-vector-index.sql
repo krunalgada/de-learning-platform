@@ -7,6 +7,7 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes
                WHERE object_id = OBJECT_ID(N'dbo.product_reviews') AND name = N'vix_product_reviews_embedding')
+   AND (SELECT COUNT(*) FROM dbo.product_reviews WHERE embedding IS NOT NULL) >= 100
     CREATE VECTOR INDEX vix_product_reviews_embedding ON dbo.product_reviews (embedding)
     WITH (METRIC = 'cosine', TYPE = 'DiskANN');
 GO

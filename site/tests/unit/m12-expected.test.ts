@@ -118,10 +118,11 @@ describe('m12-expected.json', () => {
   it('has exactly the planned keys, and none about model results', () => {
     expect(Object.keys(expected)).toEqual(['freshmart', 'swiftship']);
     for (const data of Object.values<any>(expected)) {
-      expect(Object.keys(data)).toEqual(['inbox', 'redact', 'fuzzy', 'final_reviews', 'full_text', 'vectors_by_hand',
+      expect(Object.keys(data)).toEqual(['inbox', 'redact', 'redact_at_l03', 'fuzzy', 'final_reviews', 'full_text', 'vectors_by_hand',
         'catalogue', 'judgements', 'resync', 'rrf_demo', 'rag']);
       expect(Object.keys(data.inbox)).toEqual(['rows', 'not_json', 'bad_rating', 'unknown_product', 'loaded']);
       expect(Object.keys(data.redact)).toEqual(['with_email', 'with_phone', 'with_order_ref', 'example_review_id']);
+      expect(Object.keys(data.redact_at_l03)).toEqual(['with_email', 'with_phone', 'with_order_ref']);
       expect(Object.keys(data.fuzzy)).toEqual(['matched', 'unmatched', 'example']);
       expect(Object.keys(data.fuzzy.example)).toEqual(['typed', 'product_id', 'product_name', 'edit_distance']);
       expect(Object.keys(data.full_text)).toEqual(['word', 'contains_count']);
@@ -174,6 +175,14 @@ describe('m12-expected.json', () => {
           with_email: emails.length, with_phone: having(/07700 900\d{3}/).length,
           with_order_ref: having(c.ref).length, example_review_id: emails[0],
         });
+        // L03 runs before the fuzzy matches are loaded, so it sees only the exact-name rows.
+        const early = new Set(matched.map((m) => m.id));
+        const atL03 = (re: RegExp) => having(re).filter((i) => !early.has(i)).length;
+        expect(ids.length - early.size).toBe(d.inbox.loaded);
+        expect(d.redact_at_l03).toEqual({
+          with_email: atL03(/[A-Za-z0-9._%+-]+@example\.com/), with_phone: atL03(/07700 900\d{3}/), with_order_ref: atL03(c.ref),
+        });
+        expect(early.has(d.redact.example_review_id)).toBe(false);
         expect(d.full_text.contains_count).toBe(ids.filter((i) => tokens(final.get(i)!).has(c.word)).length);
 
         const judged = rows(join(company, 'sql', 'm12', `${c.judgements}.sql`));
