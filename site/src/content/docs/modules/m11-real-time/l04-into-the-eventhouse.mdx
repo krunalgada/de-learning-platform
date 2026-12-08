@@ -1,0 +1,524 @@
+---
+title: Into the eventhouse, and your first KQL
+description: Send FreshMart's till events from the eventstream into an eventhouse table, then ask your first questions about them in KQL.
+sidebar:
+  order: 4
+lessonId: M11-L04
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.2" }
+  - { exam: DP-700, skill: "2.3.4" }
+prerequisites: [M11-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will send FreshMart's till events into an eventhouse table called `TillEvents`, then question it in KQL.
+- Time: about 24 minutes, plus short waits (the table setup and a 1-minute simulator run). Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** your till events reach `es_till` but are not yet kept where you can question them, and FreshMart cannot spot a [stock-out](/glossary/#stock-out) coming from events nobody can query.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from M11-L01 to M11-L03:
+
+- the [eventhouse](/glossary/#eventhouse) `{{EVENTHOUSE}}` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- the published [eventstream](/glossary/#eventstream) `es_till`, with its source `till_app` (a **custom endpoint**: the address your program sends to)
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and the filled-in `.env` file
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch; do those steps before a long break.
+
+</CostNote>
+
+### Part 1: give the events a home
+
+A **[destination](/glossary/#destination-eventstream)** is where an eventstream delivers its events. **Ingestion** means taking data into a store. **[Direct ingestion](/glossary/#direct-ingestion)** puts each event into a table just as it arrived.
+
+<Step id="edit-stream" title="1. Open es_till for editing">
+
+In `{{WORKSPACE}}`, open `es_till` and select **Edit** at the top.
+
+You should now see: the canvas in edit mode, with `till_app` on the left and a **Publish** button.
+
+</Step>
+
+<Step id="add-destination" title="2. Add an eventhouse destination">
+
+Select **Add destination**, then **Eventhouse**. Fill in the panel:
+
+- ingestion mode: **Direct ingestion**
+- **Destination name:** `till_eventhouse`
+- **Workspace:** `{{WORKSPACE}}`
+- **Eventhouse:** `{{EVENTHOUSE}}`
+
+Then select **Save**.
+
+You should now see: a `till_eventhouse` box on the canvas.
+
+</Step>
+
+<Step id="publish" title="3. Publish the change">
+
+Select **Publish**.
+
+You should now see: the live view, with a **Configure** button in the `till_eventhouse` box.
+
+</Step>
+
+<Troubleshoot>
+
+- No line joins the stream to `till_eventhouse`: drag from the stream's right edge to the box, then publish.
+- No **Configure** button yet: wait a minute and refresh the page. Your change is already published.
+
+</Troubleshoot>
+
+<Step id="new-table" title="4. Choose a new table">
+
+Select **Configure** in the `till_eventhouse` box. On the **Get data** screen:
+
+- select **New table** under `{{EVENTHOUSE}}` and type `TillEvents`
+- keep the **Data connection name** offered
+
+Type `TillEvents` with those capitals: KQL treats `tillevents` as a different name.
+
+Then select **Next**.
+
+You should now see: after a wait that can be a few minutes, **Inspect the data** with rows of till events.
+
+</Step>
+
+A **data connection** is the saved link that keeps feeding the table from the stream.
+
+<Troubleshoot>
+
+The preview stays empty: there may be no recent events to look at. In a VS Code terminal in `{{REPO}}`, send 20 practice events, then go back and try **Next** again. Their own run id keeps them out of your counts. If you used the key fallback in M11-L03, add `--auth key` to the end of the command.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id warmup --seed 1 --max-events 20
+```
+
+</Troubleshoot>
+
+<Step id="inspect" title="5. Check the format and finish">
+
+Check that **Format** says **JSON**, then select **Finish**.
+
+You should now see: a **Summary** screen with green ticks.
+
+</Step>
+
+<Troubleshoot>
+
+In the preview, `till_ts` or `sent_ts` is not of type **datetime**: select **Edit columns**, change both to **datetime**, select **Apply**, then **Finish**.
+
+</Troubleshoot>
+
+<Step id="close-summary" title="6. Close the summary">
+
+Select **Close**.
+
+You should now see: `es_till` again, or the eventhouse, with no setup window open.
+
+</Step>
+
+<Step id="send-run" title="7. Send this lesson's events">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 4` fixes which sales are made up, and `--max-events 300` stops after 300. It takes about 1 minute.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L04 --seed 4 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M11-L04`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), pick your work user, and run the command again. If you used the key fallback in M11-L03, add `--auth key` to the end of every simulator command, including the warm-up one.
+- `Missing EVENTSTREAM_NAMESPACE`: the `.env` file is not filled in. Redo that step of M11-L03.
+- Run it **once**. A second full run adds another 300 rows with the same label.
+
+</Troubleshoot>
+
+### Part 2: ask questions in KQL
+
+<ConceptBridge lang="kql" title="KQL for someone who knows SQL">
+
+**[KQL](/glossary/#kql)** only reads data in the queries here. A query starts with a table name, and each line after it does one thing to the rows from the line above.
+
+The **[pipe](/glossary/#pipe-kql)** sign `|` means "pass the rows on to the next step".
+
+| You want | SQL | KQL |
+|---|---|---|
+| a few sample rows | `SELECT TOP 5 * FROM TillEvents` | `TillEvents \| take 5` |
+| filter | `WHERE store_id = 7` | `\| where store_id == 7` |
+| row count | `SELECT COUNT(*)` | `\| count` |
+| totals per group | `SUM(quantity) ... GROUP BY store_id` | `\| summarize sum(quantity) by store_id` |
+| the last 10 minutes | `WHERE till_ts > DATEADD(minute, -10, SYSUTCDATETIME())` | `\| where till_ts > ago(10m)` |
+
+- Equals is `==`, with two signs.
+- `ago(10m)` means "10 minutes before now". `30s` is 30 seconds.
+- `take` returns any rows, in no promised order.
+- Names are case-sensitive, and there is no `SELECT`.
+
+</ConceptBridge>
+
+A **[KQL queryset](/glossary/#kql-queryset)** is a saved page for queries.
+
+<Step id="new-queryset" title="8. Create the queryset">
+
+In `{{WORKSPACE}}`, select **New item**, then **KQL Queryset**. Name it `kqs_till` and select **Create**.
+
+You should now see: a window asking you to add a data source.
+
+</Step>
+
+<Step id="connect-db" title="9. Connect it to your database">
+
+Select **Eventhouse / KQL Database**, pick the KQL database `{{EVENTHOUSE}}` and select **Connect**.
+
+You should now see: a query editor, with `TillEvents` under **Tables** on the left.
+
+</Step>
+
+<Troubleshoot>
+
+- No data source window: in the **Explorer** pane, use **Add data source**, then the same choices.
+- `TillEvents` is not listed: refresh the page. If it is still missing, open `es_till` and finish steps 4 to 6.
+
+</Troubleshoot>
+
+<Step id="paste-queries" title="10. Paste the four queries">
+
+Delete any sample text in the editor, then paste all of this. A line starting `//` is a comment: a note KQL skips.
+
+```kql title="m11-real-time/kql/checks/01-first-look.kql"
+// 1. How many events from this run arrived?
+TillEvents
+| where run_id == "M11-L04"
+| count
+
+// 2. Items sold in each store
+TillEvents
+| where run_id == "M11-L04"
+| summarize items = sum(quantity) by store_id
+| order by store_id asc
+
+// 3. Money taken
+TillEvents
+| where run_id == "M11-L04"
+| summarize sales_amount = round(sum(quantity * unit_price), 2)
+
+// 4. Events that arrived more than 30 seconds after the sale
+TillEvents
+| where run_id == "M11-L04" and sent_ts - till_ts > 30s
+| take 5
+```
+
+You should now see: four blocks, separated by blank lines.
+
+</Step>
+
+Run one block at a time: click inside it, then press **Shift+Enter** (the same as the **Run** button).
+
+<Step id="run-count" title="11. Count the events">
+
+Run query 1.
+
+You should now see: `300`.
+
+</Step>
+
+<Troubleshoot>
+
+- Less than 300, or 0: rows can take a few minutes to land. Wait, then run it again.
+- More than 300: the run was sent twice. Send it again as `--run-id M11-L04-b` and change `M11-L04` in all four queries to match.
+- Any other surprise: check that you filter on your run id.
+
+</Troubleshoot>
+
+<Step id="run-stores" title="12. Total the items per store">
+
+Run query 2. It adds up `quantity` for each store, and `order by ... asc` sorts from the lowest store number.
+
+You should now see: one row for each store that sold something (39 rows), and `12` items for store `7`.
+
+</Step>
+
+<Step id="run-money" title="13. Add up the money">
+
+Run query 3. It multiplies each line's quantity by its price, adds the lines and rounds to 2 decimals.
+
+You should now see: `sales_amount` of `2169.72`.
+
+</Step>
+
+<Step id="run-late" title="14. Find a late event">
+
+Run query 4. `sent_ts - till_ts` is the gap between the sale and the send.
+
+You should now see: 5 rows, each with a `till_ts` more than 30 seconds before its `sent_ts`. This run has 6 late events, and `take 5` shows five of them.
+
+</Step>
+
+### Part 3: save your queries
+
+<Step id="new-file" title="15. Create the query file">
+
+In VS Code's Explorer, select **New File**, type `m11-real-time/kql/checks/01-first-look.kql` and press **Enter**.
+
+You should now see: an empty tab `01-first-look.kql`.
+
+</Step>
+
+<Step id="save-file" title="16. Paste and save">
+
+Copy the whole block from step 10 into the file and press **Ctrl+S**.
+
+You should now see: the four queries, and no dot beside the tab name.
+
+</Step>
+
+<Step id="commit" title="17. Commit and push">
+
+Run these in the terminal. `git add` chooses the file for the next snapshot, `git commit` saves the snapshot with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/checks/01-first-look.kql
+git commit -m "M11-L04: first look queries for TillEvents"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 15, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: till events landing in `TillEvents` by themselves, and four saved questions about them.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the pipe sign do in a KQL query?">
+
+It passes the rows from the step above into the next step.
+
+</QA>
+
+<QA q="Write in words: `TillEvents | where store_id == 7 | count`.">
+
+Start with all till events, keep those from store 7, and count them.
+
+</QA>
+
+<QA q="Which KQL step does the job of SQL's `GROUP BY`?">
+
+`summarize ... by`. For example, `summarize sum(quantity) by store_id`.
+
+</QA>
+
+<QA q="Why does every query here filter on `run_id`?">
+
+`TillEvents` keeps the rows of every run, including M11-L03's if they were picked up. The filter counts only this run.
+
+</QA>
+
+<QA q="What does `where till_ts > ago(10m)` return an hour after your run?">
+
+No rows: every sale is more than 10 minutes old by then. The rows are still in the table.
+
+</QA>
+
+<QA q="What does direct ingestion do to a till event on its way into the table?">
+
+Nothing. It adds the event as a new row, as it was sent.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking nothing from an earlier try will spoil your counts. You delete nothing.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then open `es_vans`.
+
+   You should now see: the source `van_app`. If there is already an eventhouse destination filling `VanPings`, keep it and do not add another: two would store every ping twice.
+3. If `VanPings` is listed under **Tables** in your KQL database `{{EVENTHOUSE}}`, create a KQL queryset `kqs_vans` connected to that database (keep it for the brief), paste this and press **Shift+Enter**.
+
+   ```kql
+   VanPings
+   | where run_id == "M11-L04"
+   | take 1
+   ```
+
+   You should now see: no rows. A row means you sent this run before: use `M11-L04-b` everywhere below.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its van pings kept where they can be questioned.
+
+- Add an eventhouse destination `van_eventhouse` to `es_vans`, with direct ingestion into a new table `VanPings` in `{{EVENTHOUSE}}`. Publish and finish the table setup.
+- Send the run from `{{REPO}}`: run id `M11-L04`, seed 4, 300 events. If you used the key fallback, add `--auth key`.
+- Create the queryset `kqs_vans` (if you have not already) on your database. Write four queries, each filtered on your run id:
+  1. how many pings arrived
+  2. pings on each route
+  3. how many pings say `delivered`
+  4. up to 5 pings sent more than 30 seconds after they happened (the event time is `ping_ts`)
+- Save them in VS Code as a new file `m11-real-time/kql/checks/01-first-look.kql` in `{{REPO}}`, then commit and push.
+
+Done looks like: your numbers match the ones below and the query file is on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The send command is the FreshMart one with `gps_simulator.py` in place of the till script.
+- `summarize ... = count() by` a column gives one row per value.
+- `countif(...)` counts only the rows where the condition is true.
+- Subtract one time from the other and compare with `30s`.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- 300 pings in the run
+- 10 pings on route 4
+- 20 delivered
+- 6 late pings in the run, of which query 4 shows up to 5
+
+</details>
+
+<Troubleshoot>
+
+- A different count: check that you filter on your run id, and wait a few minutes for rows to land.
+- Different route or delivered numbers: check the seed is 4 and the maximum is 300. Changing either changes the pings.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so tick the Fabric results yourself.
+
+```powershell
+python check.py M11-L04
+```
+
+You should now see: a `[PASS]` line for the first look queries, then `1 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Add an eventhouse destination](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-destination-kql-database), [Create a KQL queryset](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/create-query-set) and [Query data in a KQL queryset](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/kusto-query-set).
+
+These could not be confirmed on a real screen: the **Edit** button of a published eventstream, the green ticks on the **Summary** screen, the exact place of **New table**, the column types the setup guesses, the **Tables** list in the queryset, and how long rows take to land.
+
+- **Step 1, edit mode.** What: opened a draft of the eventstream. Why: the running stream changes only when you publish. Alternative: none for adding a destination here.
+- **Step 2, destination.** What: told the stream where to deliver. Why: without one, events are passed nowhere you can query. Alternative: **Event processing before ingestion** (below).
+- **Step 3, publish.** What: made the change live. Why: a saved box does nothing until published. Alternative: discard the draft to keep the old stream.
+- **Steps 4 to 6, table setup.** What: made `TillEvents` from a sample of real events. Why: the columns match the JSON fields without typing them. Alternative: create the table first with a KQL command, then pick it as existing.
+- **Step 7, send.** What: a labelled, repeatable run. Why: you know in advance what should arrive. Alternative: no seed, for new sales each time.
+- **Steps 8 and 9, queryset.** What: a saved page tied to your database. Why: your questions are there next time. Alternative: the queryset Fabric made with the database.
+- **Step 10, paste.** What: put the questions in the editor. Why: blank lines let you run each alone. Alternative: type them one by one.
+- **Step 11, count.** What: proved everything landed. Why: totals mean nothing if rows are missing. Alternative: `summarize count()`.
+- **Step 12, per store.** What: grouped and sorted. Why: R4 is a per-store question. Alternative: `order by items desc` to put the busiest first.
+- **Step 13, money.** What: one total. Why: it checks that numbers arrived as numbers. Alternative: `extend` a line amount first (M11-L06).
+- **Step 14, late events.** What: saw event time and arrival differ. Why: a total of when shoppers bought must use `till_ts` (M11-L07). Alternative: `top 5 by sent_ts - till_ts` shows the latest ones.
+- **Steps 15 to 17, save and commit.** What: kept the queries in Git. Why: a queryset in Fabric is not yet in your repo. Alternative: VS Code's **Source Control** view.
+
+### The path of one event
+
+<Flow id="m11-l04-event-path" />
+
+### Two ways into the eventhouse
+
+<Compare id="m11-l04-ingestion-modes" />
+
+FreshMart keeps the raw lines, so it uses direct ingestion and shapes copies later.
+
+### KQL habits worth starting now
+
+- **Filter early.** Put `where` near the top, so later steps handle fewer rows.
+- **Order is yours to choose.** Steps run top to bottom, so `take` before `where` would filter only a few sample rows.
+- **`ago()` moves.** The same query gives different rows later. For a test you can repeat, filter on `run_id`.
+- **Queries do not change data.** Commands that do start with a dot, such as `.create-merge table`. You meet them in M11-L06.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.2: FreshMart wants every till event stored in an eventhouse exactly as sent, with no processing on the way. How should the eventstream destination be set up?">
+
+Add an Eventhouse destination with **direct ingestion**, then point it at a table in the KQL database.
+
+</QA>
+
+<QA q="DP-700 2.3.4: Write the idea of a query that shows items sold per store in the last 15 minutes.">
+
+Start with `TillEvents`, then `where till_ts > ago(15m)`, then `summarize sum(quantity) by store_id`.
+
+</QA>
+
+<QA q="DP-700 2.3.4: A SwiftShip analyst writes `VanPings | take 10 | where route_id == 4` and sometimes gets nothing, although route 4 has pings. Why?">
+
+`take` runs first and keeps any 10 pings, which may include none from route 4. Put `where` before `take`.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.2**, process data with eventstreams: here, an eventhouse destination with direct ingestion.
+- **DP-700 2.3.4**, process data with KQL: here, filtering, counting and grouping streamed events.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

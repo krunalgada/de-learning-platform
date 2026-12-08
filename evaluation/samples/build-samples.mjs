@@ -76,6 +76,15 @@ const M10 = 'm10-semantic-model/';
 const m10Files = (skip = []) =>
   Object.fromEntries(walkFiles(REFERENCE_SM).filter((f) => !skip.includes(f)).map((f) => [M10 + f, readFileSync(join(REFERENCE_SM, f), 'utf8')]));
 
+// ... and so are the M11 real-time files. The simulator has one source only: the published site file.
+const REFERENCE_RT = join(HERE, '..', 'reference', 'swiftship', 'm11-real-time');
+const SIMULATOR = join(HERE, '..', '..', 'site', 'public', 'streaming', 'gps_simulator.py');
+const M11 = 'm11-real-time/';
+const m11Files = (skip = []) => ({
+  ...Object.fromEntries(walkFiles(REFERENCE_RT).filter((f) => !skip.includes(f)).map((f) => [M11 + f, readFileSync(join(REFERENCE_RT, f), 'utf8')])),
+  [M11 + 'gps_simulator.py']: readFileSync(SIMULATOR, 'utf8'),
+});
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -216,6 +225,8 @@ function buildGood(dir) {
   commit(dir, 'M09: add the SwiftShip warehouse scripts, queries and notes', m09Files());
   // M10: the semantic model projects, queries, theme and notes are copies of the reference answer.
   commit(dir, 'M10: add the SwiftShip semantic models, queries and notes', m10Files());
+  // M11: the real-time files are copies of the reference answer, plus the published simulator.
+  commit(dir, 'M11: add the SwiftShip simulator, KQL, change streaming scripts and notes', m11Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -250,6 +261,7 @@ function buildBroken(dir) {
   // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
   // M09: every script, query and note is there except 08-usp-load-fact-parcels.sql (so M09-L09 fails).
   // M10: everything is there except swiftship-theme.json (so M10-L12 fails).
+  // M11: everything is there except kql/05-late-shipments.kql (so M11-L07 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
@@ -258,6 +270,7 @@ function buildBroken(dir) {
     ...m08Files(['nb_gold_daily_routes.ipynb']),
     ...m09Files(['08-usp-load-fact-parcels.sql']),
     ...m10Files(['swiftship-theme.json']),
+    ...m11Files(['kql/05-late-shipments.kql']),
   });
   // No context-diagram.md, no branch, no merge.
 }

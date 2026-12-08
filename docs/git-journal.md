@@ -314,3 +314,30 @@ later on GitHub as a *pull request*.
 - `git add` and `git commit` saved L25, the navigation change, the review fixes and the closing documents as separate snapshots.
 - `git push origin plan11-run10:feat/m10-semantic-model` sends the local branch into the Plan 11 branch on GitHub.
 - `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.
+
+## 2026-12-07 — Plan 12 plan session (M11 real-time)
+
+- PR #13 is merged (`fda0910`): M10 is on `main`.
+- `git switch -c feat/m11-real-time` made a new branch for Plan 12, starting from the merged `main`. All Plan 12 work goes on this branch, so `main` changes only when you merge its pull request.
+- `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
+- `git push -u origin feat/m11-real-time` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
+
+## 2026-12-07 — Plan 12, run session 1 (Tasks 1–3)
+
+- `git fetch` downloaded the latest branches from GitHub, and `git merge --ff-only origin/feat/m11-real-time` moved this worktree's branch up to the plan commit without creating a merge commit.
+- `git add` and `git commit` saved each task and each review fix as its own snapshot.
+- `git push origin claude/practical-sutherland-99c508:feat/m11-real-time` sends the local branch into the Plan 12 branch on GitHub. `main` is untouched until you merge the pull request.
+- Lesson batches 1 and 2 (M11-L01–L04): one `git commit` per reviewed lesson, then `git push` after each batch, so finished lessons are never only on the laptop.
+
+## 2026-12-08 — Plan 12, run session 2
+
+- `git switch -c plan12-run2 --track origin/feat/m11-real-time` made a local branch in this worktree that starts where the Plan 12 branch on GitHub is, and remembers that link.
+- One `git commit` per reviewed lesson (M11-L05, M11-L06).
+- `git push origin plan12-run2:feat/m11-real-time` sends them to the Plan 12 branch on GitHub. `main` is untouched.
+
+## 2026-12-08 — Plan 12, run session 3
+
+- `git switch -c plan12-run3 origin/feat/m11-real-time` made a local branch in this worktree starting where the Plan 12 branch on GitHub is.
+- One `git commit` per lesson (M11-L11–L14), then the navigation change, the review fix wave and the closing documents.
+- `git push origin plan12-run3:feat/m11-real-time` sends them into the Plan 12 branch on GitHub.
+- `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.

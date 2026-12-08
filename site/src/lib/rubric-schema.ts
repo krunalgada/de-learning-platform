@@ -64,6 +64,17 @@ export const checkSchema = z.discriminatedUnion('type', [
     refresh_policy: z.array(z.string().min(1)).optional(),
     described: z.array(z.string().min(1)).optional(), // tables or measures with a /// description
   }),
+  // Reads every *.kql under a folder. rubricSchema rejects a check with nothing to look for.
+  z.object({
+    ...base,
+    type: z.literal('kql_defines'),
+    path,
+    tables: z.array(z.string().min(1)).optional(),
+    functions: z.array(z.string().min(1)).optional(),
+    materialized_views: z.array(z.string().min(1)).optional(),
+    update_policies: z.array(z.string().min(1)).optional(),
+  }),
+  z.object({ ...base, type: z.literal('git_ignored'), path }),
   z.object({ ...base, type: z.literal('git_min_commits'), count: z.number().int().min(1) }),
   z.object({ ...base, type: z.literal('git_branch_merged'), pattern: z.string().min(1) }),
   z.object({ ...base, type: z.literal('git_min_merges'), count: z.number().int().min(1) }),
@@ -127,6 +138,12 @@ export const rubricSchema = z
         const wanted = [c.tables, c.measures, c.relationships, c.both_directions, c.modes, c.refresh_policy, c.described];
         if (!wanted.some((w) => w && Object.keys(w).length > 0)) {
           ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'tmdl_defines needs at least one thing to check' });
+        }
+      }
+      if (c.type === 'kql_defines') {
+        const wanted = [c.tables, c.functions, c.materialized_views, c.update_policies];
+        if (!wanted.some((w) => w && w.length > 0)) {
+          ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'kql_defines needs at least one thing to check' });
         }
       }
     });

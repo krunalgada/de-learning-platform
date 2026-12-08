@@ -1,0 +1,508 @@
+---
+title: A test order, then turn it off
+description: Switch on change event streaming, watch one test order arrive in Fabric as three events, then switch streaming off and let the database pause.
+sidebar:
+  order: 13
+lessonId: M11-L13
+module: M11
+useCase: both
+estMinutes: 23
+costNote: 'The Fabric work runs on the free trial. This lesson wakes the free Azure SQL database, so it uses some of its free monthly seconds. Streaming is switched off again, VS Code is disconnected and the database is checked for Paused. The eventstreams es_order_changes and es_shipment_changes stay published; they receive nothing while streaming is off (M11-L14 checks this).'
+lastVerified: 2026-12-07
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: test
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.7" }
+prerequisites: [M11-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will switch streaming on, make one test order that is inserted, changed and deleted, see three events in Fabric, then switch streaming off.
+- Time: about 23 minutes, plus a wait of about 20 minutes before the Paused check. Your SwiftShip turn: about 20 more minutes, plus the same wait.
+- Cost: nothing, as long as you finish steps 9 and 10.
+:::
+
+**Why this matters:** FreshMart wants to hear about a changed order the moment it happens, and the only proof that this works is to change one and watch it arrive.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the eventstream `es_order_changes`, published, and the file `m11-real-time/sql/01-enable-ces.sql` with your address in it (M11-L12)
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart repo `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<Flow id="m11-l13-on-test-off" />
+
+<CostNote>
+
+**Free, if you finish.** From step 3 the database is awake and uses its free monthly seconds. From step 5 it is also sending changes.
+
+**If you must stop after step 3, run step 10 and the Paused check. If you have clicked Run in step 5, even if it failed, run steps 9 and 10, then the Paused check.**
+
+This is the dev setup only. Test and prod come later (M14), and changes reach them only after someone approves.
+
+</CostNote>
+
+### Part 1: write the other two scripts (database still asleep)
+
+<Step id="create-test-script" title="1. Create the test script">
+
+In the VS Code Explorer, select **New File**, type `m11-real-time/sql/02-test-order.sql`, press **Enter**, paste this and press **Ctrl+S**. Do not run it yet.
+
+```sql title="m11-real-time/sql/02-test-order.sql"
+-- One test order: insert, change, delete. No test row is left; only one order_no number is used up.
+
+-- Remove the test order if an earlier run stopped halfway
+DELETE FROM dbo.orders WHERE order_id = 900001;
+
+INSERT INTO dbo.orders (order_id, store_id, order_ts, payment_method)
+VALUES (900001, 7, SYSUTCDATETIME(), N'card');
+
+UPDATE dbo.orders SET payment_method = N'mobile' WHERE order_id = 900001;
+
+DELETE FROM dbo.orders WHERE order_id = 900001;
+```
+
+| Line | What it does | Why |
+|---|---|---|
+| First `DELETE` | Removes order 900001 if it is there | A half-finished run cannot block the insert |
+| `INSERT` | Adds order 900001 for store 7, paid by `card`, dated now in UTC (`SYSUTCDATETIME()`) | Change 1 |
+| `UPDATE` | Changes the payment to `mobile` | Change 2 |
+| Last `DELETE` | Removes the order | Change 3, and no test row is left behind |
+
+The `order_no` column takes the next number of a [sequence](/glossary/#sequence) by itself, and that number is not given back.
+
+You should now see: the script in the tab, with no dot beside its name.
+
+</Step>
+
+<Step id="create-off-script" title="2. Create the switch-off script">
+
+In the same way, create `m11-real-time/sql/03-disable-ces.sql`, paste this and press **Ctrl+S**. Do not run it yet.
+
+```sql title="m11-real-time/sql/03-disable-ces.sql"
+-- Turn change event streaming off again. Safe to run twice.
+-- A step that fails shows why, and the script still goes on to turn streaming off
+IF EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID(N'dbo.orders') AND is_replicated = 1)
+BEGIN
+    BEGIN TRY
+        EXEC sys.sp_remove_object_from_event_stream_group @stream_group_name = N'sg_orders', @object_name = N'dbo.orders';
+    END TRY
+    BEGIN CATCH
+        PRINT ERROR_MESSAGE();
+    END CATCH;
+END;
+
+-- If there is no group left, this only prints a message
+BEGIN TRY
+    EXEC sys.sp_drop_event_stream_group @stream_group_name = N'sg_orders';
+END TRY
+BEGIN CATCH
+    PRINT ERROR_MESSAGE();
+END CATCH;
+
+IF EXISTS (SELECT 1 FROM sys.databases WHERE name = DB_NAME() AND is_event_stream_enabled = 1)
+    EXEC sys.sp_disable_event_stream;
+
+IF EXISTS (SELECT 1 FROM sys.database_scoped_credentials WHERE name = N'ces_eventstream')
+    DROP DATABASE SCOPED CREDENTIAL ces_eventstream;
+
+SELECT name, is_event_stream_enabled FROM sys.databases WHERE name = DB_NAME();
+```
+
+| Part | What it does | Why |
+|---|---|---|
+| `sp_remove_object_from_event_stream_group` | Takes `dbo.orders` out of the [stream group](/glossary/#stream-group) | Stops sending that table |
+| `sp_drop_event_stream_group` | Deletes the group, with its address | A group in use cannot be dropped, so the table goes first |
+| `sp_disable_event_stream` | Switches streaming off for the database | The real off switch |
+| `DROP DATABASE SCOPED CREDENTIAL` | Deletes the saved sign-in | Leave nothing you no longer use |
+| `BEGIN TRY` and `CATCH` | Print an error instead of stopping | One failure cannot leave streaming on |
+| Last `SELECT` | Shows whether streaming is on | Your proof |
+
+You should now see: three files in `m11-real-time/sql`.
+
+</Step>
+
+### Part 2: switch it on
+
+<Step id="connect" title="3. Connect to the database">
+
+Click the **MSSQL** icon, right-click `{{SQL_SERVER}}.database.windows.net` and click **Connect**. Sign in as your work user if asked.
+
+You should now see: a green mark beside the server.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try after a pause can fail while the database wakes. Wait a minute and connect again.
+- A message about your IP address: your address changed. Follow the firewall steps in [M05-L03](/modules/m05-source-db/l03-connect-and-pause/).
+
+</Troubleshoot>
+
+<Step id="open-enable" title="4. Point the first script at your database">
+
+Open `01-enable-ces.sql`. At the bottom of VS Code, select the connection text in the status bar and pick your connection to `{{SQL_DB}}`.
+
+You should now see: `{{SQL_DB}}` in the status bar.
+
+</Step>
+
+<Troubleshoot>
+
+- The status bar shows `master`: pick the connection whose database is `{{SQL_DB}}`.
+- No connection text: press **Ctrl+Shift+P**, type `MS SQL: Connect` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="run-enable" title="5. Run 01-enable-ces.sql">
+
+With no text selected, click **Run** above the editor. The whole file must run at once.
+
+On a first run, the **Messages** tab may say there is no stream group named `sg_orders`. That is expected: the script clears any leftover before it makes the group.
+
+You should now see: one result row with `{{SQL_DB}}` and `is_event_stream_enabled` = `1`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Replace the two placeholders first.`: put your address in the `DECLARE` line (M11-L12), save and run again.
+- `dbo.orders not found.`: your editor is on the wrong database. Redo step 4.
+- `The change feed from mirroring is still on.`: a **change feed** is the database's own record of changes for Fabric mirroring. In Fabric, check the mirror from [M07-L12](/modules/m07-fabric-lakehouse/l12-test-and-stop-the-mirror/) shows **Stopped**, then delete that mirrored database item (only the copy goes). If the message stays, run `exec sp_change_feed_disable_db;` on `{{SQL_DB}}`, which switches that feed off. Then run the file again.
+- A sign-in or destination error: check the address, the server's identity and its **Contributor** role (M11-L12). Then run step 9 before running step 5 again, so nothing half-made remains.
+- Any other error, or you cannot fix one today: run steps 9 and 10, then do the Paused check.
+
+</Troubleshoot>
+
+### Part 3: make three changes and watch them
+
+<Step id="run-test" title="6. Run the test order">
+
+Open `02-test-order.sql`, check the status bar shows `{{SQL_DB}}`, and click **Run**.
+
+You should now see: `(0 rows affected)` for the first delete, then `(1 row affected)` three times.
+
+</Step>
+
+<Troubleshoot>
+
+An error that `store_id` 7 does not exist means the seed data is missing: reload it as in [M05-L10](/modules/m05-source-db/l10-loading-the-seed-data/). If you cannot do that now, run steps 9 and 10 first, then do the Paused check.
+
+</Troubleshoot>
+
+<Step id="preview" title="7. See the three events in Data preview">
+
+In Fabric, open `es_order_changes`, select the middle box (the eventstream), open the **[Data preview](/glossary/#data-preview)** tab and select **Refresh**.
+
+Each event has an `operation` column: `INS` (inserted), `UPD` (updated) or `DEL` (deleted).
+
+You should now see: three rows, one each of `INS`, `UPD` and `DEL`.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: wait a minute and select **Refresh**. If there is a **Data format** list, choose **Json**.
+- Still none: in VS Code, run `SELECT * FROM sys.dm_change_feed_errors;`. It lists the database's failed sends and why. Fix the cause (M11-L12), then run steps 9, 5 and 6 again.
+- You cannot fix it today: run steps 9 and 10 anyway, then do the Paused check, and try again another day from step 3.
+- More than three rows: the test ran twice. Each run adds three.
+
+</Troubleshoot>
+
+<Step id="read-values" title="8. Read the values in the UPD event">
+
+In the `UPD` row, open the `data` cell (select it, or widen the column).
+
+`data` is [JSON](/glossary/#json) text. Look for `eventrow`: `old` holds the row before the change, `current` the row after it.
+
+You should now see: `order_id` 900001 and `store_id` 7, with `payment_method` `card` in `old` and `mobile` in `current`.
+
+</Step>
+
+<Troubleshoot>
+
+- The values have backslashes and quote marks around them: that is text inside text. Read past them.
+- `data` is unreadable letters and numbers: the preview is not decoding it. Check the `operation` values, note this, and carry on.
+
+</Troubleshoot>
+
+### Part 4: switch it off
+
+<Step id="run-off" title="9. Run 03-disable-ces.sql">
+
+In VS Code, open `03-disable-ces.sql`, check the status bar shows `{{SQL_DB}}`, and click **Run**.
+
+You should now see: one result row with `{{SQL_DB}}` and `is_event_stream_enabled` = `0`. Another name means you are on the wrong database: redo step 4 for this tab and run again.
+
+</Step>
+
+<Troubleshoot>
+
+- The value is still `1`: read the **Messages** tab, then run the file again.
+- A message that there is no group: expected on a second run.
+- Still `1` after a second run: run `EXEC sys.sp_disable_event_stream;` on its own (it switches streaming off for the database), then run the file again. If it still fails, copy the error into `ces-test.md`, do step 10, and come back the same day, because the log grows while streaming is on.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="10. Disconnect from the database">
+
+Close all query result tabs and `.sql` tabs. In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark. Note the time for the Paused check.
+
+</Step>
+
+<Troubleshoot>
+
+The status bar of an open `.sql` tab still names the database: close those tabs too. An open editor can hold its own connection.
+
+</Troubleshoot>
+
+### Part 5: keep the proof
+
+<Step id="notes" title="11. Write what happened">
+
+Create `m11-real-time/ces-test.md`, paste this and press **Ctrl+S**.
+
+```markdown
+# Change event streaming: the test
+
+- Streaming switched on with sql/01-enable-ces.sql.
+- Test order 900001 gave INS, UPD and DEL in es_order_changes Data preview.
+- UPD showed payment_method card before and mobile after.
+- sql/03-disable-ces.sql left is_event_stream_enabled = 0.
+- VS Code disconnected. Paused check: not done yet.
+```
+
+You should now see: the heading and five bullets. Change any line that did not happen to you.
+
+</Step>
+
+<Step id="commit" title="12. Commit and push">
+
+In the VS Code terminal run these. `git add` picks only these three files for the next snapshot. `git commit` saves the snapshot with a message. `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/sql/02-test-order.sql m11-real-time/sql/03-disable-ces.sql m11-real-time/ces-test.md
+git commit -m "M11-L13: FreshMart change event streaming test, then off"
+git push
+```
+
+You should now see: a line saying 3 files changed, then the push finishing with your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match`: check the file names and folders in the Explorer.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+**Paused check (about 20 minutes after step 10, after Stage 2 and a break).** In the Azure portal, open `{{SQL_DB}}` and look at **Overview**. The **Status** should read **Paused**: the database [pauses itself](/glossary/#auto-pause) after 15 quiet minutes. When it does, change the last line of `ces-test.md` to say so. Press **Ctrl+S**, then run `git add m11-real-time/ces-test.md` (picks this file), `git commit -m "M11-L13: database paused"` (saves it) and `git push` (copies it to GitHub).
+
+<Troubleshoot>
+
+Still **Online**: check VS Code and any other tool are disconnected, and wait another 15 minutes. If it stays Online, connect again, run `SELECT name, is_event_stream_enabled, is_change_feed_enabled FROM sys.databases WHERE name = DB_NAME();` (both should be `0`). If `is_event_stream_enabled` is `1`, run step 9. If `is_change_feed_enabled` is `1`, follow the mirroring bullet under step 5. Then do step 10 and check again.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="The test order no longer exists in the database. Why did Fabric still hear about it?">
+
+Each change was sent as its own event: the insert, the update and the delete. The events do not depend on the row staying.
+
+</QA>
+
+<QA q="Where in an UPD event do you find the value before the change?">
+
+In the `data` column, under `eventrow`, in `old`. The new value is in `current`.
+
+</QA>
+
+<QA q="What would a DEL event hold in current?">
+
+Nothing: an empty object. After a delete there is no new row. The removed values are in `old`.
+
+</QA>
+
+<QA q="Why do you check Data preview before running the switch-off script?">
+
+The preview is your proof that the changes were sent. If nothing arrived, you want to see the database's errors while streaming is still set up.
+
+</QA>
+
+<QA q="Which two things tell you the database is safe to leave?">
+
+`is_event_stream_enabled` is `0`, and later the portal shows **Paused**.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus a wait of about 20 minutes before the Paused check.
+
+<Cleanup>
+
+Cleanup here means making sure nothing is left switched on or connected before you start. You delete nothing. A forgotten connection keeps a database awake and uses up its free seconds.
+
+1. In VS Code, click the **MSSQL** icon. If any server has a green mark, right-click it and click **Disconnect**. This ends the session and removes no data.
+
+   You should now see: no green mark.
+2. Click **File**, **Close Editor** on each open `.sql` tab. This keeps you from running a FreshMart script by mistake.
+
+   You should now see: no `.sql` tabs.
+3. Click **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`. This puts your new files in the SwiftShip repo.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+4. Look in `m11-real-time`. If a test script, switch-off script or note from an earlier try is there, keep it and finish it.
+
+   You should now see: your `sql/01-enable-ces.sql`, and perhaps earlier files.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants proof that a changed shipment reaches `es_shipment_changes`, and that streaming is off afterwards. Work only on SwiftShip's database `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+Create these files in your SwiftShip repo `{{REPO}}`:
+
+- `m11-real-time/sql/02-test-shipment.sql`: delete any leftover, then insert, change and delete shipment `900001` in `dbo.shipments`. Use customer `110`, route `4`, status `booked`, booked now (UTC) and promised three days from now. Make the change to the **promised date** (one day later), not the status. A status change fires SwiftShip's [trigger](/glossary/#trigger), whose log row would then block the delete.
+- `m11-real-time/sql/03-disable-ces.sql`: your own switch-off script for `dbo.shipments` and the group `sg_shipments`.
+- `m11-real-time/ces-test.md`: what Data preview showed, and how you checked that streaming is off and the database paused.
+
+Then connect, run your enable script, your test script, look at Data preview in `es_shipment_changes`, run your switch-off script, disconnect, commit and push. Each test run also uses up one `tracking_no` number, which is fine.
+
+About 20 minutes after disconnecting, open SwiftShip's `{{SQL_DB}}` in the Azure portal; **Overview** should show **Paused**. Add that to `ces-test.md`, then commit and push again.
+
+**If you must stop after switching streaming on, run the switch-off script and disconnect first, and later check for Paused.** `es_shipment_changes` stays published; it receives nothing once streaming is off.
+
+Done looks like: events `INS`, `UPD` and `DEL` for shipment `900001`, `is_event_stream_enabled` = `0`, and later **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The columns your insert needs are `shipment_id`, `customer_id`, `route_id`, `booked_ts`, `promised_date` and `status`.
+- `SYSUTCDATETIME()` is now in UTC. `DATEADD(day, 3, ...)` adds three days, and `CAST(... AS date)` drops the time.
+- Start the switch-off script from a copy of the one in your FreshMart repo, then press **Ctrl+F** for `orders`. Every hit needs a SwiftShip name.
+- Check the status bar before every **Run**: it must name SwiftShip's database.
+- No events: `SELECT * FROM sys.dm_change_feed_errors;` shows why a send failed.
+- Result row must name SwiftShip's database with `0`.
+- Enable script fails or no events: run your switch-off script and disconnect before leaving.
+- Still `1`: run `EXEC sys.sp_disable_event_stream;`, then the script again.
+- Still Online after 30 minutes: reconnect, check `is_event_stream_enabled` in `sys.databases`, switch off if `1`, disconnect.
+- Mirroring change feed message: stop and delete the SwiftShip mirrored item (M07-L12), then rerun.
+- Save your work with `git add m11-real-time/sql/02-test-shipment.sql m11-real-time/sql/03-disable-ces.sql m11-real-time/ces-test.md`, then `git commit -m "M11-L13: SwiftShip change event streaming test"` and `git push`.
+
+</details>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It reads your laptop only and sends nothing.
+
+```powershell
+python check.py M11-L13
+```
+
+You should now see: a `[PASS]` line for each of the three files, then `3 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `[FAIL]`: follow its `Next step` line, then run the check again.
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M11-L13`.
+
+</Troubleshoot>
+
+The script cannot see Fabric or your database, so check those yourself and tick the questions below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts were read on [Configure change event streaming](https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/configure), [CES message format](https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/message-format), [Stream SQL change events to Eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/stream-sql-change-events-to-eventstream) and [Auto-pause and auto-resume](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-auto-pause-resume) (checked 2026-12-07).
+
+These could not be confirmed:
+
+- that the three scripts run as written on the free database (they have not been run)
+- the status bar and **Data preview** labels, and how the preview shows `data`
+- whether a database with streaming still on can pause (Learn does not say), which is one more reason to switch it off
+- whether changes still waiting to be sent are lost when streaming is switched off
+
+What each step did:
+
+- **Steps 1 and 2, scripts first.** What: wrote both files with the database asleep. Why: typing time costs no free seconds, and the off switch exists before the on switch is used. Alternative: write each just before running it.
+- **Steps 3 and 4, connect.** What: woke the database and chose it for the editor. Why: a script runs wherever the editor points. Alternative: the portal's query editor.
+- **Step 5, enable.** What: made the sign-in, switched streaming on and added `dbo.orders` to `sg_orders`. Why: nothing is sent without all of these. Alternative: add more tables to the group.
+- **Step 6, test.** What: made one change of each kind. Why: each has a different event shape. Alternative: wait for real till orders, which this course does not have.
+- **Steps 7 and 8, preview.** What: saw the events and read before and after. Why: a script that runs without errors does not prove delivery. Alternative: send the events to an eventhouse table and query them.
+- **Steps 9 and 10, off and disconnect.** What: stopped the sending, then ended your session. Why: the database should not work for a test you finished. Alternative: leave streaming on in a real system, and watch it.
+- **Steps 11 and 12, notes and commit.** What: recorded the result. Why: the events themselves will not stay. Alternative: a screenshot, which a script cannot check.
+
+The master key the first script made stays in the database. It holds no password of yours and does nothing on its own. The server's **Contributor** role also stays: remove it in **Manage access** when you no longer plan to stream.
+
+### What CES asks of your tables
+
+Learn lists no limit for partitioned tables or computed columns, and both FreshMart's `orders` and SwiftShip's `shipments` are partitioned. It does say that on a streamed table `ALTER TABLE SWITCH PARTITION` and `TRUNCATE TABLE` are not supported, renaming the table or a column fails, and a primary key cannot be added or dropped. Whether a computed column (such as `handling_type`) appears in the events is not stated.
+
+### Why leaving it on can hurt
+
+The database keeps a **[transaction log](/glossary/#transaction-log)**, its running record of changes. With streaming on, log entries are kept until they have been sent. If the destination cannot be reached, the log grows. At its size limit, writes fail, and Azure may switch streaming off first. Changes made while it is off are never sent.
+
+### Four ways to notice a change
+
+<Compare id="m11-l13-change-capture" />
+
+### How the exam asks about this
+
+<QA q="DP-800 2.4.7: a consumer of FreshMart's change events needs the old payment method of an updated order. Where is it?">
+
+In the event's `data`, under `eventrow`, in `old`. The `operation` attribute is `UPD`.
+
+</QA>
+
+<QA q="DP-800 2.4.7: SwiftShip's destination has been unreachable for days and the database log keeps growing. Why?">
+
+Change event streaming keeps log entries until they are delivered. Fix the destination or sign-in, or switch streaming off.
+
+</QA>
+
+<QA q="DP-800 2.4.7: FreshMart needs a history row in the same database whenever a price changes, with no outside service. Which choice fits?">
+
+A trigger. Change event streaming is for sending changes out of the database.
+
+</QA>
+
+## Exam links
+
+- **DP-800 2.4.7**, handle data changes: this lesson turns change event streaming on, tests insert, update and delete events, and turns it off.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

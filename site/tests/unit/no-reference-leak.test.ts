@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 const SITE = join(__dirname, '..', '..');
@@ -106,3 +107,28 @@ describe('the SwiftShip reference answer never reaches the site', () => {
     expect(hits).toEqual([]);
   });
 });
+
+/** Plan 12 Review Focus 1: a real key or SAS token never reaches a lesson or a reference file. */
+const SECRET = /SharedAccessKey=|SharedAccessSignature sr=/;
+const leaksKey = (files: string[]) => files.filter((f) => SECRET.test(readFileSync(f, 'utf8')));
+
+describe('no eventstream key or SAS token in lessons or reference files', () => {
+  it('the scan catches a key and a token (fixture)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leak-'));
+    const write = (name: string, text: string) => {
+      const p = join(dir, name);
+      writeFileSync(p, text);
+      return p;
+    };
+    const key = write('key.mdx', 'Endpoint=sb://x/;SharedAccessKeyName=a;' + 'SharedAccessKey' + '=abc');
+    const sas = write('sas.sql', "SECRET = '" + 'SharedAccessSignature' + " sr=https'");
+    const ok = write('ok.mdx', 'SharedAccessKeyName and SharedAccessKey are parts of a connection string.');
+    expect(leaksKey([key, sas, ok])).toEqual([key, sas]);
+  });
+  it('no lesson .mdx and no reference file contains one', () => {
+    const files = [...walk(join(SITE, 'src', 'content')).filter((f) => f.endsWith('.mdx')), ...walk(join(ROOT, 'evaluation', 'reference'))];
+    expect(files.length).toBeGreaterThan(100);
+    expect(leaksKey(files).map((f) => relative(ROOT, f))).toEqual([]);
+  });
+});
+

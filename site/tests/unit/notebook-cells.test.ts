@@ -8,6 +8,7 @@ import { join, relative } from 'node:path';
  * Notebook cells are tested code (Plan 9 Task 2).
  * FreshMart reference cells: evaluation/reference/freshmart/m08-transform/<notebook>/<nn>-<name>.py|.sql
  * (and stage snapshots under evaluation/reference/freshmart/stages/<lessonId>/m08-transform/).
+ * M11 streaming cells live under evaluation/reference/freshmart/m11-real-time/<notebook>/ (Plan 12).
  * SwiftShip answers (Task 3): evaluation/reference/swiftship/m08-transform/**.ipynb, checked when present.
  */
 
@@ -17,6 +18,7 @@ const REF = join(ROOT, 'evaluation', 'reference');
 const FM_NB = join(REF, 'freshmart', 'm08-transform');
 const FM_STAGES = join(REF, 'freshmart', 'stages');
 const SS_NB = join(REF, 'swiftship', 'm08-transform');
+const FM_M11 = join(REF, 'freshmart', 'm11-real-time');
 const FIX = join(SITE, 'tests', 'fixtures', 'notebook-cells');
 
 type Company = 'freshmart' | 'swiftship';
@@ -24,13 +26,13 @@ type Company = 'freshmart' | 'swiftship';
 /** Plan 9 ruling T5: the only lakehouse tables a cell may name. */
 const TABLES: Record<Company, Record<'bronze' | 'silver' | 'gold', string[]>> = {
   freshmart: {
-    bronze: ['orders', 'order_lines', 'products', 'stores', 'customers', 'supplier_price_lists', 'promotions'],
-    silver: ['supplier_prices', 'orders', 'order_lines', 'products', 'stores', 'customers', 'promotions', 'sales_lines', 'promotion_days'],
+    bronze: ['orders', 'order_lines', 'products', 'stores', 'customers', 'supplier_price_lists', 'promotions', 'till_events'],
+    silver: ['supplier_prices', 'orders', 'order_lines', 'products', 'stores', 'customers', 'promotions', 'sales_lines', 'promotion_days', 'till_sales_live'],
     gold: ['daily_store_sales', 'product_promo_sales'],
   },
   swiftship: {
-    bronze: ['shipments', 'parcels', 'routes', 'depots', 'customers', 'rate_cards', 'fuel_surcharges'],
-    silver: ['rate_cards', 'shipments', 'parcels', 'routes', 'depots', 'customers', 'fuel_surcharges', 'parcel_shipments', 'surcharge_days'],
+    bronze: ['shipments', 'parcels', 'routes', 'depots', 'customers', 'rate_cards', 'fuel_surcharges', 'van_pings'],
+    silver: ['rate_cards', 'shipments', 'parcels', 'routes', 'depots', 'customers', 'fuel_surcharges', 'parcel_shipments', 'surcharge_days', 'van_status_live'],
     gold: ['daily_route_shipments', 'parcel_surcharges'],
   },
 };
@@ -64,6 +66,11 @@ function cellProblems(text: string, company: Company, kind: 'py' | 'sql' | 'nb')
 
   for (const m of text.matchAll(/saveAsTable\(([^)]*)\)/g)) {
     if (!/^\s*["'](silver|gold)\.\w+["']/.test(m[1])) problems.push(`saveAsTable(${m[1].trim()}) must name silver. or gold.`);
+  }
+
+  if (/\bwriteStream\b/.test(text)) {
+    const stops = /availableNow\s*=\s*True/.test(text) && /checkpointLocation/.test(text) && /toTable\(\s*["']silver\./.test(text);
+    if (!stops) problems.push('a stream must stop by itself and remember where it was (RT8)');
   }
   return problems;
 }
@@ -177,6 +184,12 @@ describe('notebook cell rules (fixtures)', () => {
     expect(fm('nb_bad/no-magic.sql').join()).toContain('must start with %%sql');
     expect(fm('nb_bad/magic.py').join()).toContain('must not use % magics');
   });
+  it('rejects a stream with no availableNow, checkpoint or silver table', () => {
+    expect(fm('nb_good/03-stream.py')).toEqual([]);
+    for (const f of ['endless-stream.py', 'no-checkpoint.py']) {
+      expect(fm(`nb_bad/${f}`).join(), f).toContain('a stream must stop by itself and remember where it was (RT8)');
+    }
+  });
   it('checks .ipynb code cells: skips %%sql cells for parsing, uses the SwiftShip table list', () => {
     expect(fileProblems(join(FIX, 'swiftship', 'nb_good.ipynb'), FIX)).toEqual([]);
     const bad = fileProblems(join(FIX, 'swiftship', 'nb_bad.ipynb'), FIX);
@@ -221,6 +234,37 @@ describe('FreshMart M08 reference notebooks', () => {
       });
     expect(bad).toEqual([]);
   });
+});
+
+describe('FreshMart M11 streaming notebook', () => {
+  const files = () => [
+    ...cellFiles(join(FM_M11, 'nb_till_stream')),
+    ...cellFiles(FM_STAGES).filter((f) => /[\\/]m11-real-time[\\/]nb_/.test(f)),
+  ];
+  it('has the four cells of ruling RT8', () => {
+    expect(readdirSync(join(FM_M11, 'nb_till_stream')).sort()).toEqual(['01-read-stream.py', '02-shape.py', '03-write-stream.py', '04-check.sql']);
+  });
+  it('every cell follows the rules', () => {
+    const all = files();
+    const parsed = pythonParseErrors(all.filter((f) => f.endsWith('.py')));
+    expect(all.flatMap((f) => fileProblems(f, ROOT, parsed))).toEqual([]);
+  }, 30000);
+});
+
+describe('SwiftShip M11 answer notebook (Task 3)', () => {
+  it('nb_van_stream has the four cells of ruling RT8', () => {
+    const cells = notebookCodeCells(join(REF, 'swiftship', 'm11-real-time', 'nb_van_stream.ipynb'));
+    expect(cells).toHaveLength(4);
+    expect(cells[0]).toContain('spark.readStream.table("bronze.van_pings")');
+    expect(cells[2]).toContain('.outputMode("append")');
+    expect(cells[2]).toContain('"Files/checkpoints/van_status_live"');
+    expect(cells[2]).toContain('.toTable("silver.van_status_live")');
+    expect(cells[3]).toContain("run_id = 'M11-L10'");
+  });
+  it('every .ipynb code cell follows the rules', () => {
+    const nbs = cellFiles(join(REF, 'swiftship', 'm11-real-time')).filter((f) => f.endsWith('.ipynb'));
+    expect(nbs.flatMap((f) => fileProblems(f, ROOT))).toEqual([]);
+  }, 30000);
 });
 
 describe('SwiftShip M08 answer notebooks (Task 3)', () => {

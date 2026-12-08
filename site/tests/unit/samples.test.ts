@@ -128,6 +128,27 @@ describe('repo layout (one template, two repos)', () => {
     expect(rubrics['M10-L23'].checks.map((c: { id: string }) => c.id)).toEqual(['table-described']);
     expect(rubrics['M10-L24'].checks.map((c: { id: string }) => c.id)).toEqual(['descriptions-added']);
   });
+  it('all fourteen M11 lessons have a rubric with a self-check and the planned check types', () => {
+    const ids = Array.from({ length: 14 }, (_, i) => 'M11-L' + String(i + 1).padStart(2, '0'));
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    for (const l of ids) {
+      expect(rubrics[l], l).toBeDefined();
+      expect(rubrics[l].selfCheck.length, l).toBeGreaterThanOrEqual(1);
+      for (const c of rubrics[l].checks) expect(c.section, l).toMatch(new RegExp('^' + l));
+    }
+    const special: Record<string, string[]> = {
+      'M11-L02': ['file_exists', 'command_works', 'git_ignored'],
+      'M11-L03': ['file_exists', 'git_ignored'],
+      'M11-L05': ['file_exists', 'file_exists'],
+      'M11-L06': ['kql_defines'],
+      'M11-L07': ['kql_defines'],
+      'M11-L08': ['file_exists', 'file_exists'],
+      'M11-L09': ['file_exists', 'file_exists'],
+      'M11-L12': ['file_exists', 'file_exists'],
+      'M11-L13': ['file_exists', 'file_exists', 'file_exists'],
+    };
+    for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
+  });
   it('all twelve M00-M03 lessons have a rubric; M00 has no checks', () => {
     for (const l of ['M00-L01', 'M01-L01', 'M01-L02', 'M01-L03', 'M01-L04', 'M01-L05', 'M02-L01', 'M02-L02', 'M02-L03', 'M02-L04', 'M03-L01', 'M03-L02']) {
       expect(rubrics[l], l).toBeDefined();
@@ -267,6 +288,25 @@ describe('good sample', () => {
     expect(names).toContain('sm_parcels.SemanticModel/definition/model.tmdl');
     for (const f of names) expect(readFileSync(join(good, 'm10-semantic-model', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
+  it('check.py M11 passes everything', () => {
+    const r = py(['M11'], good);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+    expect(r.out).toContain('[PASS] ' + label('M11-L07', 'view-and-function-defined'));
+    expect(r.code).toBe(0);
+  }, 60_000);
+  it('good sample M11 files are the reference answer and the published simulator', () => {
+    const walk = (d: string, pre = ''): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
+    const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm11-real-time');
+    const names = walk(dir);
+    expect(names).toContain('.gitignore');
+    expect(names).not.toContain('gps_simulator.py'); // one source only: site/public/streaming
+    for (const f of names) expect(readFileSync(join(good, 'm11-real-time', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+    expect(readFileSync(join(good, 'm11-real-time', 'gps_simulator.py'), 'utf8')).toBe(
+      readFileSync(join(ROOT, 'site', 'public', 'streaming', 'gps_simulator.py'), 'utf8'),
+    );
+  });
   it('good sample M04 and M05 files are in Git history and the SQL project is the reference copy', () => {
     const log = g(good, ['log', '--format=%s']).stdout;
     expect(log).toContain('M04: write the SwiftShip naming plan');
@@ -376,6 +416,17 @@ describe('broken sample M10', () => {
     expect(r.out).toContain('[PASS] ' + label('M10-L25', 'ontology-entities'));
     expect(failLine(r.out, 'M10-L12', 'theme-exists'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L12 is the only M10 failure
+  }, 60_000);
+});
+
+describe('broken sample M11', () => {
+  it('M11 passes the files it has and fails only the missing late shipments function', () => {
+    const r = py(['M11'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M11-L06', 'van-status-defined'));
+    expect(r.out).toContain('[PASS] ' + label('M11-L14', 'trial-end-note-exists'));
+    expect(failLine(r.out, 'M11-L07', 'view-and-function-defined'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L07 is the only M11 failure
   }, 60_000);
 });
 

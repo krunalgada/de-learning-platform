@@ -1,0 +1,45 @@
+title: "Where should FreshMart keep its streamed till lines?"
+options:
+  - id: eventhouse
+    name: "Eventhouse table"
+    summary: "A KQL table, filled by an eventhouse destination (M11-L04)."
+    goodFor:
+      - "Fast questions on the newest events"
+      - "Dashboards and alerts"
+    watchOut:
+      - "You question it in KQL"
+  - id: lakehouse
+    name: "Lakehouse Delta table"
+    summary: "A lakehouse destination writes the events as files of a Delta table."
+    goodFor:
+      - "Spark notebooks and T-SQL on the same copy"
+      - "Joining stream data with your other lakehouse tables"
+    watchOut:
+      - "Rows arrive in batches, so they are minutes behind"
+      - "Many small files can pile up"
+  - id: availability
+    name: "Eventhouse with OneLake availability"
+    summary: "A switch that also offers an eventhouse table as Delta files in OneLake."
+    goodFor:
+      - "One destination, readable from both sides"
+    watchOut:
+      - "While it is on, you cannot delete or truncate data in the KQL table"
+      - "Turning it off removes the OneLake copy"
+picker:
+  questions:
+    - id: ask
+      text: "Who reads the events?"
+      answers:
+        - text: "A dashboard or alert that must be fresh"
+          points: { eventhouse: 3 }
+        - text: "A Spark notebook that builds silver tables"
+          points: { lakehouse: 3 }
+        - text: "Both, and I want one eventstream destination"
+          points: { availability: 3 }
+    - id: shape
+      text: "Where should the table live?"
+      answers:
+        - text: "In my lakehouse, under a layer such as bronze"
+          points: { lakehouse: 2 }
+        - text: "In the KQL database, where it already is"
+          points: { eventhouse: 1, availability: 2 }

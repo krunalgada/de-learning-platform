@@ -1,0 +1,462 @@
+---
+title: Spark Structured Streaming into silver
+description: Build the notebook nb_till_stream, which reads FreshMart's bronze till events as a stream, types them, adds the line amount and appends only new rows to silver.
+sidebar:
+  order: 11
+lessonId: M11-L11
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The stream stops by itself and you stop the Spark session. The eventstream es_till stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.3" }
+prerequisites: [M11-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a notebook, `nb_till_stream`, that moves **only new** till events from bronze to a typed silver table.
+- Time: about 24 minutes, plus a short wait while Spark starts. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** FreshMart's till lines keep arriving in bronze, and nobody wants to rebuild the whole silver table each time.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `bronze.till_events` with the 200 rows of run `M11-L10` (M11-L10)
+- the [lakehouse](/glossary/#lakehouse) `{{LAKEHOUSE}}` with its `silver` schema (M07-L03)
+- `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+If M11-L10 made you use another run id, such as `M11-L10-b`, use it wherever this lesson says `M11-L10`.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit). The stream you build ends by itself, and step 11 stops Spark.
+
+`es_till` stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch; do those steps before a long break.
+
+</CostNote>
+
+<ConceptBridge lang="spark" title="a stream is a table that keeps growing">
+
+In M08 you used `spark.read`: read the whole table, once. [Spark Structured Streaming](/glossary/#spark-structured-streaming) changes two words:
+
+| Batch (M08) | Stream (today) | Meaning |
+|---|---|---|
+| `spark.read` | `spark.readStream` | treat the table as one that keeps growing |
+| `.write` | `.writeStream` | start a **query**: a job that moves the new rows |
+
+A streaming query keeps a [checkpoint](/glossary/#checkpoint-streaming): a folder of notes saying how far it has read. The next run starts from there.
+
+</ConceptBridge>
+
+### Part 1: create the notebook
+
+<Step id="new-notebook" title="1. Create a notebook">
+
+In `{{WORKSPACE}}`, select **New item**, type `notebook`, and select **Notebook**.
+
+You should now see: a new [notebook](/glossary/#notebook) with one empty code cell and **PySpark (Python)** as its language.
+
+</Step>
+
+<Step id="rename" title="2. Name it nb_till_stream">
+
+Select the notebook's name at the top, type `nb_till_stream` and press **Enter**.
+
+You should now see: `nb_till_stream` as the name.
+
+</Step>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items**, choose an existing lakehouse, pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a pin icon beside it, and the schemas **bronze** and **silver** under **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+No pin, or the pin is on another lakehouse: select the pin beside `{{LAKEHOUSE}}`. The code finds its tables and its `Files` folder through this [default lakehouse](/glossary/#default-lakehouse).
+
+</Troubleshoot>
+
+### Part 2: add the four cells
+
+Paste all four first. You run them together in step 8. To add a [cell](/glossary/#cell), select **+ Code** under the last one.
+
+<Step id="cell-read" title="4. Cell 1: read bronze as a stream">
+
+Paste this into the empty cell. `import` loads Spark's ready-made functions as `F`. `readStream.table` describes a stream over the bronze table. Nothing is read yet.
+
+```python title="m11-real-time/nb_till_stream/01-read-stream.py"
+from pyspark.sql import functions as F
+
+# Read the bronze table as a stream: only rows not processed before
+raw = spark.readStream.table("bronze.till_events")
+```
+
+You should now see: the code in the first cell.
+
+</Step>
+
+<Step id="cell-shape" title="5. Cell 2: type the columns">
+
+Add a cell and paste this. `select` picks the columns, [`cast`](/glossary/#cast) gives each its type, `alias` keeps its name, and `withColumn` adds `line_amount`: quantity times price.
+
+```python title="m11-real-time/nb_till_stream/02-shape.py"
+# Give every column its real type, then add the money for the line
+sales = raw.select(
+    F.col("event_id").cast("string").alias("event_id"),
+    F.col("run_id").cast("string").alias("run_id"),
+    F.col("basket_id").cast("string").alias("basket_id"),
+    F.col("store_id").cast("int").alias("store_id"),
+    F.col("product_id").cast("int").alias("product_id"),
+    F.col("quantity").cast("int").alias("quantity"),
+    F.col("unit_price").cast("decimal(10,2)").alias("unit_price"),
+    F.col("till_ts").cast("timestamp").alias("till_ts"),
+    F.col("sent_ts").cast("timestamp").alias("sent_ts"),
+).withColumn("line_amount", (F.col("quantity") * F.col("unit_price")).cast("decimal(12,2)"))
+```
+
+You should now see: the code in the second cell.
+
+</Step>
+
+<Step id="cell-write" title="6. Cell 3: write the new rows to silver">
+
+Add a cell and paste this.
+
+```python title="m11-real-time/nb_till_stream/03-write-stream.py"
+# Add the new rows to silver, remember how far we got, then stop
+query = (
+    sales.writeStream
+    .outputMode("append")
+    .option("checkpointLocation", "Files/checkpoints/till_sales_live")
+    .trigger(availableNow=True)
+    .toTable("silver.till_sales_live")
+)
+query.awaitTermination()
+```
+
+You should now see: the code in the third cell.
+
+</Step>
+
+Line by line:
+
+| Line | What it does |
+|---|---|
+| `outputMode("append")` | adds new rows and leaves old ones alone |
+| `checkpointLocation` | the folder for the notes, inside the lakehouse's **Files** |
+| `trigger(availableNow=True)` | a [trigger](/glossary/#streaming-trigger) says when to process: here, everything waiting now, then stop |
+| `toTable` | the silver table; it is created on the first run |
+| `awaitTermination()` | holds the cell until the query has finished |
+
+M08 told you never to append, because a second run would add the same rows again. Here the checkpoint stops that. (This `trigger` is not the database trigger from M05.)
+
+<Step id="cell-check" title="7. Cell 4: the check">
+
+Add a cell and paste this. The first line, `%%sql`, makes it a [Spark SQL](/glossary/#spark-sql) cell. It counts this run's rows and adds up the money.
+
+```sql title="m11-real-time/nb_till_stream/04-check.sql"
+%%sql
+SELECT COUNT(*) AS events, SUM(line_amount) AS sales_amount
+FROM silver.till_sales_live
+WHERE run_id = 'M11-L10'
+```
+
+You should now see: four cells.
+
+</Step>
+
+### Part 3: run it, then run it again
+
+<Step id="run-all" title="8. Run all four cells">
+
+On the **Home** tab, select **Run all**. The first cell starts the [Spark session](/glossary/#spark-session), which can take a few minutes.
+
+You should now see: under cell 4, `events` of `200` and `sales_amount` of `1321.51`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Table or view not found`: check the pin (step 3), then check `bronze.till_events` exists.
+- Cell 1 or 3 fails and `bronze.till_events` is a shortcut (you made it in M11-L10): in cell 1, change `bronze.till_events` to `dbo.till_events`, then select **Run all**.
+- `events` is `0`: check the run id in cell 4. If you deleted the silver table earlier but kept the folder `Files/checkpoints/till_sales_live`, the stream thinks its work is done. In the Explorer, delete that folder, then **Run all**.
+- `events` is `400`: bronze holds the run twice. The checkpoint tracks what was read; it does not remove duplicate rows. Send a fresh run from `{{REPO}}` with `python m11-real-time/till_simulator.py --run-id M11-L10-b --seed 10 --max-events 200` (add `--auth key` if you used the key fallback), wait 3 minutes, use that id in cell 4, and **Run all**. `--run-id` labels the run, `--seed 10` repeats the same sales and `--max-events 200` stops after 200. If your id is already `M11-L10-b`, use `M11-L10-c`.
+
+</Troubleshoot>
+
+<Step id="rerun-write" title="9. Run cell 3 again">
+
+Select **Run cell** (the play arrow) beside the third cell. You have sent no new events since the last run.
+
+You should now see: the cell finishes without an error.
+
+</Step>
+
+<Step id="rerun-check" title="10. Run cell 4 again">
+
+Select **Run cell** beside the fourth cell.
+
+You should now see: still `200` and `1321.51`. The second run added **0 rows**.
+
+</Step>
+
+<Step id="stop-session" title="11. Stop the session">
+
+On the **Home** tab, select **Stop session**.
+
+You should now see: no running session in the status at the bottom left. Your cells stay.
+
+</Step>
+
+### Part 4: keep it in Git
+
+<Step id="export" title="12. Export the notebook">
+
+Open the **File** menu (on some screens **Edit**), select **Export**, and choose the `.ipynb` notebook format.
+
+You should now see: `nb_till_stream.ipynb` in your **Downloads** folder.
+
+</Step>
+
+<Step id="move-file" title="13. Move the file into the repo">
+
+In File Explorer, move `nb_till_stream.ipynb` from **Downloads** into `{{REPO}}\m11-real-time`.
+
+You should now see: the file beside `till_simulator.py`.
+
+</Step>
+
+<Step id="commit" title="14. Commit and push">
+
+In a VS Code terminal in `{{REPO}}`, run these. `git add` chooses the file for the next snapshot, `git commit` saves it with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/nb_till_stream.ipynb
+git commit -m "M11-L11: stream till events into silver"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name (Windows may add ` (1)`; rename it) and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between `spark.read` and `spark.readStream`?">
+
+`read` takes the whole table once. `readStream` treats it as a growing table, so a query can pick up only what is new.
+
+</QA>
+
+<QA q="Why did the second run of cell 3 add no rows?">
+
+The checkpoint recorded that every bronze row had already been processed.
+
+</QA>
+
+<QA q="What does `availableNow=True` do?">
+
+It processes everything waiting when the query starts, then stops the query.
+
+</QA>
+
+<QA q="Ten new till events reach bronze and you run the notebook again. What happens?">
+
+Only those ten are appended to silver.
+
+</QA>
+
+<QA q="You delete the checkpoint folder but keep the silver table, then run. What goes wrong?">
+
+The query forgets where it was, reads bronze from the start and appends every row a second time.
+
+</QA>
+
+<QA q="Does stopping the Spark session lose the checkpoint?">
+
+No. The checkpoint is files in the lakehouse, not in the session.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+A half-finished earlier try can leave a table and a checkpoint that no longer agree. You remove them **together**. This is safe: `bronze.van_pings` keeps all the pings, so silver can be rebuilt. Skipping it costs nothing, but your counts may be wrong. On a first try you delete nothing.
+
+1. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then the lakehouse `{{LAKEHOUSE}}`.
+
+   You should now see: the lakehouse Explorer with **Tables** and **Files**.
+2. Under **Tables**, open `silver` and look for `van_status_live`. If it is there, select its **...**, choose **Delete** and confirm.
+
+   You should now see: no `van_status_live` under `silver`.
+3. Under **Files**, look for `checkpoints`, then `van_status_live`. If it is there, select its **...**, choose **Delete** and confirm.
+
+   You should now see: no `van_status_live` folder.
+4. In the workspace item list, look for a notebook `nb_van_stream`. If it is there from an earlier try, open it and reuse it.
+
+   You should now see: either the old `nb_van_stream` open, or no `nb_van_stream` in the list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its van pings typed and ready in silver.
+
+- In `{{WORKSPACE}}`, create the notebook `nb_van_stream` (or reuse it) with `{{LAKEHOUSE}}` as its default lakehouse.
+- Give it four cells: read `bronze.van_pings` as a stream; give every column a real type; append to `silver.van_status_live` with its own checkpoint folder `Files/checkpoints/van_status_live`, stopping by itself; and a SQL check for run `M11-L10`.
+- The types: whole numbers for the van, route and shipment ids; a date for the promised date; decimals with 4 places for latitude and longitude; timestamps for the two times; text for the rest. SwiftShip needs no money column.
+- The check shows the number of pings and how many are `delivered`.
+- Run all, then run the write cell and the check again. Stop the session.
+- Export the notebook to `m11-real-time/nb_van_stream.ipynb` in your SwiftShip repo `{{REPO}}`, then commit and push it.
+
+Done looks like: your numbers match the ones below, they do not change on the second run, and the notebook is on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart cells are the pattern. Column names are `event_id`, `run_id`, `van_id`, `route_id`, `shipment_id`, `status`, `promised_date`, `lat`, `lon`, `ping_ts`, `sent_ts`.
+- The type names are `string`, `int`, `date`, `decimal(9,4)` and `timestamp`.
+- To count only some rows inside one query, add up a `CASE WHEN ... THEN 1 ELSE 0 END`.
+- Export is in the **File** menu (or **Edit**). The file lands in **Downloads**; move it into `m11-real-time`.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your notebook)</summary>
+
+- 200 pings for the run
+- 23 delivered
+
+</details>
+
+<Troubleshoot>
+
+- `0` pings: check the run id (use yours if M11-L10 made you change it). If you deleted only the table, delete the checkpoint folder too, then run all.
+- `400` pings: if you deleted the checkpoint folder but kept the table, delete both and run all. If not, bronze holds the run twice: in `{{REPO}}`, send a fresh run with `python m11-real-time/gps_simulator.py --run-id M11-L10-b --seed 10 --max-events 200` (the new id keeps it separate; the seed repeats the same pings; add `--auth key` if you use the key fallback). Wait 3 minutes, use that id in cell 4 and run all. If your id is already `M11-L10-b`, use `M11-L10-c`.
+- The read fails and `bronze.van_pings` is a shortcut: read `dbo.van_pings` instead.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so check the Fabric results yourself.
+
+```powershell
+python check.py M11-L11
+```
+
+You should now see: a `[PASS]` line for the notebook, then `1 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Data streaming into a lakehouse with Spark](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-streaming-data), [How to use notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook), the Apache Spark [Structured Streaming guide](https://spark.apache.org/docs/latest/streaming/apis-on-dataframes-and-datasets.html) and Delta Lake's [streaming reads and writes](https://docs.delta.io/delta-streaming/).
+
+These could not be confirmed on a real screen: the **Add data items**, **+ Code** and **Export** labels, the session status text, the **Delete** menu on lakehouse tables and folders, and whether a stream can read a table through a shortcut in the same lakehouse.
+
+- **Steps 1 and 2, the notebook.** What: a new item with a fixed course name. Why: you can find it and export it later. Alternative: create it from inside the lakehouse.
+- **Step 3, default lakehouse.** What: pinned `{{LAKEHOUSE}}`. Why: short table names and `Files/...` point there. Alternative: full OneLake paths.
+- **Step 4, read.** What: a streaming [DataFrame](/glossary/#dataframe). Why: Spark can then track what is new. Alternative: read straight from an event hub; here the eventstream already landed the events.
+- **Step 5, shape.** What: typed columns and `line_amount`. Why: silver promises clean types; bronze types come from JSON. Alternative: `selectExpr` with SQL expressions.
+- **Step 6, write.** What: described the sink (where the stream writes), the notes and when to stop. Why: all three make a rerun safe. Alternative: `foreachBatch`, which hands each batch to your own function, for example to `MERGE`.
+- **Step 7, check cell.** What: a per-run count. Why: a known answer. Alternative: `.count()` in Python.
+- **Step 8, run all.** What: ran the cells in order. Why: cell 3 needs cell 2's `sales`. Alternative: run them one at a time.
+- **Steps 9 and 10, again.** What: proved the rerun adds nothing. Why: pipelines and people rerun things. Alternative: look at the table's history for what each run wrote.
+- **Step 11, stop.** What: released Spark. Why: an idle session still holds capacity. Alternative: wait for the idle timeout.
+- **Steps 12 to 14, export and commit.** What: kept the code in Git. Why: the workspace is not connected to Git until M14. Alternative: that Git connection.
+
+### What one run does
+
+<Flow id="m11-l11-one-run" />
+
+Spark handles a stream as a series of [micro-batches](/glossary/#micro-batch): small ordinary jobs, one after another.
+
+### Why the stream stops
+
+<Compare id="m11-l11-triggers" />
+
+- A line such as `.trigger(processingTime="1 minute")` keeps the query running until you stop it. With no trigger at all, Spark starts the next micro-batch as soon as the last one ends, and also never stops.
+- Spark's `continuous` trigger is a separate, experimental low-delay mode. Do not confuse it with "runs continuously".
+- **The course never leaves one running.** It would hold trial capacity all day, and a forgotten notebook is easy to miss.
+- For a stream that really must run all day, Microsoft advises a **Spark job definition** (a Fabric item that runs code without an open notebook) with a retry policy.
+
+### Two limits to know
+
+- **Exactly once** here means each bronze row is written to silver once, because the checkpoint and the Delta table keep track together. It does not remove duplicates that were already in bronze.
+- A stream expects its source to only grow. If someone updates or deletes rows in `bronze.till_events`, the next run fails. That is one more reason bronze is never edited.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.3: FreshMart runs a streaming notebook once an hour from a schedule. Which trigger processes what arrived and then ends?">
+
+`availableNow=True`.
+
+</QA>
+
+<QA q="DP-700 2.3.3: SwiftShip restarts its streaming query after a failure. What lets it carry on without loading pings twice?">
+
+The checkpoint location, the same one as before.
+
+</QA>
+
+<QA q="DP-700 2.3.3: FreshMart needs silver at most about a minute behind, all day. What do you change?">
+
+Use a processing-time trigger and run the code as a Spark job definition with a retry policy.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.3**, process data by using Spark Structured Streaming: a Delta table as source and sink, checkpoints and triggers.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

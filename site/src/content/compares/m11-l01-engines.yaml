@@ -1,0 +1,47 @@
+title: Which engine should watch FreshMart's till sales?
+options:
+  - id: eventhouse
+    name: Eventstream + Eventhouse (KQL)
+    summary: An eventstream receives each event and an eventhouse stores it. You ask questions in KQL, a query language made for timed events. Most of the setup needs no code.
+    goodFor:
+      - Answers within seconds or minutes, such as which product is selling unusually fast in store 7
+      - Querying many timestamped events, then putting them on a live dashboard or an alert
+    watchOut:
+      - KQL is a new language to learn
+      - It is one more store beside the lakehouse
+  - id: spark
+    name: Spark Structured Streaming
+    summary: Code in a notebook or Spark job that treats a stream as a table that keeps growing, and writes the results to Delta tables in the lakehouse.
+    goodFor:
+      - Heavier cleaning and joining in Python, with the result kept in the lakehouse
+      - Teams that already write PySpark
+    watchOut:
+      - You write and look after the code
+      - A query that must stay live keeps Spark running, which uses capacity all that time
+  - id: pipeline
+    name: A pipeline every hour (batch)
+    summary: A scheduled pipeline copies the new rows from the shop database once an hour. This is the way you already know from M07.
+    goodFor:
+      - Reports where hour-old or day-old numbers are fine, such as yesterday's sales
+      - The simplest setup to build and fix
+    watchOut:
+      - A sale can wait almost an hour before anyone sees it
+      - Every run wakes the Azure SQL database
+picker:
+  questions:
+    - id: fresh
+      text: How soon must the answer be there?
+      answers:
+        - text: Within seconds or a few minutes
+          points: { eventhouse: 3, spark: 1 }
+        - text: Within an hour or a day is fine
+          points: { pipeline: 3 }
+    - id: work
+      text: What do you mostly do with the events?
+      answers:
+        - text: Count and filter by time, show them live and raise alerts
+          points: { eventhouse: 3 }
+        - text: Clean and join them with code into lakehouse tables
+          points: { spark: 3 }
+        - text: Copy finished rows from a database for reports
+          points: { pipeline: 3 }

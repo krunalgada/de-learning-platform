@@ -1,0 +1,492 @@
+---
+title: "Your first eventstream: a custom endpoint with Entra sign-in"
+description: Create a Fabric eventstream with a custom endpoint, send FreshMart's till events to it using your work account, and watch them arrive.
+sidebar:
+  order: 3
+lessonId: M11-L03
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'The eventstreams es_till and es_vans stay published until M11-L14, which stops what sends to them and switches off the destinations that have a switch.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.2" }
+prerequisites: [M11-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create the eventstream `es_till`, send 200 till events to it from your laptop, and see them arrive in Fabric.
+- You sign in with your work account, so no password or key goes into any file.
+- Time: about 24 minutes, plus a 40-second send. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing on the Fabric trial. The eventstream stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch.
+:::
+
+**Why this matters:** FreshMart's stock-out warning needs till sales inside Fabric as they happen, and this is the front door they come through.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the [workspace](/glossary/#workspace) `{{WORKSPACE}}` on the Fabric trial ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/))
+- your FreshMart repo `{{REPO}}` with `till_simulator.py`, `.gitignore` and `.env` in `m11-real-time` (M11-L02)
+- the [Azure CLI](/glossary/#azure-cli) (`az`), signed in once before ([M04-L01](/modules/m04-azure-foundations/l01-subscriptions-and-resource-groups/))
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed on the trial.** An [eventstream](/glossary/#eventstream) is a Fabric item that receives events and passes them on.
+
+From step 4 it is **published**, which means switched on and running. `es_till` stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch. On the trial that costs no money.
+
+This is the dev setup only. Test and prod come later (M14), and changes reach them only after someone approves.
+
+</CostNote>
+
+Three words before you click:
+
+- A **[custom endpoint](/glossary/#custom-endpoint)** is a web address on an eventstream that your own program can send events to.
+- **Microsoft Entra sign-in** means the program proves who you are with your work account ([Microsoft Entra ID](/glossary/#microsoft-entra-id)).
+- A **[tenant setting](/glossary/#tenant-setting)** is a switch for your whole organisation's Fabric. Your work user can change it, as a Fabric Administrator (M01-L04).
+
+### Part 1: allow the sign-in
+
+<Step id="tenant-setting" title="1. Check one tenant setting">
+
+In Fabric, select the **gear** (Settings) at the top right, then **Admin portal**, then **Tenant settings**. Under **Developer settings**, expand **Service principals can call Fabric public APIs**.
+
+- It shows **Enabled**: change nothing.
+- It shows **Disabled**, and this is your own course tenant: switch it to **Enabled** and select **Apply**. A change can take about 15 minutes to take effect (a wait).
+
+A **[service principal](/glossary/#service-principal)** is an account for a program rather than a person. Microsoft lists this setting as needed for Entra sign-in to a custom endpoint.
+
+You should now see: the setting marked **Enabled**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Admin portal** or **Tenant settings**: look in the left menu under **OneLake catalog**, **Govern**, **Configurations**. If neither shows it, check you signed in as your work user.
+- The setting is called **Service principals can use Fabric APIs**: it is the same switch under another name.
+- A shared company tenant: do not change it yourself. Ask the Fabric administrator, or use the key fallback in the box after step 8.
+
+</Troubleshoot>
+
+### Part 2: create the eventstream
+
+<Step id="new-eventstream" title="2. Create the eventstream es_till">
+
+Open `{{WORKSPACE}}`, select **New item**, search for **Eventstream** and select it. Then fill in the window:
+
+- **Name:** `es_till`
+- Select **Create**.
+
+You should now see: the eventstream editor, with buttons for choosing a source, including **Use custom endpoint**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Eventstream** in the list: the workspace may not be on a capacity. Check it as in [M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/).
+- The window offers a **schema-aware** (Preview) option: leave it off.
+- `es_till` already exists: you made it earlier. Open it from the workspace list and carry on at the first step you have not done.
+
+</Troubleshoot>
+
+<Step id="add-endpoint" title="3. Add the custom endpoint till_app">
+
+Select **Use custom endpoint**. In the dialog:
+
+- **Source name:** `till_app`
+- Select **Add**.
+
+You should now see: the editor canvas (the drawing area) with a box named `till_app` joined to the eventstream.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Use custom endpoint** button: on the ribbon (the toolbar at the top), select **Add source**, then **Custom endpoint**.
+- The dialog offers **Schema association**: leave it off.
+
+</Troubleshoot>
+
+<Step id="publish" title="4. Publish the eventstream">
+
+Select **Publish**. Until then, your changes are only a draft.
+
+You should now see: the editor switch to **live view**, the picture of the running eventstream.
+
+</Step>
+
+<Troubleshoot>
+
+- Publishing fails or keeps spinning: wait a minute, refresh the browser page, and check whether `till_app` is shown as published. If you are still in edit mode, select **Publish** again.
+
+</Troubleshoot>
+
+### Part 3: tell the script where to send
+
+<Step id="open-entra-tab" title="5. Open the Entra ID connection details">
+
+Select the `till_app` box. In the **Details** pane at the bottom, select the **Event Hub** protocol, then the **Entra ID Authentication** tab.
+
+An **[event hub](/glossary/#event-hub)** is a named inbox for events, and a **[namespace](/glossary/#namespace-event-hubs)** is the server address that holds it. Fabric made both for you. A **protocol** is the set of rules a program uses to send; the script uses the Event Hub one.
+
+You should now see: an **Event hub namespace** value and an **Event hub** value, each with a copy button.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Details** pane: you may still be in edit mode. Publish (step 4), then select the `till_app` box again.
+- No **Entra ID Authentication** tab: from the **SAS Key Authentication** tab, copy the **Event hub name**. Then copy **Connection string-primary key** and paste it only into `.env`, as a third line after `EVENTSTREAM_CONNECTION_STRING=`. In step 6, the namespace is the part of that line between `sb://` and the next `/`. Skip step 7, and in step 8 add `--auth key`.
+
+</Troubleshoot>
+
+<Step id="fill-env" title="6. Put the two names in .env">
+
+In VS Code, open your FreshMart repo `{{REPO}}`, then the file `m11-real-time/.env`. Replace everything in it with these two lines, paste your two values over the parts in angle brackets (remove the brackets), and press **Ctrl+S**.
+
+```text
+EVENTSTREAM_NAMESPACE=<your-namespace>.servicebus.windows.net
+EVENTSTREAM_HUB=<your-event-hub-name>
+```
+
+The namespace must end in `.servicebus.windows.net` **once**. These two are addresses, not secrets: knowing them does not let anyone send.
+
+You should now see: two lines, no angle brackets, and no dot beside the tab name `.env`.
+
+</Step>
+
+<Step id="check-az" title="7. Check who az is signed in as">
+
+Choose **Terminal**, **New Terminal**. Run this. `az account show` reads the current sign-in, and `--query user.name -o tsv` prints only the user name.
+
+```powershell
+az account show --query user.name -o tsv
+```
+
+You should now see: your work user's name, ending in `.onmicrosoft.com`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Please run 'az login'`, or another name appears: run `az login`, which opens a sign-in window, and choose your work user ([M04-L01](/modules/m04-azure-foundations/l01-subscriptions-and-resource-groups/)). Then run the command again.
+- `az` is not recognized: close the terminal and open a new one.
+
+</Troubleshoot>
+
+### Part 4: send and look
+
+<Step id="send" title="8. Send 200 till events">
+
+Run this from the top folder of `{{REPO}}`. It takes about 40 seconds (a wait).
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L03 --seed 3 --max-events 200
+```
+
+- `--run-id M11-L03` labels these events so you can pick them out.
+- `--seed 3` with `--max-events 200` gives the same sales each time, and stops after 200.
+- There is no `--dry-run`, so this time the events are really sent.
+
+The script asks `az` for an **[access token](/glossary/#access-token)**: a short-lived pass that proves who you are. It never prints it.
+
+You should now see: `Run id: M11-L03`, progress lines, and at the end `Sent 200 events in run M11-L03`.
+
+</Step>
+
+<Troubleshoot>
+
+**Sign-in refused** (`HTTP 401`, `HTTP 403` or `Could not sign in`):
+
+1. Run `az login` as your work user, then run step 8 again.
+2. If you changed the setting in step 1, wait 15 minutes and try again.
+3. In `{{WORKSPACE}}`, select **Manage access**: your work user needs the **Member** or **Admin** role. The person who created the workspace is its Admin.
+4. Still refused, use the **key fallback**. A **[shared access key](/glossary/#shared-access-key)** is a password for a program:
+   - On `till_app`, open the **SAS Key Authentication** tab and copy **Connection string-primary key** (a **[connection string](/glossary/#connection-string-event-hub)** is one line holding the address and the key).
+   - In `m11-real-time/.env`, add a third line `EVENTSTREAM_CONNECTION_STRING=`, paste after the `=`, and save. Keep the first two lines.
+   - Paste it **only** into `.env`: never into the terminal, notes, chat or a screenshot.
+   - Run the same command with `--auth key` added at the end. `--auth key` signs with the key instead of your account.
+
+**Other messages:**
+
+- `Azure CLI (az) not found`: close the terminal, open a new one and run step 8 again.
+- `Missing EVENTSTREAM_...`: `.env` is not saved, or a name is misspelled (step 6).
+- `EVENTSTREAM_NAMESPACE must be the host name only`: remove anything extra, and check the ending.
+- `Could not send`: check your internet connection and both values in `.env`. If your network blocks sending altogether, ask your network owner before going on.
+
+</Troubleshoot>
+
+<Step id="preview" title="9. See the events in Data preview">
+
+Back in Fabric, select the middle box (the eventstream `es_till`), open the **Data preview** tab at the bottom, and select **Refresh**.
+
+**Data preview** shows a sample of the events passing through. It is not a full count: the script's `Sent 200 events` is your count.
+
+You should now see: rows with `run_id` `M11-L03`, and columns such as `store_id`, `product_id`, `quantity` and `till_ts`.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: wait a minute and select **Refresh** again. If there is a **Data format** list, choose **Json**.
+- Still none: check that step 8 ended with `Sent 200 events`, then run step 8 again. Repeats are harmless here: filter on your run id when you count in later lessons.
+
+</Troubleshoot>
+
+### Part 5: keep a note
+
+<Step id="create-notes" title="10. Create the notes file">
+
+In the VS Code Explorer, select **New File**, type `m11-real-time/eventstream-notes.md` and press **Enter**.
+
+You should now see: an empty tab `eventstream-notes.md`.
+
+</Step>
+
+<Step id="write-notes" title="11. Write what you built">
+
+Paste this, then press **Ctrl+S**. If you used the key fallback, change the second bullet to say so, **without** pasting the key.
+
+```markdown
+# Eventstream es_till
+
+- Source: custom endpoint till_app.
+- Sign-in: Microsoft Entra (az login). .env holds only the namespace and event hub name, and Git ignores it.
+- Test run: --run-id M11-L03 --seed 3 --max-events 200.
+- Data preview showed till lines with store_id, product_id, quantity, till_ts and sent_ts.
+```
+
+You should now see: the heading and four bullets, with no dot beside the tab name.
+
+</Step>
+
+<Step id="commit" title="12. Commit and push">
+
+Run these in the terminal. `git add` picks only the notes file, so `.env` cannot slip in. `git commit` saves a snapshot with a message. `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/eventstream-notes.md
+git commit -m "M11-L03: FreshMart eventstream notes"
+git push
+```
+
+You should now see: a line saying one file changed, then after the push a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a running eventstream that accepts FreshMart's till events. It does not store them in a table yet; that is M11-L04.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a custom endpoint for?">
+
+It is an address on an eventstream that your own program can send events to. Here the till simulator sends to `till_app`.
+
+</QA>
+
+<QA q="What changes when you select Publish?">
+
+The draft becomes the running eventstream. Only then can it receive events and show its connection details.
+
+</QA>
+
+<QA q="Is the namespace in `.env` a secret?">
+
+No. It is an address. Sending also needs a sign-in that is allowed, from your account or from a key.
+
+</QA>
+
+<QA q="Where does the script get its proof of who you are, with the default sign-in?">
+
+It asks the Azure CLI for a short-lived access token for the account you signed in with using `az login`.
+
+</QA>
+
+<QA q="The run ends with HTTP 403. Name two things to check.">
+
+Any two of: you are signed in as your work user; your role in the workspace is Member or higher; the tenant setting is Enabled and has had time to take effect.
+
+</QA>
+
+<QA q="You use the key fallback. Where may the connection string go?">
+
+Only into `m11-real-time/.env`, which Git ignores. Never into notes, the terminal, chat or a screenshot.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking for leftovers from an earlier try. You delete nothing. If you skip it, you could end up with two eventstreams, or lose settings already in a file.
+
+1. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`.
+
+   You should now see: its item list. If an eventstream `es_vans` is there, keep it and use it.
+2. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+3. Open `m11-real-time/.env`.
+
+   You should now see: one comment line from M11-L02, or settings from an earlier try that you will replace with this eventstream's values.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's vans need their own front door in Fabric.
+
+`es_vans` costs nothing on the trial. It stays published until M11-L14, which stops what sends to it and switches off the destinations that have a switch.
+
+- In `{{WORKSPACE}}`, create the eventstream `es_vans` with a custom endpoint source `van_app`, and publish it.
+- In your SwiftShip repo `{{REPO}}`, put that endpoint's namespace and event hub name in `m11-real-time/.env`.
+- From the top folder of `{{REPO}}`, run `gps_simulator.py` with run id `M11-L03`, seed 3 and at most 200 events.
+- See the pings in **Data preview**.
+- In VS Code, create `m11-real-time/eventstream-notes.md`. Say the eventstream, its source, how you signed in, the run you made and what Data preview showed. Never put a key in it.
+- Commit and push that file.
+
+Done looks like: the run ends with `Sent 200 events in run M11-L03`, the preview shows van pings, and `es_vans` stays published.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The tenant setting you checked for FreshMart covers the whole organisation, so it is done.
+- These are van values, not till values: copy them from `van_app`, not from `till_app`.
+- The command is `python m11-real-time/gps_simulator.py --run-id M11-L03 --seed 3 --max-events 200`.
+- If the sign-in is refused, run `az account show --query user.name -o tsv` (it prints who you are), then `az login` if needed.
+- If it is still refused, add `EVENTSTREAM_CONNECTION_STRING=` to `.env` only, from the **SAS Key Authentication** tab, and add `--auth key` to the command.
+- Save your work with `git add m11-real-time/eventstream-notes.md`, `git commit -m "M11-L03: SwiftShip eventstream notes"` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after your run)</summary>
+
+- The run sends 200 pings, and 4 of them are sent late.
+- Data preview shows only a sample, so do not expect to count them there.
+
+</details>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It reads your laptop only and sends nothing.
+
+```powershell
+python check.py M11-L03
+```
+
+You should now see: a `[PASS]` line for the notes file, one saying Git ignores `.env`, then `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `[FAIL]`: follow its `Next step` line, then run the check again.
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M11-L03`.
+
+</Troubleshoot>
+
+The script cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Fabric facts were read on [Create an eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/create-manage-an-eventstream), [Add a custom endpoint source](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-custom-app), [Entra ID authentication](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/custom-endpoint-entra-id-auth), [Developer admin settings](https://learn.microsoft.com/en-us/fabric/admin/service-admin-portal-developer) and [Preview data](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/preview-data) (checked 2026-12-07).
+
+These could not be confirmed on a real screen:
+
+- the path to the tenant settings (Microsoft's pages show two different routes)
+- the copy buttons and exact layout of the **Entra ID Authentication** tab, and whether the namespace is shown with its full ending
+- the **live view** look after publishing, and the **Data insights** tab named under step 9
+- that a signed-in person (not a service principal) needs nothing beyond the setting and the workspace role
+
+What each step did:
+
+- **Step 1, tenant setting.** What: confirmed a switch Microsoft lists for this sign-in. Why: with it off, the send can be refused. Alternative: allow only a chosen security group (a named list of accounts) instead of everyone.
+- **Step 2, eventstream.** What: made the item that carries events. Why: it separates the sender from wherever events end up. Alternative: a sample-data source, when you have no sender of your own.
+- **Step 3, custom endpoint.** What: gave your program somewhere to send. Why: your till program is not one of Fabric's ready-made sources. Alternative: an Azure Event Hubs source, if the events were already in Azure.
+- **Step 4, publish.** What: started the eventstream. Why: edits stay a draft until then. Alternative: keep editing and publish several changes at once.
+- **Step 5, connection details.** What: found the two names. Why: the script cannot guess them. Alternative: the Kafka tab, for programs that speak Kafka (another way of sending events).
+- **Step 6, `.env`.** What: kept the settings out of the code. Why: the same script works for FreshMart and SwiftShip. Alternative: the script's `--env-file` argument, to point at another file.
+- **Step 7, check `az`.** What: read who you are signed in as. Why: the token is for that account. Alternative: `az login` again without checking.
+- **Step 8, send.** What: sent a labelled, repeatable run. Why: later you can tell this run from others. Alternative: `--to-files`, which writes files and sends nothing.
+- **Step 9, preview.** What: saw events inside Fabric. Why: prove the front door works before adding anything behind it. Alternative: the eventstream's **Data insights** tab, which charts how much arrives.
+- **Steps 10 to 12, notes and commit.** What: recorded the setup. Why: Fabric items are not in your repo yet (M14). Alternative: write it in the design file from M11-L01.
+
+### The path of one event
+
+<Flow id="m11-l03-first-events" />
+
+An eventstream holds events only for a while (its **retention**), then drops them. Until you add a destination in M11-L04, nothing keeps these 200 in a table.
+
+### Two ways to sign in
+
+<Compare id="m11-l03-sign-in" />
+
+If you used the key fallback and Entra works later, delete the third line from `.env` and save.
+
+Microsoft Learn's module [Explore event streams in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/explore-event-streams-microsoft-fabric/) goes further.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.2: FreshMart has its own till program and wants its events in Fabric. Which eventstream source fits?">
+
+A custom endpoint. It gives the program an address to send to.
+
+</QA>
+
+<QA q="DP-700 2.3.2: SwiftShip's security lead does not want keys stored with the van program. How should it sign in to the custom endpoint?">
+
+With Microsoft Entra ID authentication, using an account that has the needed workspace role. No shared access key is stored.
+
+</QA>
+
+<QA q="DP-700 2.3.2: A new source was added to FreshMart's eventstream, but no events arrive and it is still in edit mode. What is missing?">
+
+Publish. The change is only a draft until then.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.2**, process data with eventstreams: this lesson covers getting events in. M11-L04, M11-L05 and M11-L10 add destinations and processing.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

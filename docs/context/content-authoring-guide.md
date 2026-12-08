@@ -132,6 +132,7 @@ learner's values from **My Names**.
 | `{{STORAGE}}` | ADLS Gen2 storage account (no hyphens, ≤24 chars) | `st{{PROJECT}}{{LEARNER}}{{ENV}}` |
 | `{{WORKSPACE}}` | Fabric workspace | `ws-{{PROJECT}}-{{ENV}}` |
 | `{{LAKEHOUSE}}` | Fabric lakehouse prefix | `lh_{{PROJECT}}` |
+| `{{EVENTHOUSE}}` | Fabric eventhouse (and its KQL database) | `eh_{{PROJECT}}` |
 | `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
 
 **How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).

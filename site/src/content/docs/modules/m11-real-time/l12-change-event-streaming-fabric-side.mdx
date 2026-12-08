@@ -1,0 +1,515 @@
+---
+title: "Change event streaming: get Fabric ready"
+description: Create an eventstream to receive row changes from FreshMart's Azure SQL database, let the SQL server's identity into the workspace, and prepare the script, without waking the database.
+sidebar:
+  order: 12
+lessonId: M11-L12
+module: M11
+useCase: both
+estMinutes: 23
+costNote: 'The Fabric work runs on the free trial. The Azure SQL database is not connected to, so no free database seconds are used. The eventstreams es_order_changes and es_shipment_changes stay published; they have nothing to switch off and receive nothing unless change event streaming is on (M11-L13 turns it on and off; M11-L14 checks it).'
+lastVerified: 2026-12-07
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.7" }
+prerequisites: [M11-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create the eventstream `es_order_changes`, let FreshMart's SQL server into the workspace, and save the script that will send every order change to it.
+- You run no SQL today, so the database stays asleep. You run the script in M11-L13.
+- Time: about 23 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** so far a simulator played the tills, but FreshMart's real orders live in the Azure SQL database you built in M05, and that database can announce its own changes.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the SQL server `{{SQL_SERVER}}` and database `{{SQL_DB}}` (M05), with the server's identity switched on ([M07-L11](/modules/m07-fabric-lakehouse/l11-mirroring/))
+- the [workspace](/glossary/#workspace) `{{WORKSPACE}}` on the Fabric trial, where you are its Admin
+- the tenant setting **Service principals can call Fabric public APIs**, enabled (M11-L03)
+- your FreshMart repo `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### The idea in five lines
+
+- **[Change event streaming](/glossary/#change-event-streaming-ces)** (CES) is a **Preview** feature where the database itself sends a message for every row that is inserted, updated or deleted.
+- Each message is a **change event**: what happened, and the row.
+- The messages go to an [eventstream](/glossary/#eventstream), through a [custom endpoint](/glossary/#custom-endpoint) like the one your till simulator used.
+- The server signs in as itself, with its [managed identity](/glossary/#managed-identity). There is no password.
+- Because it is Preview, details can change. The generally available (finished) way to bring orders into Fabric is the watermark pipeline load from M07, which fetches on a schedule instead of sending each change.
+
+**Why not the ready-made connector?** Eventstream has a source for **[change data capture](/glossary/#change-data-capture-cdc)** (CDC), another way a database records its changes. Microsoft says that source signs in only with a user name and password. FreshMart's server accepts only Microsoft Entra sign-in (M05-L02), so the connector cannot get in.
+
+<CostNote>
+
+**Nothing is billed today.** The eventstream runs on the free trial. You never connect to the database, so it uses none of its free monthly seconds.
+
+From step 4 the eventstream is switched on. It stays published; it has nothing to switch off and receives nothing unless change event streaming is on (M11-L13 turns it on and off; M11-L14 checks it).
+
+This is the dev setup only. Test and prod come later (M14), and changes reach them only after someone approves.
+
+</CostNote>
+
+### Part 1: check the server's identity
+
+<Step id="check-identity" title="1. Check the server's identity is on">
+
+Open [portal.azure.com](https://portal.azure.com), search for `{{SQL_SERVER}}`, open the **server** (not the database), and select **Identity** under **Security**.
+
+Looking at the server's settings does not wake the database.
+
+You should now see: **System assigned managed identity** with **Status** set to **On**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Status** is **Off**: set it to **On** and select **Save**, as in M07-L11.
+- No **Identity** in the menu: you opened the database. Open the server named `{{SQL_SERVER}}` instead.
+
+</Troubleshoot>
+
+### Part 2: make the front door
+
+<Step id="new-eventstream" title="2. Create the eventstream es_order_changes">
+
+In Fabric, open `{{WORKSPACE}}`, select **New item**, search for **Eventstream** and select it. Then fill in the window:
+
+- **Name:** `es_order_changes`
+- Select **Create**.
+
+You should now see: the eventstream editor, with a **Use custom endpoint** button.
+
+</Step>
+
+<Troubleshoot>
+
+- `es_order_changes` already exists: open it and carry on at the first step you have not done.
+- A **schema-aware** (Preview) option appears: leave it off.
+
+</Troubleshoot>
+
+<Step id="add-endpoint" title="3. Add the custom endpoint orders_ces">
+
+Select **Use custom endpoint**. In the dialog:
+
+- **Source name:** `orders_ces`
+- Select **Add**.
+
+You should now see: a box named `orders_ces` joined to the eventstream.
+
+</Step>
+
+<Troubleshoot>
+
+No **Use custom endpoint** button: on the toolbar at the top, select **Add source**, then **Custom endpoint**.
+
+</Troubleshoot>
+
+<Step id="publish" title="4. Publish the eventstream">
+
+Select **Publish**. This turns your draft into the running eventstream.
+
+You should now see: the editor switch to **live view**.
+
+</Step>
+
+<Troubleshoot>
+
+Publishing keeps spinning: wait a minute and refresh the page. If you are still in edit mode, select **Publish** again.
+
+</Troubleshoot>
+
+### Part 3: let the server in
+
+<Step id="add-access" title="5. Give the server's identity the Contributor role">
+
+Open `{{WORKSPACE}}`, select **Manage access**, then **Add people or groups**. In the form:
+
+- **Search box:** type `{{SQL_SERVER}}` and pick it (the identity has the server's name)
+- **Role:** **Contributor**
+- Select **Add**.
+
+A **[workspace role](/glossary/#workspace-role)** is what an account may do in one workspace. Microsoft asks for Contributor or higher here, so that the server may send to the eventstream.
+
+You should now see: `{{SQL_SERVER}}` in the access list with **Contributor**.
+
+</Step>
+
+<Troubleshoot>
+
+- The server is not found: check step 1 shows **On**, wait a few minutes, and search again.
+- No **Add people or groups**: you need the Admin or Member role. Sign in as the work user who created the workspace.
+- It is already listed as Contributor or higher: change nothing.
+
+</Troubleshoot>
+
+### Part 4: collect the address
+
+<Step id="open-entra-tab" title="6. Open the Entra ID connection details">
+
+Open `es_order_changes`, select the `orders_ces` box, then in the **Details** pane select the **Event Hub** protocol and the **Entra ID Authentication** tab.
+
+You need two values from here in step 9: the [namespace](/glossary/#namespace-event-hubs) (the server address) and the [event hub](/glossary/#event-hub) (the named inbox). Keep this browser tab open.
+
+You should now see: an **Event hub namespace** value and an **Event hub** value.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Details** pane: publish first (step 4), then select the box again.
+- No **Entra ID Authentication** tab: open **SAS Key Authentication**. Take the **Event hub name**. The namespace is the part of the connection string between `sb://` and the next `/`: type just that part by hand. Never copy the whole connection string or the key into the script.
+- These are not the values from `es_till`. Each eventstream's source has its own.
+
+</Troubleshoot>
+
+### Part 5: save the script
+
+<Step id="create-script" title="7. Create the script file">
+
+In the VS Code Explorer, select **New File**, type `m11-real-time/sql/01-enable-ces.sql` and press **Enter**.
+
+You should now see: an empty tab `01-enable-ces.sql`. Do not connect it to a database.
+
+</Step>
+
+<Step id="paste-script" title="8. Paste the script">
+
+Paste this and press **Ctrl+S**. **Do not run it.** Running it is M11-L13.
+
+```sql title="m11-real-time/sql/01-enable-ces.sql"
+-- Turn on change event streaming for dbo.orders. Safe to run twice.
+-- Before you run it, replace the two placeholders in the DECLARE line with the values from your eventstream:
+--   <your-eventstream-namespace>  the host name ending in .servicebus.windows.net
+--   <your-event-hub>              the event hub name
+-- Run the whole file at once.
+
+-- Where the changes go
+DECLARE @destination nvarchar(4000) = N'<your-eventstream-namespace>:9093/<your-event-hub>';
+
+-- Stop before changing anything if the placeholders are still there
+IF CHARINDEX(N'<', @destination) > 0
+    THROW 50001, N'Replace the two placeholders first.', 1;
+
+-- Stop if you are connected to a database that has no orders table
+IF OBJECT_ID(N'dbo.orders') IS NULL
+    THROW 50002, N'dbo.orders not found.', 1;
+
+-- 1. Stop if mirroring's change feed is still on: the two cannot run together
+IF EXISTS (SELECT 1 FROM sys.databases WHERE name = DB_NAME() AND is_change_feed_enabled = 1 AND is_event_stream_enabled = 0)
+    THROW 50000, N'The change feed from mirroring is still on. See the Troubleshoot box, then run this script again.', 1;
+
+-- 2. A database master key, which protects the credential below
+IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'##MS_DatabaseMasterKey##')
+    CREATE MASTER KEY;
+
+-- 3. Sign in to the eventstream as the SQL server itself
+IF NOT EXISTS (SELECT 1 FROM sys.database_scoped_credentials WHERE name = N'ces_eventstream')
+    CREATE DATABASE SCOPED CREDENTIAL ces_eventstream WITH IDENTITY = 'Managed Identity';
+
+-- 4. Turn change event streaming on
+IF EXISTS (SELECT 1 FROM sys.databases WHERE name = DB_NAME() AND is_event_stream_enabled = 0)
+    EXEC sys.sp_enable_event_stream;
+
+-- 5. The stream group (where the changes go) and the table to stream
+IF EXISTS (SELECT 1 FROM sys.tables WHERE object_id = OBJECT_ID(N'dbo.orders') AND is_replicated = 0)
+BEGIN
+    -- Clear a half-finished run. On a first run this only prints a message that there is no group.
+    BEGIN TRY
+        EXEC sys.sp_drop_event_stream_group @stream_group_name = N'sg_orders';
+    END TRY
+    BEGIN CATCH
+        PRINT ERROR_MESSAGE();
+    END CATCH;
+
+    EXEC sys.sp_create_event_stream_group
+        @stream_group_name = N'sg_orders',
+        @destination_type = N'AzureEventHubs',
+        @destination_location = @destination,
+        @destination_credential = ces_eventstream;
+
+    EXEC sys.sp_add_object_to_event_stream_group @stream_group_name = N'sg_orders', @object_name = N'dbo.orders';
+END;
+
+SELECT name, is_event_stream_enabled FROM sys.databases WHERE name = DB_NAME();
+```
+
+What the script will do, in order:
+
+| Part | What it does | Why |
+|---|---|---|
+| `DECLARE @destination` | Keeps the address in one variable (a named value) | You edit one line only. `9093` is the port (the numbered door) CES sends to |
+| The `THROW` checks | `THROW` stops the script with a message | Nothing changes if the address, the table or the database is wrong |
+| `CREATE MASTER KEY` | Makes the database's **[master key](/glossary/#database-master-key)**, which protects stored sign-ins | The next line needs it |
+| `CREATE DATABASE SCOPED CREDENTIAL` | Saves a **[credential](/glossary/#database-scoped-credential)**: how this database signs in elsewhere | `Managed Identity` means as the server, with no secret |
+| `sp_enable_event_stream` | Switches CES on for this database | `EXEC` runs a [stored procedure](/glossary/#stored-procedure), here ones Microsoft built in |
+| `sp_create_event_stream_group` | Makes a **[stream group](/glossary/#stream-group)**: a destination plus its sign-in | Tells CES where to send |
+| `sp_add_object_to_event_stream_group` | Puts `dbo.orders` in the group | Only this table is streamed |
+| `sp_drop_event_stream_group` inside `TRY` | Removes a leftover group; `CATCH` prints the error instead of stopping | A half-finished run cannot block you |
+| The last `SELECT` | Shows whether CES is on | Your proof in M11-L13 |
+
+You should now see: the script in the tab, with no dot beside its name.
+
+</Step>
+
+<Step id="fill-address" title="9. Put your two values in the DECLARE line">
+
+In the `DECLARE @destination` line, replace `<your-eventstream-namespace>` and `<your-event-hub>` with your values from step 6, removing the angle brackets. Press **Ctrl+S**.
+
+Keep `:9093/` between them. These two values are addresses, not secrets, so they may go into Git.
+
+You should now see: one line shaped like `N'….servicebus.windows.net:9093/…';`, with no `<` or `>` inside the quotes.
+
+</Step>
+
+<Troubleshoot>
+
+- The namespace ends in `.servicebus.windows.net` twice: remove one.
+- The value starts with `sb://` or ends with `/` after the namespace: remove those parts.
+- The comment lines at the top still show angle brackets. That is fine; only the `DECLARE` line matters.
+
+</Troubleshoot>
+
+### Part 6: keep a note
+
+<Step id="create-notes" title="10. Create the notes file">
+
+In the VS Code Explorer, select **New File**, type `m11-real-time/ces-setup.md` and press **Enter**.
+
+You should now see: an empty tab `ces-setup.md`.
+
+</Step>
+
+<Step id="write-notes" title="11. Write what you set up">
+
+Paste this, then press **Ctrl+S**.
+
+```markdown
+# Change event streaming: Fabric side
+
+- Eventstream es_order_changes, custom endpoint orders_ces, published.
+- The SQL server's identity is a Contributor on the workspace.
+- The namespace and event hub name are in the DECLARE line of sql/01-enable-ces.sql. They are addresses, not secrets.
+- Why not the CDC connector: it signs in with a user name and password only, and our server allows Microsoft Entra only.
+- Azure SQL was not woken.
+```
+
+You should now see: the heading and five bullets, with no dot beside the tab name.
+
+</Step>
+
+<Step id="commit" title="12. Commit and push">
+
+Run these in the VS Code terminal (**Terminal**, **New Terminal**). `git add` picks only these two files for the next snapshot. `git commit` saves the snapshot with a message. `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/sql/01-enable-ces.sql m11-real-time/ces-setup.md
+git commit -m "M11-L12: FreshMart change event streaming, Fabric side"
+git push
+```
+
+You should now see: a line saying 2 files changed, then the push finishing with your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match`: check the two file names and folders in the Explorer.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a front door for order changes, the server allowed in, and a script ready to run. Nothing is being sent yet.
+
+## Stage 2 — Check yourself
+
+<QA q="What sends the events in change event streaming?">
+
+The database itself. It sends a message for each inserted, updated or deleted row in the tables you chose.
+
+</QA>
+
+<QA q="Why can't FreshMart use the eventstream's CDC connector?">
+
+That source signs in with a user name and password only. FreshMart's server allows only Microsoft Entra sign-in.
+
+</QA>
+
+<QA q="Where is the password for the server's sign-in?">
+
+There is none. The server uses its managed identity, and the credential only says `Managed Identity`.
+
+</QA>
+
+<QA q="Why did you add the server to the workspace as a Contributor?">
+
+So that its identity is allowed to send into the eventstream. Without a role, the sign-in is known but not permitted.
+
+</QA>
+
+<QA q="Is it safe to commit the namespace and event hub name?">
+
+Yes. They are addresses. Sending also needs a permitted sign-in. A key or connection string must never be committed.
+
+</QA>
+
+<QA q="Did today's work send any order to Fabric?">
+
+No. You never ran the script, and the database stayed asleep.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try. You delete nothing. If you skip it, you could end up with two eventstreams, or write over a script that already has your values.
+
+1. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`. If `es_shipment_changes` is already listed, keep it and use it.
+
+   You should now see: its item list.
+2. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+3. Look in `m11-real-time/sql`. Keep any script from an earlier try and finish it.
+
+   You should now see: no such folder, an empty one, or your earlier script.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants every change to a shipment to reach Fabric. Do the Fabric side only. **Do not connect to the database or run any SQL.**
+
+`es_shipment_changes` costs nothing on the trial. It stays published; it has nothing to switch off and receives nothing unless change event streaming is on (M11-L13 turns it on and off; M11-L14 checks it).
+
+- In the Azure portal, check that the system assigned managed identity of the SwiftShip server `{{SQL_SERVER}}` is **On**. Turn it on and save if it is not.
+- In `{{WORKSPACE}}`, create the eventstream `es_shipment_changes` with a custom endpoint source `shipments_ces`, and publish it.
+- In **Manage access**, give the server `{{SQL_SERVER}}` the **Contributor** role.
+- In your SwiftShip repo `{{REPO}}`, create `m11-real-time/sql/01-enable-ces.sql`. It is your FreshMart script changed for SwiftShip: it streams only `dbo.shipments`, through a stream group `sg_shipments`, to `shipments_ces`.
+- In the same repo, create `m11-real-time/ces-setup.md`. Say the eventstream, its source, who got access, where the address is, why not the CDC connector, and that the database was not woken.
+- Commit and push both files.
+
+Done looks like: a published eventstream, the server listed as Contributor, and a script whose `DECLARE` line holds the namespace and event hub shown on `shipments_ces` (not the ones from `orders_ces`), with no mention of orders.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from a copy of the script in your FreshMart repo. In VS Code, open that file, select all, copy, and paste into the new SwiftShip file.
+- Press **Ctrl+F** and search for `orders`. Every hit needs a SwiftShip name, including comments and the error message.
+- The credential name `ces_eventstream` stays the same: it lives inside SwiftShip's own database.
+- The address comes from `shipments_ces`, not from `orders_ces`: **Details**, **Event Hub**, **Entra ID Authentication**.
+- Save your work with `git add m11-real-time/sql/01-enable-ces.sql m11-real-time/ces-setup.md`, then `git commit -m "M11-L12: SwiftShip change event streaming, Fabric side"` and `git push`.
+
+</details>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It reads your laptop only and sends nothing.
+
+```powershell
+python check.py M11-L12
+```
+
+You should now see: a `[PASS]` line for each of the two files, then `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `[FAIL]`: follow its `Next step` line, then run the check again.
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M11-L12`.
+
+</Troubleshoot>
+
+The script cannot see Fabric or the script's contents, so check those yourself and tick the questions below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts were read on [Stream SQL change events to Eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/stream-sql-change-events-to-eventstream), [Configure change event streaming](https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/change-event-streaming/configure), [Entra ID authentication for eventstreams](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/custom-endpoint-entra-id-auth) and [Azure SQL Database CDC source](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-azure-sql-database-change-data-capture) (checked 2026-12-07).
+
+These could not be confirmed:
+
+- the exact labels in **Manage access** and on the **Entra ID Authentication** tab
+- that the server's identity appears in the search under the server's name
+- that the script runs as written on the free database (it has not been run). Microsoft's two pages differ: the Fabric tutorial shows `AzureEventHubsAmqp` with no port, and the newer SQL page shows `AzureEventHubs` with port `9093`, which the script follows because the older protocol is being retired
+- the SQL page creates the master key with a password; the script uses none
+
+What each step did:
+
+- **Step 1, identity.** What: checked the server has a sign-in of its own. Why: CES signs in with it. Alternative: a user-assigned identity, one you create separately and attach.
+- **Steps 2 to 4, eventstream.** What: made and started the receiver. Why: the database needs somewhere to send. Alternative: an Azure Event Hubs resource, at extra cost, with an eventstream reading from it.
+- **Step 5, role.** What: allowed that sign-in into the workspace. Why: knowing who someone is does not let them send. Alternative: a higher role, which gives more than needed. Contributor already lets the identity change items across the whole workspace, so keep it to dev. You remove it from **Manage access** when you no longer stream.
+- **Step 6, connection details.** What: found the address. Why: the script cannot guess it. Alternative: a shared access signature (a time-limited key), which must then be kept secret and renewed.
+- **Steps 7 and 8, script.** What: put the database commands in a file. Why: the same steps can be reviewed and run again. Alternative: typing them one at a time, with no record.
+- **Step 9, address.** What: pointed the script at your eventstream. Why: without it, the first check stops the script. Alternative: a second variable for each part.
+- **Steps 10 to 12, notes and commit.** What: recorded the setup. Why: the role and the eventstream are not in your repo. Alternative: add it to `streaming-design.md` from M11-L01.
+
+### The path a change will take
+
+<Flow id="m11-l12-change-path" />
+
+### Send or be fetched
+
+<Compare id="m11-l12-send-or-connect" />
+
+CES has limits worth knowing: it sends only changes made after it is switched on, and it cannot run on a database that also has CDC or mirroring.
+
+### How the exam asks about this
+
+<QA q="DP-800 2.4.7: FreshMart wants each new order sent to an eventstream, with no job that keeps asking the database for new rows and no stored password. What do you use on Azure SQL Database?">
+
+Change event streaming, with a database scoped credential whose identity is `Managed Identity`.
+
+</QA>
+
+<QA q="DP-800 2.4.7: SwiftShip's database has CDC enabled and now wants change event streaming. What stands in the way?">
+
+CES does not support a database with change data capture configured. CDC must be turned off first, after checking nothing else needs it.
+
+</QA>
+
+<QA q="DP-800 2.4.7: FreshMart switches change event streaming on for orders. Are last month's orders sent?">
+
+No. Existing rows are not sent. Only changes made after it is switched on.
+
+</QA>
+
+## Exam links
+
+- **DP-800 2.4.7**, handle data changes: this lesson covers choosing change event streaming and preparing its destination. M11-L13 runs it.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

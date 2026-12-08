@@ -67,7 +67,7 @@ Things to know about where the exam data came from:
 | M08 | Notebooks and Dataflow Gen2 | 11 | 5 | 0 | 16 | 3 |
 | M09 | Warehouse and T-SQL serving | 5 | 1 | 2 | 8 | 5 |
 | M10 | Semantic model, DAX, Power BI | 14 | 0 | 0 | 14 | 5 |
-| M11 | Real-time: Eventstream and KQL | 0 | 4 | 1 | 5 | 4 |
+| M11 | Real-time: Eventstream and KQL | 0 | 6 | 1 | 7 | 4 |
 | M12 | Gen AI in Azure SQL | 0 | 0 | 30 | 30 | 4 |
 | M13 | Security and governance | 6 | 6 | 7 | 19 | 6 |
 | M14 | CI/CD and deployment | 3 | 3 | 5 | 11 | 3 |
@@ -75,7 +75,7 @@ Things to know about where the exam data came from:
 | M16 | AI-assisted development | 0 | 0 | 5 | 5 | 2 |
 | M20 | Python track | 0 | 0 | 0 | 0 | 0 |
 | M21 | Spark track | 0 | 1 | 0 | 1 | 2 |
-| M22 | KQL track | 0 | 2 | 0 | 2 | 1 |
+| M22 | KQL track | 0 | 0 | 0 | 0 | 1 |
 | M23 | DAX track | 3 | 0 | 0 | 3 | 1 |
 | M24 | T-SQL track | 0 | 1 | 0 | 1 | 2 |
 | | **Total** | **57** | **49** | **73** | **179** | **48** |
@@ -188,15 +188,15 @@ Every low-confidence skill is in the Gaps table (Gaps also lists a few higher-co
 | 2.2.3 | Shortcuts | M07 | hands-on | high | Taught with the lakehouse |
 | 2.2.4 | Mirroring an external database | M07 | hands-on | medium | Extra mirroring lesson right after M05: mirror the FreshMart Azure SQL source (owner approved) |
 | 2.2.5 | Copy activity | M07 | hands-on | high | Pipeline lesson |
-| 2.2.6 | Transform with PySpark, SQL, KQL | M08 | hands-on | medium | PySpark and SQL in M08; KQL in M22 |
+| 2.2.6 | Transform with PySpark, SQL, KQL | M08 | hands-on | medium | PySpark and SQL in M08; KQL in M11-L06; M22 appends |
 | 2.2.7 | Flatten tables into wide ones | M08 | hands-on | medium | A transform step |
 | 2.2.8 | Group and aggregate | M08 | hands-on | medium | Moved from M24: taught once with DP-600 2.3.5, both exams pointed out |
 | 2.2.9 | Duplicates, missing, late data | M08 | hands-on | medium | Transform concerns |
 | 2.3.1 | Pick a streaming engine | M11 | hands-on | high | In M11 |
 | 2.3.2 | Eventstreams | M11 | hands-on | high | In M11 |
 | 2.3.3 | Spark structured streaming | M11 | hands-on | medium | M11 is the streaming module |
-| 2.3.4 | Streaming with KQL | M22 | hands-on | high | KQL track |
-| 2.3.5 | Time windows | M22 | hands-on | high | Done in KQL |
+| 2.3.4 | Streaming with KQL | M11 | hands-on | high | In M11; the KQL track (M22) appends |
+| 2.3.5 | Time windows | M11 | hands-on | high | In M11; the KQL track (M22) appends |
 | 3.1.1 | Monitor data loads | M15 | hands-on | high | Monitoring |
 | 3.1.2 | Monitor transformations | M15 | hands-on | high | Monitoring |
 | 3.1.3 | Monitor semantic model refresh | M15 | hands-on | medium | Monitoring |
@@ -412,7 +412,7 @@ Skills with low confidence: no module covers them naturally yet. Each has an app
 | DP-800:2.4.3 | REST and GraphQL endpoints | Same lesson: REST and GraphQL endpoints. | M12 | hands-on |
 | DP-800:2.4.4 | Publish views, procedures, relationships | Same lesson: publish a "low stock" view; SwiftShip learner does the parcel-status view. | M12 | hands-on |
 | DP-800:2.4.5 | Deploy Data API builder | Read-only last lesson of M12 with an animated Flow; not deployed for real. | M12 | read-only |
-| DP-800:2.4.7 | Change streams, CDC, triggers | FreshMart: every till sale in the source database becomes an event; use CDC or change streams to feed the M11 eventstream. | M11 | hands-on |
+| DP-800:2.4.7 | Change streams, CDC, triggers | FreshMart: change event streaming (preview) sends each change of an order in the source database to an M11 eventstream (Plan 12 ruling RT6: the CDC connector needs Basic sign-in, the server is Entra-only). | M11 | hands-on |
 
 The biggest block is Data API builder (five DP-800 skills): one extra lesson at the end of M12 rather than a new module. DP-700 2.2.4 (mirroring) is no longer a gap: after M05, mirror the FreshMart Azure SQL source into Fabric and compare it with a pipeline copy.
 

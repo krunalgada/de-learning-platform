@@ -13,9 +13,21 @@ A value T-SQL sets after each statement: how many rows that statement affected. 
 
 **FreshMart example:** after `etl.usp_load_dim_store` runs the first time it shows the stores copied in; on the second run it is 0.
 
+## Access token
+
+A short-lived pass that proves who is asking, used in place of a password.
+
+**FreshMart example:** the till simulator gets one from `az` before it sends.
+
+## Activation
+
+One time an Activator rule does its action.
+
+**FreshMart example:** the stock-out query returns one row, so `act_stock_out` sends one email.
+
 ## Activator
 
-The Fabric item that holds rules such as 'when this event arrives, run this pipeline'.
+The Fabric item that holds rules such as 'when this event arrives, run this pipeline' or 'when this scheduled query returns rows, send an email'.
 
 **FreshMart example:** the rule that runs pl_land_to_bronze when a promotions file lands.
 
@@ -109,6 +121,18 @@ A picture of the tools in a system and how data moves between them.
 
 **FreshMart example:** Azure SQL to ADLS Gen2 to the lakehouse to Power BI. See the [diagrams](/use-cases/freshmart/diagrams/).
 
+## Argument
+
+An extra word typed after a command or script name that changes what it does.
+
+**FreshMart example:** `--max-events 5` makes the till simulator stop after five events.
+
+## Arrival time
+
+When an event reaches the system that stores it, which can be later than when it happened.
+
+**FreshMart example:** a till line scanned at 10:00:05 that reaches Fabric at 10:03:05.
+
 ## Attribute
 
 One fact you keep about an [entity](/glossary/#entity). In a table it becomes a column.
@@ -163,11 +187,23 @@ A value a pipeline passes to a Notebook activity before it runs. It replaces the
 
 **FreshMart example:** `pl_bronze_to_gold` sets `lookback_days` = 7 on the `nb_silver_orders` activity.
 
+## Batch processing
+
+Waiting, then moving or working on many rows in one go, often on a timetable.
+
+**FreshMart example:** the nightly copy of the day's orders from Azure SQL into the lakehouse.
+
 ## Bidirectional relationship
 
 A relationship in a semantic model whose cross filter direction is Both, so a filter can travel along it either way.
 
 **FreshMart example:** the link between Product range bridge and Product is Both, so picking a range reaches Sales.
+
+## Bin (KQL)
+
+A KQL function that rounds a value down to a fixed step. With a time, it puts rows into blocks of equal length.
+
+**FreshMart example:** bin(till_ts, 5m) puts a sale made at 10:07:40 in the block that starts at 10:05.
 
 ## Blank (DAX)
 
@@ -253,6 +289,18 @@ One box in a notebook. A code cell holds code; when you run it, its result appea
 
 **FreshMart example:** the first cell of nb_explore_bronze counts bronze.orders and shows 2200.
 
+## Change data capture (CDC)
+
+A database feature that records inserted, updated and deleted rows in change tables, so another program can read them later.
+
+**FreshMart example:** the eventstream's CDC source would need it, but cannot sign in to FreshMart's Entra-only server.
+
+## Change event streaming (CES)
+
+A preview feature where the database itself sends a message for each inserted, updated or deleted row.
+
+**FreshMart example:** changes to `dbo.orders` are sent to the eventstream `es_order_changes`.
+
 ## Check constraint
 
 A rule on a table that allows only values passing a test, written with the word `CHECK`. The database refuses any row that fails it.
@@ -264,6 +312,12 @@ A rule on a table that allows only values passing a test, written with the word 
 A small free program, `check.py`, that runs on your laptop with no internet. It reads your repo and prints a [PASS] or [FAIL] line for each check in a lesson.
 
 **SwiftShip example:** `python check.py M03` tells you whether your diagram file exists and links the right entities.
+
+## Checkpoint (streaming)
+
+A folder of notes a streaming query keeps about how far it has read and written, so the next run carries on from there.
+
+**FreshMart example:** `Files/checkpoints/till_sales_live` stops nb_till_stream from adding the same till lines twice.
 
 ## COALESCE
 
@@ -330,6 +384,12 @@ The three kinds of line Git writes into a file during a [merge conflict](/glossa
 A saved set of where to connect and how to sign in, so Fabric can reach something outside itself and reuse it.
 
 **FreshMart example:** the connection to the FreshMart storage account is made once and picked again when the shortcut is recreated.
+
+## Connection string (event hub)
+
+One line of text that holds an event inbox's address and its key. Treat it as a password.
+
+**FreshMart example:** the key fallback keeps `till_app`'s string only in the ignored `.env` file.
 
 ## Constraint
 
@@ -401,6 +461,12 @@ Short for CREATE TABLE AS SELECT: one statement that makes a table and fills it 
 
 **FreshMart example:** `CREATE OR REPLACE TABLE silver.orders AS SELECT ...` builds the 2000 October orders from `bronze.orders` in `nb_silver_orders`.
 
+## Custom endpoint
+
+A web address on an eventstream that your own program can send events to.
+
+**FreshMart example:** `till_app` on `es_till` receives the till events.
+
 ## Dacpac
 
 A single file, ending in `.dacpac`, that a build of a [SQL database project](/glossary/#sql-database-project) produces. It holds the compiled description of the database. [Publish](/glossary/#publish) uses it to change a database to match.
@@ -455,6 +521,12 @@ The part of Azure where you work with what is inside a resource, such as the fil
 
 **FreshMart example:** listing and uploading FreshMart's supplier price lists is a data plane action.
 
+## Data preview
+
+A tab in an eventstream that shows a sample of the events passing through. It is not a full count.
+
+**FreshMart example:** after the M11-L03 run it shows till lines with `store_id` and `till_ts`.
+
 ## Data profiling
 
 Measuring a table before you trust or change it: row counts, empty values per column, distinct and duplicate values, and the shapes values take (such as two date formats). It finds the problems that cleaning must fix, with numbers you can test later.
@@ -472,6 +544,18 @@ The sign-in that the Power BI service stores so a published semantic model can r
 The kind of value a column holds, such as a whole number, text, a decimal number, or a date and time. The database refuses values of the wrong kind.
 
 **FreshMart example:** `quantity` is a whole number; `store_name` is text.
+
+## Database master key
+
+A key inside one database that protects the secrets and sign-ins stored there.
+
+**FreshMart example:** `01-enable-ces.sql` creates it before saving the credential `ces_eventstream`.
+
+## Database scoped credential
+
+A saved description of how one database signs in to something outside it.
+
+**FreshMart example:** `ces_eventstream` says to sign in as the server's managed identity.
 
 ## Dataflow Gen2
 
@@ -508,6 +592,12 @@ The page in Power BI Desktop where you write and run DAX queries against a model
 A free program for writing, running and timing DAX queries against a semantic model.
 
 **FreshMart example:** FreshMart runs its store-and-day check on `sm_sales` from it.
+
+## Deactivate (eventstream node)
+
+To switch off the flow of events into or out of one part of an eventstream without deleting it. Also called pausing; only some kinds of source and destination have the switch.
+
+**FreshMart example:** you deactivate till_lakehouse before a break, and switch it on again later.
 
 ## De-aggregate
 
@@ -563,6 +653,12 @@ To send the definition of something, such as a semantic model, to a server, whic
 
 **FreshMart example:** FreshMart deploys a copy of `sm_sales` as `sm_sales_xmla` and then deletes it.
 
+## Derived stream
+
+A new stream made from the results of an eventstream's operators, which can be sent on to destinations.
+
+**FreshMart example:** till_windows carries the per-minute totals made from es_till's till lines.
+
 ## Description (semantic model)
 
 A short text stored on a table, column or measure that says what it means. People and AI tools can read it.
@@ -575,6 +671,12 @@ Looking at data to say what happened, such as how much was sold, where and when.
 
 **FreshMart example:** a column chart of sales for each region.
 
+## Destination (eventstream)
+
+The place an eventstream delivers its events, such as an eventhouse table.
+
+**FreshMart example:** the destination till_eventhouse delivers till lines from es_till to the table TillEvents.
+
 ## DFS endpoint
 
 The data lake address of a storage account, ending in dfs.core.windows.net. Shortcuts to ADLS Gen2 must use it.
@@ -586,6 +688,12 @@ The data lake address of a storage account, ending in dfs.core.windows.net. Shor
 Looking at data to ask why something happened, by breaking a number into its parts. It shows where a result comes from, which is not yet proof of the cause.
 
 **FreshMart example:** opening the South region to find that FreshMart Brighton Market is its top store.
+
+## Direct ingestion
+
+An eventstream setting that writes each event into an eventhouse table as it arrived, with no processing on the way.
+
+**FreshMart example:** every till line lands in TillEvents exactly as the till sent it.
 
 ## Direct Lake
 
@@ -635,6 +743,12 @@ Going back from the smaller parts to the level above.
 
 **FreshMart example:** drilling up from South's stores shows the six regions again.
 
+## Dry run
+
+A practice run that shows what would happen without sending or changing anything.
+
+**FreshMart example:** `--dry-run` prints till events on screen and sends none.
+
 ## Dual storage mode
 
 A storage mode where a table can answer from a copy held in the model's memory, or be joined inside the source like a DirectQuery table, depending on the question.
@@ -683,6 +797,12 @@ A named set of permissions inside [Microsoft Entra ID](/glossary/#microsoft-entr
 
 **FreshMart example:** the head of data gives the new work user the Fabric Administrator role, so it can turn Fabric settings on later.
 
+## .env file
+
+A small text file of settings, one `NAME=value` per line, that a script reads. It is kept out of Git.
+
+**FreshMart example:** `m11-real-time/.env` holds where the till simulator sends its events.
+
 ## Environment
 
 A separate copy of the platform for one job. The usual three are dev (where you build), test (where you check) and prod (the real one people use). Changes always move dev, then test, then prod.
@@ -694,6 +814,24 @@ A separate copy of the platform for one job. The usual three are dev (where you 
 Short for entity-relationship diagram. It shows tables, their columns with types, and the keys that link them.
 
 **FreshMart example:** the box for `orders` lists `order_id` as the primary key and `store_id` as a foreign key to `stores`.
+
+## Event hub
+
+A named inbox that receives a stream of events.
+
+**FreshMart example:** the inbox Fabric makes behind `till_app`, named in `.env`.
+
+## Event (streaming)
+
+One small message saying that something just happened, sent as soon as it happens.
+
+**FreshMart example:** one line scanned at a till in store 7.
+
+## Event time
+
+When the thing an event describes really happened.
+
+**FreshMart example:** the till_ts of a till line, the moment it was scanned.
 
 ## Event trigger
 
@@ -863,6 +1001,12 @@ Copying every row of a table each time and replacing the old copy.
 
 **FreshMart example:** each run of pl_sql_full_to_bronze replaces bronze.orders with all 2000 rows.
 
+## Function (KQL)
+
+A query saved in a KQL database under a name. You run it by writing the name followed by brackets.
+
+**FreshMart example:** ParseTillEvents() returns till lines with proper column types and a line_amount.
+
 ## Functional requirement
 
 A [requirement](/glossary/#requirement) about what the system does: a report it shows, a file it loads.
@@ -947,6 +1091,12 @@ A set of items where each one sits under another one, like folders in folders. T
 
 **FreshMart example:** `product_categories` holds 12 categories; Fruit's parent is Produce, and All products, the root, has `NULL` as its parent.
 
+## Hopping window
+
+A time window of fixed length that starts again every hop, so neighbouring windows overlap.
+
+**FreshMart example:** items sold in the last 5 minutes, worked out every minute.
+
 ## Idempotent load
 
 A load you can run twice and get the same result as running it once. The lessons call it safe to run twice.
@@ -1024,6 +1174,18 @@ A text format that stores data as named values inside curly braces. Programs and
 Kusto Query Language, a read-only query language for large streams of timed events. A query starts from a table and passes it through steps joined by the pipe sign, such as filter, then count.
 
 **FreshMart example:** in M11, KQL counts FreshMart's till scans per store in the last five minutes.
+
+## KQL database
+
+The database inside an eventhouse. It holds the tables you query with KQL.
+
+**FreshMart example:** the database eh_fm, made automatically with the eventhouse eh_fm.
+
+## KQL queryset
+
+A saved page in Fabric where you write and run KQL queries.
+
+**FreshMart example:** the queryset where FreshMart counts till events by store.
 
 ## Lakehouse
 
@@ -1103,6 +1265,18 @@ A report setting in which every visual asks a semantic model in a workspace for 
 
 **FreshMart example:** rep_sales is live connected to sm_sales.
 
+## Live refresh
+
+A Real-Time Dashboard setting: the open page checks for new data and redraws the tiles by itself.
+
+**FreshMart example:** `rtd_till` redraws its sales tiles at most every 30 seconds.
+
+## Loading pattern
+
+The rule for how new data gets into a store, such as adding every event as a new row.
+
+**FreshMart example:** each till event is appended to the eventhouse, and old rows are not edited.
+
 ## Logical diagram
 
 The conceptual diagram plus the [attributes](/glossary/#attribute) of each entity and the keys. It does not yet say how a database stores them.
@@ -1145,6 +1319,12 @@ A sign-in that Azure creates for a resource, such as a SQL server, so it can tal
 
 **FreshMart example:** the FreshMart SQL server's system-assigned managed identity, which mirroring uses to write changes into OneLake.
 
+## Management command (KQL)
+
+A KQL instruction that starts with a dot and creates or changes something in the database, unlike a query, which only reads.
+
+**FreshMart example:** .create-merge table TillSales makes the table for the typed till rows.
+
 ## Many-to-many relationship
 
 A link between two kinds of thing where each one on either side can match many on the other. In a star-schema model it is usually handled with a bridge table and two many-to-one relationships.
@@ -1156,6 +1336,12 @@ A link between two kinds of thing where each one on either side can match many o
 What you earn on a sale after paying for the goods: selling price minus cost.
 
 **FreshMart example:** a loaf sells for 2.00 and costs 1.20 from the supplier, so the margin is 0.80.
+
+## Materialized view
+
+A total that the eventhouse keeps up to date by itself. You read it like a table. By default it counts only rows that arrive after it is created.
+
+**FreshMart example:** SalesPerStore5m holds items and sales amount for each store in 5-minute blocks.
 
 ## Matrix (visual)
 
@@ -1241,6 +1427,12 @@ Multifactor authentication: signing in with more than one proof, such as a passw
 
 **FreshMart example:** the work user types its password, then approves a code from the authenticator app.
 
+## Micro-batch
+
+One small ordinary job in a stream: Spark takes the rows that are waiting, processes them together, then moves to the next lot.
+
+**FreshMart example:** the 200 till lines of one run can be processed as a micro-batch.
+
 ## Microsoft Entra authentication
 
 Signing in to Azure SQL with your [Microsoft Entra ID](/glossary/#microsoft-entra-id) account, with MFA, instead of a SQL user name and password. **Microsoft Entra-only authentication** switches SQL passwords off for the whole server.
@@ -1288,6 +1480,12 @@ A placeholder in a lesson, written in double curly braces, that the site replace
 An input to a function call given by its name instead of its position, such as `format="dd/MM/yyyy"`. It does the same as the positional form but says what the value is for.
 
 **FreshMart example:** `F.to_date(valid_from, format="dd/MM/yyyy")` reads FreshMart's day-first supplier dates.
+
+## Namespace (Event Hubs)
+
+The server address that holds one or more event hubs. It ends in `.servicebus.windows.net`.
+
+**FreshMart example:** the first line of `m11-real-time/.env`.
 
 ## Naming pattern
 
@@ -1361,6 +1559,12 @@ A link between two pipeline activities that starts the next one only if the earl
 
 **FreshMart example:** `nb_silver_orders` starts only after `nb_silver_supplier_prices` succeeded.
 
+## OneLake availability
+
+A switch on a KQL database or table that also offers its data as Delta tables in OneLake, so other Fabric engines can read it without a second copy being loaded by you.
+
+**FreshMart example:** FreshMart could switch it on for TillEvents and point a lakehouse shortcut at it.
+
 ## OneLake catalog
 
 The list in Fabric and Power BI Desktop of the data items you are allowed to find and use.
@@ -1384,6 +1588,12 @@ Fabric's single storage place for all the data in an organisation. Every Fabric 
 A written map of a business in its own words: the kinds of things it has, their facts, how they connect, and where the data is. In Fabric it is a preview item.
 
 **FreshMart example:** Store, Product, Customer and Sale, and how they connect.
+
+## Operator (eventstream)
+
+A box on the eventstream canvas that changes events as they pass, such as Filter or Group by.
+
+**FreshMart example:** the Group by operator per_minute adds up quantity for each store.
 
 ## Orchestration
 
@@ -1475,6 +1685,12 @@ A number that says how fast or how fresh something must be, so you can test it.
 
 **FreshMart example:** yesterday's sales for every store are ready by 7am.
 
+## Pipe (KQL)
+
+The sign | in a KQL query. It passes the rows from the step above into the next step.
+
+**FreshMart example:** TillEvents | where store_id == 7 | count keeps store 7's till lines, then counts them.
+
 ## Pipeline
 
 A saved list of jobs that run in order by themselves, such as copy the data, then clean it. In Azure DevOps, a pipeline can also run your checks and releases.
@@ -1565,6 +1781,12 @@ Applying a [dacpac](/glossary/#dacpac) to a database. Publish compares the file 
 
 **FreshMart example:** publishing `fm_source.dacpac` creates the `stores` and `products` tables in the FreshMart database.
 
+## Publish (eventstream)
+
+Turn the draft of an eventstream into the running one. (The glossary already has "Publish" entries for other meanings.)
+
+**FreshMart example:** `es_till` accepts till events only after Publish.
+
 ## Publish (Power BI)
 
 Sending a report saved in Power BI Desktop to a workspace, so people can open it in a browser.
@@ -1636,6 +1858,12 @@ A hierarchy whose branches go down to different depths, so it has no fixed numbe
 A price list from a supplier. For a carrier it says what one parcel costs, by weight band.
 
 **SwiftShip example:** CAR-A charges 6.92 pounds for a parcel up to 5 kg.
+
+## Real-Time Dashboard
+
+A Fabric page of tiles, each fed by a KQL query, used to watch data as it arrives.
+
+**FreshMart example:** `rtd_till` shows sales by store, sales over time and stock-out risk.
 
 ## Recursive CTE
 
@@ -1739,6 +1967,12 @@ A folder-like container in Azure that holds resources which belong together, suc
 
 **FreshMart example:** one resource group holds all of FreshMart's dev resources, so you can find them, budget them and delete them together.
 
+## Retention period (eventstream)
+
+How long an eventstream holds events after they arrive before dropping them. It is one day unless changed.
+
+**FreshMart example:** after a week's break, es_till no longer holds last week's till lines.
+
 ## Reusable asset
 
 Something built once that other people start from, such as a template, a data source file or a shared semantic model.
@@ -1756,6 +1990,12 @@ A rule that says: this person (or app) has this role in this place. It names who
 The one row that DAX is working on at that moment, supplied by a function such as SUMX that goes through a table row by row.
 
 **FreshMart example:** while Cost is worked out, each single order line in Sales is the row context in turn.
+
+## Rule (Activator)
+
+What an activator checks, how often, and what it does when the check finds something. A rule can be started and stopped.
+
+**FreshMart example:** the `stock-out risk` rule runs `StockOutRisk(5m, 30m)` every minute and emails the rows it finds.
 
 ## Running total
 
@@ -1793,11 +2033,23 @@ The place where a role applies, such as a subscription, a resource group or one 
 
 **FreshMart example:** the data role is set on FreshMart's storage account only, not on the whole subscription.
 
+## Script
+
+A file of instructions that a program runs from top to bottom.
+
+**FreshMart example:** `till_simulator.py` is a Python script that plays the tills.
+
 ## Seed data
 
 Invented data made by a script, so you can practise without real customers. It is also called synthetic data.
 
 **FreshMart example:** the 2000 orders you download were generated, not recorded in a real shop.
+
+## Seed (random)
+
+A number that fixes a program's "random" choices, so a run can be repeated.
+
+**FreshMart example:** `--seed 4` with 300 events gives the same till sales every time.
 
 ## Self-check
 
@@ -1823,17 +2075,35 @@ A DAX Studio view that records how long a semantic model worked on a query and i
 
 **FreshMart example:** FreshMart turns it on and reruns the store-and-day query.
 
+## Service principal
+
+An account for a program rather than a person.
+
+**FreshMart example:** a till system running in a server room would sign in as one, not as the head of data.
+
 ## Service tier
 
 The plan an Azure SQL database runs on. It decides which features and how much memory you get.
 
 **FreshMart example:** the free FreshMart database runs on General Purpose, which cannot hold memory-optimized tables.
 
+## Session window
+
+A time window that opens with an event and closes after a quiet gap or a maximum length.
+
+**FreshMart example:** one busy spell of sales at a store.
+
 ## SFTP
 
 A way to send files to and from a server over the internet, with the connection scrambled so others cannot read it. Suppliers often use it to drop files in a folder.
 
 **FreshMart example:** a supplier leaves its monthly price list in an SFTP folder.
+
+## Shared access key
+
+A secret that lets any program holding it send or read, without a user account.
+
+**FreshMart example:** the fallback when `till_app` refuses the Entra sign-in.
 
 ## Shared semantic model
 
@@ -1852,6 +2122,12 @@ A Fabric item that points at files stored somewhere else, so Fabric reads them w
 The middle [medallion](/glossary/#medallion-architecture) layer. Data is cleaned: duplicates removed, dates made consistent.
 
 **FreshMart example:** supplier dates written as 01/11/2026 are changed to 2026-11-01.
+
+## Simulator
+
+A program that makes realistic invented data in place of a real system.
+
+**FreshMart example:** the till simulator stands in for the stores' tills.
 
 ## Single sign-on (SSO)
 
@@ -1918,6 +2194,12 @@ Spark switched on for one notebook. Running the first cell starts it; Stop sessi
 SQL that Spark runs. In a notebook, a cell whose first line is %%sql is Spark SQL.
 
 **FreshMart example:** a %%sql cell runs SELECT COUNT(*) FROM bronze.orders and shows 2200.
+
+## Spark Structured Streaming
+
+Spark code that treats a stream as a table that keeps growing, processing new rows as they arrive.
+
+**FreshMart example:** a notebook that turns new till events into a silver table.
 
 ## SQL analytics endpoint
 
@@ -2005,9 +2287,21 @@ A saved, named block of SQL that you call by name and hand values to. Unlike a f
 
 ## Stream
 
-Data that arrives continuously, event by event, instead of in a file once a day. A later module covers it.
+Data that arrives continuously, event by event, instead of in a file once a day. Module M11 covers it.
 
 **FreshMart example:** each sale as it is rung up at a till.
+
+## Stream group
+
+The change event streaming setting that holds a destination, its sign-in and the tables to send there.
+
+**FreshMart example:** `sg_orders` sends `dbo.orders` to the custom endpoint `orders_ces`.
+
+## Streaming trigger
+
+The setting that says when a streaming query processes data, and whether it stops. It is not the same thing as a database trigger.
+
+**FreshMart example:** nb_till_stream uses `availableNow=True`: process what is waiting, then stop.
 
 ## Subquery
 
@@ -2057,11 +2351,29 @@ A report that holds only pages and visuals and connects live to a model that is 
 
 **FreshMart example:** rep_sales has no tables of its own; they are all in sm_sales.
 
+## Tile (Real-Time Dashboard)
+
+One chart or table on a Real-Time Dashboard, with its own query.
+
+**FreshMart example:** the "Stock-out risk" tile runs `StockOutRisk(5m, 30m)`.
+
+## Time window
+
+A slice of time whose events are added up together.
+
+**FreshMart example:** the till lines of one minute, totalled per store.
+
 ## TMDL
 
 Tabular Model Definition Language: the plain-text format of a semantic model's definition, with one file per table. Indentation shows what belongs to what.
 
 **FreshMart example:** `store.tmdl` lists the columns of FreshMart's store table.
+
+## Transaction log
+
+The database's running record of every change, written as the change happens.
+
+**FreshMart example:** while change event streaming is on, the log entries for new orders are kept until they have been sent.
 
 ## Tree node
 
@@ -2153,6 +2465,12 @@ Code in `BEGIN TRY` runs normally. If a statement fails, SQL jumps to `BEGIN CAT
 
 **FreshMart example:** a bad product id jumps to the `CATCH` part, which rolls back.
 
+## Tumbling window
+
+A time window of fixed length with no overlap: each event is in exactly one.
+
+**FreshMart example:** TillSales1m holds one total per store for each 1-minute tumbling window.
+
 ## Two-factor sign-in
 
 Signing in with two proofs: something you know (your password) and something you have (a code from your phone). If someone steals the password, they still cannot get in.
@@ -2171,6 +2489,12 @@ A ready-made dimension row with key `-1`, used when a fact row has no match.
 
 **FreshMart example:** a walk-in order points at the unknown customer.
 
+## Update policy
+
+A rule on an eventhouse table that runs a function on each new batch of rows in a source table and adds the result to this table.
+
+**FreshMart example:** each new row in TillEvents is typed and added to TillSales.
+
 ## Upsert
 
 Update a row if its key is already in the table, insert it if not. In Spark SQL it is a MERGE with WHEN MATCHED THEN UPDATE and WHEN NOT MATCHED THEN INSERT, so a rerun never doubles rows.
@@ -2182,6 +2506,12 @@ Update a row if its key is already in the table, insert it if not. In Spark SQL 
 The Windows prompt that asks whether a program may make changes to your computer, for example while installing.
 
 **FreshMart example:** it may appear when you install DAX Studio for FreshMart.
+
+## UTC
+
+Coordinated Universal Time: the world's shared clock, with no local offset or summer time.
+
+**FreshMart example:** every `till_ts` is stored in UTC, so a till in any time zone can be compared.
 
 ## vCore second
 
@@ -2302,6 +2632,12 @@ A shared folder in Fabric where a team keeps its lakehouses, notebooks and repor
 The address, starting `powerbi://`, that tools use to reach the semantic models of one workspace through the XMLA endpoint. It is not a password.
 
 **FreshMart example:** FreshMart pastes its workspace's address into DAX Studio to reach `sm_sales`.
+
+## Workspace role
+
+What an account may do inside one Fabric workspace: Admin, Member, Contributor or Viewer.
+
+**FreshMart example:** the SQL server's identity is a Contributor on FreshMart's workspace.
 
 ## Workspace type
 
