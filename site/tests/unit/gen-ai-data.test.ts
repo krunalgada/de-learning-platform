@@ -96,7 +96,12 @@ describe('M12 seed data', () => {
       const code = text.replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, 'S');
       expect(code.includes("'"), `${rel}: unbalanced quotes`).toBe(false);
       expect(code.match(/\bINSERT\b/g)?.length, rel).toBe(1);
-      expect(code, rel).toMatch(/WHERE NOT EXISTS \(SELECT 1 FROM dbo\.\w+ AS t WHERE /);
+      const table = rel.split(/[\/]/).pop()!.replace('.sql', '');
+      const keys = table.endsWith('_inbox') ? ['inbox_id'] : table.endsWith('_pages') ? ['page_id']
+        : ['query_id', table === 'search_judgements' ? 'review_id' : 'feedback_id'];
+      expect(code, rel).toContain(`INSERT INTO dbo.${table} (`);
+      expect(code.trimEnd().split(String.fromCharCode(10)).pop(), rel).toBe(
+        `WHERE NOT EXISTS (SELECT 1 FROM dbo.${table} AS t WHERE ${keys.map((k) => `t.${k} = v.${k}`).join(' AND ')});`);
       expect(/\b(CREATE|DROP|TRUNCATE|UPDATE|DELETE|ALTER|MERGE)\b/i.test(code), rel).toBe(false);
     }
   });

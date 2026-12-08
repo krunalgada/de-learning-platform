@@ -94,11 +94,11 @@ FM_THEMES = {
     "price_value": ([2, 3, 4, 5], [
         "The price of {item} has gone up a lot.",
         "Great value on {item} compared with other shops.",
-        "I think {item} cost too much for the size.",
+        "I think the price of {item} is too high for the size.",
         "The offer on {item} saved me a fair bit.",
         "Prices for {item} are fair and steady.",
         "Paid more than expected for {item} this week.",
-        "Cheap and good, the {item} are a bargain.",
+        "Cheap and good, a real bargain on {item}.",
     ], ["Worth knowing.", "I will keep an eye on it.", "My budget is tight.",
         "Compare before you buy.", ""]),
     "helpful_staff": ([4, 5], [

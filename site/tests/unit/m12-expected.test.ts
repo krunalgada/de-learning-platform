@@ -17,11 +17,17 @@ const COMPANIES = {
     inbox: 'review_inbox', pages: 'catalogue_pages', judgements: 'search_judgements', id: 'review_id',
     field: 'product', csv: 'products.csv', ref: /FM-\d{6}/, word: 'bruised', axes: ['sweet', 'crunchy', 'juicy'],
     firstQuery: 'squashed bananas',
+    // openings of the one theme with no test query (price_value)
+    resyncOpenings: ['The price of ', 'Great value on ', 'I think the price of ', 'The offer on ', 'Prices for ',
+      'Paid more than expected for ', 'Cheap and good, a real bargain on '],
   },
   swiftship: {
     inbox: 'feedback_inbox', pages: 'policy_pages', judgements: 'feedback_judgements', id: 'feedback_id',
     field: 'depot', csv: 'depots.csv', ref: /SS-\d{8}/, word: 'damaged', axes: ['fast', 'careful', 'friendly'],
     firstQuery: 'parcel left in the rain',
+    // openings of the one theme with no test query (easy_tracking)
+    resyncOpenings: ['The tracking page was clear', 'I could follow the van', 'Text updates told me',
+      'Booking and tracking took', 'Loved the one hour time slot', 'Simple to see where my order', 'The status updates were'],
   },
 } as const;
 
@@ -182,6 +188,8 @@ describe('m12-expected.json', () => {
         }
         const queried = new Set(judged.map((r) => r[2]));
         expect(d.resync.review_id).toBe(ids.find((i) => !queried.has(i)));
+        const text = final.get(d.resync.review_id)!;
+        expect(c.resyncOpenings.some((o) => text.startsWith(o)), text).toBe(true);
       });
 
       it('chunk count and rag page titles come from the pages', () => {
