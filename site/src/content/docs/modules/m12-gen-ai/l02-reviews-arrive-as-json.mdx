@@ -1,0 +1,584 @@
+---
+title: Reviews arrive as JSON
+description: Turn FreshMart's raw JSON reviews into a clean table with a stored procedure, set bad rows aside with a reason, and send one product's reviews back out as JSON.
+sidebar:
+  order: 2
+lessonId: M12-L02
+module: M12
+useCase: both
+estMinutes: 24
+costNote: "Free. This lesson uses only the free Azure SQL database and calls no AI model. It wakes the database, so it uses some of its free monthly seconds. You disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.3" }
+prerequisites: [M12-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will load FreshMart's raw reviews, which arrive as [JSON](/glossary/#json) text, into a clean table. Bad rows are set aside with a reason, not lost.
+- Time: about 24 minutes. Your SwiftShip turn: about 30 more minutes. A wait of at least 15 minutes before the Paused check comes on top.
+- Free. Disconnect at the end so you do not use up the free monthly seconds (step 12). No AI model is called.
+:::
+
+**Why this matters:** FreshMart staff want to search what shoppers say, but the app and website send each review as a lump of text that ordinary columns cannot filter.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- FreshMart's database `{{SQL_DB}}` on `{{SQL_SERVER}}`, with the tables `products` and `stores` published and filled (Module 5)
+- your VS Code connection to it ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l02-review-load" />
+
+<CostNote>
+
+**Free, if you disconnect.** From step 2 the database is awake and uses its free monthly [vCore seconds](/glossary/#vcore-second). **If you stop early, do step 12 first.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+The reviews land in an **inbox**: a table that keeps each message exactly as it arrived. The message itself is called the [**payload**](/glossary/#payload).
+
+<Step id="create-tables-file" title="1. Create the table script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/02-review-tables.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/02-review-tables.sql"
+-- M12-L02: the schema and the three review tables. Safe to run twice.
+IF SCHEMA_ID('ai') IS NULL EXEC('CREATE SCHEMA ai');
+GO
+
+-- Reviews exactly as they arrived. You fill it with review_inbox.sql.
+IF OBJECT_ID(N'dbo.review_inbox', N'U') IS NULL
+CREATE TABLE dbo.review_inbox
+(
+    inbox_id    int           NOT NULL,
+    received_at datetime2(0)  NOT NULL,
+    payload     nvarchar(max) NOT NULL,
+    CONSTRAINT pk_review_inbox PRIMARY KEY CLUSTERED (inbox_id)
+);
+GO
+
+-- The clean reviews.
+IF OBJECT_ID(N'dbo.product_reviews', N'U') IS NULL
+CREATE TABLE dbo.product_reviews
+(
+    review_id   int            NOT NULL,
+    product_id  int            NOT NULL,
+    store_id    int            NOT NULL,
+    rating      smallint       NOT NULL,
+    review_text nvarchar(2000) NOT NULL,
+    channel     nvarchar(10)   NOT NULL,
+    tags        json           NULL,
+    received_at datetime2(0)   NOT NULL,
+    CONSTRAINT pk_product_reviews PRIMARY KEY CLUSTERED (review_id),
+    CONSTRAINT fk_product_reviews_products FOREIGN KEY (product_id) REFERENCES dbo.products (product_id),
+    CONSTRAINT fk_product_reviews_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id),
+    CONSTRAINT ck_product_reviews_rating CHECK (rating BETWEEN 1 AND 5)
+);
+GO
+
+-- Rows set aside, never silently dropped.
+IF OBJECT_ID(N'dbo.review_rejects', N'U') IS NULL
+CREATE TABLE dbo.review_rejects
+(
+    inbox_id    int           NOT NULL,
+    reason      nvarchar(30)  NOT NULL,
+    payload     nvarchar(max) NOT NULL,
+    resolved_at datetime2(0)  NULL,
+    CONSTRAINT pk_review_rejects PRIMARY KEY CLUSTERED (inbox_id)
+);
+GO
+```
+
+It makes a [schema](/glossary/#schema) (a named folder inside the database) called `ai`, and three tables: the inbox, the clean reviews, and the rows set aside. Each `IF ... IS NULL` means "only if it is not there yet", so running it twice is safe. A line saying `GO` ends one batch (a group of statements sent to the database together).
+
+You should now see: the file `02-review-tables.sql` under `m12-gen-ai/sql` in the Explorer, with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: your address changed. Add it under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-tables" title="3. Run the table script">
+
+Open `02-review-tables.sql` and click **Run** (the play button above the editor). If VS Code asks for a connection, pick the one from step 2.
+
+You should now see: a message that the commands completed successfully, and `{{SQL_DB}}` in the status bar at the bottom.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name` or a foreign key error naming `dbo.products` or `dbo.stores`: those tables are missing, or the editor is on the wrong database. Check the status bar shows `{{SQL_DB}}`. If the tables are missing, publish your Module 5 project first ([M05-L10](/modules/m05-source-db/l10-loading-the-seed-data/)).
+
+</Troubleshoot>
+
+<Step id="download-seed" title="4. Save the review file into your folder">
+
+Right-click [review_inbox.sql](/datasets/freshmart/sql/m12/review_inbox.sql), click **Save link as**, and save it in `{{REPO}}` inside `m12-gen-ai\sql`.
+
+This is a ready-made script of invented reviews. It only adds rows to `review_inbox`, and skips rows already there.
+
+You should now see: `review_inbox.sql` next to your table script in the VS Code Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+- If your browser shows the text instead of saving it, press **Ctrl+S** on that page and save it to the same folder.
+- If the file is saved as `review_inbox.sql.txt`, rename it in the Explorer and remove `.txt`.
+
+</Troubleshoot>
+
+<Step id="run-seed" title="5. Run the review file">
+
+Click `review_inbox.sql` in the Explorer and click **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+`Invalid object name 'dbo.review_inbox'`: step 3 did not finish. Run `02-review-tables.sql`, then run this file again.
+
+</Troubleshoot>
+
+<ConceptBridge lang="tsql" title="JSON paths">
+
+A JSON document is a set of **keys** and **values** inside curly brackets. A value can be text, a number, or a list in square brackets.
+
+A [**JSON path**](/glossary/#json-path) says which value you want:
+
+| Path | Means |
+|---|---|
+| `$` | the whole document |
+| `$.product` | the value of the key `product` |
+| `$.tags` | the whole list of tags |
+| `$.tags[0]` | the first tag (lists count from 0) |
+
+`JSON_VALUE(payload, path)` returns one single value. `JSON_QUERY(payload, path)` returns a whole list or object.
+
+</ConceptBridge>
+
+<Step id="peek" title="6. Read values out of one review">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**.
+
+```sql
+SELECT payload,
+       JSON_VALUE(payload, '$.product') AS product,
+       JSON_VALUE(payload, '$.tags[0]') AS first_tag,
+       JSON_QUERY(payload, '$.tags')    AS all_tags
+FROM dbo.review_inbox
+WHERE inbox_id = 2;
+```
+
+It shows one raw review beside three values taken out of it by path. It changes nothing.
+
+You should now see: one row with `product` showing `Apple Juice Small`, `first_tag` showing `weekend`, and `all_tags` showing a list with two tags.
+
+</Step>
+
+<Troubleshoot>
+
+- If **Ctrl+N** opens a plain file, right-click the server in **Object Explorer** and click **New Query**.
+- No rows: the review file did not run on `{{SQL_DB}}`. Do step 5 again.
+
+</Troubleshoot>
+
+Next, the load. It is a [stored procedure](/glossary/#stored-procedure): a named block of SQL saved in the database. Here it sorts each new review into "load" or "set aside".
+
+<Step id="create-load-file" title="7. Create the load script">
+
+Click **New File**, type `m12-gen-ai/sql/02-load-reviews.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/02-load-reviews.sql"
+-- M12-L02: move the inbox into clean rows. Run review_inbox.sql first. Safe to run twice.
+CREATE OR ALTER PROCEDURE ai.load_reviews
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @new TABLE
+    (
+        inbox_id    int            NOT NULL PRIMARY KEY,
+        received_at datetime2(0)   NOT NULL,
+        payload     nvarchar(max)  NOT NULL,
+        is_json     bit            NOT NULL,
+        store_id    int            NULL,
+        product     nvarchar(100)  NULL,
+        rating      int            NULL,
+        review_text nvarchar(2000) NULL,
+        channel     nvarchar(10)   NULL,
+        tags        nvarchar(max)  NULL
+    );
+
+    -- Only rows not seen before. The CASE keeps broken JSON away from the JSON functions.
+    INSERT INTO @new (inbox_id, received_at, payload, is_json, store_id, product, rating, review_text, channel, tags)
+    SELECT i.inbox_id, i.received_at, i.payload, ISJSON(i.payload),
+           f.store_id, JSON_VALUE(j.doc, '$.product'), f.rating, f.review_text, f.channel,
+           JSON_QUERY(j.doc, '$.tags')
+    FROM dbo.review_inbox AS i
+    CROSS APPLY (SELECT CASE WHEN ISJSON(i.payload) = 1 THEN i.payload END AS doc) AS j
+    OUTER APPLY OPENJSON(j.doc)
+        WITH (store_id int, rating int, review_text nvarchar(2000) '$.text', channel nvarchar(10)) AS f
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.product_reviews AS r WHERE r.review_id = i.inbox_id)
+      AND NOT EXISTS (SELECT 1 FROM dbo.review_rejects AS x WHERE x.inbox_id = i.inbox_id);
+
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.review_rejects (inbox_id, reason, payload)
+    SELECT n.inbox_id,
+           CASE
+               WHEN n.is_json = 0 THEN N'not json'
+               WHEN n.rating IS NULL OR n.rating NOT BETWEEN 1 AND 5 THEN N'bad rating'
+               ELSE N'unknown product'
+           END,
+           n.payload
+    FROM @new AS n
+    WHERE n.is_json = 0
+       OR n.rating IS NULL
+       OR n.rating NOT BETWEEN 1 AND 5
+       OR NOT EXISTS (SELECT 1 FROM dbo.products AS p WHERE p.product_name = n.product);
+
+    DECLARE @rejected int = @@ROWCOUNT;
+
+    INSERT INTO dbo.product_reviews (review_id, product_id, store_id, rating, review_text, channel, tags, received_at)
+    SELECT n.inbox_id, p.product_id, n.store_id, n.rating, n.review_text, n.channel, n.tags, n.received_at
+    FROM @new AS n
+    JOIN dbo.products AS p ON p.product_name = n.product
+    WHERE n.is_json = 1 AND n.rating BETWEEN 1 AND 5;
+
+    DECLARE @loaded int = @@ROWCOUNT;
+
+    COMMIT TRANSACTION;
+
+    SELECT @loaded AS rows_loaded, @rejected AS rows_set_aside;
+END;
+GO
+
+EXEC ai.load_reviews;
+GO
+```
+
+Three things to notice. The rest is explained in Stage 4.
+
+- `ISJSON(...)` is 1 for valid JSON. Broken payloads never reach the other JSON functions.
+- [`OPENJSON`](/glossary/#openjson) with a `WITH` list turns one JSON document into columns, each with a data type. `'$.text'` is the path for a column whose name differs from the key.
+- The last lines, `EXEC ai.load_reviews;`, run the procedure straight after saving it.
+
+You should now see: `02-load-reviews.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-load" title="8. Run the load">
+
+With `02-load-reviews.sql` open, click **Run**.
+
+You should now see: one result row where `rows_loaded` is 380, with a `rows_set_aside` number beside it.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dbo.review_inbox'` or `schema 'ai' does not exist`: run steps 3 and 5 first.
+- `rows_loaded` is 0 and `rows_set_aside` is 0: either the load already ran (fine), or the inbox is empty. Run step 5, then this step again.
+- Far fewer than 380 loaded: your `products` table does not match the course data. The rows are in `review_rejects`; nothing is lost.
+
+</Troubleshoot>
+
+<Step id="create-checks" title="9. Create the check script">
+
+Click **New File**, type `m12-gen-ai/sql/checks/02-load.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/checks/02-load.sql"
+-- M12-L02 checks. Read only.
+SELECT COUNT(*) AS rows_loaded
+FROM dbo.product_reviews;
+
+SELECT reason, COUNT(*) AS rows_set_aside
+FROM dbo.review_rejects
+GROUP BY reason
+ORDER BY reason;
+
+-- The reviews of one product, back out as JSON.
+SELECT p.product_name,
+       JSON_ARRAYAGG(
+           JSON_OBJECT('review_id': r.review_id, 'rating': r.rating, 'text': r.review_text)
+           ORDER BY r.review_id
+       ) AS reviews
+FROM dbo.product_reviews AS r
+JOIN dbo.products AS p ON p.product_id = r.product_id
+WHERE p.product_id = 87
+GROUP BY p.product_name;
+```
+
+The last query goes the other way. `JSON_OBJECT` builds one JSON object per review. `JSON_ARRAYAGG` gathers those objects into one list. Product 87 is `Green Tea Small`.
+
+You should now see: `02-load.sql` inside a `checks` folder in the Explorer.
+
+</Step>
+
+<Step id="run-checks" title="10. Run the check script">
+
+With `02-load.sql` open, click **Run**.
+
+You should now see: three result tables:
+
+- `rows_loaded` of 380
+- `bad rating` 6, `not json` 4 and `unknown product` 30
+- one row for `Green Tea Small`, whose `reviews` column is a JSON list that starts with `[`
+
+Loaded plus set aside equals the 420 rows that arrived. That is the rule: **rows in = loaded + set aside.**
+
+</Step>
+
+<Troubleshoot>
+
+If the counts differ from these, run step 8 again, then run this check script again.
+
+</Troubleshoot>
+
+<Step id="run-again" title="11. Run the load a second time">
+
+Open `02-load-reviews.sql` again and click **Run**.
+
+You should now see: `rows_loaded` 0 and `rows_set_aside` 0. Running it twice adds nothing twice.
+
+</Step>
+
+<Step id="disconnect" title="12. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one from step 6).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the path `$.tags[0]` return for a review?">
+
+The first item in the `tags` list. `$` is the top of the document, `.tags` picks that key, and `[0]` is the first item, because lists count from 0. If the list is empty you get NULL.
+
+</QA>
+
+<QA q="When do you use `JSON_QUERY` instead of `JSON_VALUE`?">
+
+When you want a whole list or object, such as all the tags. `JSON_VALUE` returns one single value, such as the product name.
+
+</QA>
+
+<QA q="Why does the load test each payload with `ISJSON` first?">
+
+Some payloads are cut off. Reading broken text as JSON raises an error that would stop the whole load. With the test, those rows are set aside as `not json`.
+
+</QA>
+
+<QA q="A review has a rating of 9. What happens to it?">
+
+It goes into `review_rejects` with the reason `bad rating`, and its payload is kept. It never reaches `product_reviews`.
+
+</QA>
+
+<QA q="Why did the second run load 0 rows?">
+
+The procedure only picks up inbox rows that are in neither `product_reviews` nor `review_rejects`. After the first run there are none.
+
+</QA>
+
+<QA q="What do `JSON_OBJECT` and `JSON_ARRAYAGG` do in the last check query?">
+
+`JSON_OBJECT` makes one JSON object from the columns of one row. `JSON_ARRAYAGG` is an aggregate, like `SUM`, that collects the objects of a group into one JSON list.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 30 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not land in it. You delete nothing: the FreshMart tables and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's customers send delivery feedback as JSON too. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Use the SwiftShip database `{{SQL_DB}}`, which holds `dbo.depots` from Module 5. Create both scripts below in VS Code, in `m12-gen-ai/sql/`.
+
+Before you run anything, connect to the SwiftShip database: click the **MSSQL** icon, then your `{{SQL_SERVER}}.database.windows.net` connection.
+
+**File 1, `02-feedback-tables.sql`** (safe to run twice):
+
+- the schema `ai`
+- `dbo.feedback_inbox`: `inbox_id` int (primary key), `received_at` datetime2(0), `payload` nvarchar(max)
+- `dbo.delivery_feedback`: `feedback_id` int (primary key, a [constraint](/glossary/#constraint) (a rule on a table) named `pk_delivery_feedback`), `depot_id` int (foreign key to `dbo.depots`), `rating` smallint from 1 to 5, `feedback_text` nvarchar(2000), `channel` nvarchar(10), `tags` json (may be empty), `received_at` datetime2(0)
+- `dbo.feedback_rejects`: `inbox_id` int (primary key), `reason` nvarchar(30), `payload` nvarchar(max), `resolved_at` datetime2(0) (may be empty)
+
+**Seed:** save [feedback_inbox.sql](/datasets/swiftship/sql/m12/feedback_inbox.sql) into the same folder. Run your table script first, then the seed.
+
+**File 2, `02-load-feedback.sql`:** a procedure `ai.load_feedback`, then a line that runs it.
+
+- Payload keys: `feedback_id`, `depot` (the depot name as typed), `rating`, `text`, `channel`, `tags`. The `inbox_id` is the feedback id.
+- Set aside, with the reason `not json`, `bad rating` or `unknown depot`. An unknown depot is a name that is not in `dbo.depots`.
+- Load everything else, with the matching `depot_id`.
+- A second run must add nothing.
+
+Then write one query that returns one depot's feedback as a single JSON list. Finish by disconnecting.
+
+Done looks like: 380 rows loaded; set aside 4 not JSON, 6 bad rating and 30 unknown depot; a second run adds 0; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape of a safe create is `IF OBJECT_ID(N'dbo.name', N'U') IS NULL CREATE TABLE ...`. A schema needs `IF SCHEMA_ID('ai') IS NULL EXEC('CREATE SCHEMA ai');`.
+- Put `GO` on its own line between the schema, each table and the procedure.
+- Test `ISJSON` before reading any value. A `CASE` that returns the payload only when it is valid keeps broken text away from `OPENJSON`.
+- `OUTER APPLY OPENJSON(...) WITH (...)` keeps the broken rows in your result, so you can still set them aside.
+- Skip rows already handled with two `NOT EXISTS` tests, one on each target table.
+- Run `SELECT reason, COUNT(*) ... GROUP BY reason` to compare with the numbers above.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It reads your scripts and checks the schema, tables and procedure are there. It changes nothing.
+
+```powershell
+python check.py M12-L02
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L02`.
+- [FAIL]: read the Next step line, fix the script, save and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The functions were read on Microsoft Learn: [JSON path expressions](https://learn.microsoft.com/en-us/sql/relational-databases/json/json-path-expressions-sql-server), [json data type](https://learn.microsoft.com/en-us/sql/t-sql/data-types/json-data-type), [OPENJSON](https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql) and [JSON_ARRAYAGG](https://learn.microsoft.com/en-us/sql/t-sql/functions/json-arrayagg-transact-sql) (checked 2026-12-08). Not confirmed: the exact wording of VS Code messages and the **Save link as** label in your browser.
+
+- **Step 1, the table script.** What: one schema and three tables. `ai` keeps this module's procedures apart from `dbo`. Why: the inbox keeps the original, so you can always reload. The `tags` column uses the `json` type, which only accepts valid JSON and stores it ready to read. Alternative: `nvarchar(max)` with a `CHECK (ISJSON(...) = 1)` rule, as in [M05-L08](/modules/m05-source-db/l08-json-in-a-column/).
+- **Steps 2 and 3, connect and run.** What: you built the tables. Why: the review file only inserts, so its table must exist first. These scripts are not part of your Module 5 SQL project, because publishing that project reruns its data script. Alternative: add them to a project later (Module 14 decides).
+- **Steps 4 and 5, the review file.** What: raw messages landed in the inbox. Why: it stands in for the app and website sending reviews. Alternative: a real app would insert one row per review.
+- **Step 6, the paths.** What: you read values without changing anything. Why: look at the data before writing a load for it. Paths are in `lax` mode by default: a missing key gives NULL. Writing `strict $.product` raises an error instead.
+- **Steps 7 and 8, the load.** What: explained below. Why: a procedure can be run again tomorrow by a schedule or a person. Alternative: loose statements in a script, which nothing can call.
+- **Steps 9 and 10, the checks.** What: counts by reason, then JSON going out. Why: a load you have not counted is a load you cannot trust. Alternative: count by hand with one-off queries, which are easy to lose.
+- **Step 11, the rerun.** What: nothing changed. Why: a load that is safe to run twice (an [idempotent load](/glossary/#idempotent-load)) can be retried after any failure without fear. Alternative: empty both target tables and reload everything, which loses notes such as `resolved_at`.
+- **Step 12, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code completely.
+
+### Inside the load procedure
+
+- It first copies only unseen inbox rows into a [**table variable**](/glossary/#table-variable) (`@new`), a temporary table that lives only while the procedure runs.
+- `CROSS APPLY` and `OUTER APPLY` run something once per inbox row. [CROSS APPLY](/glossary/#cross-apply) builds `doc`, which is the payload or NULL. `OUTER APPLY` keeps the row even when `OPENJSON` returns nothing.
+- The two inserts sit in one [transaction](/glossary/#transaction): both happen or neither does. `SET XACT_ABORT ON` undoes everything if any statement fails.
+- `SET NOCOUNT ON` hides the "rows affected" messages, so only the result row stands out.
+- `@@ROWCOUNT` is saved straight after each insert, so the procedure can report both counts.
+- The tests run in order, so a review with two faults gets only the first reason.
+
+### Three ways to read JSON
+
+<Compare id="m12-l02-reading-json" />
+
+To search inside a `json` column often, you can index it, as [M05-L08](/modules/m05-source-db/l08-json-in-a-column/) showed.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip stores each feedback payload as text. A query must return `depot`, `rating` and `channel` as typed columns. Which function fits best?">
+
+`OPENJSON` with a `WITH` list, joined with `CROSS APPLY` or `OUTER APPLY`. It returns several typed columns in one pass. [DP-800:1.3.3](/exam-map/)
+
+</QA>
+
+<QA q="`JSON_VALUE(payload, '$.tags')` returns NULL for every FreshMart review, although the tags are there. Why?">
+
+`tags` is a list, and `JSON_VALUE` returns only single values. Use `JSON_QUERY` for a list or an object. [DP-800:1.3.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's app wants one product's reviews as a single JSON list, in review order. What do you write?">
+
+`JSON_ARRAYAGG(JSON_OBJECT(...) ORDER BY review_id)` with `GROUP BY` on the product. [DP-800:1.3.3](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.3.3 (build, parse and query JSON with built-in functions). See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [JSON data in SQL Server](https://learn.microsoft.com/en-us/sql/relational-databases/json/json-data-sql-server) page gives the wider picture.

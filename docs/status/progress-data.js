@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — Plan 13 Tasks 1–3 done and reviewed; lessons started",
+  updated: "2026-12-08 — Plan 13 batch 1 (M12-L01, L02) reviewed and committed",
   phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 13 run session: Tasks 1–3 done and reviewed; writing M12-L01 and L02 (batch 1). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 13 run session: M12-L01 and L02 done; checking the batch, then writing L03 and L04. Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 12, of: 13 },
@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "M12-L01 (Gen AI for FreshMart) and M12-L02 (reviews arrive as JSON) written, reviewed and committed" },
     { when: "2026-12-08", what: "Plan 13 Task 3 done and reviewed: 21 M12 rubrics, SwiftShip answers and sample repos; rulings P1–P8 recorded in the plan" },
     { when: "2026-12-08", what: "Plan 13 Task 2 done and reviewed: tested M12 T-SQL, PowerShell and Data API builder config, gen-ai lint, check.py json_has, AOAI name token; chat model changed to gpt-5-mini" },
     { when: "2026-12-08", what: "Plan 13 Task 1 done and reviewed: M12 review inboxes, catalogue pages, search answer keys, m12-expected.json, requirements R10/R11" },
