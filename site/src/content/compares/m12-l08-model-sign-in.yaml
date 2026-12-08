@@ -1,0 +1,36 @@
+title: How should the FreshMart database sign in to the model?
+options:
+  - id: system
+    name: System-assigned identity
+    summary: The SQL server signs in as itself. Azure creates the identity with the server and removes it with the server.
+    goodFor:
+      - One server calling one service, with no secret to store
+    watchOut:
+      - It belongs to this one server, so another server needs its own role
+  - id: user
+    name: User-assigned identity
+    summary: An identity you create as a separate resource and attach to one or more servers.
+    goodFor:
+      - Several servers that should share one set of roles
+    watchOut:
+      - One more resource to create and look after
+      - If a server has one attached, it is used instead of the system-assigned identity
+  - id: key
+    name: A stored key
+    summary: A long secret text from the resource, saved in the database credential.
+    goodFor:
+      - A service or place that cannot use Microsoft Entra sign-in
+    watchOut:
+      - Anyone who copies the key can spend your money
+      - You must replace it yourself, and it stops working here once keys are off
+picker:
+  questions:
+    - id: need
+      text: What matters most for this sign-in?
+      answers:
+        - text: One server, and nothing secret to keep
+          points: { system: 2 }
+        - text: Many servers with the same permissions
+          points: { user: 2 }
+        - text: The service cannot use Entra sign-in
+          points: { key: 2 }
