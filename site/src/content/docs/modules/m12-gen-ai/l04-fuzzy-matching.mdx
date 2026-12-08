@@ -1,0 +1,492 @@
+---
+title: Fuzzy matching for misspelled products
+description: Rescue FreshMart reviews that name a misspelled product, by counting the changes between two names and loading only the safe matches.
+sidebar:
+  order: 4
+lessonId: M12-L04
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Free. This lesson uses only the free Azure SQL database and calls no AI model. It wakes the database, so it uses some of its free monthly seconds. You disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.5" }
+prerequisites: [M12-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will rescue the FreshMart reviews that were set aside because the shopper misspelled the product name. Only safe matches are loaded.
+- Time: about 22 minutes. Your SwiftShip turn: about 25 more minutes. A wait of at least 15 minutes before the Paused check comes on top.
+- Free. Disconnect at the end so you do not use up the free monthly seconds (step 9). No AI model is called.
+:::
+
+**Why this matters:** a shopper who types "Green Tae Small" still has an opinion about FreshMart's green tea, and an exact match throws that opinion away.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the tables `product_reviews` and `review_rejects`, filled by [M12-L02](/modules/m12-gen-ai/l02-reviews-arrive-as-json/)
+- the function `ai.redact_text` and the column `clean_text` from M12-L03
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l04-fuzzy-match" />
+
+<CostNote>
+
+**Free, if you disconnect.** From step 1 the database is awake and uses its free monthly [vCore seconds](/glossary/#vcore-second). **If you stop early, do step 9 first.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="connect" title="1. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="list-rejects" title="2. List the names that did not match">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. If asked for a connection, pick the one from step 1.
+
+```sql
+SELECT inbox_id, JSON_VALUE(payload, '$.product') AS typed_name
+FROM dbo.review_rejects
+WHERE reason = N'unknown product' AND resolved_at IS NULL
+ORDER BY inbox_id;
+```
+
+It reads the typed name out of each set-aside [JSON](/glossary/#json) message. It changes nothing.
+
+You should now see: 30 rows. The first `typed_name` is `Green Tae Small`.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the load from M12-L02 has not run. Finish M12-L02, then run this again.
+- Only 6 rows: the matching in this lesson already ran. That is fine; carry on.
+- `Invalid object name 'dbo.review_rejects'`: check the status bar shows `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<ConceptBridge lang="tsql" title="Fuzzy matching, edit distance and collation">
+
+[**Fuzzy matching**](/glossary/#fuzzy-matching) means finding texts that are nearly the same, not only exactly the same.
+
+[**Edit distance**](/glossary/#edit-distance) counts the fewest single changes that turn one text into another. One change is adding a letter, removing a letter, replacing a letter, or swapping two neighbours.
+
+`Tae` to `Tea` is one swap, so the distance is 1.
+
+A [**collation**](/glossary/#collation) is the rule set a database uses to compare text, such as whether `A` equals `a`. The fuzzy functions do not accept the usual Azure SQL collation (its name starts with `SQL_`), so you name a supported one with `COLLATE`.
+
+</ConceptBridge>
+
+<Step id="try-distance" title="3. Score one misspelled name">
+
+Replace the query text with this and click **Run**.
+
+```sql
+SELECT product_id, product_name,
+       EDIT_DISTANCE(N'Green Tae Small' COLLATE Latin1_General_100_CI_AS,
+                     product_name COLLATE Latin1_General_100_CI_AS) AS edits
+FROM dbo.products
+WHERE product_id = 87;
+```
+
+`EDIT_DISTANCE` returns the number of changes. `Latin1_General_100_CI_AS` is the collation: `CI` ignores capital letters, `AS` keeps accents different.
+
+You should now see: one row, `Green Tea Small`, with `edits` of 1.
+
+</Step>
+
+<Troubleshoot>
+
+- An error that mentions the collation of the function's arguments: a `COLLATE Latin1_General_100_CI_AS` is missing. Both texts need one.
+- `'EDIT_DISTANCE' is not a recognized built-in function name`: the editor is not on your Azure SQL database. Check the status bar shows `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="try-ambiguous" title="4. Score a name that is not safe to match">
+
+Replace the query text with this and click **Run**.
+
+```sql
+SELECT TOP (5) product_name,
+       EDIT_DISTANCE(N'Apples' COLLATE Latin1_General_100_CI_AS,
+                     product_name COLLATE Latin1_General_100_CI_AS) AS edits,
+       JARO_WINKLER_SIMILARITY(N'Apples' COLLATE Latin1_General_100_CI_AS,
+                               product_name COLLATE Latin1_General_100_CI_AS) AS similarity
+FROM dbo.products
+ORDER BY edits, similarity DESC;
+```
+
+[`JARO_WINKLER_SIMILARITY`](/glossary/#jaro-winkler-similarity) is a second way to score: 0 to 100, where **higher** is closer. It favours names that start the same way.
+
+You should now see: `Apples Large` and `Apples Small` at the top, both with `edits` of 6, each with a `similarity` score beside it.
+
+</Step>
+
+Which one did the shopper mean? Nobody can tell. So FreshMart's rule is: **match only if exactly one product is nearest, and it is at most 2 edits away.**
+
+<Step id="create-match-file" title="5. Create the matching script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/04-match-products.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/04-match-products.sql"
+-- M12-L04: rescue reviews with a misspelled product name. Safe to run twice.
+CREATE OR ALTER PROCEDURE ai.match_review_products
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @match TABLE (inbox_id int NOT NULL PRIMARY KEY, product_id int NOT NULL);
+
+    -- Keep a match only when one product is nearest, and at most 2 edits away.
+    INSERT INTO @match (inbox_id, product_id)
+    SELECT c.inbox_id, c.product_id
+    FROM
+    (
+        SELECT x.inbox_id, p.product_id, d.edits,
+               RANK() OVER (PARTITION BY x.inbox_id ORDER BY d.edits) AS place,
+               COUNT(*) OVER (PARTITION BY x.inbox_id, d.edits) AS ties
+        FROM dbo.review_rejects AS x
+        CROSS JOIN dbo.products AS p
+        CROSS APPLY
+        (
+            SELECT EDIT_DISTANCE(
+                       JSON_VALUE(x.payload, '$.product') COLLATE Latin1_General_100_CI_AS,
+                       p.product_name COLLATE Latin1_General_100_CI_AS) AS edits
+        ) AS d
+        WHERE x.reason = N'unknown product' AND x.resolved_at IS NULL
+    ) AS c
+    WHERE c.place = 1 AND c.ties = 1 AND c.edits <= 2;
+
+    BEGIN TRANSACTION;
+
+    INSERT INTO dbo.product_reviews (review_id, product_id, store_id, rating, review_text, channel, tags, received_at, clean_text)
+    SELECT x.inbox_id, m.product_id, f.store_id, f.rating, f.review_text, f.channel,
+           JSON_QUERY(x.payload, '$.tags'), i.received_at, ai.redact_text(f.review_text)
+    FROM @match AS m
+    JOIN dbo.review_rejects AS x ON x.inbox_id = m.inbox_id
+    JOIN dbo.review_inbox AS i ON i.inbox_id = m.inbox_id
+    CROSS APPLY OPENJSON(x.payload)
+        WITH (store_id int, rating int, review_text nvarchar(2000) '$.text', channel nvarchar(10)) AS f
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.product_reviews AS r WHERE r.review_id = m.inbox_id);
+
+    DECLARE @matched int = @@ROWCOUNT;
+
+    UPDATE x
+    SET resolved_at = SYSUTCDATETIME()
+    FROM dbo.review_rejects AS x
+    JOIN @match AS m ON m.inbox_id = x.inbox_id;
+
+    COMMIT TRANSACTION;
+
+    SELECT @matched AS rows_matched,
+           COUNT(*) AS rows_still_unknown
+    FROM dbo.review_rejects
+    WHERE reason = N'unknown product' AND resolved_at IS NULL;
+END;
+GO
+
+EXEC ai.match_review_products;
+GO
+
+-- Two ways to score how alike two names are: fewer edits is closer, a higher similarity is closer.
+SELECT TOP (5) p.product_name,
+       EDIT_DISTANCE(N'Green Tae Small' COLLATE Latin1_General_100_CI_AS,
+                     p.product_name COLLATE Latin1_General_100_CI_AS) AS edits,
+       JARO_WINKLER_SIMILARITY(N'Green Tae Small' COLLATE Latin1_General_100_CI_AS,
+                               p.product_name COLLATE Latin1_General_100_CI_AS) AS similarity
+FROM dbo.products AS p
+ORDER BY edits, similarity DESC;
+
+SELECT COUNT(*) AS reviews_now,
+       SUM(CASE WHEN REGEXP_LIKE(review_text, N'@example\.com') THEN 1 ELSE 0 END) AS with_email,
+       SUM(CASE WHEN REGEXP_LIKE(review_text, N'07700 900\d{3}') THEN 1 ELSE 0 END) AS with_phone,
+       SUM(CASE WHEN REGEXP_LIKE(review_text, N'FM-\d{6}') THEN 1 ELSE 0 END) AS with_order_reference
+FROM dbo.product_reviews;
+GO
+```
+
+It saves a [stored procedure](/glossary/#stored-procedure), runs it, then runs two read-only queries. In plain words, the procedure:
+
+- scores every set-aside name against every product (`CROSS JOIN` pairs them all)
+- ranks the scores for each review with [window functions](/glossary/#window-function), and keeps a winner only if it passes the rule
+- loads the winners with their text already [redacted](/glossary/#redaction)
+- stamps `resolved_at` on those rejects, so they are never loaded twice
+
+`SET NOCOUNT ON` hides the row-count messages, `SET XACT_ABORT ON` undoes the whole transaction if a statement fails, `@@ROWCOUNT` is how many rows the last statement changed, `SYSUTCDATETIME()` is the time now in UTC (world standard time), and [`OPENJSON`](/glossary/#openjson) reads the other fields from the saved message.
+
+You should now see: `04-match-products.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-match" title="6. Run the matching script">
+
+With `04-match-products.sql` open, click **Run**.
+
+You should now see: three result tables:
+
+- `rows_matched` 24 and `rows_still_unknown` 6
+- five product names with `Green Tea Small` first, at `edits` 1
+- `reviews_now` 404, `with_email` 33, `with_phone` 21 and `with_order_reference` 40
+
+The last row counts the original `review_text`, so it grew since M12-L03: the rescued reviews bring their own details. Their `clean_text` was redacted as they were loaded.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid column name 'clean_text'` or `Cannot find ... ai.redact_text`: run your M12-L03 script `03-redact.sql` first, then run this again.
+- `rows_matched` is 0 and `rows_still_unknown` is 6: it already ran. That is fine.
+- An error at `REGEXP_LIKE`: the database is below compatibility level 170 (a setting for which newer SQL features are switched on). Run `03-redact.sql`, which sets it.
+
+</Troubleshoot>
+
+<Step id="read-aside" title="7. Look at what stayed aside">
+
+Go back to your query tab from step 4, replace the text with this and click **Run**.
+
+```sql
+SELECT inbox_id, JSON_VALUE(payload, '$.product') AS typed_name
+FROM dbo.review_rejects
+WHERE reason = N'unknown product' AND resolved_at IS NULL
+ORDER BY inbox_id;
+```
+
+You should now see: 6 rows, such as `Apples`. Each one leaves out the size, so a person would have to choose.
+
+</Step>
+
+<Step id="run-again" title="8. Run the script a second time">
+
+Open `04-match-products.sql` again and click **Run**.
+
+You should now see: `rows_matched` 0, `rows_still_unknown` 6, and `reviews_now` still 404.
+
+</Step>
+
+<Step id="disconnect" title="9. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the edit distance between `Tae` and `Tea`, and why?">
+
+It is one, because swapping two neighbouring letters counts as a single change.
+
+</QA>
+
+<QA q="For `EDIT_DISTANCE` and `JARO_WINKLER_SIMILARITY`, which direction means closer?">
+
+A **lower** edit distance is closer. A **higher** similarity is closer.
+
+</QA>
+
+<QA q="Why does every fuzzy call here have `COLLATE Latin1_General_100_CI_AS` on both texts?">
+
+The fuzzy functions do not accept most of the `SQL_` collations that Azure SQL usually uses. `COLLATE` gives each text a supported one (a Windows collation, whose name does not start with `SQL_`) for this call only. The tables are not changed.
+
+</QA>
+
+<QA q="A shopper typed `Apples`. Why is it not matched to `Apples Small`?">
+
+It is 6 changes away, which is more than 2, and `Apples Large` is just as near. Either reason is enough to leave it for a person.
+
+</QA>
+
+<QA q="What stops a second run from loading the same reviews again?">
+
+The first run stamps `resolved_at` on each matched reject, and the procedure only reads rejects where it is empty. The insert also skips a `review_id` already in `product_reviews`.
+
+</QA>
+
+<QA q="Why does the procedure call `ai.redact_text` when it loads a rescued review?">
+
+These rows arrive after the backfill in M12-L03. Without the call their `clean_text` would be empty, and later lessons use `clean_text` as the safe copy.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not land in it. You delete nothing: the FreshMart tables and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip customers type the depot name by hand, and some spell it wrong. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Then click the **MSSQL** icon and your `{{SQL_SERVER}}.database.windows.net` connection, to reach the SwiftShip database `{{SQL_DB}}`.
+
+You need your M12-L02 and M12-L03 work there: `dbo.delivery_feedback` (with `clean_text`), `dbo.feedback_inbox`, `dbo.feedback_rejects` and the function `ai.redact_text`.
+
+In VS Code, create `m12-gen-ai/sql/04-match-depots.sql` with:
+
+- a procedure `ai.match_feedback_depots`, then a line that runs it
+- it reads rejects with the reason `unknown depot` that are not yet resolved; the typed name is the payload key `depot`
+- it matches against `depot_name` in `dbo.depots`: only when one depot is nearest and at most 2 edits away
+- it loads each match into `dbo.delivery_feedback` with the matching `depot_id` and a redacted `clean_text`
+- it sets `resolved_at` on the matched rejects
+- it returns how many were matched and how many are still unknown
+- a second run must add nothing
+
+Also write one query that shows `EDIT_DISTANCE` and `JARO_WINKLER_SIMILARITY` side by side for the typed name `SiwftShip London Depot`. Finish by disconnecting.
+
+Done looks like: 24 matched and 6 still unknown; 404 rows in `delivery_feedback`; the nearest depot for the typed name is 1 edit away; a second run matches 0; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Put `COLLATE Latin1_General_100_CI_AS` on **both** arguments of each fuzzy function.
+- Pair every reject with every depot using `CROSS JOIN`, then score each pair.
+- `RANK() OVER (PARTITION BY ... ORDER BY ...)` finds the nearest. `COUNT(*) OVER (PARTITION BY ...)` on the reject and its score counts ties.
+- Collect the winners in a table variable first, then insert and update inside one transaction.
+- The feedback payload has no store. Its text is under the key `text`.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It reads your scripts and checks that the procedure is there. It changes nothing.
+
+```powershell
+python check.py M12-L04
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L04`.
+- [FAIL]: read the Next step line, fix the script, save and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-08: [fuzzy string matching](https://learn.microsoft.com/en-us/sql/relational-databases/fuzzy-string-match/overview), [EDIT_DISTANCE](https://learn.microsoft.com/en-us/sql/t-sql/functions/edit-distance-transact-sql) and [JARO_WINKLER_SIMILARITY](https://learn.microsoft.com/en-us/sql/t-sql/functions/jaro-winkler-similarity-transact-sql). Not confirmed: the exact wording of the collation error and other error messages, that these functions work on the free database offer without any extra setting, and the similarity scores on your screen.
+
+- **Step 1, connect.** What: you woke the database. Why: the matching runs inside it, next to the data. Alternative: export the names and match them in another tool, which copies customer data around.
+- **Step 2, list the rejects.** What: you read the typed names. Why: look at the mistakes before choosing a rule for them. Alternative: group by typed name to see which mistakes repeat.
+- **Step 3, one score.** What: one pair, one number. Why: check a function on a case you can verify by hand. Alternative: `EDIT_DISTANCE` takes an optional third number, a maximum; past it, the function returns that maximum plus 1 and may stop early.
+- **Step 4, an unsafe name.** What: two products tied. Why: a score alone never says "safe". Alternative: a lookup table of known nicknames that a person maintains.
+- **Steps 5 and 6, the procedure.** What: the safe matches moved into `product_reviews`. Why: a procedure can be run again after tomorrow's load. Alternative: fix names by hand with `UPDATE`, which is slow and leaves no record of the rule.
+- **Step 7, the leftovers.** What: you saw what the rule refused. Why: refused rows are work for a person, not rubbish. Alternative: show them on a small report each week.
+- **Step 8, the rerun.** What: nothing changed. Why: an [idempotent load](/glossary/#idempotent-load) is safe to retry. Alternative: delete the rejects after loading, which loses the history.
+- **Step 9, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code completely.
+
+### Inside the matching procedure
+
+- `CROSS APPLY` calculates the distance once per pair, so the rest of the query can reuse the name `edits`.
+- `RANK()` gives place 1 to every product with the smallest distance. `ties` counts how many share it.
+- The two data changes sit in one [transaction](/glossary/#transaction): a review is never loaded without its reject being stamped.
+- Scoring every reject against every product is fine for FreshMart's short lists. With very large lists you would first narrow the candidates, because no ordinary index can speed up this calculation.
+
+### Choosing the function
+
+<Compare id="m12-l04-fuzzy-functions" />
+
+There is also `JARO_WINKLER_DISTANCE`, the Jaro-Winkler idea as a distance, where lower is closer.
+
+Fuzzy matching compares **letters**. It cannot tell that "pears went brown" means damaged fruit. Matching by meaning is what embeddings do, from M12-L06 on.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="A FreshMart query using `EDIT_DISTANCE` on two columns fails with a collation error. What is the smallest change?">
+
+Add `COLLATE` with a Windows collation, such as `Latin1_General_100_CI_AS`, to both arguments. Changing the whole database collation is not needed. [DP-800:1.3.5](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip wants only depot names that are at most two typing changes from a real one. Which function and filter?">
+
+`EDIT_DISTANCE(...) <= 2`. A similarity function gives a 0 to 100 score, not a number of changes. [DP-800:1.3.5](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants suggestions ranked so that names sharing the first letters come higher. Which function?">
+
+`JARO_WINKLER_SIMILARITY`, ordered from high to low. [DP-800:1.3.5](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.3.5 (find near-matching strings with fuzzy functions). See which lessons cover which skills on the [Exam Map](/exam-map/).
