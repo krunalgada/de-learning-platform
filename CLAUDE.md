@@ -45,14 +45,19 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   Rulings SM1–SM11 and P1–P18 are in
   `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`.
   Real-run Part G is M10-L01–L25. See `docs/handoff/2026-12-04-after-plan-11.md`.
-- **Plan 12 (finished, PR open on branch `feat/m11-real-time`, waiting for the
-  owner to merge):** M11 Real-time ×14 (eventstream, eventhouse and KQL,
+- **Plan 12 (merged, PR #14, `6c18ac0`):** M11 Real-time ×14 (eventstream, eventhouse and KQL,
   dashboard, alert, Spark Structured Streaming, change event streaming), with
   an Opus whole-branch review plus one fix wave. 85 of 179 skills covered, 123
   lessons. Rulings RT1–RT12 and P1–P7 are in
   `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`. Real-run Part H
   is M11-L01–L14. See `docs/handoff/2026-12-08-after-plan-12.md`.
-- **Next:** the owner merges the PR; then a Plan 13 plan session (Opus, high) for M12.
+- **Plan 13 (written, branch `feat/m12-gen-ai`):** M12 Gen AI in Azure SQL ×21
+  (review JSON, regex, fuzzy, full-text, vectors, Azure OpenAI through the SQL
+  server's managed identity, embeddings, vector index, hybrid search, RAG, Data
+  API builder). 30 DP-800 skills + 4 Learn modules → 115 of 179. Rulings G1–G14
+  are in `docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md`; G2 (Azure
+  OpenAI needs pay-as-you-go from M12-L07) waits for the owner's OK.
+- **Next:** a Plan 13 run session (Sonnet, medium) starts Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the

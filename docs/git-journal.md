@@ -341,3 +341,10 @@ later on GitHub as a *pull request*.
 - One `git commit` per lesson (M11-L11–L14), then the navigation change, the review fix wave and the closing documents.
 - `git push origin plan12-run3:feat/m11-real-time` sends them into the Plan 12 branch on GitHub.
 - `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.
+
+## 2026-12-08 — Plan 13 plan session (M12 Gen AI in Azure SQL)
+
+- PR #14 is merged (`6c18ac0`): M11 is on `main`.
+- `git switch -c feat/m12-gen-ai` made a new branch for Plan 13, starting from the merged `main`. All Plan 13 work goes on this branch, so `main` changes only when you merge its pull request.
+- `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
+- `git push -u origin feat/m12-gen-ai` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.

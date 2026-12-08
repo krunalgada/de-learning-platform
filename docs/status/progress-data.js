@@ -3,12 +3,12 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — Plan 12 finished, pull request open",
-  phase: "v0 — Plans 1–11 merged; Plan 12 (M11, 14 lessons) finished, PR waiting for your merge (123 lessons, 85/179 exam skills); real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Waiting for you: merge the Plan 12 pull request. Next after that: Plan 13 (M12) plan session on Opus. Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  updated: "2026-12-08 — Plan 12 merged (PR #14); Plan 13 (M12) written",
+  phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
+  now: "Plan 13 (M12) written and pushed on branch feat/m12-gen-ai. Next: a new Sonnet run session starts Task 1. Your call: ruling G2 (Azure OpenAI needs pay-as-you-go from M12-L07; free trials get 0 quota). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
-    { label: "Plans merged", value: 11, of: 12 },
+    { label: "Plans merged", value: 12, of: 13 },
     { label: "Lessons written (M00–M11)", value: 123, of: 123 },
     { label: "Lessons run for real", value: 1, of: 123 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
@@ -115,13 +115,21 @@ window.PROGRESS = {
       ["T4–T13 lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR (done; rulings P1–P18 confirmed, P19 added)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 12", name: "M11 Real-time: Eventstream, Eventhouse and KQL (14 lessons planned; 7 exam skills, 4 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 12", name: "M11 Real-time: Eventstream, Eventhouse and KQL (14 lessons; 7 exam skills, 4 Learn modules)", status: "done", merge: "6c18ac0 (PR #14)", tasks: [
       ["Write the plan (done, plan session; rulings RT1–RT12)", "Opus 5.5 (high)"],
       ["T1 till and gps simulators (stdlib, Entra sign-in), m11-expected.json (done, review clean)", "implementer (Sonnet 5.5)"],
       ["T2 KQL, streaming cells and CES scripts are tested code; check.py kql_defines, git_ignored; EVENTHOUSE token (done, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples (done, review clean)", "implementer (Sonnet 5.5)"],
       ["T4–T10 fourteen lessons in batches of two (done; rulings P1–P7)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T11 navigation, branch review + fix wave, verify, PR (done)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+    ]},
+    { id: "Plan 13", name: "M12 Gen AI in Azure SQL: JSON, regex, fuzzy, full-text, vectors, embeddings, RAG, Data API builder (21 lessons planned; 30 exam skills, 4 Learn modules)", status: "active", merge: "—", tasks: [
+      ["Write the plan (done, plan session; rulings G1–G14)", "Opus 5.5 (high)"],
+      ["T1 review inboxes, catalogue pages, answer keys, m12-expected.json, R10/R11", "implementer (Sonnet 5.5)"],
+      ["T2 M12 T-SQL, PowerShell and DAB config are tested code; gen-ai lint; check.py json_has + new sql kinds; AOAI token", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
 
@@ -168,14 +176,16 @@ window.PROGRESS = {
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
     { item: "Plan 11: M10 semantic model, DAX and Power BI report — 25 lessons", kind: "Merged (PR #13)", gate: "—", status: "done" },
-    { item: "Plan 12: M11 real-time (till simulator, Eventstream, Eventhouse/KQL, dashboard, Activator, Spark streaming, Azure SQL change event streaming) — 14 lessons; plan in docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md, branch feat/m11-real-time", kind: "PR open", gate: "Your merge", status: "waiting" },
+    { item: "Plan 12: M11 real-time (till simulator, Eventstream, Eventhouse/KQL, dashboard, Activator, Spark streaming, Azure SQL change event streaming) — 14 lessons; plan in docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md, branch feat/m11-real-time", kind: "Merged (PR #14)", gate: "—", status: "done" },
+    { item: "Plan 13: M12 Gen AI in Azure SQL (review JSON, regex, fuzzy, full-text, vectors by hand, Azure OpenAI with managed identity, embeddings, vector index, hybrid search, RAG, Data API builder) — 21 lessons; plan in docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md, branch feat/m12-gen-ai", kind: "Plan written", gate: "Run session (Sonnet)", status: "next" },
+    { item: "Real run Part I: M12-L01–L21 on a pay-as-you-go subscription (Azure OpenAI quota is 0 on free trials)", kind: "Owner task", gate: "After Part H", status: "planned" },
     { item: "Real run Part H: M11-L01–L14 on the Fabric trial (simulator sign-in, eventstream, eventhouse, KQL, dashboard, Activator alert, lakehouse destination, Spark streaming, change event streaming on the free database)", kind: "Owner task", gate: "After Part G", status: "planned" },
     { item: "Real run Part G: M10-L01–L25 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
-    { item: "M12–M16 Gen AI in SQL, security, CI/CD, monitoring, AI-assisted dev", kind: "Plan not written", gate: "—", status: "planned" },
+    { item: "M13–M16 security, CI/CD, monitoring, AI-assisted dev (M12 written as Plan 13)", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
@@ -204,6 +214,8 @@ window.PROGRESS = {
     { q: "Go-ahead for Plan 10 (M09 warehouse) → You: write it (2026-12-02); plan written, rulings W1–W12 open to your override (W3: recursion is taught in Azure SQL because the Fabric warehouse cannot run it)", why: "The next module; it starts from silver", status: "done" },
     { q: "Go-ahead for Plan 11 (M10 semantic model) → You: write it (2026-12-02); plan written, rulings SM1–SM11 open to your override (SM2: Direct Lake on OneLake; SM4: the model lives in a PBIP in Git after L02; SM5: one new star column for margin / on-time rate)", why: "The next module; it starts from the M09 star", status: "done" },
     { q: "Go-ahead for Plan 12 (M11 real-time) → You: write it (2026-12-07); plan written, rulings RT1–RT12 open to your override (RT5: KQL and time-window skills DP-700 2.3.4/2.3.5 move from M22 to M11; RT6: change event streaming with the server's managed identity instead of the CDC connector, which needs a SQL password)", why: "The next module", status: "done" },
+    { q: "Go-ahead for Plan 13 (M12 Gen AI) → You: write it (2026-12-08); plan written, rulings G1–G14 open to your override (G2: Azure OpenAI needs pay-as-you-go from M12-L07 because free trials get 0 quota; L01–L06 and L18–L19 stay free; L21 deletes the resource)", why: "The next module", status: "done" },
+    { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -213,6 +225,8 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "Plan 13 written (plan session, Opus): M12 = 21 lessons, 30 DP-800 skills + 4 Learn modules; new review/catalogue data, tested T-SQL/PowerShell/DAB config, gen-ai lint, check.py json_has; branch feat/m12-gen-ai" },
+    { when: "2026-12-08", what: "Plan 12 merged into main (PR #14, 6c18ac0)" },
     { when: "2026-12-08", what: "Plan 12 finished: M11-L11–L14, navigation, Opus branch review and one fix wave; pull request opened for your merge" },
     { when: "2026-12-08", what: "M11-L09 (Activator alert, R4 test) and M11-L10 (lakehouse destination) reviewed, committed and pushed; verify green" },
     { when: "2026-12-08", what: "M11-L07 (materialized view, stock-out function) and M11-L08 (Real-Time Dashboard) reviewed, committed and pushed" },
