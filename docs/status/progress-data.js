@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 13: lesson batch 5 (L09–L10) done; next batch 6",
+  updated: "2026-12-09 — Plan 13: lesson batch 6 (L11–L12) done; next batch 7",
   phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 13 on branch feat/m12-gen-ai: M12-L01–L10 done (10 of 21 lessons). Next: batch 6 (L11 chunk the catalogue, L12 find similar complaints). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 13 on branch feat/m12-gen-ai: M12-L01–L12 done (12 of 21 lessons). Next: batch 7 (L13 vector index, L14 hybrid search). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 12, of: 13 },
@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "M12-L11 (chunk the catalogue) written and reviewed (12 of 21 M12 lessons)" },
     { when: "2026-12-09", what: "M12-L12 (find similar complaints) written and reviewed" },
     { when: "2026-12-09", what: "M12-L09 (design and store embeddings) written and reviewed (10 of 21 M12 lessons)" },
     { when: "2026-12-09", what: "M12-L10 (keep embeddings in step) written and reviewed" },

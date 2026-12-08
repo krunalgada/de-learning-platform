@@ -1,0 +1,523 @@
+---
+title: Chunk the catalogue
+description: Cut FreshMart's catalogue pages into small pieces, give each piece its own embedding, and see what happens to a sentence at a cut.
+sidebar:
+  order: 11
+lessonId: M12-L11
+module: M12
+useCase: both
+estMinutes: 21
+costNote: "Pay per token. This lesson embeds the FreshMart catalogue chunks and the SwiftShip policy chunks, a small amount of text, which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.1.5" }
+  - { exam: DP-800, skill: "3.1.6" }
+prerequisites: [M12-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will cut FreshMart's catalogue pages into small pieces and give each piece an embedding.
+- Time: about 21 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a small amount per call (pay-as-you-go). Disconnect at the end (step 10).
+:::
+
+**Why this matters:** a customer asks one narrow question, such as when fruit can be returned. A small piece of the right page answers it better than one [embedding](/glossary/#embedding) for the whole page.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the external model `embed_model` (M12-L08)
+- the schema `ai` (M12-L02)
+- your VS Code connection to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run the chunk script. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+What you are about to do. Press **Next** to step through it.
+
+<Flow id="m12-l11-chunk-pages" />
+
+<CostNote>
+
+**Small paid calls.** Each chunk is sent to the model once, and the model charges per [token](/glossary/#token-ai) (a small piece of text). The procedure embeds at most 200 chunks in one run. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 4 the database is awake. **If you stop early, do step 10 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="What a chunk is">
+
+A [**chunk**](/glossary/#chunk) is one piece of a long text. Cutting a text into pieces is called **chunking**. FreshMart does it for two reasons:
+
+- A model accepts only so many tokens in one text.
+- An embedding is one list of numbers. For a page about many things it is a blur. For a small piece it is sharper, and a later answer can use just that piece.
+
+The built-in function `AI_GENERATE_CHUNKS` does the cutting. It returns rows, one per piece (a [table-valued function](/glossary/#table-valued-function)). `CHUNK_TYPE = FIXED` with `CHUNK_SIZE = 500` means a cut every 500 characters.
+
+</ConceptBridge>
+
+<Step id="create-tables-script" title="1. Create the table script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/11-catalogue-tables.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/11-catalogue-tables.sql"
+-- M12-L11: tables for the catalogue pages and their chunks. Safe to run twice.
+IF OBJECT_ID(N'dbo.catalogue_pages', N'U') IS NULL
+CREATE TABLE dbo.catalogue_pages
+(
+    page_id int           NOT NULL,
+    title   nvarchar(100) NOT NULL,
+    body    nvarchar(max) NOT NULL,
+    CONSTRAINT pk_catalogue_pages PRIMARY KEY CLUSTERED (page_id)
+);
+GO
+
+IF OBJECT_ID(N'dbo.catalogue_chunks', N'U') IS NULL
+CREATE TABLE dbo.catalogue_chunks
+(
+    chunk_id    int IDENTITY(1, 1) NOT NULL,
+    page_id     int                NOT NULL,
+    chunk_order int                NOT NULL,
+    chunk_text  nvarchar(600)      NOT NULL,
+    embedding   VECTOR(1536)       NULL,
+    embedded_at datetime2(0)       NULL,
+    CONSTRAINT pk_catalogue_chunks PRIMARY KEY CLUSTERED (chunk_id),
+    CONSTRAINT fk_catalogue_chunks_pages FOREIGN KEY (page_id) REFERENCES dbo.catalogue_pages (page_id)
+);
+GO
+```
+
+What it does:
+
+- `catalogue_pages` holds one row per page. `nvarchar(max)` allows very long text.
+- `catalogue_chunks` holds one row per piece: which page, which place in the page (`chunk_order`), the text, and its [vector](/glossary/#vector).
+- `IDENTITY(1, 1)` numbers new rows by itself. The [foreign key](/glossary/#foreign-key) stops a chunk pointing at a page that does not exist.
+- `IF OBJECT_ID(...) IS NULL` creates a table only when it is missing, so running twice is safe. `GO` ends one batch (one parcel of commands).
+
+You should now see: `11-catalogue-tables.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="save-seed" title="2. Save the catalogue file">
+
+Right-click [catalogue_pages.sql](/datasets/freshmart/sql/m12/catalogue_pages.sql), click **Save link as**, and save it in `{{REPO}}` inside `m12-gen-ai\sql`.
+
+This is a ready-made script of invented FreshMart pages. It only adds pages that are not there yet.
+
+You should now see: `catalogue_pages.sql` next to your table script in the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+If the file is saved as `catalogue_pages.sql.txt`, rename it in the Explorer and remove `.txt`.
+
+</Troubleshoot>
+
+<Step id="create-chunk-script" title="3. Create the chunk script">
+
+Click **New File**, type `m12-gen-ai/sql/11-catalogue.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/11-catalogue.sql"
+-- M12-L11: cut the catalogue pages into chunks and embed them. Run catalogue_pages.sql first.
+-- Safe to run twice.
+
+-- A fallback that cuts the same chunks, in case AI_GENERATE_CHUNKS is not there yet.
+CREATE OR ALTER FUNCTION ai.chunk_fixed (@text nvarchar(max), @size int)
+RETURNS TABLE
+AS
+RETURN
+    SELECT s.value AS chunk_order,
+           SUBSTRING(@text, (s.value - 1) * @size + 1, @size) AS chunk
+    FROM GENERATE_SERIES(1, CAST((DATALENGTH(@text) / 2 + @size - 1) / @size AS int), 1) AS s;
+GO
+
+CREATE OR ALTER PROCEDURE ai.refresh_catalogue_chunks
+    @max_rows int = 200
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    -- A page has changed when its chunks no longer add up to its text.
+    DECLARE @changed TABLE (page_id int NOT NULL PRIMARY KEY);
+
+    INSERT INTO @changed (page_id)
+    SELECT p.page_id
+    FROM dbo.catalogue_pages AS p
+    OUTER APPLY
+    (
+        SELECT STRING_AGG(CAST(c.chunk_text AS nvarchar(max)), N'') WITHIN GROUP (ORDER BY c.chunk_order) AS joined
+        FROM dbo.catalogue_chunks AS c
+        WHERE c.page_id = p.page_id
+    ) AS j
+    WHERE j.joined IS NULL
+       OR DATALENGTH(j.joined) <> DATALENGTH(p.body)
+       OR j.joined COLLATE Latin1_General_100_BIN2 <> p.body COLLATE Latin1_General_100_BIN2;
+
+    BEGIN TRANSACTION;
+
+    DELETE c
+    FROM dbo.catalogue_chunks AS c
+    JOIN @changed AS x ON x.page_id = c.page_id;
+
+    INSERT INTO dbo.catalogue_chunks (page_id, chunk_order, chunk_text)
+    SELECT p.page_id, k.chunk_order, k.chunk
+    FROM @changed AS x
+    JOIN dbo.catalogue_pages AS p ON p.page_id = x.page_id
+    CROSS APPLY AI_GENERATE_CHUNKS(SOURCE = p.body, CHUNK_TYPE = FIXED, CHUNK_SIZE = 500) AS k;
+
+    COMMIT TRANSACTION;
+
+    UPDATE TOP (@max_rows) c
+    SET embedding   = AI_GENERATE_EMBEDDINGS(CONCAT(p.title, N': ', c.chunk_text) USE MODEL embed_model),
+        embedded_at = SYSUTCDATETIME()
+    FROM dbo.catalogue_chunks AS c
+    JOIN dbo.catalogue_pages AS p ON p.page_id = c.page_id
+    WHERE c.embedding IS NULL;
+
+    SELECT @@ROWCOUNT AS chunks_embedded;
+END;
+GO
+
+EXEC ai.refresh_catalogue_chunks;
+GO
+
+SELECT COUNT(*) AS chunks, COUNT(embedding) AS chunks_with_embedding
+FROM dbo.catalogue_chunks;
+GO
+```
+
+The parts, in order:
+
+- `ai.chunk_fixed` is a spare cutter, used only if the built-in one fails. `GENERATE_SERIES` makes the numbers 1, 2, 3..., `SUBSTRING` copies the piece for each number, and `DATALENGTH` divided by 2 is the number of characters here.
+- The procedure first finds changed pages. `STRING_AGG` glues a page's chunks back together, `OUTER APPLY` does that once per page, and `COLLATE ... BIN2` compares letter for letter.
+- For those pages only, it deletes the old chunks and inserts new ones. `CROSS APPLY` runs the cutter once per page. The [transaction](/glossary/#transaction) (all or nothing) and `XACT_ABORT ON` (any error undoes it) stop a page being left half cut.
+- `AI_GENERATE_EMBEDDINGS` then embeds chunks that have none. Each text starts with the page title, so a piece from the middle of a page still says what it is about.
+- `SYSUTCDATETIME()` is the time now (UTC). `SET NOCOUNT ON` hides row-count chatter. `EXEC` runs the procedure.
+- `UPDATE TOP (@max_rows)` changes at most that many rows (200 unless you say otherwise), which caps the paid calls. `@@ROWCOUNT` is the number of rows the last statement changed, shown as `chunks_embedded`.
+
+You should now see: `11-catalogue.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="4. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-tables" title="5. Run the table script">
+
+Open `11-catalogue-tables.sql` and click **Run**. If asked for a connection, pick the one from step 4, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Step id="run-seed" title="6. Run the catalogue file">
+
+Open `catalogue_pages.sql` and click **Run**.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+`Invalid object name 'dbo.catalogue_pages'`: step 5 did not finish, or you are in another database. Check the database is `{{SQL_DB}}`, run `11-catalogue-tables.sql`, then run this file again.
+
+</Troubleshoot>
+
+<Step id="run-chunk" title="7. Cut and embed the pages">
+
+Open `11-catalogue.sql` and click **Run**. Wait while it works: there is one model call for each chunk.
+
+You should now see: `chunks_embedded` showing 31, then a second result with `chunks` 31 and `chunks_with_embedding` 31, made from your 12 pages.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'AI_GENERATE_CHUNKS'`, then `Could not find stored procedure`: the built-in cutter needs [compatibility level](/glossary/#compatibility-level) 170 (M12-L03). Open `03-redact.sql`, which sets it, and click **Run**. Then run `11-catalogue.sql` again. If it still fails, in `11-catalogue.sql` replace the whole `CROSS APPLY AI_GENERATE_CHUNKS(...) AS k;` line with the line below, save and click **Run**. The spare cutter makes the same pieces.
+
+```sql
+    CROSS APPLY ai.chunk_fixed(p.body, 500) AS k;
+```
+
+- An error mentioning `429` (too many requests): the chunks stay cut, but this run's embeddings are undone and the calls already made are still billed. Wait a minute, press **Ctrl+N** and run `EXEC ai.refresh_catalogue_chunks @max_rows = 10;` (embeds up to 10 chunks). Run it again until it shows `0`.
+- An error mentioning `401`, `403` or `404`: see the boxes in M12-L08 step 7, then run this script again.
+
+</Troubleshoot>
+
+<Step id="look-at-cut" title="8. Look at one cut">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. It only reads. `RIGHT` gives the last characters of the first Returns chunk, and `LEFT` the first characters of the next one.
+
+```sql
+SELECT c.chunk_order,
+       LEFT(c.chunk_text, 60)  AS starts_with,
+       RIGHT(c.chunk_text, 60) AS ends_with
+FROM dbo.catalogue_chunks AS c
+JOIN dbo.catalogue_pages AS p ON p.page_id = c.page_id
+WHERE p.title = N'Returns' AND c.chunk_order <= 2
+ORDER BY c.chunk_order;
+```
+
+You should now see: chunk 1 ending in `or wit` and chunk 2 starting with `hin 2 days`. The word "within" and its sentence are split, so neither chunk holds the whole rule for fresh food.
+
+</Step>
+
+<Step id="run-again" title="9. Run the procedure again">
+
+Replace the query with this one and click **Run**. It proves that a repeat finds nothing to cut or pay for.
+
+```sql
+EXEC ai.refresh_catalogue_chunks;
+```
+
+You should now see: `chunks_embedded` showing 0.
+
+</Step>
+
+<Troubleshoot>
+
+A number above 0: if step 7 stopped part way, run it once more and you should reach 0. If it shows every chunk again each time, the built-in cutter is changing the text at the cuts. Stop running it (each run is billed), switch to `ai.chunk_fixed` as in the box under step 7, and run the whole of `11-catalogue.sql` once.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="10. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+### The ways to cut, side by side
+
+You used a fixed size. A [**chunk overlap**](/glossary/#chunk-overlap), where each piece repeats the end of the one before, would help with the split you saw.
+
+<Compare id="m12-l11-chunking" />
+
+## Stage 2 — Check yourself
+
+<QA q="What is a chunk?">
+
+One piece of a longer text, stored and embedded on its own.
+
+</QA>
+
+<QA q="Give two reasons not to embed a long document as one text.">
+
+A model has a token limit per text, and one embedding for many topics matches a narrow question weakly.
+
+</QA>
+
+<QA q="Why is the page title joined to each chunk before embedding?">
+
+A piece from the middle of a page may not say what it is about. The title does.
+
+</QA>
+
+<QA q="What did you see at the cut in the Returns page, and what would help?">
+
+A word and its sentence were split across two chunks. Overlap repeats some text, so the sentence is more likely to appear whole.
+
+</QA>
+
+<QA q="How does the procedure know a page changed?">
+
+It glues the page's chunks together and compares the result with the page's text.
+
+</QA>
+
+<QA q="You run the procedure twice with no edits. What does the second run cost in model calls?">
+
+None. No page changed and every chunk already has an embedding.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+Your chunks are billed per token (a small amount; pay-as-you-go only). Without pay-as-you-go, write the two scripts but run only the table script and the seed.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart pages and chunks stay, as later lessons search them.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip customers ask about service policies. Cut the policy pages so a later search can find the right part.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+- Save [policy_pages.sql](/datasets/swiftship/sql/m12/policy_pages.sql) into `m12-gen-ai/sql`.
+- Create `m12-gen-ai/sql/11-policy-tables.sql`: tables `dbo.policy_pages` and `dbo.policy_chunks`, shaped like FreshMart's. Run it **before** the downloaded file.
+- Create `m12-gen-ai/sql/11-policies.sql`: the procedure `ai.refresh_policy_chunks`, with the same chunk size and a row limit. Keep a spare cutter `ai.chunk_fixed` in it too.
+- Run it, note the counts, run the procedure again, and find one place where a sentence is cut.
+- Disconnect.
+
+Done looks like: 12 pages, 24 chunks, each with an embedding; 0 embedded on the second run; one cut sentence found; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your SwiftShip database does not share names with FreshMart: change every table, constraint and procedure name.
+- Create the tables before loading the pages.
+- To find a cut, look at the end of one chunk and the start of the next, for one page title.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It reads your scripts and changes nothing.
+
+```powershell
+python check.py M12-L11
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L11`.
+- [FAIL]: read the Next step line, save the script in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [AI_GENERATE_CHUNKS](https://learn.microsoft.com/en-us/sql/t-sql/functions/ai-generate-chunks-transact-sql).
+
+- **Step 1, the table script.** What: two empty tables. Why: the seed file creates nothing. Alternative: add the chunk columns to the page table, which only works for one chunk per page.
+- **Step 2, the seed file.** What: you saved the pages. Why: everyone gets the same text, so the same chunk count. Alternative: load your own documents.
+- **Step 3, the chunk script.** What: cutting and embedding in one procedure. Why: a changed page needs both. Alternative: two procedures, run one after the other.
+- **Step 4, connect.** What: you woke the database. Why: the tables live there. Alternative: the query editor in the portal.
+- **Step 5, tables.** What: you created them. Why: the next file inserts into them. Alternative: add them to a database project (M14 decides).
+- **Step 6, load.** What: the pages arrived. Why: there is nothing to cut without them. Alternative: an import wizard.
+- **Step 7, cut and embed.** What: pieces and vectors. Why: later lessons search them. Alternative: cut in an application and send the pieces to the database.
+- **Step 8, the cut.** What: you read both sides of it. Why: a count does not show quality. Alternative: read every chunk.
+- **Step 9, again.** What: 0 rows. Why: a safe repeat can be run on a timer. Alternative: trust the change test without trying.
+- **Step 10, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### Overlap
+
+`AI_GENERATE_CHUNKS` has an `OVERLAP` setting. It is a **percentage** of the chunk size, a whole number from 0 (the default) to 50. Optional. It only reads and makes no model call, but it wakes the database and uses free seconds. If you run it, disconnect afterwards (step 10) and check for **Paused** again:
+
+```sql
+SELECT k.chunk_order, k.chunk
+FROM dbo.catalogue_pages AS p
+CROSS APPLY AI_GENERATE_CHUNKS(SOURCE = p.body, CHUNK_TYPE = FIXED, CHUNK_SIZE = 500, OVERLAP = 10) AS k
+WHERE p.title = N'Returns'
+ORDER BY k.chunk_order;
+```
+
+Each chunk after the first should begin with text from the end of the one before.
+
+Do not just add it to the procedure. The change test glues chunks together, and repeated text would make every page look changed on every run, which you would pay for. With overlap you need another test, for example a stored [hash](/glossary/#hash) of each page.
+
+### Limits of this design
+
+- A changed **title** is not noticed, although the title is part of what was embedded.
+- Choosing a size is a trade: small chunks are precise but may lose the surrounding rule; large chunks keep it but blur the match. Try your own questions and compare.
+- Embeddings are made after the cutting is saved, so a failed model call leaves chunks with no embedding. The next run picks them up.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart's search misses answers that start at the end of one chunk and finish in the next. What do you change in the chunking?">
+
+Add overlap, so neighbouring chunks share some text. [DP-800:3.1.5](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip uses `AI_GENERATE_CHUNKS` and the database cannot find the function. What do you check first?">
+
+The database compatibility level, which must be at least 170. [DP-800:3.1.5](/exam-map/)
+
+</QA>
+
+<QA q="How do you chunk every row of a table and store one embedding per piece in T-SQL?">
+
+`CROSS APPLY AI_GENERATE_CHUNKS` over the table, then `AI_GENERATE_EMBEDDINGS` on each chunk, saved in a `VECTOR` column. [DP-800:3.1.6](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run on the free database offer, including the built-in cutter and how long the embedding takes
+- that the built-in cutter leaves spaces and line breaks untouched at every cut, which the change test relies on
+- the wording of error messages and how the results grid looks
+
+## Exam links
+
+This lesson covers DP-800 skills 3.1.5 (split long text into chunks) and 3.1.6 (generate and store embeddings). Microsoft Learn has a matching module: [design and implement models and embeddings with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/). See the [Exam Map](/exam-map/).
