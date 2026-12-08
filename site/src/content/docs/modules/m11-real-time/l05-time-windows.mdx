@@ -1,0 +1,477 @@
+---
+title: Time windows in the eventstream
+description: Total FreshMart's till lines per store for each minute inside the eventstream, store the totals in an eventhouse table, and check them with KQL.
+sidebar:
+  order: 5
+lessonId: M11-L05
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till, now with a Group by, stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.5" }
+  - { exam: DP-700, skill: "2.3.2" }
+prerequisites: [M11-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make the eventstream total FreshMart's items per store, minute by minute, into a new table `TillSales1m`.
+- Time: about 24 minutes, plus waits (a 1-minute simulator run and a few minutes for the totals). Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** a stock-out warning needs "how much sold in the last few minutes", not thousands of single till lines.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from M11-L04:
+
+- the published [eventstream](/glossary/#eventstream) `es_till`, delivering to the table `TillEvents`
+- the [KQL queryset](/glossary/#kql-queryset) `kqs_till`, connected to `{{EVENTHOUSE}}`
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and the filled-in `.env` file
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published (switched on), now with the totalling added. M11-L14 shows how to pause it, so do those pause steps before a long break.
+
+</CostNote>
+
+Two words first:
+
+- A **[time window](/glossary/#time-window)** is a slice of time whose events are added up together.
+- A **[tumbling window](/glossary/#tumbling-window)** is a fixed slice with no overlap: one minute, then the next. Every event is in exactly one.
+
+One thing to know before you build. Here the eventstream decides a line's minute by its [arrival time](/glossary/#arrival-time) (when it reached Fabric), not by `till_ts` (the [event time](/glossary/#event-time)). A sale sent late counts in the minute it arrived. Stage 4 explains why.
+
+### Part 1: add the totalling
+
+An **[operator](/glossary/#operator-eventstream)** is a box on the eventstream canvas that changes events as they pass. **Group by** is the operator that works like SQL's `GROUP BY`, once per window.
+
+<Step id="edit-stream" title="1. Open es_till for editing">
+
+In `{{WORKSPACE}}`, open `es_till` and select **Edit** at the top.
+
+You should now see: the canvas in edit mode, with `till_app` on the left and `till_eventhouse` on the right.
+
+</Step>
+
+<Step id="add-group-by" title="2. Add a Group by operator">
+
+On the toolbar, select **Transform events**, then **Group by**.
+
+You should now see: a new **Group by** box on the canvas.
+
+</Step>
+
+<Step id="connect-group-by" title="3. Join it to the stream">
+
+Drag from the right edge of the middle box (the stream) to the left edge of the **Group by** box.
+
+You should now see: a line from the stream to **Group by**, next to your existing line to `till_eventhouse`.
+
+</Step>
+
+<Step id="configure-group-by" title="4. Say what to add up">
+
+Select the **Group by** box and fill in its panel:
+
+- operation name: `per_minute`
+- first aggregation: **Sum** of `quantity`, named `items`
+- add a second aggregation: **Count** of `event_id`, named `line_count`
+- **Group aggregation by:** `run_id` and `store_id`
+- **Time window:** **Tumbling**, duration 1 **Minute**
+
+Then select **Save**.
+
+You should now see: the Group by box with no warning mark.
+
+</Step>
+
+An **aggregation** is a total such as a sum or a count. `run_id` is in the grouping so that one run's windows never mix with another's.
+
+<Troubleshoot>
+
+- No fields to pick: the editor learns the field names from recent events. Leave the browser page open (a refresh would lose your changes). In a VS Code terminal in `{{REPO}}`, run the command below, wait a minute, then select the Group by box again. If you used the key fallback, add `--auth key`.
+
+  ```powershell
+  python m11-real-time/till_simulator.py --run-id warmup --seed 1 --max-events 20
+  ```
+
+- **Sum** does not offer `quantity`: check that the box is joined to the stream, so it can see that `quantity` is a number.
+
+</Troubleshoot>
+
+<Step id="derived-stream" title="5. Name the result as a stream">
+
+Hover over the **Group by** box, select **+**, then **Stream**. Set the name to `till_windows` and the data format to **Json**, then select **Save**.
+
+You should now see: a `till_windows` box after Group by.
+
+</Step>
+
+A **[derived stream](/glossary/#derived-stream)** is a new stream made from the results of operators. It holds your minute totals, not the raw lines.
+
+<Step id="add-destination" title="6. Send the totals to a new table">
+
+Hover over `till_windows`, select **+**, then **Eventhouse**. Fill in the panel:
+
+- ingestion mode: **Event processing before ingestion** (it can make the table for you)
+- **Destination name:** `till_windows_eventhouse`
+- **Workspace:** `{{WORKSPACE}}`
+- **Eventhouse** and **KQL database:** `{{EVENTHOUSE}}`
+- destination table: **Create new**, named `TillSales1m`
+- input data format: **Json**
+
+Then select **Save**.
+
+You should now see: a `till_windows_eventhouse` box at the end of the new branch.
+
+</Step>
+
+<Troubleshoot>
+
+Only **Direct ingestion** is offered: choose it, publish, then select **Configure** on the box and make the table `TillSales1m` as in M11-L04. That screen needs events to preview, so first send the `warmup` command from the box under step 4.
+
+</Troubleshoot>
+
+<Step id="publish" title="7. Publish the change">
+
+Select **Publish**. Then wait about 3 minutes, so the new branch is running before events arrive.
+
+You should now see: the live view with two branches, and `till_windows_eventhouse` shown as active.
+
+</Step>
+
+<Troubleshoot>
+
+Publish reports an error: open the **Authoring errors** tab at the bottom and fix the box it names. Your `TillEvents` branch needs no change.
+
+</Troubleshoot>
+
+### Part 2: send and check
+
+<Step id="send-run" title="8. Send this lesson's events">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 5` fixes which sales are made up, and `--max-events 300` stops after 300. It takes about 1 minute.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L05 --seed 5 --max-events 300
+```
+
+Then wait about 3 minutes: a window's total is written only after that minute is over.
+
+You should now see: `Sent 300 events in run M11-L05`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as your work user) and run the command again. With the key fallback, add `--auth key`.
+- Run it **once**. A second full run adds the same items again under the same label.
+
+</Troubleshoot>
+
+<Step id="run-total" title="9. Add up all the windows">
+
+Open `kqs_till`. Below the queries already there, leave a blank line, paste this, click inside it and press **Shift+Enter** (run).
+
+```kql title="m11-real-time/kql/checks/02-windows.kql"
+// All the 1-minute windows of this run, added up
+TillSales1m
+| where run_id == "M11-L05"
+| summarize items = sum(items)
+```
+
+You should now see: `items` of `528`, the number of items this run sold.
+
+</Step>
+
+<Troubleshoot>
+
+- Less than 528, or nothing: filter on your run id, wait 3 more minutes and run it again.
+- Still less after 10 minutes: some lines may have passed before the branch was running. Send again with `--run-id M11-L05-b` and change the id in the query.
+- More than 528: the run was sent twice. Use `M11-L05-b` the same way.
+- A message that `items` or `run_id` does not exist: the Group by names differ from step 4. In `es_till`, select **Edit**, delete the `till_windows_eventhouse` box and fix the names. In `kqs_till`, run `.drop table TillSales1m` (it deletes only that table of totals). Redo steps 6 to 8.
+
+</Troubleshoot>
+
+<Step id="see-windows" title="10. Look at the windows themselves">
+
+Add this under the last query and run it. `order by` sorts the rows, oldest window first.
+
+```kql
+TillSales1m
+| where run_id == "M11-L05"
+| order by Window_End_Time asc, store_id asc
+```
+
+You should now see: one row for each store in each minute it sold, with `items`, `line_count` and `Window_End_Time` (the minute's end, in UTC, the world's reference clock). The run lasts about a minute, so expect two or so different end times.
+
+</Step>
+
+Your minute-by-minute numbers depend on when you started, so they differ from anyone else's. The total does not.
+
+### Part 3: save your work
+
+<Step id="save-query" title="11. Save the check query">
+
+In VS Code's Explorer, select **New File**, type `m11-real-time/kql/checks/02-windows.kql`, press **Enter**, paste the block from step 9 and press **Ctrl+S**.
+
+You should now see: the four lines of the query, and no dot beside the tab name.
+
+</Step>
+
+<Step id="write-notes" title="12. Write your windows note">
+
+Create `m11-real-time/windows-notes.md` the same way, paste this and press **Ctrl+S**.
+
+```markdown
+# Windows
+
+- Group by in es_till: sum of quantity (items) and count of event_id (line_count), by run_id and store_id.
+- Tumbling, 1 minute. Output table: TillSales1m.
+- Run M11-L05: all its windows add up to 528 items.
+- A late till line counts in the minute it arrived, not the minute of its till_ts.
+```
+
+You should now see: a heading and four bullets, saved.
+
+</Step>
+
+<Step id="commit" title="13. Commit and push">
+
+Run these in the terminal. `git add` chooses the two files for the next snapshot, `git commit` saves it with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/checks/02-windows.kql m11-real-time/windows-notes.md
+git commit -m "M11-L05: one-minute windows for FreshMart tills"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check both file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: raw till lines in `TillEvents`, and ready per-minute totals in `TillSales1m`.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a tumbling window?">
+
+A fixed slice of time with no overlap. Each event is counted in exactly one.
+
+</QA>
+
+<QA q="Why does the Group by include `run_id`?">
+
+So each run's totals stay separate, and the check can pick out one run.
+
+</QA>
+
+<QA q="A till line sold at 10:00 reaches Fabric at 10:03. Which of your windows counts it?">
+
+The window covering 10:03. This Group by uses arrival time.
+
+</QA>
+
+<QA q="Why can you add up all of run M11-L05's windows to get the run's item total?">
+
+Tumbling windows do not overlap, so each line is counted once.
+
+</QA>
+
+<QA q="What does a derived stream hold here?">
+
+The results of the Group by: one row per run, store and minute.
+
+</QA>
+
+<QA q="Does `TillEvents` change when you add the Group by?">
+
+No. It is a separate branch, so the raw lines still land as sent.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking that nothing from an earlier try will spoil your totals. You delete nothing.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then open `es_vans`.
+
+   You should now see: its canvas. If a Group by branch filling `VanPings1m` is already there, keep it and do not add a second one: every ping would be counted twice.
+3. If `VanPings1m` is listed under **Tables** in your KQL database `{{EVENTHOUSE}}`, open `kqs_vans`, paste this and press **Shift+Enter**.
+
+   ```kql
+   VanPings1m
+   | where run_id == "M11-L05"
+   | take 1
+   ```
+
+   You should now see: no rows. A row means you sent this run before: use `M11-L05-b` everywhere below.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to know how many pings each route sends, minute by minute.
+
+- In `es_vans`, add a Group by that counts pings (name the count `pings`), grouped by `run_id` and `route_id`, in 1-minute tumbling windows.
+- Send its result through a derived stream `van_windows` to a destination `van_windows_eventhouse`, in a new table `VanPings1m` in `{{EVENTHOUSE}}`. Publish and wait a few minutes.
+- From `{{REPO}}`, send the run: run id `M11-L05`, seed 5, 300 events. With the key fallback, add `--auth key`.
+- Write a query that adds up all the windows of your run. Save it as a new file `m11-real-time/kql/checks/02-windows.kql` in `{{REPO}}`.
+- Create `m11-real-time/windows-notes.md` there: the grouping, the window, the total you got and which minute a late ping counts in.
+- Commit and push both files.
+
+Done looks like: your total matches the one below, and both files are on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The Group by has one aggregation this time, a count.
+- No fields to pick in the Group by: leave the page open and send 20 pings with `python m11-real-time/gps_simulator.py --run-id warmup --seed 1 --max-events 20`. It gives the editor field names to read, under a run id your total ignores. Wait a minute and select the box again. With the key fallback, add `--auth key`.
+- The send command is the FreshMart one with `gps_simulator.py` in place of the till script.
+- The total of a column of counts is a sum, not another count.
+- To see one route, add a `where` line on `route_id` before the `summarize`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your query)</summary>
+
+- All windows of the run add up to 300 pings.
+- Route 4's windows add up to 4 pings.
+- 30 different routes appear.
+
+</details>
+
+<Troubleshoot>
+
+- A smaller total: filter on your run id, and wait a few minutes. Windows are written after their minute ends.
+- A larger total: the run was sent twice, or two branches fill the table.
+- Another route 4 number: check the seed is 5 and the maximum is 300.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so check the Fabric results yourself.
+
+```powershell
+python check.py M11-L05
+```
+
+You should now see: two `[PASS]` lines, then `2 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Event processing editor](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/process-events-using-event-processor-editor), [Add a derived stream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-destination-derived-stream), [Add an eventhouse destination](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-destination-kql-database), [SQL operator, event time](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/process-events-using-sql-code-editor) and [Time skew policies](https://learn.microsoft.com/en-us/stream-analytics-query/time-skew-policies-azure-stream-analytics).
+
+These could not be confirmed on a real screen: the Group by panel's field labels (operation name, the aggregation names, **Group aggregation by**, **Time window**, duration), whether it offers any event-time setting, the labels for the new table and data format in the eventhouse panel, the word shown for an active destination, how long the totals take to appear, and whether `quantity` is offered as a number.
+
+- **Step 1, edit mode.** What: opened a draft. Why: the running stream changes only on publish. Alternative: none for adding operators.
+- **Steps 2 and 3, Group by box.** What: added a second path from the stream. Why: raw lines keep flowing to `TillEvents`. Alternative: the **+** that appears on a connecting line.
+- **Step 4, the panel.** What: chose totals, grouping and window. Why: R4 is about items per store over time. Alternative: a longer window, with fewer rows and slower news.
+- **Step 5, derived stream.** What: named the results. Why: other destinations can reuse them. Alternative: join the eventhouse straight to the operator.
+- **Step 6, destination.** What: made `TillSales1m`. Why: totals have different columns from raw lines. Alternative: create the table first with a KQL command.
+- **Step 7, publish and wait.** What: started the branch. Why: a new route can start a little after the stream does. Alternative: switch on ingestion later from a chosen start time.
+- **Step 8, send.** What: a repeatable run. Why: you know the total in advance. Alternative: another seed, with another total.
+- **Step 9, total.** What: compared the windows with the run. Why: it shows nothing was lost or counted twice. Alternative: sum `line_count`, which should equal the 300 lines sent.
+- **Step 10, rows.** What: saw the windows. Why: a total alone hides the minutes. Alternative: add `| take 10`.
+- **Steps 11 to 13, files and commit.** What: kept the query and the facts. Why: the eventstream is not in your repo yet (M14). Alternative: VS Code's **Source Control** view.
+
+### Window types
+
+<Flow id="m11-l05-windows" />
+
+<Compare id="m11-l05-window-types" />
+
+A **[hopping window](/glossary/#hopping-window)** overlaps the next one. A **[session window](/glossary/#session-window)** closes after a quiet gap.
+
+### Event time, arrival time and late events
+
+Microsoft's SQL operator page says eventstreams process events by **arrival time** by default. This course found no setting on Group by to change that.
+
+So in your table:
+
+- A late sale is added to a later minute. Nothing is dropped for being sold earlier, which is why the total still reaches 528.
+- A minute's total is about what **arrived** in it, not what was **sold** in it.
+
+Processing by event time is possible with the **SQL code** operator and `TIMESTAMP BY till_ts`. Then a **late arrival tolerance** applies: an event later than the limit is either dropped or has its time moved. Microsoft says that operator does not accept an eventstream name with an underscore, such as `es_till`, so the course does not use it.
+
+FreshMart wants sales counted by when they happened (M11-L01). It keeps every raw line in `TillEvents`, so M11-L07 totals them by `till_ts` there. In that kind of total, a past minute **can** rise when a late line lands.
+
+<Compare id="m11-l05-where-to-total" />
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.5: FreshMart wants the items sold in the last 5 minutes, refreshed every minute. Which window?">
+
+A hopping window: 5 minutes long with a 1-minute hop.
+
+</QA>
+
+<QA q="DP-700 2.3.5: SwiftShip wants a ping count for each full minute, with no ping counted twice. Which window?">
+
+A tumbling window of 1 minute.
+
+</QA>
+
+<QA q="DP-700 2.3.2: A FreshMart eventstream must keep raw events and also store per-minute totals. What do you build?">
+
+Two branches from the stream: one destination for the raw events, and a Group by whose result goes to its own destination.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.5**, create windowing functions: tumbling windows built here; hopping and session compared.
+- **DP-700 2.3.2**, process data with eventstreams: a Group by operator, a derived stream and an eventhouse destination.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).
