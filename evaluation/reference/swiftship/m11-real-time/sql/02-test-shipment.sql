@@ -1,4 +1,4 @@
--- One test shipment: insert, change, delete. The database ends as it started.
+-- One test shipment: insert, change, delete. No test row is left; only one tracking_no number is used up.
 -- The change is to promised_date, not status: a status change would also write a row to shipment_status_log.
 
 -- Remove the test shipment if an earlier run stopped halfway

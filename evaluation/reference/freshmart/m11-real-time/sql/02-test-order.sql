@@ -1,4 +1,4 @@
--- One test order: insert, change, delete. The database ends as it started.
+-- One test order: insert, change, delete. No test row is left; only one order_no number is used up.
 
 -- Remove the test order if an earlier run stopped halfway
 DELETE FROM dbo.orders WHERE order_id = 900001;

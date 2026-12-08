@@ -1,0 +1,54 @@
+title: "How can FreshMart hear about a changed order?"
+options:
+  - id: ces
+    name: "Change event streaming"
+    summary: "The database sends one event for each inserted, updated or deleted row (this lesson)."
+    goodFor:
+      - "Each change within moments, to an eventstream"
+      - "Sign-in with a managed identity, no password"
+    watchOut:
+      - "Preview: details can change"
+      - "Rows that already exist are not sent"
+      - "A destination that cannot be reached makes the database log grow"
+  - id: cdc
+    name: "Eventstream CDC source"
+    summary: "Fabric connects to the database and reads its change data capture records."
+    goodFor:
+      - "Setting up from the Fabric screens, with a first copy of existing rows"
+    watchOut:
+      - "Signs in with a user name and password only"
+      - "A database with CDC cannot also use change event streaming"
+  - id: mirroring
+    name: "Mirroring (M07)"
+    summary: "Fabric keeps a copy of the tables up to date in OneLake."
+    goodFor:
+      - "A current copy of whole tables to query"
+    watchOut:
+      - "You get the latest rows, not an event for each change"
+      - "Cannot run on the same database as change event streaming"
+  - id: trigger
+    name: "Trigger (M05-L16)"
+    summary: "Code inside the database that runs by itself when a table changes."
+    goodFor:
+      - "Writing a history row in the same database"
+    watchOut:
+      - "Does not send anything to Fabric by itself"
+      - "Its work is part of the change, so it slows each write"
+picker:
+  questions:
+    - id: need
+      text: "What do you need?"
+      answers:
+        - text: "An event in Fabric for every change"
+          points: { ces: 3, cdc: 2 }
+        - text: "An up to date copy of the tables"
+          points: { mirroring: 3 }
+        - text: "A history row inside the database"
+          points: { trigger: 3 }
+    - id: signin
+      text: "Which sign-ins does the database allow?"
+      answers:
+        - text: "Microsoft Entra only"
+          points: { ces: 2, mirroring: 1 }
+        - text: "A user name and password are allowed"
+          points: { cdc: 2 }
