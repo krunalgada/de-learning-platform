@@ -6,4 +6,4 @@
 | Pings over time | `kql/dashboard/02-pings-over-time.kql` |
 | Late shipments | `kql/dashboard/03-late-shipments.kql` |
 
-Auto refresh: 30 seconds, and only while the page is open. Times are UTC.
+Refresh: live refresh, 30 seconds, and only while the page is open. Times are UTC.

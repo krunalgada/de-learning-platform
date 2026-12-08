@@ -1,0 +1,493 @@
+---
+title: A Real-Time Dashboard
+description: Put FreshMart's live sales and stock-out risk on one Real-Time Dashboard that keeps itself up to date while it is open.
+sidebar:
+  order: 8
+lessonId: M11-L08
+module: M11
+useCase: both
+estMinutes: 24
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep. Close the dashboard tab when you finish; an open dashboard keeps using capacity.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: visualise
+exams: []
+prerequisites: [M11-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build a Real-Time Dashboard `rtd_till` with three live pictures of FreshMart's sales.
+- Time: about 24 minutes. A simulator run of about 17 minutes happens while you build. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** a store manager will not run KQL queries, but will glance at a screen that shows which stores are busy and what may run out.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the KQL database `{{EVENTHOUSE}}` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`, with `SalesPerStore5m` and `StockOutRisk` from M11-L07
+- the published [eventstream](/glossary/#eventstream) `es_till`
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and its `.env` file
+
+`SalesPerStore5m` is a [materialized view](/glossary/#materialized-view): a total the eventhouse keeps up to date for you. `StockOutRisk` is your saved [function](/glossary/#function-kql) that lists products at risk of a [stock-out](/glossary/#stock-out).
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published (switched on). M11-L14 shows how to pause it, so do those pause steps before a long break.
+
+While the dashboard tab is open, live refresh keeps running queries on your capacity. Close the tab to stop it.
+
+</CostNote>
+
+A **[Real-Time Dashboard](/glossary/#real-time-dashboard)** is a Fabric page of pictures, each fed by a KQL query. Each picture is called a **[tile](/glossary/#tile-real-time-dashboard)**.
+
+### Part 1: start the sales and make the page
+
+<Step id="send-run" title="1. Start the till simulator">
+
+In a VS Code terminal in `{{REPO}}`, run this. It labels the run `M11-L08` and, with no other settings, sends 5000 events at 5 a second. Leave it running and carry on.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L08
+```
+
+You should now see: `Stop any time with Ctrl+C`, then a progress line every 100 events.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then run the simulator again.
+- If you used the key fallback in M11-L03, add `--auth key` to the end of the command.
+- It finishes before you do: run the same command again. The tiles look at recent time, not at one run.
+
+</Troubleshoot>
+
+<Step id="new-dashboard" title="2. Create the dashboard">
+
+In `{{WORKSPACE}}`, select **New item**, then **Real-Time Dashboard**. Name it `rtd_till` and select **Create**.
+
+You should now see: a new, empty dashboard called `rtd_till`.
+
+</Step>
+
+<Step id="data-source" title="3. Connect your database">
+
+A **data source** tells the dashboard which database its queries read. In the top toolbar, select **Add data source**, then **KQL Database**. Pick `{{EVENTHOUSE}}` and select **Connect**.
+
+You should now see: `{{EVENTHOUSE}}` as a data source, with its tables listed.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Add data source** button: switch from **Viewing** to **Editing** at the top right.
+- No **Real-Time Dashboard** under **New item**: type `dashboard` in the search box there.
+
+</Troubleshoot>
+
+### Part 2: add three tiles
+
+<Step id="tile-stores" title="4. Tile 1: the busiest stores">
+
+Select **New visual** (it may say **Add tile** or **Add visual**). Then on the tile editor:
+
+- paste the query below and select **Run**
+- on the **Visual formatting** tab, **Tile name**: `Sales by store`
+- **Visual type**: **Bar chart**
+
+```kql title="m11-real-time/kql/dashboard/01-sales-per-store.kql"
+// Tile 1: the 10 stores that took the most money in the last 30 minutes
+SalesPerStore5m
+| where till_ts > ago(30m)
+| summarize sales_amount = round(sum(sales_amount), 2) by store_id
+| top 10 by sales_amount desc
+```
+
+Then select **Done** (it may say **Apply changes**).
+
+You should now see: a `Sales by store` tile with one bar for each of up to 10 stores.
+
+</Step>
+
+<Troubleshoot>
+
+- No results: check that the simulator is still sending, wait a minute and select **Run** again.
+- `SalesPerStore5m` not found: finish M11-L07 first, and check the data source is `{{EVENTHOUSE}}`.
+- No **Tile name** box: after **Done**, open the tile's **...** menu and select **Rename**.
+
+</Troubleshoot>
+
+<Step id="tile-time" title="5. Tile 2: money over time">
+
+Select **New visual** again, and on the tile editor:
+
+- paste the query below and select **Run**
+- **Tile name**: `Sales over time`
+- **Visual type**: **Time chart** (a line with time along the bottom)
+
+```kql title="m11-real-time/kql/dashboard/02-sales-over-time.kql"
+// Tile 2: money taken in all stores, in 5-minute blocks (UTC)
+SalesPerStore5m
+| where till_ts > ago(1h)
+| summarize sales_amount = round(sum(sales_amount), 2) by till_ts
+| order by till_ts asc
+```
+
+Then select **Done**.
+
+You should now see: a `Sales over time` tile with a point for each 5-minute block so far. Early on there may be only one or two.
+
+</Step>
+
+<Step id="tile-risk" title="6. Tile 3: stock-out risk">
+
+Select **New visual** again, and on the tile editor:
+
+- paste the query below and select **Run**
+- **Tile name**: `Stock-out risk`
+- **Visual type**: **Table**
+
+```kql title="m11-real-time/kql/dashboard/03-stock-out-risk.kql"
+// Tile 3: stock-out risk right now
+StockOutRisk(5m, 30m)
+```
+
+Then select **Done**.
+
+You should now see: a `Stock-out risk` tile showing either rows of `store_id` and `product_id`, or no results. Both are fine here: M11-L09 tests the alert on purpose.
+
+</Step>
+
+<Step id="save-dashboard" title="7. Save the dashboard">
+
+Select the **Save** icon in the dashboard toolbar.
+
+You should now see: the three tiles still there, with the save finished.
+
+</Step>
+
+### Part 3: keep it fresh
+
+**[Live refresh](/glossary/#live-refresh)** makes the open dashboard check for new data and redraw by itself. Your open browser page does the asking, so a closed tab refreshes nothing.
+
+<Step id="refresh" title="8. Set a 30-second refresh">
+
+Select the **Manage** tab, then **Refresh settings**. Choose **Live refresh**, open its **Settings**, and set:
+
+- **Refresh rate limit:** 30 seconds (never redraw more often than this)
+- **Fallback refresh interval:** 30 seconds (used by tiles that cannot detect new data; it may be called **Fixed rate for non-supporting visuals**)
+
+Then select **Done**.
+
+You should now see: the settings pane closed and the dashboard again.
+
+</Step>
+
+<Troubleshoot>
+
+- You see **Auto refresh** instead of **Live refresh**: turn it on and set the default rate to 30 seconds.
+- 30 seconds is not offered: pick the closest choice.
+
+</Troubleshoot>
+
+<Step id="save-refresh" title="9. Save the setting">
+
+Select **Save** again.
+
+You should now see: the dashboard saved, with your three tiles.
+
+</Step>
+
+<Step id="watch" title="10. Watch it fill">
+
+At the top right, switch from **Editing** to **Viewing**. Keep your eyes on the tiles for a minute or two.
+
+You should now see: the bar values and the newest point on `Sales over time` change without you pressing anything.
+
+</Step>
+
+<Troubleshoot>
+
+- Nothing changes: check the terminal is still sending, then select the refresh button on the dashboard.
+- Empty tiles after a break: the sales are older than the tile's time limit. Run the simulator again.
+
+</Troubleshoot>
+
+**[UTC](/glossary/#utc)** is the world's shared clock, with no local offset. Your till times are UTC, so the dashboard's times are too. The newest point on tile 2 is labelled with the **start** of its 5-minute block.
+
+<Step id="utc-now" title="11. Compare with the UTC clock">
+
+Open a second terminal in VS Code (the **+** in the terminal panel) and run this. It prints the time now in UTC.
+
+```powershell
+(Get-Date).ToUniversalTime().ToString("HH:mm")
+```
+
+You should now see: a time close to the newest point on tile 2 (within about 5 minutes), even if your laptop's clock says something else.
+
+</Step>
+
+<Troubleshoot>
+
+The tile shows your local time instead: your dashboard is converting it. Look for a **time zone** choice on the dashboard and pick **UTC**.
+
+</Troubleshoot>
+
+### Part 4: keep it in Git
+
+<Step id="save-q1" title="12. Save the first tile query">
+
+In VS Code, create the file `m11-real-time/kql/dashboard/01-sales-per-store.kql` (**New File** in the Explorer), paste the block from step 4 and press **Ctrl+S**.
+
+You should now see: the query, with no dot beside the tab name.
+
+</Step>
+
+<Step id="save-q2" title="13. Save the second tile query">
+
+Create `m11-real-time/kql/dashboard/02-sales-over-time.kql`, paste the block from step 5 and press **Ctrl+S**.
+
+You should now see: the query, saved.
+
+</Step>
+
+<Step id="save-q3" title="14. Save the third tile query">
+
+Create `m11-real-time/kql/dashboard/03-stock-out-risk.kql`, paste the block from step 6 and press **Ctrl+S**.
+
+You should now see: the query, saved.
+
+</Step>
+
+<Step id="notes" title="15. Write the dashboard note">
+
+Create `m11-real-time/dashboard-notes.md`, paste this and press **Ctrl+S**.
+
+```markdown
+# Dashboard rtd_till
+
+| Tile | Query file |
+|---|---|
+| Sales by store | kql/dashboard/01-sales-per-store.kql |
+| Sales over time | kql/dashboard/02-sales-over-time.kql |
+| Stock-out risk | kql/dashboard/03-stock-out-risk.kql |
+
+Refresh: live refresh, 30 seconds, only while the page is open. Times are UTC.
+```
+
+You should now see: your note, saved.
+
+</Step>
+
+<Step id="commit" title="16. Commit and push">
+
+`git add` chooses the files for the next snapshot, `git commit` saves the snapshot with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/dashboard m11-real-time/dashboard-notes.md
+git commit -m "M11-L08: Real-Time Dashboard tiles and notes"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: one page that shows FreshMart's sales as they happen. Close the dashboard tab now, so it stops refreshing. The simulator stops by itself.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a tile?">
+
+One picture or table on the dashboard, fed by one KQL query.
+
+</QA>
+
+<QA q="Why does the dashboard need a data source?">
+
+It says which database the tile queries read.
+
+</QA>
+
+<QA q="You close the browser tab. Does the dashboard keep refreshing?">
+
+No. The refreshing is done by the open page. The eventstream and eventhouse still take in events.
+
+</QA>
+
+<QA q="What does the 30-second refresh rate limit stop?">
+
+Redrawing more often than every 30 seconds, however fast events arrive.
+
+</QA>
+
+<QA q="A tile was full this morning and is empty this afternoon. The data is still stored. Why?">
+
+Its query keeps only recent rows, with `ago(30m)` or `ago(1h)`.
+
+</QA>
+
+<QA q="Your laptop says 15:30 and tile 2's newest point says 10:00. Is something broken?">
+
+Not necessarily. The tile shows UTC and the laptop shows local time. A laptop in India is 5 hours 30 minutes ahead of UTC.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: nothing on the trial. `es_vans` stays published until M11-L14, which shows how to pause it.
+
+<Cleanup>
+
+Cleanup here means checking that an earlier try will not get in your way. You delete nothing.
+
+1. In the VS Code terminal where the till simulator ran, press **Ctrl+C**. If it has already finished, nothing happens.
+
+   You should now see: a prompt waiting for a command.
+2. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+3. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and look for `rtd_vans` in the item list.
+
+   You should now see: no `rtd_vans`. If it is there from an earlier try, open it and finish it. Do not make a second one.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers want one screen about their vans.
+
+- Start `gps_simulator.py` from `{{REPO}}` with run id `M11-L08` and the default size. If you used the key fallback, add `--auth key`.
+- Create a Real-Time Dashboard `rtd_vans` in `{{WORKSPACE}}`, with your KQL database `{{EVENTHOUSE}}` as its data source.
+- Tile 1: the 10 routes with the most pings in the last 30 minutes, from `PingsPerRoute5m`, as a bar chart.
+- Tile 2: pings on all routes in the last hour, in 5-minute blocks, as a time chart.
+- Tile 3: the late shipments right now, from `LateShipments()`, as a table.
+- Set live refresh to 30 seconds and save the dashboard.
+- Save the three tile queries in `m11-real-time/kql/dashboard/` as `01-pings-per-route.kql`, `02-pings-over-time.kql` and `03-late-shipments.kql`.
+- Write `m11-real-time/dashboard-notes.md` with your tiles, the refresh setting and the time zone. Then commit and push.
+- Close the `rtd_vans` tab, so it stops refreshing.
+
+Done looks like: the tiles change while the simulator runs, and the files are on GitHub. Tile 3 may be empty on a normal run.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The send command is the FreshMart one with `gps_simulator.py` in place of the till script.
+- `PingsPerRoute5m` has the columns `route_id`, `ping_ts` and `pings`. Add up `pings`; do not count its rows.
+- `ago(30m)`, `summarize ... by` and `top 10 by ... desc` do the work in tile 1.
+- For tile 2, group by the time column and sort it from oldest to newest.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<Troubleshoot>
+
+- `PingsPerRoute5m` or `LateShipments` not found: finish the SwiftShip turn of M11-L07, and check the data source.
+- Empty tiles 1 and 2: check that the simulator is still sending, and that `es_vans` is published.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so tick the Fabric results yourself.
+
+```powershell
+python check.py M11-L08
+```
+
+You should now see: two `[PASS]` lines, then `2 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Create a Real-Time Dashboard](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/dashboard-real-time-create), [Customize dashboard visuals](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/dashboard-visuals-customize) and [Live refresh](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/dashboard-live-refresh).
+
+These could not be confirmed on a real screen: the **New visual** and **Done** button names, the **Tile name** box, the exact choices for the two refresh intervals, how tile 2 labels its times and whether the dashboard offers a time zone choice, and whether live refresh notices new rows through a materialized view or a function (if not, the fallback interval applies). Microsoft Learn does not say in so many words that a closed page stops refreshing.
+
+- **Step 1, send.** What: started new sales. Why: tiles about the last 30 minutes need fresh events. Alternative: `--per-second` with a smaller number for a slower, longer run.
+- **Step 2, create.** What: made the page. Why: it is a saved item anyone you share it with can open. Alternative: **Save to dashboard** from a query in `kqs_till`.
+- **Step 3, data source.** What: connected the database. Why: tiles need somewhere to read. Alternative: add a second data source and choose it per tile, when tiles read different databases.
+- **Step 4, stores.** What: ranked stores. Why: a manager looks for the busiest first. Alternative: a **Table**, when exact amounts matter more than shape.
+- **Step 5, over time.** What: drew the trend. Why: one total cannot show whether sales are rising. Alternative: a **Column chart**, one column per block.
+- **Step 6, risk.** What: listed the store and product pairs at risk of a stock-out. Why: it is the thing to act on. Alternative: add a column with the product name once you have a product table in the eventhouse.
+- **Steps 7 and 9, save.** What: kept your edits. Why: unsaved changes can be lost when you leave. Alternative: **Download file** on the **Manage** tab keeps a copy of the page on your laptop.
+- **Step 8, refresh.** What: set how often the page redraws. Why: each redraw runs queries, which use capacity. Alternative: **Manual update only** (below).
+- **Steps 10 and 11, watch and UTC.** What: saw it move and checked the clock. Why: a frozen or shifted screen misleads. Alternative: the refresh time shown on each tile.
+- **Steps 12 to 16, files and Git.** What: kept the queries and a note. Why: the dashboard is not yet in your repo. Alternative: the dashboard's **Download file** option saves the whole page as JSON.
+
+### How a tile gets new numbers
+
+<Flow id="m11-l08-tile-refresh" />
+
+The view does the adding up as sales arrive, so tiles 1 and 2 read a small, ready total instead of every till line.
+
+### Where should people watch the sales?
+
+<Compare id="m11-l08-where-to-watch" />
+
+FreshMart wants a screen that moves during the day, so it uses a Real-Time Dashboard. The Power BI report from M10 stays for daily and monthly questions.
+
+### Live refresh or manual?
+
+<Compare id="m11-l08-refresh-choice" />
+
+### How the exam asks about this
+
+No exam skill is tagged on this lesson. These are the ideas behind it, which also help with monitoring questions. The matching Learn module is [Create Real-Time Dashboards with Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/create-real-time-dashboards-microsoft-fabric/).
+
+<QA q="SwiftShip's screen must show new pings by itself, but redraw at most once every 30 seconds. What do you set?">
+
+Live refresh, with a refresh rate limit of 30 seconds.
+
+</QA>
+
+<QA q="FreshMart wants a tile for the last 30 minutes, whenever it is opened. What goes in the query?">
+
+A time filter such as `where till_ts > ago(30m)`.
+
+</QA>
+
+## Exam links
+
+No DP-600, DP-700 or DP-800 skill is tagged on this lesson. See the [Exam Map](/exam-map/).
