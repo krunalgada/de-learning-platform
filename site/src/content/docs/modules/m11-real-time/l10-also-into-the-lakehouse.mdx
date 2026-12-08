@@ -1,0 +1,434 @@
+---
+title: Also into the lakehouse
+description: Add a lakehouse destination to FreshMart's till eventstream, so the same events also land in a bronze Delta table, then count them with SQL.
+sidebar:
+  order: 10
+lessonId: M11-L10
+module: M11
+useCase: both
+estMinutes: 22
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till, now also writing to the lakehouse, stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.2" }
+prerequisites: [M11-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make `es_till` deliver the same till events to a second place: a bronze table in your lakehouse.
+- Time: about 22 minutes, plus waits (a 1-minute simulator run and a few minutes for rows to appear). Your SwiftShip turn: about 16 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** FreshMart's till lines sit in the eventhouse, but the cleaning notebooks and the rest of the data work live in the lakehouse.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the published [eventstream](/glossary/#eventstream) `es_till` (M11-L04)
+- the [lakehouse](/glossary/#lakehouse) `{{LAKEHOUSE}}` with its `bronze` [schema](/glossary/#schema) (M07-L03)
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and the filled-in `.env` file
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published (switched on), now with one more [destination](/glossary/#destination-eventstream). M11-L14 shows how to pause it, so do those pause steps before a long break.
+
+</CostNote>
+
+An eventstream can send one stream to several destinations. Each gets its own copy.
+
+A lakehouse destination writes a [Delta table](/glossary/#delta-table) in the [bronze](/glossary/#bronze) layer. It collects events for a short while, then writes them together as one file. So rows appear **minutes** after you send them, not seconds.
+
+<Compare id="m11-l10-destinations" />
+
+FreshMart keeps the eventhouse for fast answers and adds the lakehouse for notebook work (M11-L11).
+
+### Part 1: add the destination
+
+<Step id="edit-stream" title="1. Open es_till for editing">
+
+In `{{WORKSPACE}}`, open `es_till` and select **Edit** at the top.
+
+You should now see: the canvas in edit mode, with a **Publish** button.
+
+</Step>
+
+<Step id="add-lakehouse" title="2. Add a lakehouse destination">
+
+Select **Add destination**, then **Lakehouse**.
+
+You should now see: a new **Lakehouse** box on the canvas.
+
+</Step>
+
+<Step id="connect-lakehouse" title="3. Join it to the stream">
+
+Drag from the right edge of the middle box (the stream) to the left edge of the new box. Join it to the stream itself, not to `till_windows`.
+
+You should now see: a line from the stream to the **Lakehouse** box.
+
+</Step>
+
+<Step id="fill-panel" title="4. Fill in the panel">
+
+Select the **Lakehouse** box and fill in:
+
+- **Destination name:** `till_lakehouse`
+- **Workspace:** `{{WORKSPACE}}`
+- **Lakehouse:** `{{LAKEHOUSE}}`
+- a **Schema** box, only if there is one: `bronze`
+- **Delta table:** create a new one named `till_events`
+- **Input data format:** **Json**
+- open **Advanced** and set **Maximum duration** to 1 minute
+
+Then select **Save**.
+
+You should now see: a `till_lakehouse` box with no warning mark.
+
+</Step>
+
+**Maximum duration** is the longest the destination collects events before it writes a file.
+
+<Troubleshoot>
+
+- No **Schema** box: that is fine. Carry on. Step 7 shows where the table went and what to do.
+- A different layout, with **Add** in place of **Save**: select **Add**.
+
+</Troubleshoot>
+
+<Step id="publish" title="5. Publish and wait until it is running">
+
+Select **Publish**, then wait until `till_lakehouse` shows as **Active** or **Ingesting**. This can take a few minutes.
+
+You should now see: the live view with `till_lakehouse` running.
+
+</Step>
+
+Wait for that before sending. Events sent while a new destination is still starting might not reach it.
+
+<Troubleshoot>
+
+Publish reports an error: open the **Authoring errors** tab at the bottom and fix the box it names. Your other branches need no change.
+
+</Troubleshoot>
+
+### Part 2: send and check
+
+<Step id="send-run" title="6. Send this lesson's events">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 10` fixes which sales are made up, and `--max-events 200` stops after 200. It takes under a minute.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L10 --seed 10 --max-events 200
+```
+
+Then wait about 3 minutes.
+
+You should now see: `Sent 200 events in run M11-L10`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as your work user) and run the command again. If you used the key fallback in M11-L03, add `--auth key`.
+- Run it **once**. A second full run adds another 200 rows with the same label.
+
+</Troubleshoot>
+
+<Step id="find-table" title="7. Find the new table">
+
+Open `{{LAKEHOUSE}}`, select the refresh icon on **Tables**, and open the `bronze` schema.
+
+You should now see: a table `till_events`.
+
+</Step>
+
+<Troubleshoot>
+
+**`till_events` is under `dbo`, not `bronze`:** the destination could not choose the schema. Leave the table where it is, because the eventstream keeps writing to it. Give it a second address with a [shortcut](/glossary/#shortcut), a pointer that copies nothing:
+
+1. Right-click the `bronze` schema and select **New table shortcut**.
+2. Choose **Microsoft OneLake**, select `{{LAKEHOUSE}}` and select **Next**.
+3. Expand **Tables**, then **dbo**, tick `till_events`, and select **Next**.
+4. Check the name is `till_events` and select **Create**.
+
+`bronze.till_events` now exists, and the next steps and M11-L11 work unchanged.
+
+**No table anywhere:** wait 5 minutes and refresh. If there is still none, check that `till_lakehouse` is running, then send again with `--run-id M11-L10-b`. Then use `M11-L10-b` in place of `M11-L10` in step 9, in your note and in M11-L11.
+
+</Troubleshoot>
+
+<Step id="open-sql" title="8. Open a SQL query">
+
+In the lakehouse, switch to **SQL analytics endpoint** (the [read-only SQL door](/glossary/#sql-analytics-endpoint) into its tables) and select **New SQL query**.
+
+You should now see: an empty query editor.
+
+</Step>
+
+<Step id="run-count" title="9. Count this run">
+
+Paste this and select **Run**. It counts this run's rows and adds up quantity times price. `CAST ... AS decimal(12,2)` shows the money with 2 decimals.
+
+```sql
+SELECT COUNT(*) AS events,
+       CAST(SUM(quantity * unit_price) AS decimal(12,2)) AS sales_amount
+FROM bronze.till_events
+WHERE run_id = 'M11-L10';
+```
+
+You should now see: `events` of `200` and `sales_amount` of `1321.51`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name`: the endpoint can lag a few minutes behind the lakehouse. Wait, refresh, and run again.
+- Less than 200: filter on your run id, wait 3 minutes and run it again. Still less after 10 minutes: send again with `--run-id M11-L10-b` and change the id in the query. M11-L11 expects `M11-L10`, so use your new id there too.
+- More than 200: the run was sent twice. Use `M11-L10-b` the same way.
+
+</Troubleshoot>
+
+### Part 3: write it down
+
+<Step id="write-note" title="10. Write the destination note">
+
+In VS Code's Explorer, select **New File**, type `m11-real-time/lakehouse-destination.md`, press **Enter**, paste this and press **Ctrl+S**. If you used the shortcut or another run id, edit those lines to match.
+
+```markdown
+# Lakehouse destination
+
+- Eventstream es_till, destination till_lakehouse, format Json, maximum duration 1 minute.
+- Table: bronze.till_events.
+- Run M11-L10: 200 rows, sales amount 1321.51.
+- Rows appear a few minutes after sending, because they are written in batches.
+```
+
+You should now see: a heading and four bullets, with no dot beside the tab name.
+
+</Step>
+
+<Step id="commit" title="11. Commit and push">
+
+Run these in the terminal. `git add` chooses the file for the next snapshot, `git commit` saves it with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/lakehouse-destination.md
+git commit -m "M11-L10: till events also land in the lakehouse"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: each new till line goes to `TillEvents` in the eventhouse and to `bronze.till_events` in the lakehouse.
+
+## Stage 2 — Check yourself
+
+<QA q="You add a second destination to an eventstream. What happens to the first one?">
+
+Nothing changes. Each destination gets its own copy of the events.
+
+</QA>
+
+<QA q="You send events and the lakehouse table is still empty after 20 seconds. Is something broken?">
+
+Not necessarily. The destination collects events and writes them in batches, so give it a few minutes.
+
+</QA>
+
+<QA q="What does a bronze table hold?">
+
+The data as it arrived, not yet cleaned.
+
+</QA>
+
+<QA q="Why do you wait for the destination to be running before sending?">
+
+Events that pass while it is still starting might never reach it.
+
+</QA>
+
+<QA q="Why does the count filter on `run_id`?">
+
+The table also collects every other run sent from now on. The filter counts only this one.
+
+</QA>
+
+<QA q="Can you fix a wrong row with `UPDATE` in the SQL analytics endpoint?">
+
+No. It is read-only for tables.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 16 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking that nothing from an earlier try will spoil your counts. You delete nothing.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then open `es_vans`.
+
+   You should now see: its canvas. If a lakehouse destination `van_lakehouse` is already there, keep it and do not add another: every ping would be stored twice.
+3. Open your lakehouse `{{LAKEHOUSE}}` and look for a table `van_pings`. If there is one, open the SQL analytics endpoint, select **New SQL query**, and run this (use `dbo.van_pings` if the table is only under `dbo`).
+
+   ```sql
+   SELECT COUNT(*) AS earlier_rows
+   FROM bronze.van_pings
+   WHERE run_id = 'M11-L10';
+   ```
+
+   You should now see: no `van_pings` table (a first try, carry on), or a query result of `0`. Another number means you sent this run before: use `M11-L10-b` everywhere below.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its van pings in the lakehouse too, as `bronze.van_pings`.
+
+- In `es_vans`, add a lakehouse destination `van_lakehouse` from the stream, into a new table `van_pings` in `{{LAKEHOUSE}}`, format Json, maximum duration 1 minute. Publish and wait until it is running.
+- From `{{REPO}}`, send the run: run id `M11-L10`, seed 10, 200 events. With the key fallback, add `--auth key`.
+- Make sure `bronze.van_pings` can be queried. Then use SQL to find, for your run: how many pings arrived, how many are on route 4, and how many say `delivered`.
+- Create `m11-real-time/lakehouse-destination.md` in `{{REPO}}` with the destination settings, the table name and your row count. Commit and push it.
+
+Done looks like: your numbers match the ones below and the note is on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The send command is `python m11-real-time/gps_simulator.py --run-id M11-L10 --seed 10 --max-events 200`.
+- If `van_pings` is only under `dbo`: right-click the `bronze` schema, select **New table shortcut**, choose **Microsoft OneLake**, select `{{LAKEHOUSE}}`, **Next**, expand **Tables** then **dbo**, tick `van_pings`, **Next**, check the name is `van_pings`, **Create**.
+- Add one condition after `run_id` with `AND` for each of the last two questions.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- 200 pings in the run
+- 7 pings on route 4
+- 23 delivered
+
+</details>
+
+<Troubleshoot>
+
+- A smaller count: filter on your run id, and wait a few minutes.
+- A larger count: the run was sent twice, or two destinations fill the table.
+- Other route or delivered numbers: check the seed is 10 and the maximum is 200.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so check the Fabric results yourself.
+
+```powershell
+python check.py M11-L10
+```
+
+You should now see: a `[PASS]` line for the note, then `1 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Add a lakehouse destination](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-destination-lakehouse), [Send events to a lakehouse](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/transform-and-stream-real-time-events-to-lakehouse), [Lakehouse schemas](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-schemas), [Create a OneLake shortcut](https://learn.microsoft.com/en-us/fabric/onelake/shortcuts/create-onelake-shortcut) and [OneLake availability](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-house-onelake-availability).
+
+These could not be confirmed on a real screen: whether the panel offers a **Schema** box (the Learn pages and their pictures show none), the wording for creating a new table, the status word on a running destination, whether the shortcut browser shows `dbo` as written, and how long rows take to appear (one Learn tutorial speaks of two minutes).
+
+- **Step 1, edit mode.** What: opened a draft. Why: the running stream changes only on publish. Alternative: none for adding a destination.
+- **Steps 2 and 3, the box and line.** What: added another path from the stream. Why: raw events, not minute totals, belong in bronze. Alternative: the **+** that appears when you hover over the stream.
+- **Step 4, the panel.** What: named the table and the batch time. Why: a short duration lets you check soon. Alternative: a longer duration, which gives fewer and bigger files but later rows.
+- **Step 5, publish and wait.** What: started the destination. Why: it must be running before events arrive. Alternative: switch ingestion on later, from a chosen start time.
+- **Step 6, send.** What: a repeatable run. Why: you know in advance what should arrive. Alternative: another seed, with other totals.
+- **Step 7, find the table.** What: confirmed where it landed. Why: M11-L11 reads `bronze.till_events`. Alternative if it is under `dbo`: read `dbo.till_events` and change the notebook to match.
+- **Steps 8 and 9, count.** What: compared the table with the run. Why: it shows nothing is missing or doubled. Alternative: a [Spark SQL](/glossary/#spark-sql) cell in a notebook.
+- **Steps 10 and 11, note and commit.** What: kept the settings in Git. Why: the eventstream is not in your repo yet (M14). Alternative: VS Code's **Source Control** view.
+
+### Two homes for one event
+
+<Flow id="m11-l10-two-homes" />
+
+### Batches and small files
+
+Learn describes two limits under **Advanced**: **Minimum rows** and **Maximum duration**. Small values mean fresher rows but more files. Many tiny files read slowly: the [small-file problem](/glossary/#small-file-problem). The destination's live view has an **Optimize table in notebook** shortcut that merges them. Your few runs do not need it.
+
+### The table's columns are fixed by what arrives first
+
+A new Delta table takes its columns from the first record. Later fields that are not in the table are left out, and missing ones become null. So a change in what the till sends can lose data quietly. Learn advises against this destination for data whose shape changes. You may also see extra columns that Fabric adds, such as processing times.
+
+### The third option
+
+**[OneLake availability](/glossary/#onelake-availability)** is a switch on a KQL database or table that also offers its data as Delta files in [OneLake](/glossary/#onelake). A lakehouse can then point at it with a shortcut, with no second destination. This lesson builds the destination because the exam asks about eventstream destinations.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.2: FreshMart wants till events both queried in KQL within seconds and kept as a Delta table for Spark. What do you build in the eventstream?">
+
+Two destinations on the same stream: an eventhouse and a lakehouse.
+
+</QA>
+
+<QA q="DP-700 2.3.2: A SwiftShip lakehouse destination creates many tiny files. What do you change?">
+
+Raise the minimum rows or the maximum duration. For files already there, optimize the table.
+
+</QA>
+
+<QA q="DP-700 2.3.2: After a FreshMart app adds a new field, the lakehouse table has no column for it. Why?">
+
+The destination writes into the existing table's columns, so extra fields are left out.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.2**, process data with eventstreams: here, a lakehouse destination beside an eventhouse destination.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).
