@@ -349,3 +349,10 @@ later on GitHub as a *pull request*.
 - `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
 - `git push -u origin feat/m12-gen-ai` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
 - After your G2 decision, a second `git commit` saved the updated plan, progress page and CLAUDE.md, and `git push` sent it to the same branch.
+
+## 2026-12-08 — Plan 13, run session 1
+
+- `git fetch origin` downloads what GitHub has, without changing any of your files.
+- `git switch -c m12-run1 origin/feat/m12-gen-ai` made a local branch that starts where the Plan 13 branch on GitHub is. The name differs because `feat/m12-gen-ai` is already open in the plan session's folder, and Git allows a branch in one folder at a time.
+- One `git commit` per finished task or reviewed lesson.
+- `git push origin m12-run1:feat/m12-gen-ai` sends them into the Plan 13 branch on GitHub. `main` is untouched.
