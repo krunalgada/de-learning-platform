@@ -199,7 +199,10 @@ def post(url, header, events):
             with urllib.request.urlopen(request, timeout=30):
                 return
         except urllib.error.HTTPError as error:
-            if error.code in (401, 403):
+            if error.code == 403:
+                stop(3, "The endpoint refused the sign-in (HTTP 403): your work user needs the Member or Admin role "
+                        "on the workspace: see the Troubleshoot box: sign-in.")
+            if error.code == 401:
                 stop(3, f"The endpoint refused the sign-in (HTTP {error.code}): see the Troubleshoot box: sign-in. "
                         "The sign-in may have expired: run the command again.")
             problem = f"HTTP {error.code}"

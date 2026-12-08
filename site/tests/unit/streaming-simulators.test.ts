@@ -311,7 +311,7 @@ describe.each(SCRIPTS)('$name simulator', ({ script, ts, wrongScenario, fields }
       const r = await live(script, [...args, '--max-events', '3']);
       expect(r.code).toBe(3);
       expect(r.out).toContain('sign-in');
-      expect(r.out).toContain('may have expired: run the command again');
+      expect(r.out).toContain(code === 401 ? 'may have expired: run the command again' : 'Member or Admin role');
       expectNoSecrets(r.out);
     }
   });
