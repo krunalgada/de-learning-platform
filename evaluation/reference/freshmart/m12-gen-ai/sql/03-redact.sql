@@ -1,5 +1,5 @@
 -- M12-L03: hide email addresses and phone numbers. Safe to run twice.
--- Regular expressions and text chunking need compatibility level 170.
+-- REGEXP_LIKE (and text chunking, used later) needs compatibility level 170.
 IF (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()) < 170
     ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 170;
 GO

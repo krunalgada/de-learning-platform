@@ -1,0 +1,441 @@
+---
+title: Clean the text with regex
+description: Hide email addresses and phone numbers in FreshMart's reviews with regular expressions, before any AI model can see them, and keep the order references staff need.
+sidebar:
+  order: 3
+lessonId: M12-L03
+module: M12
+useCase: both
+estMinutes: 23
+costNote: "Free. This lesson uses only the free Azure SQL database and calls no AI model. It wakes the database, so it uses some of its free monthly seconds. You disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "1.3.4" }
+prerequisites: [M12-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will hide email addresses and phone numbers in FreshMart's reviews, using [regular expressions](/glossary/#regular-expression) (patterns that describe the shape of a piece of text).
+- Time: about 23 minutes. Your SwiftShip turn: about 25 more minutes. A wait of at least 15 minutes before the Paused check comes on top.
+- Free. No AI model is called. Disconnect at the end (step 8).
+:::
+
+**Why this matters:** later lessons send review text to an AI model, and a shopper's email address or phone number must never go with it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `product_reviews` filled in `{{SQL_DB}}` on `{{SQL_SERVER}}`, and the schema `ai` ([M12-L02](/modules/m12-gen-ai/l02-reviews-arrive-as-json/))
+- your VS Code connection to it ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l03-redaction" />
+
+<CostNote>
+
+**Free, if you disconnect.** From step 2 the database is awake and uses its free monthly [vCore seconds](/glossary/#vcore-second). **If you stop early, do step 8 first.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+Hiding private details like this is called [**redaction**](/glossary/#redaction). Details that point to a real person, such as an email address or phone number, are [**personal data**](/glossary/#personal-data). All of them here are invented.
+
+<Step id="create-redact-file" title="1. Create the redaction script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/03-redact.sql`, press **Enter**, paste this and press **Ctrl+S**. You run it in step 6.
+
+```sql title="m12-gen-ai/sql/03-redact.sql"
+-- M12-L03: hide email addresses and phone numbers. Safe to run twice.
+-- REGEXP_LIKE (and text chunking, used later) needs compatibility level 170.
+IF (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()) < 170
+    ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 170;
+GO
+
+CREATE OR ALTER FUNCTION ai.redact_text (@t nvarchar(2000))
+RETURNS nvarchar(2000)
+AS
+BEGIN
+    RETURN REGEXP_REPLACE(
+        REGEXP_REPLACE(@t, N'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', N'[email]'),
+        N'07700 900\d{3}', N'[phone]');
+END;
+GO
+
+IF COL_LENGTH(N'dbo.product_reviews', N'clean_text') IS NULL
+    ALTER TABLE dbo.product_reviews ADD clean_text nvarchar(2000) NULL;
+GO
+
+UPDATE dbo.product_reviews
+SET clean_text = ai.redact_text(review_text)
+WHERE clean_text IS NULL;
+GO
+
+-- Checks: nothing personal is left in clean_text; order references stay.
+SELECT COUNT(*) AS texts_still_with_email_or_phone
+FROM dbo.product_reviews
+WHERE REGEXP_LIKE(clean_text, N'@example\.com|07700 900\d{3}');
+
+SELECT SUM(REGEXP_COUNT(clean_text, N'\[email\]')) AS emails_hidden,
+       SUM(REGEXP_COUNT(clean_text, N'\[phone\]')) AS phones_hidden
+FROM dbo.product_reviews;
+
+SELECT TOP (5) review_id, REGEXP_SUBSTR(clean_text, N'FM-\d{6}') AS order_reference, clean_text
+FROM dbo.product_reviews
+WHERE REGEXP_LIKE(clean_text, N'FM-\d{6}')
+ORDER BY review_id;
+
+SELECT review_id, review_text, clean_text
+FROM dbo.product_reviews
+WHERE review_id = 2;
+GO
+```
+
+In order, the script:
+
+- raises a database setting, only if it is too low (step 3 explains)
+- saves a [scalar function](/glossary/#scalar-function) (it takes one value and returns one value) called `ai.redact_text`. Inside it, `REGEXP_REPLACE` swaps every match of a pattern for other text: emails first, then phone numbers
+- adds a column `clean_text`, only if it is not there yet (`COL_LENGTH` returns NULL for a missing column)
+- fills the empty `clean_text` values. Filling a new column for rows that already exist is a [**backfill**](/glossary/#backfill)
+- runs four read-only checks. `REGEXP_LIKE` finds rows that match, `REGEXP_COUNT` counts the matches in a text, and `REGEXP_SUBSTR` returns the matching piece
+
+You should now see: `03-redact.sql` under `m12-gen-ai/sql` with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your new address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+A [**compatibility level**](/glossary/#compatibility-level) is a number on each database that says which version's query behaviour it follows. One function in this lesson, `REGEXP_LIKE`, needs 170 or higher.
+
+<Step id="compat" title="3. Check the compatibility level">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. If asked for a connection, pick the one from step 2.
+
+```sql
+IF (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()) < 170
+    ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 170;
+GO
+SELECT DB_NAME() AS database_name, compatibility_level
+FROM sys.databases
+WHERE name = DB_NAME();
+```
+
+It changes the level only if it is below 170, then shows it. `sys.databases` is a built-in list of databases, and `DB_NAME()` is the one you are in.
+
+You should now see: one row with your database `{{SQL_DB}}` and a `compatibility_level` of 170 or higher.
+
+</Step>
+
+<Troubleshoot>
+
+- `database_name` shows `master`: you are in the wrong database. Pick `{{SQL_DB}}` in the status bar at the bottom and run it again.
+- A message that you do not have permission to alter the database: connect with the Microsoft Entra admin account you set up for the server in Module 5.
+
+</Troubleshoot>
+
+<ConceptBridge lang="tsql" title="regular expression patterns">
+
+A regular expression (**regex**) is a pattern. `LIKE` has `%` and `_`. Regex can say much more.
+
+| Piece | Means | Example |
+|---|---|---|
+| `FM-` | exactly these characters | `FM-` |
+| `\d` | any one digit | `7` |
+| `{6}` | the piece before it, 6 times | `\d{6}` is six digits |
+| `[a-z]` | any one character from this set | `q` |
+| `[A-Za-z0-9._%+-]` | one capital letter, small letter, digit, or one of `. _ % + -` (inside `[ ]` these are ordinary characters, so `%` is not a wildcard) | `a` |
+| `\[` and `\]` | a real square bracket | `\[email\]` finds the text `[email]` |
+| `+` | the piece before it, one or more times | `[a-z]+` is a word of small letters |
+| `{2,}` | two or more times | |
+| `@` | just the @ sign | |
+| `\.` | a real dot (a bare `.` means any character) | |
+
+So the email pattern reads: some allowed characters, then `@`, then a domain name, then a dot, then at least two letters.
+
+</ConceptBridge>
+
+<Step id="try-pattern" title="4. Try one pattern on one sentence">
+
+In the same query tab, replace everything with this and click **Run**.
+
+```sql
+SELECT REGEXP_SUBSTR(N'My order was FM-470184.', N'FM-\d{6}') AS order_reference;
+```
+
+`REGEXP_SUBSTR` returns the part of the text that matches the pattern. It reads no table.
+
+You should now see: one row showing `FM-470184`.
+
+</Step>
+
+<Step id="count" title="5. Count what is in the reviews">
+
+Replace the query with this and click **Run**.
+
+```sql
+SELECT
+    SUM(CASE WHEN REGEXP_LIKE(review_text, N'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}') THEN 1 ELSE 0 END) AS with_email,
+    SUM(CASE WHEN REGEXP_LIKE(review_text, N'07700 900\d{3}') THEN 1 ELSE 0 END) AS with_phone,
+    SUM(CASE WHEN REGEXP_LIKE(review_text, N'FM-\d{6}') THEN 1 ELSE 0 END) AS with_order_ref
+FROM dbo.product_reviews;
+```
+
+`REGEXP_LIKE` is true when the pattern is found anywhere in the text. Each `SUM` counts the reviews where it is true. Nothing changes.
+
+You should now see: `with_email` 32, `with_phone` 18 and `with_order_ref` 38.
+
+</Step>
+
+<Troubleshoot>
+
+- An error near `REGEXP_LIKE`: the compatibility level is still below 170. Do step 3 again in `{{SQL_DB}}`.
+- All three numbers are higher: you already did the next lesson, which loads more reviews. That is fine.
+- All three are NULL: the table is empty. Run the load from [M12-L02](/modules/m12-gen-ai/l02-reviews-arrive-as-json/).
+
+</Troubleshoot>
+
+<Step id="run-redact" title="6. Run the redaction script">
+
+Open `03-redact.sql` and click **Run**.
+
+You should now see: four result tables:
+
+- `texts_still_with_email_or_phone` is 0
+- `emails_hidden` 32 and `phones_hidden` 18, the same as your counts
+- five reviews, each with an `order_reference` starting `FM-`
+- review 2, where `review_text` ends with an email address and `clean_text` ends with `[email]`
+
+</Step>
+
+<Troubleshoot>
+
+- `schema "ai" does not exist` or `Invalid object name 'dbo.product_reviews'`: finish [M12-L02](/modules/m12-gen-ai/l02-reviews-arrive-as-json/), then run this again.
+- Your pattern was edited and `clean_text` is wrong: run `UPDATE dbo.product_reviews SET clean_text = NULL;` in a new query, then run the script again. It rebuilds from `review_text`, which was never changed.
+
+</Troubleshoot>
+
+The order references stay on purpose. An order number does not say who someone is on its own, and staff need it to look up the order.
+
+<Step id="run-again" title="7. Run the script a second time">
+
+With `03-redact.sql` still open, click **Run** again.
+
+You should now see: the same four results. The `UPDATE` only fills empty `clean_text` values, so nothing is changed twice.
+
+</Step>
+
+<Step id="disconnect" title="8. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What does the pattern `FM-\d{6}` match?">
+
+The letters `FM`, a dash, then exactly six digits. `\d` is one digit and `{6}` repeats it six times.
+
+</QA>
+
+<QA q="Why does the email pattern write `\.` and not just `.`?">
+
+A bare `.` means any character. The backslash makes it a real dot.
+
+</QA>
+
+<QA q="What is the difference between `REGEXP_LIKE`, `REGEXP_SUBSTR` and `REGEXP_REPLACE`?">
+
+`REGEXP_LIKE` answers yes or no. `REGEXP_SUBSTR` returns the matching piece of text. `REGEXP_REPLACE` returns the text with each match swapped for something else.
+
+</QA>
+
+<QA q="Why keep `review_text` and add `clean_text`?">
+
+If a pattern is wrong, you can fix it and rebuild the safe copy from the original. Only `clean_text` goes to a model later. The original still holds personal data, so it must not be shared.
+
+</QA>
+
+<QA q="A shopper types a different kind of phone number, written without the space. Is it hidden?">
+
+No. A pattern hides only the shapes it describes. This one matches the invented numbers in the course data. Real data needs wider patterns and a check by a person.
+
+</QA>
+
+<QA q="Why are the order references not redacted?">
+
+On their own they do not say who a person is, and staff need them to find the order.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not land in it. You delete nothing: the FreshMart tables and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new file goes into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's delivery feedback holds email addresses and phone numbers too. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Connect to the SwiftShip database `{{SQL_DB}}` on `{{SQL_SERVER}}`, which holds `dbo.delivery_feedback` from M12-L02.
+
+Create one script in VS Code, `m12-gen-ai/sql/03-redact.sql`, that is safe to run twice:
+
+- raises the compatibility level to 170 only if it is lower
+- a function `ai.redact_text` that takes `nvarchar(2000)` and swaps email addresses for `[email]` and phone numbers (`07700 900` and 3 digits) for `[phone]`
+- a column `clean_text` (nvarchar(2000), may be empty) on `dbo.delivery_feedback`, filled from `feedback_text`
+- checks of your own: how many texts still hold an email or phone, and the tracking references (`SS-` and 8 digits) pulled out with `REGEXP_SUBSTR`
+
+Before you run the script, count the feedback with an email, a phone number and a tracking reference. Tracking references must stay. Finish by disconnecting.
+
+Done looks like: 30 texts with an email, 20 with a phone number and 42 with a tracking reference; after the script, 0 texts still holding an email or phone; feedback 9 shows `[email]` in `clean_text`; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- `COL_LENGTH(N'dbo.table', N'column') IS NULL` means the column is not there yet.
+- Put `GO` on its own line before and after `CREATE OR ALTER FUNCTION`, and after the `ALTER TABLE`.
+- One `REGEXP_REPLACE` can sit inside another: the inner one does emails, the outer one phones.
+- Update only the rows where the new column is NULL.
+- Count with `SUM(CASE WHEN REGEXP_LIKE(...) THEN 1 ELSE 0 END)`.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It reads your scripts and checks that the function is there. It changes nothing.
+
+```powershell
+python check.py M12-L03
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L03`.
+- [FAIL]: read the Next step line, fix the script, save and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn: [regular expressions](https://learn.microsoft.com/en-us/sql/relational-databases/regular-expressions/overview), [REGEXP_LIKE](https://learn.microsoft.com/en-us/sql/t-sql/functions/regexp-like-transact-sql) and [compatibility level](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-compatibility-level) (checked 2026-12-08). Not confirmed: the wording of VS Code and database error messages, and the level your free database starts at.
+
+- **Step 1, the script.** What: the whole redaction in one file. Why: you can rerun it and show someone exactly what is hidden. Alternative: one-off queries, which are easy to lose.
+- **Step 2, connect.** What: opened a session. Why: patterns run inside the database, so the raw text never leaves it. Alternative: export and clean in another tool, which makes extra copies of personal data.
+- **Step 3, the level.** What: made sure the level is 170 or higher. Why: Learn says `REGEXP_LIKE` is not available below 170, while the other regex functions used here work at any level. A new level can also change how other queries are planned, so test it in dev first. Alternative: `LIKE`, which cannot say "six digits" this briefly or replace text.
+- **Step 4, one sentence.** What: tried a pattern on typed text. Why: it is the quickest way to find a mistake. Alternative: try it on the table and read many rows.
+- **Step 5, counting.** What: measured before changing. Why: you need a number to compare the result with. Alternative: trust the pattern, which hides its own misses.
+- **Step 6, the redaction.** What: function, column, backfill, checks. Why: the rule lives in one place, so later loads can call the same function. Alternative: paste the two patterns into every query.
+- **Reading review 2.** Counts cannot tell you a pattern removed too much, so check one row by eye.
+- **Step 7, run twice.** What: nothing changed. Why: a safe rerun means a half-finished run is not a problem. One catch: a review whose text changes later keeps its old `clean_text` until you set it to NULL.
+- **Step 8, disconnect.** What: let the database sleep. Why: open connections use free seconds. Alternative: close VS Code completely.
+
+### Where to keep the safe copy
+
+<Compare id="m12-l03-where-to-redact" />
+
+### Details worth knowing
+
+- Regex matching is case-sensitive by default, and it ignores the database's collation (its rules for comparing text). A third argument, `'i'`, ignores case. The email pattern lists both `A-Z` and `a-z`.
+- Learn documents more of these functions, including `REGEXP_INSTR` (where a match starts). The advanced T-SQL track (M24) goes deeper.
+- Redaction by pattern is one guard, not the only one. It does not find names, or a home address written in a sentence.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip must find feedback that contains a tracking reference: `SS-` and exactly 8 digits. Which condition fits?">
+
+`WHERE REGEXP_LIKE(feedback_text, N'SS-\d{8}')`. The database needs compatibility level 170 or higher. [DP-800:1.3.4](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants each email address in a review swapped for the word `[email]`. Which function?">
+
+`REGEXP_REPLACE`. `REGEXP_LIKE` only answers yes or no, and `REGEXP_SUBSTR` only returns the match. [DP-800:1.3.4](/exam-map/)
+
+</QA>
+
+<QA q="A report must show how many times `bread` appears in each review, ignoring case. What do you use?">
+
+`REGEXP_COUNT(review_text, N'bread', 1, 'i')`. The `1` is the position to start from, and `i` ignores case. [DP-800:1.3.4](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 1.3.4 (query with regular expression functions). See which lessons cover which skills on the [Exam Map](/exam-map/).
