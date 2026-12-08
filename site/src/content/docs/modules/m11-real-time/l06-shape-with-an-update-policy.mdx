@@ -1,0 +1,518 @@
+---
+title: Shape the events with an update policy
+description: Turn FreshMart's raw till events into typed rows with a line amount, automatically, using a KQL function and an update policy.
+sidebar:
+  order: 6
+lessonId: M11-L06
+module: M11
+useCase: both
+estMinutes: 25
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.4" }
+  - { exam: DP-700, skill: "2.2.6" }
+prerequisites: [M11-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make the eventhouse copy each new till event into a table `TillSales`, with proper column types and a `line_amount`.
+- Time: about 25 minutes, plus short waits (a 1-minute simulator run). Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** `TillEvents` holds raw lines, so every question about money has to multiply quantity by price again. FreshMart wants that done once, by itself, as sales arrive.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `TillEvents` in your KQL database `{{EVENTHOUSE}}`, fed by the published eventstream `es_till` (M11-L04)
+- the [queryset](/glossary/#kql-queryset) `kqs_till` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and its `.env` file
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published (switched on). M11-L14 shows how to pause it, so do those pause steps before a long break.
+
+</CostNote>
+
+<ConceptBridge lang="kql" title="Shaping rows in KQL">
+
+| You want | SQL | KQL |
+|---|---|---|
+| add a worked-out column | `SELECT *, quantity * unit_price AS line_amount` | `\| extend line_amount = quantity * unit_price` |
+| choose columns, in order | `SELECT store_id, line_amount` | `\| project store_id, line_amount` |
+| change a value's type | `CAST(quantity AS int)` | `toint(quantity)` |
+| save a query under a name | `CREATE VIEW` | a function |
+
+- A [data type](/glossary/#data-type) is the kind of value a column holds. `int` is a whole number, `real` has decimals, `string` is text, `datetime` is a date and time.
+- `toint`, `todouble`, `tostring` and `todatetime` turn a value into that kind. `todouble` gives a `real`.
+- A **[function](/glossary/#function-kql)** is a query saved in the database. You run it by its name and `()`, like a table.
+
+</ConceptBridge>
+
+A **[management command](/glossary/#management-command-kql)** starts with a dot. Unlike a query, it creates or changes something in the database.
+
+An **[update policy](/glossary/#update-policy)** is a rule on a table: "when new rows land over there, run this function on them and add the result here".
+
+### Part 1: build the three pieces
+
+<Step id="new-tab" title="1. Open a new query tab">
+
+Open `kqs_till` and select the **+** beside the query tabs. Your M11-L04 queries stay in their own tab.
+
+You should now see: an empty query editor.
+
+</Step>
+
+<Step id="paste-commands" title="2. Paste the three commands">
+
+Paste all of this. Do not run anything yet.
+
+```kql title="m11-real-time/kql/03-till-sales.kql"
+// 1. The table for the typed rows
+.create-merge table TillSales (event_id: string, run_id: string, basket_id: string, store_id: int, product_id: int, quantity: int, unit_price: real, line_amount: real, till_ts: datetime, sent_ts: datetime)
+
+// 2. The function that turns raw events into typed rows
+.create-or-alter function ParseTillEvents() {
+    TillEvents
+    | extend store_id = toint(store_id), product_id = toint(product_id), quantity = toint(quantity)
+    | extend unit_price = todouble(unit_price), till_ts = todatetime(till_ts), sent_ts = todatetime(sent_ts)
+    | extend line_amount = quantity * unit_price
+    | project event_id = tostring(event_id), run_id = tostring(run_id), basket_id = tostring(basket_id), store_id, product_id, quantity, unit_price, line_amount, till_ts, sent_ts
+}
+
+// 3. The update policy: run the function on every new batch in TillEvents
+.alter table TillSales policy update
+```[{"IsEnabled": true, "Source": "TillEvents", "Query": "ParseTillEvents()", "IsTransactional": false}]```
+```
+
+You should now see: three blocks, each starting with a `//` note, separated by blank lines.
+
+</Step>
+
+Run one command at a time: click inside it, then press **Shift+Enter**.
+
+<Step id="make-table" title="3. Create the table">
+
+Run command 1. `.create-merge table` makes the table, or adds any missing columns if it already exists.
+
+You should now see: a result row naming `TillSales`.
+
+</Step>
+
+<Step id="make-function" title="4. Create the function">
+
+Run command 2. `.create-or-alter function` saves the function, or replaces the saved one.
+
+You should now see: a result row naming `ParseTillEvents`.
+
+</Step>
+
+<Troubleshoot>
+
+- A message about `TillEvents` or a column not being found: check that the queryset is connected to `{{EVENTHOUSE}}` and that you finished M11-L04. Names are case-sensitive.
+- A syntax message: click inside one command only, and check that no blank line crept into it.
+
+</Troubleshoot>
+
+<Step id="try-function" title="5. Try the function on old rows">
+
+Under the commands, add a blank line, paste this and run it:
+
+```kql
+ParseTillEvents()
+| where run_id == "M11-L04"
+| take 3
+```
+
+You should now see: 3 rows with a `line_amount` column.
+
+</Step>
+
+<Troubleshoot>
+
+No rows: your M11-L04 run used another label, such as `M11-L04-b`. Put that label in the query.
+
+</Troubleshoot>
+
+<Step id="attach-policy" title="6. Attach the update policy">
+
+Run command 3. The part between the three backticks is the rule:
+
+- `Source`: the table to watch
+- `Query`: the function to run on its new rows
+- `IsEnabled`: the rule is on
+- `IsTransactional`: `false` means the raw row is still saved in `TillEvents` if the rule fails
+
+You should now see: a result showing the policy, with `TillEvents` and `ParseTillEvents()` in it.
+
+</Step>
+
+<Troubleshoot>
+
+A message that the schema does not match: the function's columns must have the same names, types and order as the table's. Run commands 1 and 2 again exactly as pasted, then command 3.
+
+</Troubleshoot>
+
+**The policy only handles events that arrive from now on.** `TillSales` is empty until you send new ones.
+
+### Part 2: send sales and check
+
+<Step id="send-run" title="7. Send this lesson's events">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 6` fixes which sales are made up, and `--max-events 300` stops after 300. It takes about 1 minute. If you used the key fallback in M11-L03, add `--auth key` to the end.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L06 --seed 6 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M11-L06`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then run the simulator again.
+- Run it **once**. A second full run adds another 300 rows with the same label.
+
+</Troubleshoot>
+
+<Step id="paste-checks" title="8. Paste the two check queries">
+
+Select **+** for another tab and paste:
+
+```kql title="m11-real-time/kql/checks/03-till-sales.kql"
+// 1. Rows and money for this run
+TillSales
+| where run_id == "M11-L06"
+| summarize events = count(), sales_amount = round(sum(line_amount), 2)
+
+// 2. The product that took the most money
+TillSales
+| where run_id == "M11-L06"
+| summarize sales_amount = round(sum(line_amount), 2) by product_id
+| top 1 by sales_amount desc
+```
+
+You should now see: two blocks.
+
+</Step>
+
+<Step id="check-totals" title="9. Check the rows and money">
+
+Run query 1.
+
+You should now see: `events` of `300` and `sales_amount` of `1920.47`.
+
+</Step>
+
+<Troubleshoot>
+
+- Less than 300, or 0: rows can take a few minutes to land. Wait, then run it again.
+- Still 0: run `.show table TillSales policy update` in a new line. It shows the rule on the table. Empty means command 3 did not run. Run it, then send the events again as `--run-id M11-L06-b` and use that label in your queries.
+- Policy there but still 0: `.show ingestion failures` lists what went wrong. Also check that you filter on your run id.
+- More than 300: the run was sent twice. Send it again as `--run-id M11-L06-b` and change the label in both queries.
+
+</Troubleshoot>
+
+<Step id="check-top" title="10. Find the top product">
+
+Run query 2. `top 1 by ... desc` keeps the one row with the biggest total.
+
+You should now see: `product_id` of `120`, the product with the largest sales amount.
+
+</Step>
+
+### Part 3: prove it is safe to run again
+
+A script is **[safe to run twice](/glossary/#idempotent-load)** when a second run changes nothing.
+
+<Step id="again-table" title="11. Run the table command again">
+
+Go back to the commands tab and run command 1 again.
+
+You should now see: a result and no error.
+
+</Step>
+
+<Step id="again-function" title="12. Run the function command again">
+
+Run command 2 again.
+
+You should now see: a result and no error.
+
+</Step>
+
+<Step id="again-policy" title="13. Run the policy command again">
+
+Run command 3 again.
+
+You should now see: a result and no error.
+
+</Step>
+
+<Step id="recount" title="14. Count once more">
+
+In the checks tab, run query 1 again.
+
+You should now see: still `300` and `1920.47`.
+
+</Step>
+
+### Part 4: keep it in Git
+
+<Step id="save-commands" title="15. Save the command file">
+
+In VS Code, create the file `m11-real-time/kql/03-till-sales.kql` (**New File** in the Explorer), paste the block from step 2 and press **Ctrl+S**.
+
+You should now see: three commands, and no dot beside the tab name.
+
+</Step>
+
+<Step id="save-checks" title="16. Save the check file">
+
+Create `m11-real-time/kql/checks/03-till-sales.kql`, paste the block from step 8 and press **Ctrl+S**.
+
+You should now see: two queries, saved.
+
+</Step>
+
+<Step id="commit" title="17. Commit and push">
+
+`git add` chooses the files for the next snapshot, `git commit` saves the snapshot with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/03-till-sales.kql m11-real-time/kql/checks/03-till-sales.kql
+git commit -m "M11-L06: typed TillSales rows with an update policy"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the two file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: every new till line is stored raw in `TillEvents` and typed, with its money value, in `TillSales`.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between `extend` and `project`?">
+
+`extend` adds or replaces columns and keeps the rest. `project` keeps only the columns you list, in that order.
+
+</QA>
+
+<QA q="What does an update policy do, in one sentence?">
+
+When new rows land in the source table, it runs a function on them and adds the result to another table.
+
+</QA>
+
+<QA q="Why did `TillSales` not contain your M11-L04 sales?">
+
+Those events arrived before the policy existed. The policy only handles new arrivals.
+
+</QA>
+
+<QA q="Yet `ParseTillEvents()` showed M11-L04 rows. Why?">
+
+Running the function yourself reads all of `TillEvents`. Only the policy limits it to new rows.
+
+</QA>
+
+<QA q="Why did running the three commands again not double any rows?">
+
+They define things: a table, a function and a rule. `.create-merge`, `.create-or-alter` and `.alter` leave the stored rows alone.
+
+</QA>
+
+<QA q="Why does the function use `toint(quantity)`?">
+
+So the column is certainly a whole number, matching the type in `TillSales`, whatever type the raw table got.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking that an earlier try will not spoil your counts. You delete nothing.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then open the queryset `kqs_vans`.
+
+   You should now see: `VanPings` under **Tables**.
+3. In a new query tab, paste this and press **Shift+Enter**.
+
+   ```kql
+   VanPings
+   | where run_id == "M11-L06"
+   | take 1
+   ```
+
+   You should now see: no rows. A row means you sent this run before: use `M11-L06-b` everywhere below. If you skip this, an earlier run is counted too and your numbers will not match.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its van pings stored with proper types as they arrive.
+
+- Create a table `VanStatus` with the same column names as `VanPings`, in this order: `event_id`, `run_id`, `van_id`, `route_id`, `shipment_id`, `status`, `promised_date`, `lat`, `lon`, `ping_ts`, `sent_ts`.
+- Types: the three ids ending `_id` after `run_id` are whole numbers, `lat` and `lon` have decimals, `promised_date`, `ping_ts` and `sent_ts` are dates and times, and the rest are text.
+- Create a function `ParseVanPings()` that reads `VanPings` and returns exactly those columns and types.
+- Attach an update policy to `VanStatus` that runs the function on new `VanPings` rows.
+- Then send run `M11-L06` with seed 6 and 300 events. If you used the key fallback, add `--auth key`.
+- Check from `VanStatus`, filtered on your run id: the number of rows, how many are `delivered`, and the number of pings on route 4.
+- Run your commands a second time and check again.
+- In `{{REPO}}`, save the commands as `m11-real-time/kql/03-van-status.kql` and the checks as `m11-real-time/kql/checks/03-van-status.kql`, then commit and push.
+
+Done looks like: your numbers match, a rerun changes nothing, and both files are on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Create the policy before you send the run.
+- Copy the shape of the FreshMart three commands and change the names, columns and types.
+- `countif(...)` counts only the rows where the condition is true.
+- Send the run with this:
+
+  ```powershell
+  python m11-real-time/gps_simulator.py --run-id M11-L06 --seed 6 --max-events 300
+  ```
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- 300 rows for the run
+- 22 delivered
+- 12 pings on route 4
+
+</details>
+
+<Troubleshoot>
+
+- 0 rows in `VanStatus`: the run may have been sent before the policy existed. Send it again as `M11-L06-b` and filter on that.
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then send the run again.
+- Different numbers: check that you filter on your run id, and that the seed is 6 and the maximum is 300.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so tick the Fabric results yourself.
+
+```powershell
+python check.py M11-L06
+```
+
+You should now see: a `[PASS]` line about the table, function and update policy, then `1 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [Update policy overview](https://learn.microsoft.com/en-us/kusto/management/update-policy?view=microsoft-fabric), [alter table policy update](https://learn.microsoft.com/en-us/kusto/management/alter-table-update-policy-command?view=microsoft-fabric) and [create-or-alter function](https://learn.microsoft.com/en-us/kusto/management/create-alter-function?view=microsoft-fabric).
+
+These could not be confirmed on a real screen: the **+** button for a new query tab, the exact shape of each command's result, and how long new rows take to reach `TillSales`.
+
+- **Steps 1 and 2, new tab.** What: put the commands on their own page. Why: your earlier queries stay untouched. Alternative: paste them under the old ones.
+- **Step 3, table.** What: made the empty target. Why: the policy needs somewhere to add rows. Alternative: `.create table`, which is meant for a new table only.
+- **Step 4, function.** What: saved the shaping rule. Why: the policy calls it, and you can test it. Alternative: write the query text straight into the policy.
+- **Step 5, try it.** What: ran the function by hand. Why: a mistake shows here, before it affects arriving data. Alternative: send a few events and read `TillSales` afterwards.
+- **Step 6, policy.** What: connected `TillEvents` to `TillSales`. Why: no schedule and no one to press Run. Alternative: see the comparison below.
+- **Step 7, send.** What: a labelled, repeatable run of new events. Why: the policy needs new arrivals. Alternative: run the simulator with fewer events; your counts then differ from the ones above.
+- **Steps 8 to 10, checks.** What: counted and totalled the typed rows. Why: a row count alone does not prove the money is right. Alternative: compare with the same sums on `TillEvents`.
+- **Steps 11 to 14, rerun.** What: ran the setup twice. Why: people rerun scripts, and releases do too. Alternative: try the rerun in a separate practice database first.
+- **Steps 15 to 17, Git.** What: kept the commands as files. Why: you can rebuild the same setup in another database. Alternative: VS Code's **Source Control** view.
+
+### The path of one till line
+
+<Flow id="m11-l06-update-policy" />
+
+### Where else the shaping could happen
+
+<Compare id="m11-l06-where-to-shape" />
+
+FreshMart keeps the raw lines and wants typed rows ready, so it uses the update policy.
+
+### Rules that bite
+
+- **Same database.** The source and target tables must be in one KQL database.
+- **Columns must match.** The function's output and the target table need the same names, types and order.
+- **A broken function matters.** Changing `ParseTillEvents()` later changes what the policy does. A bad change can disrupt ingestion, so try it by hand first.
+- **`.alter` replaces.** It overwrites the table's whole policy list. `.alter-merge` adds to it.
+- **`IsTransactional`.** With `false`, as here, a failing policy still lets the raw row in, but `TillSales` misses it. With `true`, the raw row is refused too, so the two tables stay in step. Microsoft suggests `true` for production.
+- **Adds only.** Each new batch is added to `TillSales`. It does not merge or remove duplicates: send a sale twice and it is there twice.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.2.6: FreshMart wants raw till events turned into typed rows as soon as they arrive, with no scheduled job. What do you configure?">
+
+An update policy on the target table, with the raw table as source and a function that does the conversion.
+
+</QA>
+
+<QA q="DP-700 2.3.4: SwiftShip adds an update policy today. Will yesterday's pings appear in the target table?">
+
+No. The policy handles only data that arrives after it is set. Older rows need a separate one-off load.
+
+</QA>
+
+<QA q="DP-700 2.3.4: The raw table must not accept a row unless the typed table gets it too. Which setting?">
+
+Set `IsTransactional` to `true`.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.2.6**, transform data using PySpark, SQL and KQL: here, converting types and adding a column in KQL.
+- **DP-700 2.3.4**, process data with KQL: here, a function and an update policy on streamed events.
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).

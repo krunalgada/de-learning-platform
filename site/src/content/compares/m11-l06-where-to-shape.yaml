@@ -1,0 +1,44 @@
+title: "Where should FreshMart work out line_amount?"
+options:
+  - id: policy
+    name: "Update policy"
+    summary: "The eventhouse runs your function on each new batch of raw rows and stores the result in a second table."
+    goodFor:
+      - "Keeping the raw lines and a typed copy side by side"
+      - "Queries that should not repeat the same conversions"
+    watchOut:
+      - "Only events that arrive after the policy exists are copied"
+      - "The same sales are stored twice"
+  - id: query
+    name: "Work it out in each query"
+    summary: "Nothing extra is stored. Every query converts and multiplies as it reads, or calls a function that does."
+    goodFor:
+      - "Trying an idea before you commit to it"
+      - "Old rows, which are included straight away"
+    watchOut:
+      - "The same work is done again on every run"
+  - id: stream
+    name: "Change it in the eventstream"
+    summary: "The eventstream changes each event before it reaches the eventhouse."
+    goodFor:
+      - "Filtering or reshaping before anything is stored"
+    watchOut:
+      - "The change lives outside your KQL files"
+picker:
+  questions:
+    - id: stored
+      text: "Should the typed rows be stored, ready to query?"
+      answers:
+        - text: "Yes, and the raw rows too"
+          points: { policy: 3 }
+        - text: "Yes, and the raw rows are not needed"
+          points: { stream: 3 }
+        - text: "No, I am only trying things out"
+          points: { query: 3 }
+    - id: where
+      text: "Where do you want the rule to live?"
+      answers:
+        - text: "In the eventhouse, as KQL"
+          points: { policy: 2, query: 1 }
+        - text: "On the eventstream canvas"
+          points: { stream: 2 }
