@@ -334,3 +334,10 @@ later on GitHub as a *pull request*.
 - `git switch -c plan12-run2 --track origin/feat/m11-real-time` made a local branch in this worktree that starts where the Plan 12 branch on GitHub is, and remembers that link.
 - One `git commit` per reviewed lesson (M11-L05, M11-L06).
 - `git push origin plan12-run2:feat/m11-real-time` sends them to the Plan 12 branch on GitHub. `main` is untouched.
+
+## 2026-12-08 — Plan 12, run session 3
+
+- `git switch -c plan12-run3 origin/feat/m11-real-time` made a local branch in this worktree starting where the Plan 12 branch on GitHub is.
+- One `git commit` per lesson (M11-L11–L14), then the navigation change, the review fix wave and the closing documents.
+- `git push origin plan12-run3:feat/m11-real-time` sends them into the Plan 12 branch on GitHub.
+- `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.

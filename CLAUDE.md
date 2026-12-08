@@ -45,14 +45,14 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   Rulings SM1–SM11 and P1–P18 are in
   `docs/superpowers/plans/2026-12-02-plan-11-m10-semantic-model.md`.
   Real-run Part G is M10-L01–L25. See `docs/handoff/2026-12-04-after-plan-11.md`.
-- **Plan 12 (written, branch `feat/m11-real-time`):** M11 Real-time ×14
-  planned: a laptop till simulator (Entra sign-in, no keys in Git) →
-  Eventstream → Eventhouse/KQL, a Real-Time Dashboard, an Activator alert,
-  Spark Structured Streaming, and Azure SQL change event streaming turned on
-  and off in one lesson. 7 exam skills + 4 Learn modules (85 of 179 when done).
-  Rulings RT1–RT12 are in `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`.
-  Real-run Part H is M11-L01–L14.
-- **Next:** a Plan 12 run session (Sonnet, medium) executes it from Task 1.
+- **Plan 12 (finished, PR open on branch `feat/m11-real-time`, waiting for the
+  owner to merge):** M11 Real-time ×14 (eventstream, eventhouse and KQL,
+  dashboard, alert, Spark Structured Streaming, change event streaming), with
+  an Opus whole-branch review plus one fix wave. 85 of 179 skills covered, 123
+  lessons. Rulings RT1–RT12 and P1–P7 are in
+  `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`. Real-run Part H
+  is M11-L01–L14. See `docs/handoff/2026-12-08-after-plan-12.md`.
+- **Next:** the owner merges the PR; then a Plan 13 plan session (Opus, high) for M12.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -250,6 +250,10 @@ Writers must get these right the first time; `lesson-author` and
   - `es_till` stays published L03–L14; the Activator rule is stopped in the lesson that creates it.
   - A stream in a notebook always has `trigger(availableNow=True)`, a `checkpointLocation` and `toTable("silver.…")` (`notebook-cells.test.ts`).
   - KQL is tested code: a titled `kql` block `m11-real-time/kql/<path>` equals `evaluation/reference/freshmart/m11-real-time/`, or its stage snapshot. Only `.create-merge table`, `.create-or-alter function`/`materialized-view` and `.alter table … policy update`. Check queries filter `run_id`; quote only per-run numbers.
+- **Real-time lessons (Plan 12):**
+  - Quote only per-`run_id` numbers from `m11-expected.json`.
+  - Custom endpoint sources and direct-ingestion destinations have no pause switch: never promise "pause"; stop the sender instead.
+  - Change event streaming is turned on and off in the same lesson, with a Paused check.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

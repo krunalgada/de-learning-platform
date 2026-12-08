@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — M11-L01–L10 done and pushed (run session 2)",
-  phase: "v0 — Plans 1–11 merged (109 lessons, M00–M10, 78/179 exam skills); Plan 12 (M11, 14 lessons planned) written, run session next; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 12: M11 lessons 10 of 14 done and pushed. Next batch: M11-L11 (Spark Structured Streaming) and L12 (change event streaming, Fabric side). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  updated: "2026-12-08 — Plan 12 finished, pull request open",
+  phase: "v0 — Plans 1–11 merged; Plan 12 (M11, 14 lessons) finished, PR waiting for your merge (123 lessons, 85/179 exam skills); real Azure run (Parts A–H) and one lesson sign-off pending",
+  now: "Waiting for you: merge the Plan 12 pull request. Next after that: Plan 13 (M12) plan session on Opus. Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 11, of: 12 },
-    { label: "Lessons written (M00–M11)", value: 109, of: 123 },
-    { label: "Lessons run for real", value: 1, of: 109 },
+    { label: "Lessons written (M00–M11)", value: 123, of: 123 },
+    { label: "Lessons run for real", value: 1, of: 123 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 78, of: 179 },
-    { label: "Course modules with lessons", value: 11, of: 17 },
+    { label: "Exam skills taught so far", value: 85, of: 179 },
+    { label: "Course modules with lessons", value: 12, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -120,8 +120,8 @@ window.PROGRESS = {
       ["T1 till and gps simulators (stdlib, Entra sign-in), m11-expected.json (done, review clean)", "implementer (Sonnet 5.5)"],
       ["T2 KQL, streaming cells and CES scripts are tested code; check.py kql_defines, git_ignored; EVENTHOUSE token (done, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples (done, review clean)", "implementer (Sonnet 5.5)"],
-      ["T4–T10 fourteen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
-      ["T11 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+      ["T4–T10 fourteen lessons in batches of two (done; rulings P1–P7)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T11 navigation, branch review + fix wave, verify, PR (done)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
 
@@ -168,7 +168,7 @@ window.PROGRESS = {
     { item: "Plan 9: M08 transform with notebooks (PySpark) and Dataflow Gen2 — 15 lessons", kind: "Merged (PR #11)", gate: "—", status: "done" },
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
     { item: "Plan 11: M10 semantic model, DAX and Power BI report — 25 lessons", kind: "Merged (PR #13)", gate: "—", status: "done" },
-    { item: "Plan 12: M11 real-time (till simulator, Eventstream, Eventhouse/KQL, dashboard, Activator, Spark streaming, Azure SQL change event streaming) — 14 lessons planned; plan in docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md, branch feat/m11-real-time", kind: "Run session", gate: "Running: Tasks 1–3 done, lessons next", status: "active" },
+    { item: "Plan 12: M11 real-time (till simulator, Eventstream, Eventhouse/KQL, dashboard, Activator, Spark streaming, Azure SQL change event streaming) — 14 lessons; plan in docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md, branch feat/m11-real-time", kind: "PR open", gate: "Your merge", status: "waiting" },
     { item: "Real run Part H: M11-L01–L14 on the Fabric trial (simulator sign-in, eventstream, eventhouse, KQL, dashboard, Activator alert, lakehouse destination, Spark streaming, change event streaming on the free database)", kind: "Owner task", gate: "After Part G", status: "planned" },
     { item: "Real run Part G: M10-L01–L25 on the Fabric trial (Direct Lake model, PBIP export, report, DAX Studio, Tabular Editor 2 over XMLA, aggregations, incremental refresh)", kind: "Owner task", gate: "After Part F", status: "planned" },
     { item: "Real run Part F: M09-L01–L17 on the Fabric trial (warehouse, star, Type 2 change in Azure SQL, recursive CTE, reference pipeline, stored-procedure steps)", kind: "Owner task", gate: "After Part E", status: "planned" },
@@ -213,6 +213,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "Plan 12 finished: M11-L11–L14, navigation, Opus branch review and one fix wave; pull request opened for your merge" },
     { when: "2026-12-08", what: "M11-L09 (Activator alert, R4 test) and M11-L10 (lakehouse destination) reviewed, committed and pushed; verify green" },
     { when: "2026-12-08", what: "M11-L07 (materialized view, stock-out function) and M11-L08 (Real-Time Dashboard) reviewed, committed and pushed" },
     { when: "2026-12-08", what: "M11-L05 (time windows in the eventstream) and M11-L06 (update policy) reviewed, committed and pushed" },

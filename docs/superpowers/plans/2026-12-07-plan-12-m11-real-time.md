@@ -474,8 +474,19 @@ If a writer splits a lesson, renumber the later lessons, rubrics, samples and `r
 
 ## Rulings made during execution (owner can override)
 
-(Run session: add provisional rulings P1, P2, … here. The branch review marks each one confirmed or changed.)
+- **P1** SwiftShip CES test (L13 Stage 3) updates promised_date, not status: a status change fires the M05 trigger, whose log row's foreign key would block the final delete. *Branch review: confirmed.*
+- **P2** m11-expected.json gains an M11-L02 run for both companies (seed 4, 300 events, the late example event and its delay), because L02 quotes one late event; every quoted number must come from that file. *Branch review: confirmed.*
+- **P3** (L05) The eventstream Group by windows on arrival time, not till_ts: Learn gives no event-time setting for Group by. Late lines are counted in their arrival minute and none are dropped, so the run total still equals items_total. L06+/L07 KQL windows can still use till_ts. *Branch review: confirmed.*
+- **P4** (L08) Learn shows 'Live refresh' on Real-Time Dashboards instead of an auto-refresh interval: the lesson sets Live refresh 30 seconds with a fallback box. RT7 'leave auto refresh at default' is replaced by this. *Branch review: confirmed (replaces the RT7 auto-refresh wording).*
+- **P5** (L10) Learn shows no schema choice on the eventstream lakehouse destination: pick bronze if a Schema box exists, else the table lands in dbo and the learner adds a table shortcut bronze.till_events, so L11 stays unchanged. Part H watch list: the same-lakehouse shortcut and readStream over it. *Branch review: confirmed.*
+- **P6** (L09) The course work user likely has no mailbox, so the alert's proof is the query rows plus the rule's firing history, not the email. Table tiles cannot alert, so the dashboard fallback uses a Stat tile. *Branch review: confirmed.*
+- **P5 addendum** (L10) Part H watch: the destination-written table might show under Unidentified in a schema-enabled lakehouse (not confirmable on Learn; no lesson text added).
+- **P7** (L14) Learn: custom endpoint sources and direct-ingestion destinations have no pause switch. L14 stops the senders and deactivates the other destinations. Earlier lessons (L03, L09, L10, L12) that promise a pause must be reworded (fix wave). *Branch review: changed: wider scope (L01, L03-L12 and the SwiftShip trial-end.md answer reworded).*
 
 ## Execution record
 
-(Written at the end of Task 11.)
+- **Done:** Tasks 1-11. M11 has 14 lessons (no splits), each with a `lesson-reviewer` review; 123 lessons in total, 85 of 179 exam skills covered.
+- **Review:** the Opus whole-branch review found no Critical problem and two Important ones (the "pause it" wording, the SwiftShip trial-end answer). One fix wave fixed all seven findings, with a scoped re-check.
+- **Process note:** the L11-L14 review fixes were exact text and were applied without a lesson re-review; the branch review read those lessons.
+- **Deferred minor fixes:** a UTF-16 `.env` without a byte-order mark gives a "Missing EVENTSTREAM_NAMESPACE" message; the simulator prints "Stopped." to stdout in one path and stderr in another; the progress-line test checks only the 100 threshold.
+- **Not run on a real tenant:** everything; see the Part H watch list in `docs/handoff/2026-12-08-after-plan-12.md`.
