@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — Plan 12 merged (PR #14); Plan 13 (M12) written",
+  updated: "2026-12-08 — Plan 13 Task 1 done and reviewed; Task 2 running",
   phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 13 (M12) written and pushed on branch feat/m12-gen-ai. Next: a new Sonnet run session starts Task 1. G2 accepted: pay-as-you-go from M12-L07, with a free-trial fallback (shipped embeddings) later. Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 13 run session: Task 1 (M12 data, expected numbers, R10/R11) done and reviewed; Task 2 (tested code, lint, check.py) running. Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 12, of: 13 },
@@ -177,7 +177,7 @@ window.PROGRESS = {
     { item: "Plan 10: M09 warehouse and T-SQL serving — 17 lessons; plan in docs/superpowers/plans/2026-12-02-plan-10-m09-warehouse.md, branch feat/m09-warehouse", kind: "Merged (PR #12)", gate: "—", status: "done" },
     { item: "Plan 11: M10 semantic model, DAX and Power BI report — 25 lessons", kind: "Merged (PR #13)", gate: "—", status: "done" },
     { item: "Plan 12: M11 real-time (till simulator, Eventstream, Eventhouse/KQL, dashboard, Activator, Spark streaming, Azure SQL change event streaming) — 14 lessons; plan in docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md, branch feat/m11-real-time", kind: "Merged (PR #14)", gate: "—", status: "done" },
-    { item: "Plan 13: M12 Gen AI in Azure SQL (review JSON, regex, fuzzy, full-text, vectors by hand, Azure OpenAI with managed identity, embeddings, vector index, hybrid search, RAG, Data API builder) — 21 lessons; plan in docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md, branch feat/m12-gen-ai", kind: "Plan written", gate: "Run session (Sonnet)", status: "next" },
+    { item: "Plan 13: M12 Gen AI in Azure SQL (review JSON, regex, fuzzy, full-text, vectors by hand, Azure OpenAI with managed identity, embeddings, vector index, hybrid search, RAG, Data API builder) — 21 lessons; plan in docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md, branch feat/m12-gen-ai", kind: "Running", gate: "Run session (Sonnet)", status: "active" },
     { item: "M12 free-trial fallback: ship the review, catalogue and test-query embeddings from the Part I run as load scripts, so a free-trial learner can still do M12-L12–L15 (L08 and L17 read-only)", kind: "Follow-up (owner decision on G2)", gate: "After Part I", status: "planned" },
     { item: "Real run Part I: M12-L01–L21 on a pay-as-you-go subscription (Azure OpenAI quota is 0 on free trials)", kind: "Owner task", gate: "After Part H", status: "planned" },
     { item: "Real run Part H: M11-L01–L14 on the Fabric trial (simulator sign-in, eventstream, eventhouse, KQL, dashboard, Activator alert, lakehouse destination, Spark streaming, change event streaming on the free database)", kind: "Owner task", gate: "After Part G", status: "planned" },
@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "Plan 13 Task 1 done and reviewed: M12 review inboxes, catalogue pages, search answer keys, m12-expected.json, requirements R10/R11" },
     { when: "2026-12-08", what: "Ruling G2 accepted by you: pay-as-you-go for Azure OpenAI from M12-L07; free-trial fallback with shipped embeddings added as a later follow-up" },
     { when: "2026-12-08", what: "Plan 13 written (plan session, Opus): M12 = 21 lessons, 30 DP-800 skills + 4 Learn modules; new review/catalogue data, tested T-SQL/PowerShell/DAB config, gen-ai lint, check.py json_has; branch feat/m12-gen-ai" },
     { when: "2026-12-08", what: "Plan 12 merged into main (PR #14, 6c18ac0)" },
