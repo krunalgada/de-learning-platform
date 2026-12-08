@@ -56,7 +56,8 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   server's managed identity, embeddings, vector index, hybrid search, RAG, Data
   API builder). 30 DP-800 skills + 4 Learn modules → 115 of 179. Rulings G1–G14
   are in `docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md`; G2 (Azure
-  OpenAI needs pay-as-you-go from M12-L07) waits for the owner's OK.
+  OpenAI needs pay-as-you-go from M12-L07) is accepted by the owner; a
+  free-trial fallback (shipped embeddings) follows after real-run Part I.
 - **Next:** a Plan 13 run session (Sonnet, medium) starts Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.

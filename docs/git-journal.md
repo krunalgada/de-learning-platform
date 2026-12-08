@@ -348,3 +348,4 @@ later on GitHub as a *pull request*.
 - `git switch -c feat/m12-gen-ai` made a new branch for Plan 13, starting from the merged `main`. All Plan 13 work goes on this branch, so `main` changes only when you merge its pull request.
 - `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
 - `git push -u origin feat/m12-gen-ai` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
+- After your G2 decision, a second `git commit` saved the updated plan, progress page and CLAUDE.md, and `git push` sent it to the same branch.
