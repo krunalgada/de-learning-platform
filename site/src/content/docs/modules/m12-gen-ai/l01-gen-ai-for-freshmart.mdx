@@ -1,0 +1,454 @@
+---
+title: "Gen AI for FreshMart"
+description: Meet requirement R10, learn what an embedding is, and write a short design note that says which data the AI may read and what must never reach it.
+sidebar:
+  order: 1
+lessonId: M12-L01
+module: M12
+useCase: both
+estMinutes: 22
+costNote: 'Free. You only write a file on your laptop and push it to GitHub. No model is called and the Azure SQL database is not used, so it stays asleep.'
+lastVerified: 2026-12-08
+whereAmI: requirements
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M11-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will see how an AI search finds reviews by meaning, and write FreshMart's one-page design for it.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing today. No model is called and the database is not used.
+:::
+
+**Why this matters:** FreshMart's staff cannot read hundreds of customer reviews to find the ones about the same problem. Requirement [R10](/use-cases/freshmart/requirements/) asks for a search that finds them, and for answers to staff questions from the product catalogue.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart repo `{{REPO}}` on your laptop, and VS Code. A **repo** (short for [repository](/glossary/#repository)) is the project folder that Git tracks.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+### The problem with matching words
+
+[Gen AI](/glossary/#gen-ai) (generative AI) is software that writes text or answers questions in plain language.
+
+R10's test is a search for "squashed bananas". The top results should be about damaged fruit, including reviews that never say "squashed".
+
+One FreshMart review says: "The apples were soft and brown inside." With the SQL you know, this search would miss it:
+
+```sql
+SELECT * FROM reviews WHERE review_text LIKE '%squashed%';
+```
+
+This is only an illustration. Do not run it: the table does not exist yet. `LIKE` matches letters, not meaning.
+
+### An embedding, with three made-up numbers
+
+An **[AI model](/glossary/#ai-model)** is a program that learned patterns from a huge amount of text. You send it input and it sends something back.
+
+One kind of model turns text into an **[embedding](/glossary/#embedding)**: a list of numbers that stands for what the text means. A list of numbers like this is also called a **[vector](/glossary/#vector)**.
+
+Imagine each number scores one topic from 0 to 10, in the order damaged fruit, queues, staff. These scores are invented to explain the idea.
+
+| Text | Made-up embedding |
+|---|---|
+| "My bananas arrived squashed" | [9, 0, 0] |
+| "The apples were soft and brown inside" | [8, 0, 1] |
+| "I waited ages to pay" | [0, 9, 1] |
+
+Here is the picture, using only the first two numbers:
+
+```text
+ queues
+   9 |* waited ages to pay
+     |
+     |
+     |
+   0 |                                       *   *
+     +--------------------------------------------------
+      0                                      8   9   damaged fruit
+
+ At 8: apples brown. At 9: bananas squashed.
+```
+
+The two fruit reviews sit close together, even though they share no important word. The queue review is far away.
+
+The stored texts closest to your search are its **[nearest neighbours](/glossary/#nearest-neighbours)**. Searching this way is searching by meaning.
+
+Real embeddings have many more numbers (1536 in this module), and the numbers have no topic names.
+
+### From search to an answer
+
+R10 also wants answers from the catalogue pages. For that, a second model, a **chat model**, writes the answer.
+
+- A **[prompt](/glossary/#prompt)** is the text you send to a chat model: instructions, the question and any helpful material.
+- **[Retrieval-augmented generation (RAG)](/glossary/#retrieval-augmented-generation-rag)** means: first find the right pages, then put them in the prompt, so the answer comes from your data.
+
+Step through what you are about to build over this module.
+
+<Flow id="m12-l01-embeddings-to-rag" />
+
+### What it costs
+
+A model reads text in **[tokens](/glossary/#token-ai)**: small pieces of words. Paid models charge for the tokens you send and receive.
+
+<CostNote>
+
+**Today is free.** So are the next lessons up to M12-L06: they use only your free database and your laptop.
+
+From M12-L07 you call paid models, which needs a [pay-as-you-go](/glossary/#pay-as-you-go) subscription. M12-L07 checks yours and explains the choice. Do not upgrade today. Your [budget](/glossary/#budget) from [M04-L03](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/) warns you about spending but does not stop it.
+
+</CostNote>
+
+### Write the design
+
+A model is a service outside your database. Anything you send it has left your tables, so you decide what may be sent **before** you build.
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="create-design" title="2. Create the design file">
+
+In the Explorer, point at the folder name and select the **New File** icon, type `m12-gen-ai/gen-ai-design.md` and press **Enter**.
+
+You should now see: an empty tab `gen-ai-design.md`, inside a new folder `m12-gen-ai`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folder appears inside another folder: that folder was selected. Drag `m12-gen-ai` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-need" title="3. Write the need">
+
+Paste this into the file. It is Markdown, plain text with simple marks: `#` makes a heading and `-` makes a bullet.
+
+```markdown
+# FreshMart gen AI design (R10)
+
+## Need
+- Staff find reviews about the same problem, even when the words differ.
+- Staff ask questions about the catalogue and get an answer that names the pages used.
+- If the catalogue does not cover a question, the answer says it does not know.
+```
+
+You should now see: the heading "FreshMart gen AI design (R10)" with three bullets under "Need".
+
+</Step>
+
+<Step id="paste-questions" title="4. Write the two questions and their data">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## The two questions
+1. "Which reviews are about the same problem?" Answered from customer reviews (dbo.product_reviews).
+2. "What do FreshMart's pages say about this?" Answered from the catalogue pages (dbo.catalogue_pages).
+
+## Where it is built
+- Inside the FreshMart source database, next to the data.
+```
+
+You should now see: the headings "The two questions" and "Where it is built".
+
+</Step>
+
+These two tables are not there yet. You create them in later lessons.
+
+<Step id="paste-never" title="5. Write what must never reach a model">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## What must never reach a model
+- Customer email addresses.
+- Customer phone numbers.
+
+Some reviews contain them. We hide them first and send only the cleaned text.
+Order references (FM- and six digits) stay: they are a code, not a way to contact someone.
+```
+
+You should now see: two bullets under "What must never reach a model".
+
+</Step>
+
+Hiding private details like this is called **[redaction](/glossary/#redaction)**. You build it in M12-L03.
+
+<Step id="paste-plan" title="6. Write the plan and the cost">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Plan
+1. Load the reviews, clean them and search them by word. No model.
+2. Make embeddings and search by meaning. Paid per token.
+3. Answer catalogue questions with RAG. Paid per token.
+
+## Tests (from R10)
+- Search "squashed bananas": the top results are about damaged fruit.
+- Ask "Can I return an opened item?": the answer names the Returns page.
+- Ask about something the catalogue does not cover: the answer says it does not know.
+```
+
+You should now see: the headings "Plan" and "Tests (from R10)" at the bottom.
+
+</Step>
+
+<Step id="save-design" title="7. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `gen-ai-design.md`.
+
+</Step>
+
+<Step id="preview-design" title="8. Preview the design">
+
+Press **Ctrl+Shift+V**, which shows Markdown the way a reader sees it.
+
+You should now see: a **Preview** tab with large headings and bullet lists.
+
+</Step>
+
+<Step id="commit-push" title="9. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m12-gen-ai/gen-ai-design.md
+git commit -m "M12-L01: FreshMart gen AI design"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+- `git add` marks only this file for the next snapshot, so nothing else slips in.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with a message saying what it is.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 2, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a written, saved decision about what FreshMart's AI answers, from which data, and what it never sees.
+
+## Stage 2 — Check yourself
+
+<QA q="Why can `LIKE '%squashed%'` miss a review about damaged fruit?">
+
+It matches letters only. A review saying the apples were soft and brown inside never uses the word.
+
+</QA>
+
+<QA q="What is an embedding?">
+
+A list of numbers that stands for what a piece of text means. Texts with similar meaning get lists that are close together.
+
+</QA>
+
+<QA q="What are the nearest neighbours of a search?">
+
+The stored texts whose embeddings are closest to the embedding of the search.
+
+</QA>
+
+<QA q="In RAG, what happens before the chat model is called?">
+
+The closest catalogue pieces are found and put into the prompt with the question, so the answer comes from FreshMart's own pages.
+
+</QA>
+
+<QA q="What should the answer be when the catalogue does not cover a question?">
+
+That it does not know. An invented answer about a shop rule could mislead a customer.
+
+</QA>
+
+<QA q="Which details must be hidden before a review goes to a model, and why decide now?">
+
+Email addresses and phone numbers. Deciding first means no script is ever written that sends them.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking you are in the right place and starting from saved work. You delete nothing and nothing costs money. If you skip it, you could put SwiftShip's design in FreshMart's repo, or mix old changes into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work from an earlier lesson. Finish that lesson's How to submit first. A line for `m12-gen-ai/` alone is an earlier try at this one, so carry on.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R11](/use-cases/swiftship/requirements/) asks staff to find delivery feedback about the same problem, and to get answers from the service policies, naming the pages used.
+
+In your SwiftShip repo `{{REPO}}`, create `m12-gen-ai/gen-ai-design.md` in VS Code. It says:
+
+- the need, in your own words
+- the two questions the AI will answer, and which data answers each
+- what must never reach a model
+- the tests that show it works
+
+Done looks like: the file is committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Read the "Feedback and policy data" part of the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/).
+- One question is about what customers wrote. The other is about SwiftShip's own rules.
+- Which details in a message would let a stranger contact the customer?
+- The tests are in the R11 row of the requirements page.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m12-gen-ai/gen-ai-design.md
+   git commit -m "M12-L01: SwiftShip gen AI design"
+   git push
+   ```
+
+   - `git add` marks your design for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M12-L01
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M12-L01` instead.
+
+   You should now see: a `[PASS]` line for `gen-ai-design.md`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts were read on [Vectors in the SQL Database Engine](https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors?view=azuresqldb-current) and [Embeddings in Azure OpenAI](https://learn.microsoft.com/en-us/azure/foundry-classic/openai/concepts/understand-embeddings) (checked 2026-12-08).
+
+Unconfirmed on a real screen: the **Preview** tab name in VS Code. The model behaviour described here (which reviews come out on top, what the chat model answers) is not run yet.
+
+- **Steps 1 and 2, open the repo and make the file.** What: a home for the design. Why: a decision kept in Git can be reviewed and changed. Alternative: a team wiki, which sits away from the code.
+- **Step 3, the need.** What: wrote R10 as three plain promises. Why: you can test each one later. Alternative: copy the requirement row word for word.
+- **Step 4, questions and data.** What: matched each question to a table. Why: an AI answer is only as good as the data behind it. Alternative: a data flow diagram, as in M03.
+- **Step 5, never send.** What: listed the private details. Why: once text is sent, you cannot take it back. Alternative: send no free text at all, but then there is nothing to search by meaning.
+- **Step 6, plan and tests.** What: put the free work first and wrote how to judge success. Why: you can stop before paying and still have a working word search. Alternative: build one thin slice through all three parts first.
+- **Steps 7 and 8, save and preview.** What: wrote the file to disk and read it back. Why: Git only sees saved text. Alternative: turn on **File**, **Auto Save**.
+- **Step 9, commit and push.** What: stored the design. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### Closeness is a calculation
+
+"Close" is not a feeling. The database calculates a **distance** between two lists of numbers, and a smaller distance means more alike. M12-L06 does this by hand with `VECTOR(3)` values (`VECTOR(3)` is a column type holding a list of three numbers), so you can check the arithmetic.
+
+Azure SQL can store these lists in its own column type, so the numbers sit beside the reviews they describe.
+
+### The two models
+
+This module uses two. An embedding model turns text into numbers. A small chat model writes answers. M12-L07 explains how they were chosen and creates them.
+
+A model can be wrong while sounding sure. That is why R10 asks the answer to name its pages, so staff can open them and check.
+
+### When not to use it
+
+- "How many reviews gave 1 star?" is a plain SQL count. A model adds cost and risk for nothing.
+- An exact order reference is better found by matching the characters than by meaning.
+- M12-L14 combines word search and meaning search, so each covers the other's gap.
+
+### How the exam asks about this
+
+<QA q="DP-800 3.3.1: FreshMart staff ask questions about shop rules that change every month. Why does RAG fit better than relying on what the chat model already knows?">
+
+The model was not trained on FreshMart's current pages. RAG finds the current page text and puts it in the prompt, and a changed page only needs its stored pieces refreshed.
+
+</QA>
+
+<QA q="DP-800 3.3.1: A manager wants the total sales of each store last week. Should FreshMart use RAG?">
+
+No. The answer is exact and already in tables, so a SQL query is cheaper and reliable.
+
+</QA>
+
+<QA q="DP-800 3.3.1: SwiftShip wants answers that staff can verify against a policy. What should a RAG design return?">
+
+The answer together with the names of the policy pages used, and a clear "I do not know" when no page covers the question.
+
+</QA>
+
+## Exam links
+
+This lesson only introduces DP-800 skill 3.3.1 (decide when RAG fits). M12-L16 teaches and counts it. See the [Exam Map](/exam-map/).
