@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-08 — Plan 13: Tasks 1–3 and lesson batch 1 pushed; next batch 2",
+  updated: "2026-12-08 — Plan 13: lesson batch 2 (L03, L04) pushed; next batch 3",
   phase: "v0 — Plans 1–12 merged (123 lessons, 85/179 exam skills); Plan 13 (M12 Gen AI in Azure SQL, 21 lessons, 30 skills) written; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 13 on branch feat/m12-gen-ai: Tasks 1–3 and M12-L01–L02 done and pushed (2 of 21 lessons). Next: a new Sonnet run session writes batch 2 (L03 and L04). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 13 on branch feat/m12-gen-ai: M12-L01–L04 done and pushed (4 of 21 lessons). Next: batch 3 (L05 keyword search, L06 vectors by hand). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 12, of: 13 },
@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "M12-L03 and L04 written, reviewed, verified and pushed (4 of 21 M12 lessons)" },
     { when: "2026-12-08", what: "Plan 13 run session 1 stopped at a batch boundary: Tasks 1–3 and M12-L01–L02 pushed to feat/m12-gen-ai" },
     { when: "2026-12-08", what: "M12-L01 (Gen AI for FreshMart) and M12-L02 (reviews arrive as JSON) written, reviewed and committed" },
     { when: "2026-12-08", what: "Plan 13 Task 3 done and reviewed: 21 M12 rubrics, SwiftShip answers and sample repos; rulings P1–P8 recorded in the plan" },
