@@ -1,0 +1,441 @@
+---
+title: An Activator alert and the R4 test
+description: Let Fabric run FreshMart's stock-out rule every minute, prove it with a test rush of sales, then stop the alert.
+sidebar:
+  order: 9
+lessonId: M11-L09
+module: M11
+useCase: both
+estMinutes: 23
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The alert rule runs a query every minute and keeps the eventhouse busy, so you stop it in this lesson. The eventstream es_till stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: test
+  dataEngineering: serve
+  reporting: monitor
+exams: []
+prerequisites: [M11-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make Fabric run the stock-out rule every minute, send a test rush of sales, and then stop the alert.
+- Time: about 23 minutes. An 8-minute simulator run happens while you work. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** a stock-out warning is useless if someone has to keep looking for it. FreshMart's requirement R4 needs the system to speak up by itself.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the [function](/glossary/#function-kql) `StockOutRisk` in your KQL database `{{EVENTHOUSE}}` (M11-L07)
+- the [queryset](/glossary/#kql-queryset) `kqs_till` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- the published [eventstream](/glossary/#eventstream) `es_till`
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and its `.env` file
+
+Before you start, close any [Real-Time Dashboard](/glossary/#real-time-dashboard) tab, and press **Ctrl+C** in any terminal where a simulator is still running.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+A rule that runs every minute keeps the eventhouse switched on all the time. That is why **you stop it in step 8**. Do not close your laptop before that step.
+
+`es_till` stays published (switched on). M11-L14 shows how to pause it.
+
+</CostNote>
+
+**[Activator](/glossary/#activator)** is the Fabric item that watches data and acts on it. It holds **[rules](/glossary/#rule-activator)**: what to check, how often, and what to do. Each time a rule does its action is one **[activation](/glossary/#activation)**.
+
+Your rule will run a query every minute. **Each row the query returns causes one activation.** No rows, no activation.
+
+### About the email
+
+The rule's action is an email to you. Your **work user** (ending in `.onmicrosoft.com`) may have no mailbox, and Activator cannot email an outside address such as a personal one. So the proof in this lesson is the activator's own record. An email, if it arrives, is a bonus.
+
+### Part 1: start the test rush
+
+A **spike** run is a test on purpose: store 7 sells one product more often than usual, and much more often in the last 2 minutes.
+
+<Step id="paste-query" title="1. Paste the alert query">
+
+In `{{WORKSPACE}}`, open `kqs_till`, select the **+** beside the query tabs, and paste this.
+
+```kql title="m11-real-time/kql/alert-stock-out.kql"
+// Returns rows only when a store and product are at risk, so an empty result means no alert
+StockOutRisk(5m, 30m)
+```
+
+You should now see: two lines in the editor: a note and the function call.
+
+</Step>
+
+<Step id="spike" title="2. Start the spike run">
+
+In a VS Code terminal in `{{REPO}}`, run this. It takes 8 minutes: leave it running and carry on.
+
+- `--scenario spike` makes the test rush
+- `--run-id M11-L09` labels the run
+- `--seed 9 --max-events 2400` gives the same sales every time
+
+```powershell
+python m11-real-time/till_simulator.py --scenario spike --run-id M11-L09 --seed 9 --max-events 2400
+```
+
+You should now see: `Stop any time with Ctrl+C`, then a progress line every 100 events.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then run the command again.
+- If you used the key fallback in M11-L03, add `--auth key` to the end of the command.
+
+</Troubleshoot>
+
+<Step id="first-row" title="3. Wait for the first row">
+
+Wait about 3 minutes. Then, in your query tab, press **Shift+Enter**.
+
+You should now see: one row, with `store_id` 7 and `product_id` 62.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: wait a minute and run it again.
+- Other rows too: another simulator was sending in the last 5 minutes. Stop it with **Ctrl+C** in its terminal (not the spike run's), wait 5 minutes, then run the query again.
+- Still no row when the spike run has ended: an earlier spike run in the last 30 minutes can raise the "usual" number so much that nothing is flagged. Wait 30 minutes, then do step 2 again with `--run-id M11-L09-b`.
+
+</Troubleshoot>
+
+### Part 2: make the alert
+
+<Step id="open-alert" title="4. Open the alert form and fill it in">
+
+On the top ribbon of the queryset, select **Set alert**. In the **Add rule** pane, fill in:
+
+- **Details**, name: `stock-out risk`
+- **Monitor**, how often the query runs: **1 minute**
+- **Action**: **Send email**, with **To** left as your own address
+- **Subject**: `FreshMart stock-out risk`
+- **Context**: `store_id` and `product_id` (the values put in the message)
+- **Save location**: workspace `{{WORKSPACE}}`, a **new** activator named `act_stock_out`
+
+You should now see: the pane filled in, with a **Create** button at the bottom.
+
+</Step>
+
+<Troubleshoot>
+
+- **Set alert** is greyed out: run the query again (**Shift+Enter**) and wait for it to finish.
+- No **1 minute** choice: pick the shortest one offered.
+- You cannot make this alert from the queryset at all: use your dashboard. In `rtd_till`, add a tile with the query `StockOutRisk(5m, 30m) | count` and the visual **Stat** (one big number). Save, then choose **Set alert** in that tile's **...** menu and alert when the number is greater than 0. Use the same settings as step 4 where the pane offers them: check every 1 minute, email to yourself, and a new activator named `act_stock_out` in `{{WORKSPACE}}`. Table tiles cannot have alerts. Close the tab afterwards.
+
+</Troubleshoot>
+
+<Step id="create-rule" title="5. Create the rule">
+
+Select **Create**.
+
+You should now see: a **Rules** pane listing `stock-out risk`, with its switch on.
+
+</Step>
+
+<Troubleshoot>
+
+- The switch is off: turn it on. A stopped rule never runs.
+- A message about permission or capacity: check that the save location is your own workspace on the trial capacity.
+
+</Troubleshoot>
+
+<Step id="history" title="6. Check that the rule fired">
+
+Wait about 2 minutes. In the **Rules** pane, select **...** on your rule, then **View in Activator**. Select the **Analytics** tab (it may be called **History**).
+
+You should now see: at least one activation in the chart.
+
+</Step>
+
+<Troubleshoot>
+
+- No activation yet: wait 2 more minutes and refresh the page. In `kqs_till`, run the query: if it returns no row, the rush is over. Select **Stop** on the rule, wait 30 minutes, do step 2 again with `--run-id M11-L09-b`, wait 3 minutes, then select **Start** and check again. Stop the rule in step 8.
+- The rule shows as **Stopped**: select **Start**.
+
+</Troubleshoot>
+
+**R4 test passed** when both are true: the query named **store 7 and product 62** and nothing else, and the rule fired.
+
+<Step id="inbox" title="7. Look for the email">
+
+Open [Outlook on the web](https://outlook.office.com/) signed in as your work user.
+
+You should now see: either a message with the subject `FreshMart stock-out risk`, naming store 7 and product 62, or no mailbox for this user. Both are fine here.
+
+</Step>
+
+<Troubleshoot>
+
+You have a mailbox but no message: look in **Junk Email**. A message about a missing Office subscription in the activator means this user cannot receive Activator email. Your proof is step 6.
+
+</Troubleshoot>
+
+<Step id="stop-rule" title="8. Stop the rule">
+
+On the activator page, with your rule selected, select **Stop** on the ribbon.
+
+While the pair is still flagged, every check is one more activation, so do this now.
+
+You should now see: the rule marked **Stopped**.
+
+</Step>
+
+<Troubleshoot>
+
+Lost the page: open `act_stock_out` from `{{WORKSPACE}}` and select the rule. You can also turn off its switch in the **Rules** pane of `kqs_till`.
+
+</Troubleshoot>
+
+### Part 3: keep it in Git
+
+<Step id="save-query" title="9. Save the alert query">
+
+In VS Code, create `m11-real-time/kql/alert-stock-out.kql` (**New File** in the Explorer), paste the block from step 1 and press **Ctrl+S**.
+
+You should now see: the query, with no dot beside the tab name.
+
+</Step>
+
+<Step id="notes" title="10. Write the alert note">
+
+Create `m11-real-time/alert-notes.md`, paste this and press **Ctrl+S**. If your result was different, write what you really saw.
+
+```markdown
+# Alert act_stock_out
+
+- Rule: stock-out risk, runs the query in kql/alert-stock-out.kql every 1 minute
+- Action: email to myself
+- Test: till simulator, spike scenario, run M11-L09
+- Named: store 7, product 62
+- Rule state now: stopped
+```
+
+You should now see: your note, saved.
+
+</Step>
+
+<Step id="commit" title="11. Commit and push">
+
+`git add` chooses the files for the next snapshot, `git commit` saves the snapshot with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/alert-stock-out.kql m11-real-time/alert-notes.md
+git commit -m "M11-L09: stock-out alert and R4 test"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a tested alert, switched off and ready to switch on. The simulator stops by itself.
+
+## Stage 2 — Check yourself
+
+<QA q="The alert query returns three rows on one check. How many activations is that?">
+
+Three: one for each row.
+
+</QA>
+
+<QA q="The query returns nothing. Does the rule send an email?">
+
+No. No row means no activation.
+
+</QA>
+
+<QA q="Why do you stop the rule after the test?">
+
+A rule that runs every minute keeps the eventhouse always on, and it keeps sending while rows come back.
+
+</QA>
+
+<QA q="The rule fired but no email arrived. Is the rule broken?">
+
+Not necessarily. The work user may have no mailbox. The activator's record shows that the rule fired.
+
+</QA>
+
+<QA q="Why test with a spike run instead of waiting for a real rush?">
+
+You know in advance which store and product must be named, so you can tell whether the rule is right.
+
+</QA>
+
+<QA q="Can FreshMart email this alert to a supplier's own address?">
+
+No. Activator emails addresses inside your own organisation only.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: nothing on the trial. `es_vans` stays published until M11-L14. The alert rule must be stopped before you finish.
+
+<Cleanup>
+
+Cleanup here means making sure nothing old is still running. You delete nothing.
+
+1. In each VS Code terminal where a simulator may be running, press **Ctrl+C**. An old run would change which shipments look late.
+
+   You should now see: a prompt waiting for a command.
+2. Close any Real-Time Dashboard tab in your browser.
+
+   You should now see: no dashboard tab open.
+3. In Fabric, open the FreshMart workspace, then `act_stock_out`, and select your rule.
+
+   You should now see: **Stopped**. If it is running, select **Stop**.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+5. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and look for `act_late_shipments`.
+
+   You should now see: no such item. If it is there, you tried before: open it, select **Stop** if it is running, and reuse its rule instead of making a second one.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to be told when a shipment is late (requirement R4).
+
+- Send a `late` run first, with run id `M11-L09`, seed 9 and 2400 events. It takes 8 minutes. If you used the key fallback, add `--auth key`.
+- Wait about 2 minutes. This gives every live shipment a fresh ping, so leftovers from earlier days do not set off the alert.
+- In `kqs_vans`, run `LateShipments()`. The run is built to make exactly three shipments late: **500004, 500012 and 500023**.
+- Set an alert on that query: every 1 minute, email to yourself, in a new activator `act_late_shipments`.
+- Check in the activator that the rule fired.
+- **Stop** the rule straight away. These shipments stay late after the run ends, so a running rule keeps firing.
+- In `{{REPO}}`, save the query as `m11-real-time/kql/alert-late-shipments.kql`.
+- Write `m11-real-time/alert-notes.md`: how often the rule runs, who it emails, which shipments it named, and that it is stopped. Then commit and push.
+
+Done looks like: three late shipments named, the rule fired and is now stopped, and both files are on GitHub. An email is a bonus, as in Stage 1.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The send command is the FreshMart one with `gps_simulator.py` and a different `--scenario`.
+- The query file needs only one function call, with a `//` note if you like.
+- In the alert form, put the shipment and route columns in **Context**.
+- Three rows mean three activations on each check, so stop the rule soon.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<Troubleshoot>
+
+- More than three shipments: wait another minute, so the run reaches the rest, and run the query again.
+- Fewer than three: another SwiftShip simulator may be sending. Stop it, then send the late run again.
+- `LateShipments` not found: finish the SwiftShip turn of M11-L07.
+- No row at all: check that the terminal ended with `Sent 2400 events` or is still sending, and that `es_vans` is published. If not, fix it and send the late run again.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so tick the Fabric results yourself.
+
+```powershell
+python check.py M11-L09
+```
+
+You should now see: two `[PASS]` lines, then `2 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [alerts from a KQL queryset](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-alert-queryset), [alerts from a Real-Time Dashboard](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-get-data-real-time-dashboard), [Activator limitations](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-limitations), [Activator errors](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-troubleshooting) and [Activator capacity use](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-capacity-usage).
+
+These could not be confirmed on a real screen: the **Set alert** button and **Add rule** pane wording, whether the pane asks for a condition when the query draws no chart, whether the new rule starts switched on, the **Analytics** or **History** tab for a queryset rule, and what a work user without a mailbox sees.
+
+- **Step 1, query.** What: wrote the question the rule asks. Why: it returns rows only when there is a problem. Alternative: write the whole comparison here instead of calling the function.
+- **Step 2, spike run.** What: made a rush on purpose. Why: a test needs a known right answer. Alternative: `--to-files` writes the same events to files without sending, to read them first (it does not test the alert).
+- **Step 3, first row.** What: checked the answer by hand. Why: an alert on a wrong query warns about the wrong thing. Alternative: look at the `Stock-out risk` tile of `rtd_till`.
+- **Steps 4 and 5, rule.** What: scheduled the query with an email action. Why: nobody has to keep looking. Alternative: a Teams message as the action, if your user has Teams.
+- **Step 6, record.** What: saw that the rule fired. Why: it works with or without a mailbox. Alternative: **Send me a test alert** in the activator, which emails you one past activation.
+- **Step 7, email.** What: looked at the message. Why: it is what a store manager would get. Alternative: choose a colleague in your organisation who has a mailbox as an extra recipient.
+- **Step 8, stop.** What: switched the rule off. Why: it keeps the eventhouse busy. Alternative: delete the rule, which also ends Activator's own running charge.
+- **Steps 9 to 11, files and Git.** What: kept the query and a note. Why: the rule itself is not in your repo yet. Alternative: VS Code's **Source Control** view.
+
+### When the alert can fire
+
+The rush is not the only thing that can flag the pair. With only a short history, the "usual" number is close to zero, so the pair already passes the rule before the last 2 minutes. It stays flagged for a few minutes after the run ends. With weeks of history, the usual number would be steadier.
+
+The same rule sends again on each check while the row is still returned. Activator also limits email: 30 messages per rule to one person in an hour.
+
+### Stopped is not deleted
+
+A stopped rule runs no checks. Microsoft Learn says Activator can still count a small hourly charge until the rule is **removed**. On the trial nothing is billed. On a paid capacity, delete test rules you no longer need.
+
+### How a sale becomes a warning
+
+<Flow id="m11-l09-alert-path" />
+
+### Where an alert can start
+
+<Compare id="m11-l09-where-to-alert" />
+
+FreshMart's rule is already a function that compares totals, so the alert starts from the queryset.
+
+### How the exam asks about this
+
+No exam skill is tagged on this lesson. The matching Learn module is [Use Activator in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/use-fabric-activator/).
+
+<QA q="SwiftShip wants an email when a scheduled KQL query finds late shipments. What do you create?">
+
+An Activator rule from the KQL queryset, with an email action. It acts on each row returned.
+
+</QA>
+
+<QA q="A rule that checks every minute is no longer needed. How do you end all of its capacity use?">
+
+Delete the rule. Stopping it ends the checks, but Learn says some use continues until it is removed.
+
+</QA>
+
+## Exam links
+
+No DP-600, DP-700 or DP-800 skill is tagged on this lesson. See the [Exam Map](/exam-map/).
