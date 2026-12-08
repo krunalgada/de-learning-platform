@@ -1,0 +1,435 @@
+---
+title: Keyword search with full-text
+description: Give FreshMart a word search over its reviews with a full-text catalog and index, rank the matches, and find what word search cannot find.
+sidebar:
+  order: 5
+lessonId: M12-L05
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Free. This lesson uses only the free Azure SQL database and calls no AI model. It wakes the database, so it uses some of its free monthly seconds. You disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.2" }
+prerequisites: [M12-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart a word search over its reviews, rank the matches, and see which complaints a word search misses.
+- Time: about 22 minutes. Your SwiftShip turn: about 25 more minutes. Waiting for the index to fill, and at least 15 minutes before the Paused check, come on top.
+- Free. Disconnect at the end so you do not use up the free monthly seconds (step 8). No AI model is called.
+:::
+
+**Why this matters:** a FreshMart manager who asks "which shoppers complained about bruised fruit?" should not have to read every review.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `product_reviews` with its `clean_text` column, as you left it after [M12-L04](/modules/m12-gen-ai/l04-fuzzy-matching/)
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l05-keyword-search" />
+
+<CostNote>
+
+**Free, if you disconnect.** From step 1 the database is awake and uses its free monthly [vCore seconds](/glossary/#vcore-second). **If you stop early, do step 8 first.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="connect" title="1. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<ConceptBridge lang="tsql" title="Full-text search: words, not meaning">
+
+[**Full-text search**](/glossary/#full-text-search) finds rows by the **words** inside a text column. It matches words. It does not understand what a sentence means.
+
+It needs two things you create once:
+
+- a [**full-text index**](/glossary/#full-text-index): a list of every word and the rows that contain it, like the index at the back of a book
+- a [**full-text catalog**](/glossary/#full-text-catalog): a named container that holds full-text indexes
+
+Filling the index with the words is called **population**. It runs in the background, so it is not finished the moment you create the index.
+
+</ConceptBridge>
+
+<Step id="create-index-file" title="2. Create the index script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/05-full-text.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/05-full-text.sql"
+-- M12-L05: a full-text catalog and index on the clean review text. Safe to run twice.
+IF NOT EXISTS (SELECT 1 FROM sys.fulltext_catalogs WHERE name = N'ft_freshmart')
+    CREATE FULLTEXT CATALOG ft_freshmart;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID(N'dbo.product_reviews'))
+    CREATE FULLTEXT INDEX ON dbo.product_reviews (clean_text)
+        KEY INDEX pk_product_reviews ON ft_freshmart
+        WITH CHANGE_TRACKING AUTO;
+GO
+
+-- Status 0 means idle. The index is ready when rows_indexed matches your row count.
+SELECT OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextPopulateStatus') AS populate_status,
+       OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextItemCount') AS rows_indexed;
+GO
+```
+
+What each part does:
+
+- `CREATE FULLTEXT CATALOG` makes the container `ft_freshmart`.
+- `CREATE FULLTEXT INDEX ... (clean_text)` indexes the redacted text only.
+- `KEY INDEX pk_product_reviews` names the [primary key](/glossary/#primary-key) index. Full-text search uses it to say which row matched, so it must be a unique index on one column that does not allow NULL. A primary key on one column is all of these.
+- `CHANGE_TRACKING AUTO` means new and changed rows are added to the index by themselves.
+- `IF NOT EXISTS` skips anything already there, so a second run does no harm. `sys.fulltext_catalogs` and `sys.fulltext_indexes` are the database's own lists of what exists.
+- `GO` ends one batch (a group of statements sent together).
+- `OBJECTPROPERTYEX` asks the database a fact about a table: here, how population is going and how many rows are indexed.
+
+You should now see: `05-full-text.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-index" title="3. Run the index script">
+
+With `05-full-text.sql` open, click **Run**. If asked for a connection, pick the one from step 1.
+
+You should now see: one result row with `populate_status` and `rows_indexed`. The index is ready when `populate_status` is 0 (idle) and `rows_indexed` is 404.
+
+</Step>
+
+<Troubleshoot>
+
+- `rows_indexed` is below 404: population is still running. Wait one minute and click **Run** again. The script is safe to run twice.
+- Still below 404 after 10 minutes: run `SELECT COUNT(*) FROM dbo.product_reviews;`. If it is not 404, finish M12-L04 first.
+- `Invalid column name 'clean_text'`: run your M12-L03 script `03-redact.sql`, then run this again.
+- An error naming `pk_product_reviews`: your table was not created by the M12-L02 script. Run `SELECT name FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.product_reviews');` (it lists the table's indexes) and put your primary key's name after `KEY INDEX`.
+
+</Troubleshoot>
+
+<Step id="create-checks-file" title="4. Create the search queries">
+
+In the Explorer, click **New File**, type `m12-gen-ai/sql/checks/05-full-text.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/checks/05-full-text.sql"
+-- M12-L05 checks. Read only.
+SELECT OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextPopulateStatus') AS populate_status,
+       OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextItemCount') AS rows_indexed;
+
+-- CONTAINS looks for the exact word.
+SELECT COUNT(*) AS reviews_with_the_word
+FROM dbo.product_reviews
+WHERE CONTAINS(clean_text, N'bruised');
+
+-- FREETEXT also matches other forms of the words.
+SELECT TOP (5) review_id, clean_text
+FROM dbo.product_reviews
+WHERE FREETEXT(clean_text, N'bruised bananas')
+ORDER BY review_id;
+
+-- CONTAINSTABLE gives each match a rank: higher is a better match.
+SELECT TOP (5) r.review_id, k.[RANK] AS match_rank, r.clean_text
+FROM CONTAINSTABLE(dbo.product_reviews, clean_text, N'bruised OR squashed') AS k
+JOIN dbo.product_reviews AS r ON r.review_id = k.[KEY]
+ORDER BY k.[RANK] DESC, r.review_id;
+```
+
+These queries only read. There are three ways to ask:
+
+- `CONTAINS` finds rows with the word you give.
+- `FREETEXT` takes ordinary words, matches any of them, and also their other forms (such as `banana` for `bananas`). Finding other forms is called [**stemming**](/glossary/#stemming).
+- `CONTAINSTABLE` returns a small table: `[KEY]` is the matching row's id and `[RANK]` is a score. A higher rank is a better match. `OR` accepts either word.
+
+You should now see: `05-full-text.sql` under `sql/checks` with no dot on its tab.
+
+</Step>
+
+<Step id="run-checks" title="5. Run the search queries">
+
+With the checks file open, click **Run**.
+
+You should now see: four result tables:
+
+- `populate_status` 0 and `rows_indexed` 404
+- `reviews_with_the_word` 17
+- up to five reviews that mention bruised fruit or bananas
+- up to five reviews with a `match_rank`, highest first
+
+</Step>
+
+<Troubleshoot>
+
+- An error saying the table is not full-text indexed: step 3 did not run on this database. Check the status bar shows `{{SQL_DB}}`, then run `05-full-text.sql` again.
+- `reviews_with_the_word` is 0 or below 17: population was not finished. Wait one minute and run again.
+
+</Troubleshoot>
+
+<Step id="search-bananas" title="6. Search for squashed bananas">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**.
+
+```sql
+SELECT review_id, clean_text
+FROM dbo.product_reviews
+WHERE FREETEXT(clean_text, N'squashed bananas')
+ORDER BY review_id;
+```
+
+This lists every review that has either word, or another form of it. It changes nothing.
+
+You should now see: a list of reviews, each with a form of `squashed` or `bananas`. Some of them may not be about damaged fruit at all.
+
+</Step>
+
+<Troubleshoot>
+
+- Asked for a connection: pick the one from step 1.
+- `Invalid object name 'dbo.product_reviews'`: the query is on another database. Click the database name in the status bar, choose `{{SQL_DB}}` and click **Run** again.
+
+</Troubleshoot>
+
+<Step id="find-missed" title="7. Find complaints the search missed">
+
+Replace the query text with this and click **Run**.
+
+```sql
+SELECT review_id, clean_text
+FROM dbo.product_reviews
+WHERE (clean_text LIKE N'%soft and brown%'
+       OR clean_text LIKE N'%mushy%'
+       OR clean_text LIKE N'%split skins%')
+  AND NOT FREETEXT(clean_text, N'squashed bananas');
+```
+
+`LIKE` with `%` finds text that has these letters anywhere. `NOT FREETEXT` keeps only the rows your search in step 6 did not return.
+
+You should now see: reviews about damaged fruit that use none of your search words.
+
+</Step>
+
+You could only find them because someone told you which phrases to look for. FreshMart's answer key (you load it in M12-L15) marks 68 reviews as damaged-fruit complaints, and 52 of them contain neither `squashed` nor `bananas`. Finding those by **meaning** is the job of M12-L12.
+
+<Step id="disconnect" title="8. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between a full-text index and a full-text catalog?">
+
+The index is the list of words for one table. The catalog is the named container that holds one or more such indexes.
+
+</QA>
+
+<QA q="You created the index and the count of `bruised` is too low a few seconds later. Why?">
+
+Population runs in the background. Until `rows_indexed` reaches the number of rows, some reviews cannot be found yet.
+
+</QA>
+
+<QA q="Why is the index on `clean_text` and not on `review_text`?">
+
+`review_text` still holds emails and phone numbers. Search results should show only the redacted copy.
+
+</QA>
+
+<QA q="What does `CHANGE_TRACKING AUTO` save you from doing?">
+
+Refilling the index by hand after rows are added or changed. The database does it, a short time after the change.
+
+</QA>
+
+<QA q="Which of `CONTAINS`, `FREETEXT` and `CONTAINSTABLE` gives a score to sort by?">
+
+`CONTAINSTABLE`, in its `RANK` column. The other two only answer yes or no for each row.
+
+</QA>
+
+<QA q="A review says the pears were soft and brown. Why does a search for `squashed bananas` miss it?">
+
+It shares no word, or form of a word, with the search. Full-text search compares words, not meaning.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The index filling and the Paused check wait are extra.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not land in it. You delete nothing: the FreshMart tables, index and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's support team wants to search customer feedback by word. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Then click the **MSSQL** icon and your `{{SQL_SERVER}}.database.windows.net` connection, to reach the SwiftShip database `{{SQL_DB}}`.
+
+You need your `dbo.delivery_feedback` table with `clean_text`, as you left it after M12-L04.
+
+Create two files in VS Code:
+
+`m12-gen-ai/sql/05-full-text.sql`, safe to run twice:
+
+- a full-text catalog `ft_swiftship`
+- a full-text index on the `clean_text` column of `dbo.delivery_feedback`, using its primary key, with automatic change tracking
+- a query that shows the population status and the rows indexed
+
+`m12-gen-ai/sql/checks/05-full-text.sql`, read only:
+
+- the status query again
+- a count of the feedback that contains the word `damaged`
+- a `FREETEXT` search for `damaged parcel`
+- a ranked search for `damaged` or `crushed`, best first
+
+Then press **Ctrl+N** for an unsaved query and run a `FREETEXT` search for `parcel left in the rain`.
+
+In the same query tab, look for one piece of feedback about a damaged parcel that never says `damaged`. Finish by disconnecting.
+
+Done looks like: 404 rows indexed; 19 pieces of feedback contain `damaged`; you can name something keyword search missed; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The primary key index of `dbo.delivery_feedback` was named in your M12-L02 table script.
+- Guard each `CREATE` with `IF NOT EXISTS` on `sys.fulltext_catalogs` or `sys.fulltext_indexes`.
+- Join the ranked function to the table on `[KEY]` = `feedback_id`, then order by `[RANK]` descending.
+- To find a missed complaint, read feedback with a low rating and use `NOT CONTAINS`.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It reads your files and checks that the index is defined in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L05
+```
+
+You should now see: lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L05`.
+- [FAIL]: read the Next step line, fix the file, save and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-08: [Full-Text Search](https://learn.microsoft.com/en-us/sql/relational-databases/search/full-text-search), [query with full-text search](https://learn.microsoft.com/en-us/sql/relational-databases/search/query-with-full-text-search), [CREATE FULLTEXT INDEX](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-fulltext-index-transact-sql) and [OBJECTPROPERTYEX](https://learn.microsoft.com/en-us/sql/t-sql/functions/objectpropertyex-transact-sql). Learn lists full-text search for Azure SQL Database. Not confirmed: how long population takes on the free database offer, whether it delays the automatic pause, that your database's default full-text language is English, the exact error messages, and the order and rank scores on your screen.
+
+- **Step 1, connect.** What: you woke the database. Why: the search runs next to the data. Alternative: a separate search service such as Azure AI Search, which is another thing to pay for and keep in step.
+- **Steps 2 and 3, the index.** What: you built the word list. Why: without it, `CONTAINS` and `FREETEXT` do not work at all. Alternative: `LIKE`, which needs no setup but reads every row and matches letters, not words.
+- **Steps 4 and 5, the three queries.** What: exact word, ordinary words, ranked words. Why: each answers a different question. Alternative: `FREETEXTTABLE`, which is `FREETEXT` with a rank (you use it in M12-L14).
+- **Step 6, a real search.** What: you searched as a manager would. Why: judge a search with real questions, not only with words you know are there.
+- **Step 7, the misses.** What: you saw complaints with other wording. Why: you need to know the limit before trusting the results. Alternative: add every phrase to the query, which never ends.
+- **Step 8, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code completely.
+
+### Choosing the way to search
+
+<Compare id="m12-l05-search-predicates" />
+
+### Words the index ignores, and language
+
+- A [**stopword**](/glossary/#stopword) is a very common word such as `the` or `and`. The index leaves them out by default.
+- Splitting text into words (word breaking) and stemming follow a **language**. The script names none, so the server's default is used. Add `LANGUAGE 1033` after the column name to say US English.
+- `CONTAINS` can do more: `N'"bruis*"'` matches words that start with `bruis`, and `FORMSOF(INFLECTIONAL, bruise)` adds the other forms of a word.
+- Older examples check population with `FULLTEXTCATALOGPROPERTY(..., 'PopulateStatus')`. Learn says that property will be removed, so this course asks about the table with `OBJECTPROPERTYEX`.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart wants every form of the word `deliver` (delivers, delivered) with `CONTAINS`. What do you write?">
+
+`CONTAINS(clean_text, N'FORMSOF(INFLECTIONAL, deliver)')`. A plain word in `CONTAINS` matches only that word. [DP-800:3.2.2](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip needs the five best matches for some words, best first. Which feature?">
+
+`CONTAINSTABLE` or `FREETEXTTABLE`, joined on `[KEY]` and ordered by `[RANK]` descending with `TOP (5)`. [DP-800:3.2.2](/exam-map/)
+
+</QA>
+
+<QA q="You run `CREATE FULLTEXT INDEX` and it fails because the table has no suitable key. What does the table need?">
+
+A unique index on one column that does not allow NULL, named after `KEY INDEX`. [DP-800:3.2.2](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 3.2.2 (set up full-text search on text columns). See which lessons cover which skills on the [Exam Map](/exam-map/).

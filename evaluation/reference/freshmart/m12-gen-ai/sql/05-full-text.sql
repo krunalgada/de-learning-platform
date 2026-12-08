@@ -9,6 +9,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.fulltext_indexes WHERE object_id = OBJECT_ID(N'
         WITH CHANGE_TRACKING AUTO;
 GO
 
--- 0 means the index has finished filling. Run this line again until it does.
-SELECT FULLTEXTCATALOGPROPERTY(N'ft_freshmart', 'PopulateStatus') AS populate_status;
+-- Status 0 means idle. The index is ready when rows_indexed matches your row count.
+SELECT OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextPopulateStatus') AS populate_status,
+       OBJECTPROPERTYEX(OBJECT_ID(N'dbo.product_reviews'), 'TableFulltextItemCount') AS rows_indexed;
 GO

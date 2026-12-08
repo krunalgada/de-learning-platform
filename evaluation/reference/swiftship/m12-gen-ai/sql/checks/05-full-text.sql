@@ -1,5 +1,6 @@
 -- M12-L05 checks. Read only.
-SELECT FULLTEXTCATALOGPROPERTY(N'ft_swiftship', 'PopulateStatus') AS populate_status;
+SELECT OBJECTPROPERTYEX(OBJECT_ID(N'dbo.delivery_feedback'), 'TableFulltextPopulateStatus') AS populate_status,
+       OBJECTPROPERTYEX(OBJECT_ID(N'dbo.delivery_feedback'), 'TableFulltextItemCount') AS rows_indexed;
 
 -- CONTAINS looks for the exact word.
 SELECT COUNT(*) AS feedback_with_the_word
