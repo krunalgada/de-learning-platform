@@ -1,0 +1,422 @@
+---
+title: Keep embeddings in step
+description: Change one FreshMart review, embed only that row again, and compare the ways to keep embeddings matching their text.
+sidebar:
+  order: 10
+lessonId: M12-L10
+module: M12
+useCase: both
+estMinutes: 19
+costNote: "Pay per token. This lesson embeds one short FreshMart review and one SwiftShip feedback row, which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.1.3" }
+prerequisites: [M12-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will change one FreshMart review and embed only that row again.
+- Time: about 19 minutes. Your SwiftShip turn: about 20 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a tiny amount per call (pay-as-you-go). Disconnect at the end (step 9).
+:::
+
+**Why this matters:** when a customer rewrites a FreshMart review, the old [embedding](/glossary/#embedding) still describes the old words, so search would return the review for the wrong reason.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the embedding columns and the procedure `ai.refresh_review_embeddings` (M12-L09)
+- the external model `embed_model` (M12-L08)
+- your VS Code connection to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run these steps. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+What you are about to do. Press **Next** to step through it.
+
+<Flow id="m12-l10-keep-in-step" />
+
+<CostNote>
+
+**One tiny paid call.** Only the changed review is sent to the model, which charges per [token](/glossary/#token-ai) (a small piece of text). Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 2 the database is awake. **If you stop early, do step 9 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="How the database knows what changed">
+
+Your M12-L09 table has a column `text_hash`. A [**hash**](/glossary/#hash) is a short fingerprint of a text: change one letter and the fingerprint is completely different. `HASHBYTES('SHA2_256', ...)` makes one (`SHA2_256` is the recipe's name).
+
+`text_hash` remembers the fingerprint of the text that was **embedded**. The procedure picks a row when it has no embedding, or when the fingerprint of today's `embed_input` is different.
+
+So the model is only paid for rows that need it.
+
+</ConceptBridge>
+
+<Step id="create-change-script" title="1. Create the change script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/10-change-one-review.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/10-change-one-review.sql"
+-- M12-L10: a customer edits one review. Only that row is embedded again. Safe to run twice.
+UPDATE dbo.product_reviews
+SET review_text = N'Great value on baguette again this week. The price went down since my last visit.'
+WHERE review_id = 10;
+
+UPDATE dbo.product_reviews
+SET clean_text = ai.redact_text(review_text)
+WHERE review_id = 10;
+
+-- Rebuild the model input. text_hash is left alone: the mismatch is how the change is found.
+UPDATE r
+SET embed_input = CONCAT(p.product_name, N' | ', p.category, N' | ', r.clean_text)
+FROM dbo.product_reviews AS r
+JOIN dbo.products AS p ON p.product_id = r.product_id
+WHERE r.review_id = 10;
+GO
+
+EXEC ai.refresh_review_embeddings;
+GO
+```
+
+What it does, in order:
+
+- The first `UPDATE` stands in for the customer editing review 10.
+- The second runs your M12-L03 function, so any email or phone number is hidden before the model sees the text.
+- The third rebuilds `embed_input` the same way M12-L09 did. `CONCAT` joins the pieces into one text.
+- `GO` ends one batch (one parcel of commands sent together).
+- `EXEC` runs your procedure.
+
+You should now see: `10-change-one-review.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="baseline" title="3. Check that nothing is waiting">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. If asked for a connection, pick the one from step 2, with the database `{{SQL_DB}}`. `EXEC` runs the procedure, which embeds anything new or changed and reports how many.
+
+```sql
+EXEC ai.refresh_review_embeddings;
+```
+
+You should now see: `rows_embedded` showing 0. Everything is in step before you change anything.
+
+</Step>
+
+<Troubleshoot>
+
+- A number above 0: some rows were still waiting from M12-L09. Click **Run** again until it shows 0.
+- `Could not find stored procedure`: check the database name above the query is `{{SQL_DB}}`. If it is, finish M12-L09 first.
+
+</Troubleshoot>
+
+<Step id="look-before" title="4. Look at review 10 before the change">
+
+Replace the query with this one and click **Run**. It only reads. `IIF(test, a, b)` gives `a` when the test is true and `b` when not.
+
+```sql
+SELECT review_id, review_text, embedded_at,
+       IIF(text_hash = HASHBYTES('SHA2_256', embed_input), 'in step', 'out of step') AS state
+FROM dbo.product_reviews
+WHERE review_id = 10;
+```
+
+You should now see: one row, a text starting "Great value on baguette compared with other shops", and `state` saying `in step`. Remember the time shown in `embedded_at`.
+
+</Step>
+
+<Step id="run-change" title="5. Run the change script">
+
+Open the `10-change-one-review.sql` tab and click **Run**.
+
+You should now see: `rows_embedded` showing 1, out of all your reviews. That is the one you changed.
+
+</Step>
+
+<Troubleshoot>
+
+- `rows_embedded` shows 0: you ran this script before, so review 10 is already in step. That is fine.
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again. The script is safe to repeat.
+- An error mentioning `401`, `403` or `404`: the model sign-in or address is wrong. See the boxes in M12-L08 step 7, then run this script again. The new text is saved and still waits to be embedded.
+
+</Troubleshoot>
+
+<Step id="look-after" title="6. Look at review 10 again">
+
+Go back to the query tab from step 4 and click **Run**.
+
+You should now see: the new text about the price going down, a later time in `embedded_at`, and `state` saying `in step`.
+
+</Step>
+
+<Step id="run-again" title="7. Run the change script a second time">
+
+Open the `10-change-one-review.sql` tab and click **Run** again. This proves that repeating it costs nothing.
+
+You should now see: `rows_embedded` showing 0.
+
+</Step>
+
+<Step id="write-note" title="8. Write down your choice">
+
+In the Explorer, click **New File**, type `m12-gen-ai/sync-notes.md`, press **Enter**, paste this and press **Ctrl+S**. It records the decision for whoever looks after the reviews next.
+
+```markdown
+# Keeping review embeddings in step (FreshMart)
+
+- Chosen: the procedure ai.refresh_review_embeddings, run after reviews are loaded or edited.
+- How it finds changes: it compares text_hash with a fingerprint of embed_input.
+- Rule: whatever changes a review must also rebuild clean_text and embed_input.
+- Not chosen: a trigger that calls the model, because a slow or failed call would hit the customer's save.
+- Look again if: search must see edits within moments.
+```
+
+You should now see: `sync-notes.md` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="disconnect" title="9. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+### The other ways, side by side
+
+You used one method. Here are the others you could choose.
+
+<Compare id="m12-l10-sync-methods" />
+
+:::note[Why not just a trigger?]
+A [trigger](/glossary/#trigger) runs as part of the change that fired it. If it calls a model, every save waits for a web call, and a model that is down or busy can make the save fail.
+:::
+
+## Stage 2 — Check yourself
+
+<QA q="A review's text changes. What is wrong with its old embedding?">
+
+It still stands for the old meaning, so search compares against words that are no longer there.
+
+</QA>
+
+<QA q="How does the procedure know that review 10 changed?">
+
+The fingerprint of its `embed_input` no longer matches the saved `text_hash`.
+
+</QA>
+
+<QA q="Why did the script not update `text_hash` itself?">
+
+That would make the row look in step while the embedding is still old. The procedure sets it when it makes the new embedding.
+
+</QA>
+
+<QA q="Someone edits only `review_text` and runs the procedure. What happens?">
+
+Nothing is embedded. `embed_input` did not change, so it must be rebuilt first.
+
+</QA>
+
+<QA q="Why can a trigger that calls the model hurt the customer?">
+
+The save waits for the model, and can fail if the call fails.
+
+</QA>
+
+<QA q="What do change tracking and CDC not do for you?">
+
+They only record which rows changed. Something else still has to call the model.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The Paused check wait is extra.
+
+Your change is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the two files but do not run the script.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the changed FreshMart review stays, as later lessons expect it.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+A SwiftShip customer edits feedback number 9. Search must follow, and only that row may be paid for.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+- Create `m12-gen-ai/sql/10-change-one-feedback.sql`. It gives row 9 of `dbo.delivery_feedback` a new sentence of your own, then brings the clean text and the model input up to date, then runs your refresh procedure from M12-L09.
+- Your new sentence must still contain the address `aisha.f@example.com`, so SwiftShip's personal-data counts stay the same.
+- Create `m12-gen-ai/sync-notes.md`: the method you chose, how it finds changes, and one method you did not choose with a reason.
+- Run the script, note `rows_embedded`, then run it a second time. Then read row 9's clean text with a `SELECT`.
+- Disconnect.
+
+Done looks like: 1 row embedded, then 0 on a second run; `[email]` instead of the address in the clean text; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your own `09-embeddings.sql` shows how the model input is built. Use the same columns, for one row.
+- Your M12-L03 function makes the clean text.
+- If 0 rows are embedded, check whether the model input actually changed.
+- Leave the fingerprint column for the procedure.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your two files. It changes nothing.
+
+```powershell
+python check.py M12-L10
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L10`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [generate and maintain embeddings](https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/05-generate-maintain-embeddings-sql-database-workloads), [HASHBYTES](https://learn.microsoft.com/en-us/sql/t-sql/functions/hashbytes-transact-sql) and [the Azure SQL trigger for Functions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-azure-sql-trigger).
+
+- **Step 1, the script.** What: the edit and the follow-up in one file. Why: they belong together. Alternative: put the follow-up in a procedure that the app calls to save a review.
+- **Step 2, connect.** What: you woke the database. Why: the data and procedure live there. Alternative: the query editor in the portal.
+- **Step 3, the baseline.** What: you saw 0 waiting rows. Why: so the next count is only your change. Alternative: count rows where the fingerprints differ.
+- **Step 4, before.** What: you read the row. Why: you need something to compare with. Alternative: look at only `embedded_at`.
+- **Step 5, the change.** What: one row was embedded. Why: it proves the fingerprint test. Alternative: embed every row again, which pays for all of them.
+- **Step 6, after.** What: new text, new time, in step. Why: a count alone does not show which row. Alternative: sort all rows by `embedded_at`.
+- **Step 7, again.** What: 0 rows. Why: a safe repeat can be put on a timer. Alternative: trust the script's `WHERE` clause without trying.
+- **Step 8, the note.** What: you recorded the choice and its rule. Why: the rule is easy to forget. Alternative: a comment in the procedure.
+- **Step 9, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+Not confirmed:
+
+- the run on the free database offer, and how the results grid looks
+- the wording of error messages
+- what happens to a half-finished run if a model call fails
+
+### What the fingerprint cannot see
+
+The test looks at `embed_input`, not at the tables it was built from.
+
+- If FreshMart renames a product, every review of it has a stale `embed_input` until something rebuilds it.
+- A deleted review takes its embedding with it, because both sit in one row. With embeddings in a separate table you must delete them too.
+- A different embedding model means embedding every row again, even though no text changed.
+
+The [full-text index](/glossary/#full-text-index) from M12-L05 follows edits by itself (`CHANGE_TRACKING AUTO`). Embeddings do not.
+
+### Other ways, in more detail
+
+| Method | What starts the work | You would also need |
+|---|---|---|
+| Azure Functions with a SQL trigger binding (a connector that calls your code when rows change) | Changes found through change tracking | A function app (the Azure resource that holds and runs your functions) and its sign-in |
+| Logic Apps | A timer or an event in a workflow | A query that finds changed rows |
+| Change event streaming (M11) | A message in an event hub for each change | A program that reads the messages |
+| A scheduled procedure | The clock | Something to run it on time |
+
+Microsoft Foundry, Azure's place for hosting and testing AI models, can supply the model in any of these. It does not detect changes by itself.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip's app must not become slower, and new feedback should be searchable within moments. Trigger that calls the model, or a process outside the database that reacts to changes?">
+
+The outside process, for example an Azure Function with a SQL trigger binding. A model call in a trigger delays every save. [DP-800:3.1.3](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart edits a few reviews a day and a nightly update is fine. What is the simplest method?">
+
+A scheduled stored procedure that embeds only rows whose fingerprint changed. [DP-800:3.1.3](/exam-map/)
+
+</QA>
+
+<QA q="A very large table is too slow to compare row by row. Which database feature gives a job the list of changed rows?">
+
+Change tracking, or change data capture if the old and new values are needed too. [DP-800:3.1.3](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 3.1.3 (choose how to keep embeddings matching their source data). Microsoft Learn has a matching module: [design and implement models and embeddings with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/). See the [Exam Map](/exam-map/).

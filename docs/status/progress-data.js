@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "M12-L10 (keep embeddings in step) written and reviewed" },
     { when: "2026-12-09", what: "M12-L07 (create Azure OpenAI) and L08 (database identity) written and reviewed (8 of 21 M12 lessons)" },
     { when: "2026-12-08", what: "M12-L05 (keyword search) and L06 (vectors by hand) written and reviewed (6 of 21 M12 lessons)" },
     { when: "2026-12-08", what: "M12-L03 and L04 written, reviewed, verified and pushed (4 of 21 M12 lessons)" },
