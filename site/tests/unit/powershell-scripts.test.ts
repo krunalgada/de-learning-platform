@@ -34,11 +34,20 @@ const describePs = SHELLS.length ? describe.each(SHELL_ROWS) : describe.skip.eac
 const scripts = walk(REF).filter((f) => f.endsWith('.ps1'));
 
 describe('reference PowerShell scripts', () => {
-  it('there are the two M06 landing scripts', () => {
+  it('there are the two M06 landing scripts and the three M12 scripts', () => {
     expect(scripts.map((f) => f.split('\\').join('/').split('/evaluation/reference/')[1]).sort()).toEqual([
       'freshmart/m06-landing-zone/land-files.ps1',
+      'freshmart/m12-gen-ai/scripts/07-create-openai.ps1',
+      'freshmart/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
+      'freshmart/m12-gen-ai/scripts/21-remove-openai.ps1',
       'swiftship/m06-landing-zone/land-files.ps1',
     ]);
+  });
+
+  it('M12 scripts never read a key', () => {
+    for (const f of scripts.filter((s) => s.includes('m12-gen-ai'))) {
+      expect(readFileSync(f, 'utf8')).not.toMatch(/keys list|api-key|"?key1"?/i);
+    }
   });
 
   it('scripts avoid PowerShell 7-only syntax and secrets', () => {
@@ -46,6 +55,7 @@ describe('reference PowerShell scripts', () => {
       const code = readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
       expect(code).not.toMatch(/\?\?|&&|\|\||\s\?\s.+\s:\s/);
       expect(code).not.toMatch(/--account-key|--sas-token|--connection-string/);
+      if (!f.includes('m06-landing-zone')) continue;
       expect(code).toContain('--auth-mode login');
       expect(code).toContain('--overwrite false');
       expect(code).not.toMatch(/--overwrite\s+true/i);
@@ -165,5 +175,76 @@ describePs('land-files.ps1 against a fake az, under %s', (_name, shell) => {
     expect(r.out).toContain('SKIPPED rate_cards/2026/11/rate_card_CAR-B_2026-11.csv: already landed');
     expect(r.out).toContain('Landed 3, skipped 1, failed 0');
     expect(r.status).toBe(0);
+  });
+});
+
+describePs('M12 scripts against a fake az, under %s', (_name, shell) => {
+  /** A fake az that logs every call, prints "fake-id", and fails calls containing `failOn`. */
+  function run(script: string, args: string[], failOn = 'nothing-matches-this') {
+    const dir = mkdtempSync(join(tmpdir(), 'm12-'));
+    const bin = join(dir, 'fakebin');
+    mkdirSync(bin);
+    const log = join(dir, 'az-calls.txt');
+    writeFileSync(log, '');
+    if (isWin) {
+      const lines = ['@echo off', `echo %* >> "${log}"`, `echo %* | findstr /C:"${failOn}" >nul`, 'if not errorlevel 1 exit /b 1', 'echo fake-id', 'exit /b 0'];
+      writeFileSync(join(bin, 'az.cmd'), lines.join('\r\n') + '\r\n');
+    } else {
+      const lines = ['#!/bin/sh', `echo "$@" >> "${log}"`, `case "$*" in *"${failOn}"*) exit 1;; esac`, 'echo fake-id'];
+      writeFileSync(join(bin, 'az'), lines.join('\n') + '\n');
+      chmodSync(join(bin, 'az'), 0o755);
+    }
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    const env = { ...process.env, [pathKey]: bin + delimiter + (process.env[pathKey] ?? '') };
+    const file = join(REF, 'freshmart', 'm12-gen-ai', 'scripts', script);
+    const r = spawnSync(shell, ['-NoProfile', '-File', file, ...args], { encoding: 'utf8', env });
+    const calls = readFileSync(log, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+    /** The words before the first flag. */
+    const commands = calls.map((c) => c.split(' --')[0].trim());
+    return { status: r.status, out: r.stdout, calls, commands };
+  }
+  const RG = ['-ResourceGroup', 'rg-x', '-AccountName', 'oai-x'];
+
+  it('07 creates the account, both deployments, then lists them', { timeout: 60_000 }, () => {
+    const r = run('07-create-openai.ps1', [...RG, '-Location', 'uksouth']);
+    expect(r.status).toBe(0);
+    expect(r.commands).toEqual([
+      'cognitiveservices account create',
+      'cognitiveservices account deployment create',
+      'cognitiveservices account deployment create',
+      'cognitiveservices account deployment list',
+    ]);
+    expect(r.calls[0]).toContain('--kind OpenAI --sku S0 --custom-domain oai-x');
+    for (const c of r.calls.slice(1, 3)) expect(c).toContain('--sku-name GlobalStandard --sku-capacity 10');
+    expect(r.calls[1]).toContain('--deployment-name embed --model-name text-embedding-3-small');
+    expect(r.calls[2]).toContain('--deployment-name chat --model-name gpt-5-mini');
+  });
+  it('08 reads two ids, gives the role at the resource scope, turns keys off', { timeout: 60_000 }, () => {
+    const r = run('08-grant-sql-identity.ps1', [...RG, '-SqlServer', 'sql-x']);
+    expect(r.status).toBe(0);
+    expect(r.commands).toEqual(['sql server show', 'cognitiveservices account show', 'role assignment create', 'resource update']);
+    expect(r.calls[2]).toContain('Cognitive Services OpenAI User');
+    expect(r.calls[2]).toContain('--scope fake-id');
+    expect(r.calls[3]).toContain('--set properties.disableLocalAuth=true');
+  });
+  it('08 stops before the role when the server has no identity', { timeout: 60_000 }, () => {
+    const r = run('08-grant-sql-identity.ps1', [...RG, '-SqlServer', 'sql-x'], 'identity.principalId');
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual(['sql server show']);
+  });
+  it('21 deletes the deployments and the account, and purges after that', { timeout: 60_000 }, () => {
+    const r = run('21-remove-openai.ps1', [...RG, '-Location', 'uksouth']);
+    expect(r.status).toBe(0);
+    expect(r.commands).toEqual([
+      'cognitiveservices account deployment delete',
+      'cognitiveservices account deployment delete',
+      'cognitiveservices account delete',
+      'cognitiveservices account purge',
+    ]);
+  });
+  it('21 does not purge when the delete fails', { timeout: 60_000 }, () => {
+    const r = run('21-remove-openai.ps1', [...RG, '-Location', 'uksouth'], 'account delete');
+    expect(r.status).toBe(1);
+    expect(r.commands).not.toContain('cognitiveservices account purge');
   });
 });

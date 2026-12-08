@@ -49,7 +49,14 @@ export const checkSchema = z.discriminatedUnion('type', [
     ...base,
     type: z.literal('sql_defines'),
     path,
-    objects: z.array(z.object({ kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index']), name: z.string().min(1) })).min(1),
+    objects: z
+      .array(
+        z.object({
+          kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index', 'schema', 'external_model', 'vector_index', 'fulltext_index']),
+          name: z.string().min(1),
+        }),
+      )
+      .min(1),
   }),
   // Reads a PBIP semantic model folder. rubricSchema rejects a check with nothing to look for.
   z.object({
@@ -73,6 +80,18 @@ export const checkSchema = z.discriminatedUnion('type', [
     functions: z.array(z.string().min(1)).optional(),
     materialized_views: z.array(z.string().min(1)).optional(),
     update_policies: z.array(z.string().min(1)).optional(),
+  }),
+  // Reads one JSON file. rubricSchema rejects a check with no keys.
+  z.object({
+    ...base,
+    type: z.literal('json_has'),
+    path,
+    keys: z.array(
+      z.object({
+        pointer: ascii.regex(/^(\/[^/]*)+$/, 'must be a JSON Pointer such as /runtime/rest/path'),
+        equals: z.union([z.string().regex(/^[\x00-\x7f]*$/, 'must be plain ASCII'), z.number(), z.boolean()]).optional(),
+      }),
+    ),
   }),
   z.object({ ...base, type: z.literal('git_ignored'), path }),
   z.object({ ...base, type: z.literal('git_min_commits'), count: z.number().int().min(1) }),
@@ -139,6 +158,9 @@ export const rubricSchema = z
         if (!wanted.some((w) => w && Object.keys(w).length > 0)) {
           ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'tmdl_defines needs at least one thing to check' });
         }
+      }
+      if (c.type === 'json_has' && c.keys.length === 0) {
+        ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'json_has needs at least one key to check' });
       }
       if (c.type === 'kql_defines') {
         const wanted = [c.tables, c.functions, c.materialized_views, c.update_policies];

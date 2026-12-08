@@ -260,6 +260,13 @@ Writers must get these right the first time; `lesson-author` and
   - Quote only per-`run_id` numbers from `m11-expected.json`.
   - Custom endpoint sources and direct-ingestion destinations have no pause switch: never promise "pause"; stop the sender instead.
   - Change event streaming is turned on and off in the same lesson, with a Paused check.
+- **Gen AI lessons (Plan 13):**
+  - From M12-L07 the learner needs pay-as-you-go (a free trial has no model quota). Deployments `embed` and `chat` are Global Standard capacity 10; code caps rows and answer tokens; M12-L21 deletes and purges the resource.
+  - M12-L03 raises the compatibility level to 170 (regular expressions, chunking). Everything lives in `{{SQL_DB}}`, not in the M05 SQL project.
+  - Managed identity only: no keys anywhere, `disableLocalAuth=true`; the only `SECRET` is the `resourceid` form.
+  - `VECTOR_SEARCH` has no `TOP_N`: use `SELECT TOP (n) WITH APPROXIMATE … ORDER BY distance`. Never `TRUNCATE`.
+  - Quote only data-derived numbers (`m12-expected.json`), never ids, distances, recall or timings from a model.
+  - T-SQL, PowerShell and `dab-config.json` under `m12-gen-ai/` are tested code (`gen-ai-sql.test.ts`, `lesson-code-sync.test.ts`).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

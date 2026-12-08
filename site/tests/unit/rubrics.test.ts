@@ -112,7 +112,7 @@ describe('command_works schema', () => {
       return rubricSchema.safeParse(d).success;
     };
     for (const k of ['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index']) expect(sql(k)).toBe(true);
-    expect(sql('schema')).toBe(false);
+    expect(sql('database')).toBe(false);
   });
   it('rejects an empty command', () => {
     expect(withCheck({ command: [] }).success).toBe(false);
