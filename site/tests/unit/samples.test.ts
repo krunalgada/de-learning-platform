@@ -38,7 +38,7 @@ const LESSON_OF: Record<string, string> = {
 beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
   ({ good, broken } = await buildSamples(out));
-}, 60_000);
+}, 600_000); // the builder makes dozens of git commits; slow on a busy Windows disk
 // retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
 afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
