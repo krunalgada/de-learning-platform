@@ -1,0 +1,497 @@
+---
+title: A vector index
+description: Build a vector index on FreshMart review embeddings, search with it, and count how often it agrees with exact search.
+sidebar:
+  order: 13
+lessonId: M12-L13
+module: M12
+useCase: both
+estMinutes: 24
+costNote: "Pay per token. Running a search sends one short question to the embedding model (a few calls in this lesson), which needs a pay-as-you-go subscription. Building the index calls no model but uses free monthly database seconds. You disconnect at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.3" }
+  - { exam: DP-800, skill: "3.2.5" }
+  - { exam: DP-800, skill: "3.2.6" }
+prerequisites: [M12-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build a vector index on FreshMart's reviews and see whether fast search finds the same top five as exact search.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes. The index build and the Paused check wait (at least 15 minutes) come on top.
+- Costs a tiny amount per search (pay-as-you-go). Disconnect at the end (step 9).
+:::
+
+**Why this matters:** in M12-L12, every FreshMart search measured every review. That is fine for hundreds of rows and slow for millions.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the external model `embed_model` (M12-L08)
+- an [embedding](/glossary/#embedding) stored for every review (M12-L09 and M12-L10)
+- your VS Code connection to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model and the stored embeddings you cannot run these steps. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+<CostNote>
+
+**Small paid calls.** Steps 4, 6 and 7 each send one question to the model, which charges per [token](/glossary/#token-ai) (a small piece of text), each time you run them. Building the index calls no model. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 2 the database is awake. **If you stop early, do step 9 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Exact and approximate search">
+
+M12-L12 did [exact search](/glossary/#exact-vector-search), also called **kNN** (k nearest neighbours): measure every row, keep the closest k.
+
+**Approximate search**, or **ANN** (approximate nearest neighbours), measures only the likely rows. It is faster on big tables, and it can miss a close one.
+
+To know which rows are likely, it uses a [**vector index**](/glossary/#vector-index): a saved structure built from your vectors, much as an ordinary [index](/glossary/#index) helps `WHERE`. Azure SQL's type is [**DiskANN**](/glossary/#diskann): a map of links between close vectors, which the search follows towards your question.
+
+</ConceptBridge>
+
+Press **Next** to see the idea.
+
+<Flow id="m12-l13-vector-index" />
+
+<Step id="create-script" title="1. Create the index script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/13-vector-index.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/13-vector-index.sql"
+-- M12-L13: a vector index, then compare approximate search with exact search. Safe to run twice.
+-- A vector index needs at least 100 rows that have an embedding.
+SELECT COUNT(*) AS rows_with_embedding
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes
+               WHERE object_id = OBJECT_ID(N'dbo.product_reviews') AND name = N'vix_product_reviews_embedding')
+   AND (SELECT COUNT(*) FROM dbo.product_reviews WHERE embedding IS NOT NULL) >= 100
+    CREATE VECTOR INDEX vix_product_reviews_embedding ON dbo.product_reviews (embedding)
+    WITH (METRIC = 'cosine', TYPE = 'DiskANN');
+GO
+
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+DECLARE @exact TABLE (review_id int NOT NULL PRIMARY KEY, distance float NOT NULL);
+DECLARE @approximate TABLE (review_id int NOT NULL PRIMARY KEY, distance float NOT NULL);
+
+INSERT INTO @exact (review_id, distance)
+SELECT TOP (5) review_id, VECTOR_DISTANCE('cosine', embedding, @qv) AS distance
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL
+ORDER BY distance, review_id;
+
+INSERT INTO @approximate (review_id, distance)
+SELECT TOP (5) WITH APPROXIMATE t.review_id, s.distance
+FROM VECTOR_SEARCH(
+        TABLE = dbo.product_reviews AS t,
+        COLUMN = embedding,
+        SIMILAR_TO = @qv,
+        METRIC = 'cosine'
+    ) AS s
+ORDER BY s.distance;
+
+SELECT a.review_id, r.clean_text, a.distance
+FROM @approximate AS a
+JOIN dbo.product_reviews AS r ON r.review_id = a.review_id
+ORDER BY a.distance;
+
+SELECT COUNT(*) AS found_by_both_out_of_5
+FROM @exact AS e
+JOIN @approximate AS a ON a.review_id = e.review_id;
+GO
+```
+
+**The first two blocks** (`GO` ends a block):
+
+- The first `SELECT` counts the reviews that have an embedding.
+- `IF NOT EXISTS ... AND ...` creates the index only if it is missing **and** there are at least 100 embedded rows. With fewer, it does nothing and shows no error. `sys.indexes` is the database's own list of indexes. `OBJECT_ID` gives the table's internal number, which `sys.indexes` uses to say which table an index belongs to.
+- `CREATE VECTOR INDEX name ON table (column)` builds the index. `METRIC` is the distance it is built for, and `TYPE` is the kind of index.
+
+**The last block** runs both searches:
+
+- `DECLARE @qv` sends the question `squashed bananas` to `embed_model` (one paid call) and keeps the vector, so both searches use the same one.
+- `DECLARE ... TABLE` makes two [table variables](/glossary/#table-variable) (small temporary tables), and `INSERT INTO` fills them.
+- `VECTOR_SEARCH` is the approximate search function. `TABLE` and `COLUMN` say where to look, `SIMILAR_TO` is the question vector, and `METRIC` must match the index. It adds a `distance` column.
+- `TOP (5) WITH APPROXIMATE` asks for five rows and accepts an approximate answer. It must be sorted by `distance` only, smallest first.
+- The `SELECT` after the two inserts shows the approximate five with their review text.
+- The final `COUNT(*)` joins the two lists, so it counts the reviews that are in both.
+
+You should now see: `13-vector-index.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="count-rows" title="3. Count the embedded rows">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this and click **Run**. It only reads.
+
+```sql
+SELECT COUNT(*) AS rows_with_embedding
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL;
+```
+
+You should now see: `rows_with_embedding` of 404. It must be at least 100, or step 4 silently skips the index.
+
+</Step>
+
+<Troubleshoot>
+
+- Fewer than 404: some reviews still wait. Run `EXEC ai.refresh_review_embeddings;` (a paid call for each waiting row), then count again.
+- `Invalid column name 'embedding'`: the M12-L09 script has not run in this database. Do M12-L09 first.
+
+</Troubleshoot>
+
+<Step id="run-script" title="4. Build the index and run both searches">
+
+Click the `13-vector-index.sql` tab, then click **Run**. If asked for a connection, pick the one from step 2, with the database `{{SQL_DB}}`. The build can take a while the first time; wait for the run to finish.
+
+You should now see: three results.
+
+- `rows_with_embedding`: 404.
+- Five reviews with a `distance`, smallest first. They should be about damaged fruit.
+- `found_by_both_out_of_5`: a number from 0 to 5. It is your own result. Note it for step 5.
+
+</Step>
+
+<Troubleshoot>
+
+- `Msg 42274` mentioning `TOP_N`: your `VECTOR_SEARCH` has a `TOP_N = ...` line, an older style. Delete it and keep `TOP (5) WITH APPROXIMATE`, as in step 1.
+- No error, but you are not sure the index exists: run `SELECT name FROM sys.indexes WHERE name = N'vix_product_reviews_embedding';`. No row means fewer than 100 reviews had an embedding. Go back to step 3, then run step 4 again.
+- An error pointing at `INSERT INTO @approximate`: run the step 6 query instead, and compare its five `review_id` values by eye with `EXEC ai.search_reviews @query = N'squashed bananas';` (one more paid call).
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again.
+
+</Troubleshoot>
+
+<Step id="note" title="5. Write down the overlap">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/vector-index-notes.md`, press **Enter**, write this line with your number in place of `N`, and press **Ctrl+S**.
+
+```text
+Squashed bananas: exact and approximate shared N of the top 5. Approximate search may miss some.
+```
+
+You should now see: the note in the Explorer with no dot on its tab.
+
+</Step>
+
+A 5 out of 5 is normal here. On a table this small, the [query optimizer](/glossary/#query-optimizer) (the part of the database that picks how to run a query) may choose exact search even when you ask for approximate. Step 6 forces the index.
+
+<Step id="force-index" title="6. Force the search through the index">
+
+Go back to the unnamed query tab from step 3, replace all the text with this and click **Run**.
+
+```sql
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+
+SELECT TOP (5) WITH APPROXIMATE t.review_id, t.clean_text, s.distance
+FROM VECTOR_SEARCH(
+        TABLE = dbo.product_reviews AS t,
+        COLUMN = embedding,
+        SIMILAR_TO = @qv,
+        METRIC = 'cosine'
+    ) AS s WITH (FORCE_ANN_ONLY)
+ORDER BY s.distance;
+```
+
+`WITH (FORCE_ANN_ONLY)` is a **table hint**: an instruction that overrides the optimizer's choice, here "use the vector index".
+
+You should now see: five reviews, smallest distance first. They should be about damaged fruit. They may differ a little from step 4.
+
+</Step>
+
+<Troubleshoot>
+
+An error saying the hint cannot be used: the index is missing. Run this to check: `SELECT name FROM sys.indexes WHERE name = N'vix_product_reviews_embedding';`. No row means go back to step 3, then run step 4 again.
+
+</Troubleshoot>
+
+<Step id="filter" title="7. Search only low ratings">
+
+In the same unnamed query tab, replace all the text with this and click **Run**.
+
+```sql
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+
+SELECT TOP (5) WITH APPROXIMATE t.review_id, t.rating, t.clean_text, s.distance
+FROM VECTOR_SEARCH(
+        TABLE = dbo.product_reviews AS t,
+        COLUMN = embedding,
+        SIMILAR_TO = @qv,
+        METRIC = 'cosine'
+    ) AS s
+WHERE t.rating <= 2
+ORDER BY s.distance;
+```
+
+`WHERE` uses the alias `t`, the table. With the current kind of vector index, the filter is applied **while** searching, so you still get your five.
+
+You should now see: five rows whose `rating` is 1 or 2.
+
+</Step>
+
+<Step id="check-version" title="8. Check which index you have">
+
+In the same unnamed query tab, replace all the text with this and click **Run**. It only reads.
+
+```sql
+SELECT i.name, JSON_VALUE(v.build_parameters, '$.Version') AS index_version
+FROM sys.vector_indexes AS v
+JOIN sys.indexes AS i ON i.object_id = v.object_id AND i.index_id = v.index_id;
+```
+
+`sys.vector_indexes` lists vector indexes. `JSON_VALUE` (M12-L02) reads the version out of the build settings, which are stored as JSON.
+
+You should now see: one row, `vix_product_reviews_embedding`, with `index_version` 3. Version 3 lets you still insert and update reviews.
+
+</Step>
+
+<Troubleshoot>
+
+A version below 3 is an older index that makes the table read-only. Remove it with `DROP INDEX vix_product_reviews_embedding ON dbo.product_reviews;` (`DROP INDEX` deletes the index only, not the reviews), then run the step 4 script again. If it is still below 3, drop it once more and carry on: exact search in later steps of the course does not need it.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="9. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+### Which search should FreshMart use?
+
+<Compare id="m12-l13-exact-vs-approx" />
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between exact and approximate vector search?">
+
+Exact (kNN) measures every row and cannot miss a closer one. Approximate (ANN) measures only likely rows, so it is faster on big tables but can miss some.
+
+</QA>
+
+<QA q="What must be true before the vector index can be built?">
+
+At least 100 rows must have a vector that is not `NULL`.
+
+</QA>
+
+<QA q="Your step 4 script ran with no error but there is no index. What is the likely reason?">
+
+Fewer than 100 rows had an embedding, so the `IF` skipped the `CREATE` without saying anything.
+
+</QA>
+
+<QA q="Which two parts of a query make the search approximate?">
+
+`VECTOR_SEARCH` in `FROM`, and `TOP (n) WITH APPROXIMATE` ordered by `distance`. `VECTOR_DISTANCE` is always exact.
+
+</QA>
+
+<QA q="Both searches shared all five rows. Does that show approximate search never misses?">
+
+No. It is one question on a small table, where the optimizer may even have searched exactly. M12-L15 measures several questions.
+
+</QA>
+
+<QA q="The index was built with cosine. What happens if a query asks for euclidean?">
+
+That index is not used. The database warns you and searches exactly.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The index build and the Paused check wait are extra.
+
+Each search is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the script but do not run it.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart index and files stay, and later lessons use them.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's feedback table will keep growing, and the support team wants search to stay quick.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need your `dbo.delivery_feedback` embeddings from M12-L09.
+
+- Create `m12-gen-ai/sql/13-vector-index.sql`.
+- In it, count the feedback rows that have an embedding.
+- Create the vector index `vix_delivery_feedback_embedding` for cosine distance, only if it is missing and there are enough rows.
+- For `parcel left in the rain`, take the top five both exactly and approximately, and print how many rows both lists share.
+- Run the script, run it a second time, then write your overlap number in `m12-gen-ai/vector-index-notes.md`.
+- Disconnect.
+
+Done looks like: the second run gives no error; the index is listed in `sys.vector_indexes`; you have a number from 0 to 5; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which list of indexes can tell you that yours already exists?
+- The question needs to become a vector only once.
+- Keep each top five somewhere temporary, then join the two on the id.
+- The approximate query may be sorted by one column only. Which?
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your index in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L13
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L13`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [CREATE VECTOR INDEX](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-vector-index-transact-sql), [VECTOR_SEARCH](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql) and [vector search and vector indexes](https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors).
+
+- **Step 1, the script.** What: index plus a side-by-side test. Why: a script can be rerun and reviewed. Alternative: type the statements one at a time.
+- **Step 2, connect.** What: you woke the database. Why: the index is built inside it. Alternative: the portal query editor.
+- **Step 3, count.** What: you checked the 100-row rule. Why: the script skips quietly below it. Alternative: look in `sys.vector_indexes` afterwards.
+- **Step 4, build and compare.** What: two top fives and their overlap. Why: speed is worth nothing if the answers are poor. Alternative: compare by eye.
+- **Step 5, the note.** What: you recorded the number. Why: later changes can be compared with it. Alternative: save the whole result grid.
+- **Step 6, the hint.** What: you forced the index. Why: otherwise you cannot be sure it was used. Alternative: read the query plan (the database's description of how it ran).
+- **Step 7, the filter.** What: `WHERE` with approximate search. Why: real searches have rules. Alternative: exact search with `WHERE`.
+- **Step 8, the version.** What: you confirmed version 3. Why: older versions made the table read-only and filtered only afterwards. Alternative: try an `UPDATE` and see whether it fails.
+- **Step 9, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### Designing the column and the index
+
+- **Dimensions** are how many numbers each vector holds. The column `VECTOR(1536)` matches the model's output (M12-L09). A different size means a new column, embedding every row again and a new index.
+- **One index serves one column and one metric.** Pick the metric your queries use.
+- **The table** keeps working: with version 3, inserts, updates and deletes are picked up by the index. `TRUNCATE TABLE` (empty a table in one go) is refused while the index exists.
+- **After replacing most embeddings** (for example, a new model), Learn advises dropping and rebuilding the index.
+- **Index types:** Azure SQL currently offers one, DiskANN. So the real choice is index or no index.
+
+### Distance metrics
+
+<Compare id="m12-l13-metrics" />
+
+This model's vectors are normalized, so cosine and dot give the same order, and euclidean does too.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart has a few hundred review vectors and must never miss the closest one. Index or exact search?">
+
+Exact search with `VECTOR_DISTANCE`. The table is small and accuracy is required. [DP-800:3.2.5](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip stores 3 million feedback vectors and wants fast results. What do you add, and how do you query?">
+
+A DiskANN vector index, queried with `VECTOR_SEARCH` and `SELECT TOP (n) WITH APPROXIMATE ... ORDER BY distance`. [DP-800:3.2.5](/exam-map/)
+
+</QA>
+
+<QA q="A team wants to move to a model with 3072 dimensions. What in the table design changes?">
+
+The column becomes `VECTOR(3072)`, every row is embedded again and the vector index is rebuilt. [DP-800:3.2.3](/exam-map/)
+
+</QA>
+
+<QA q="Queries use cosine but the index was created with euclidean. What is the effect?">
+
+The index does not match, so the search warns and runs exactly. Create the index with the same metric as the queries. [DP-800:3.2.6](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- how long the index build takes on the free database offer
+- whether the optimizer uses the index or exact search on a table of this size
+- filling a table variable from a `TOP ... WITH APPROXIMATE` query
+- the wording of the error when `FORCE_ANN_ONLY` finds no index
+
+## Exam links
+
+This lesson covers DP-800 skills 3.2.3 (design vector columns, indexes and dimensions), 3.2.5 (decide between approximate and exact search) and 3.2.6 (compare index types and distance metrics). The matching Microsoft Learn module is [design and implement intelligent search with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/). See the [Exam Map](/exam-map/).

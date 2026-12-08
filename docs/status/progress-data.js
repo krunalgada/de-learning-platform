@@ -226,6 +226,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "M12-L13 (a vector index) written and reviewed" },
     { when: "2026-12-09", what: "M12-L11 (chunk the catalogue) written and reviewed (12 of 21 M12 lessons)" },
     { when: "2026-12-09", what: "M12-L12 (find similar complaints) written and reviewed" },
     { when: "2026-12-09", what: "M12-L09 (design and store embeddings) written and reviewed (10 of 21 M12 lessons)" },
