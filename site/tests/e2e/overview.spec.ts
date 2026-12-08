@@ -37,4 +37,5 @@ test('modules page shows M01 and M03 lesson links', async ({ page }) => {
   await expect(page.locator('[data-module-index="M08"]').getByRole('link')).toHaveCount(15);
   await expect(page.locator('[data-module-index="M09"]').getByRole('link')).toHaveCount(17);
   await expect(page.locator('[data-module-index="M10"]').getByRole('link')).toHaveCount(25);
+  await expect(page.locator('[data-module-index="M11"]').getByRole('link')).toHaveCount(14);
 });
