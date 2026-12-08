@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 // The M12 seed scripts made by generate_gen_ai_data.py: planted faults, themes,
@@ -96,7 +96,7 @@ describe('M12 seed data', () => {
       const code = text.replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, 'S');
       expect(code.includes("'"), `${rel}: unbalanced quotes`).toBe(false);
       expect(code.match(/\bINSERT\b/g)?.length, rel).toBe(1);
-      const table = rel.split(/[\/]/).pop()!.replace('.sql', '');
+      const table = basename(rel, '.sql');
       const keys = table.endsWith('_inbox') ? ['inbox_id'] : table.endsWith('_pages') ? ['page_id']
         : ['query_id', table === 'search_judgements' ? 'review_id' : 'feedback_id'];
       expect(code, rel).toContain(`INSERT INTO dbo.${table} (`);
