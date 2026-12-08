@@ -1,0 +1,26 @@
+title: How StockOutRisk decides which products to flag
+nodes:
+  - { id: sales, label: TillSales, x: 80, y: 120 }
+  - { id: recent, label: Last 5 min, x: 280, y: 60 }
+  - { id: earlier, label: Earlier 25 min, x: 280, y: 180 }
+  - { id: joined, label: Side by side, x: 480, y: 120 }
+  - { id: flagged, label: At risk, x: 660, y: 120 }
+edges:
+  - { from: sales, to: recent }
+  - { from: sales, to: earlier }
+  - { from: recent, to: joined }
+  - { from: earlier, to: joined }
+  - { from: joined, to: flagged }
+steps:
+  - narration: "First, add up the items each store sold of each product in the last 5 minutes."
+    highlight: [recent]
+    token: { from: sales, to: recent }
+  - narration: "Next, add up the same for the 25 minutes before that. Divided by 5, it gives the usual number for 5 minutes."
+    highlight: [earlier]
+    token: { from: sales, to: earlier }
+  - narration: "Then put the two side by side with a left outer join. A product with no earlier sales gets a usual number of 0."
+    highlight: [joined]
+    token: { from: recent, to: joined }
+  - narration: "Last, keep only rows with at least twice the usual number and at least 10 items. Often nothing is left."
+    highlight: [flagged]
+    token: { from: joined, to: flagged }

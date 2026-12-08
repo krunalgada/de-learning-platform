@@ -1,0 +1,504 @@
+---
+title: A materialized view and the stock-out risk function
+description: Keep FreshMart's 5-minute sales totals ready with a materialized view, and turn the stock-out risk rule (R4) into a KQL function.
+sidebar:
+  order: 7
+lessonId: M11-L07
+module: M11
+useCase: both
+estMinutes: 25
+costNote: 'Free on the Fabric trial capacity (60 days, see M07-L01). The eventstream es_till stays published until M11-L14, which shows how to pause it. The simulator stops by itself. Azure SQL is not used and stays asleep.'
+lastVerified: 2026-12-07
+whereAmI: eventhouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "2.3.4" }
+  - { exam: DP-700, skill: "2.3.5" }
+prerequisites: [M11-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will keep 5-minute sales totals ready for each store, and save FreshMart's stock-out rule as a function.
+- Time: about 25 minutes, plus a 1-minute simulator run. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing on the Fabric trial.
+:::
+
+**Why this matters:** FreshMart's requirement R4 is to spot a product that may run out in a store (a [stock-out](/glossary/#stock-out)) while there is still time to restock it. That needs quick totals and one agreed rule.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `TillSales` and its update policy in your KQL database `{{EVENTHOUSE}}` (M11-L06)
+- the [queryset](/glossary/#kql-queryset) `kqs_till` in your [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- `{{REPO}}\m11-real-time\` with `till_simulator.py` and its `.env` file
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity ([M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/) explains the 60-day limit).
+
+`es_till` stays published (switched on). M11-L14 shows how to pause it, so do those pause steps before a long break.
+
+</CostNote>
+
+<ConceptBridge lang="kql" title="Four new KQL words">
+
+| You want | SQL | KQL |
+|---|---|---|
+| put times into 5-minute blocks | no short way | `bin(till_ts, 5m)` |
+| the other columns of the newest row | `ROW_NUMBER()` and a filter | `arg_max(till_ts, product_id)` |
+| name a result and use it below | a CTE (`WITH name AS`) | `let name = ...;` |
+| match two results | `LEFT JOIN` | `join kind=leftouter ... on` |
+
+- **[bin()](/glossary/#bin-kql)** rounds a value down. `bin(till_ts, 5m)` turns 10:07:40 into 10:05:00.
+- `arg_max(till_ts, product_id)` finds the row with the biggest `till_ts` and gives you its `product_id` too.
+- A `let` line ends with `;`.
+- A [left outer join](/glossary/#left-outer-join) keeps every row on the left, even with no match.
+
+</ConceptBridge>
+
+A **[materialized view](/glossary/#materialized-view)** is a total that the database keeps up to date for you. You read it like a table.
+
+### Part 1: totals that stay ready
+
+<Step id="paste-view" title="1. Paste the view command">
+
+Open `kqs_till`, select the **+** beside the query tabs, and paste this. Do not run it yet.
+
+```kql title="m11-real-time/kql/04-sales-per-store-5m.kql"
+// Sales for each store in 5-minute blocks, kept up to date by the eventhouse
+.create-or-alter materialized-view SalesPerStore5m on table TillSales {
+    TillSales
+    | summarize items = sum(quantity), sales_amount = sum(line_amount) by store_id, bin(till_ts, 5m)
+}
+```
+
+It says: for each store and each 5-minute block of **sale time** (`till_ts`), add up items and money. `.create-or-alter` makes the view, or updates the one already there.
+
+You should now see: one command in the editor.
+
+</Step>
+
+<Step id="make-view" title="2. Create the view">
+
+Click inside the command and press **Shift+Enter**.
+
+You should now see: a result row naming `SalesPerStore5m`.
+
+</Step>
+
+<Troubleshoot>
+
+- `TillSales` is not found: check that the queryset is connected to `{{EVENTHOUSE}}` and that you finished M11-L06.
+- A permission message: creating a view needs a database admin role. Work in your own workspace, where you are the admin.
+
+</Troubleshoot>
+
+**The new view starts empty.** It counts only sales that arrive from now on.
+
+<Step id="send-run" title="3. Send this lesson's events">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 7` fixes which sales are made up, and `--max-events 300` stops after 300. It takes about 1 minute. If you used the key fallback in M11-L03, add `--auth key`.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M11-L07 --seed 7 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M11-L07`.
+
+</Step>
+
+<Troubleshoot>
+
+A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then run the simulator again.
+
+</Troubleshoot>
+
+<Step id="read-view" title="4. Read the view">
+
+In a new query tab, paste and run this. `ago(10m)` keeps blocks that started in the last 10 minutes.
+
+```kql
+SalesPerStore5m
+| where till_ts > ago(10m)
+| order by till_ts desc, sales_amount desc
+| take 10
+```
+
+You should now see: rows with `store_id`, `till_ts` (a time ending in a multiple of 5 minutes), `items` and `sales_amount`.
+
+</Step>
+
+<Troubleshoot>
+
+No rows: new sales can take a few minutes to land. Wait, then run it again. If it has been longer than 10 minutes, use `ago(1h)`.
+
+</Troubleshoot>
+
+<Step id="by-till-ts" title="5. Total a run by when it was sold">
+
+Here is the total by `till_ts` that M11-L02 and M11-L05 promised. Run this on last lesson's run, one row per minute of **sale** time:
+
+```kql
+TillSales
+| where run_id == "M11-L06"
+| summarize line_count = count(), items = sum(quantity) by bin(till_ts, 1m)
+| order by till_ts asc
+```
+
+A sale sent late is counted in the minute it was **sold**, not the minute it arrived.
+
+You should now see: a few rows, one per minute. A minute with only a few lines before the busy ones holds late sales.
+
+</Step>
+
+<Troubleshoot>
+
+No rows: your M11-L06 run used another label, such as `M11-L06-b`. Put that label in the query.
+
+</Troubleshoot>
+
+<Step id="latest-sale" title="6. Find each store's latest sale">
+
+Run this. It shows `arg_max` on your new run.
+
+```kql
+TillSales
+| where run_id == "M11-L07"
+| summarize arg_max(till_ts, product_id, quantity) by store_id
+| take 5
+```
+
+You should now see: 5 rows, one per store, each with that store's newest `till_ts` and what was sold then.
+
+</Step>
+
+### Part 2: the stock-out rule
+
+R4 in course time, in plain words:
+
+- Look at each store and product in the **last 5 minutes**.
+- Work out its **usual** number of items per 5 minutes, from the 30 minutes you look back over (the last 5 left out).
+- Flag it when it sold **at least twice** the usual number **and at least 10 items**.
+
+The floor of 10 stops one or two sales of a slow product from looking like a rush.
+
+<Flow id="m11-l07-stock-out" />
+
+<Step id="paste-function" title="7. Paste the function command">
+
+Select **+** for a new tab and paste. Do not run it yet.
+
+```kql title="m11-real-time/kql/05-stock-out-risk.kql"
+// R4: which products are selling much faster than usual in a store?
+// Flagged: items in the last window are at least 2 times the usual number, and at least 10.
+.create-or-alter function StockOutRisk(window:timespan, lookback:timespan) {
+    let recent = TillSales
+        | where till_ts > now() - window
+        | summarize recent_items = sum(quantity) by store_id, product_id;
+    let earlier = TillSales
+        | where till_ts > now() - lookback and till_ts <= now() - window
+        | summarize earlier_items = sum(quantity) by store_id, product_id;
+    recent
+    | join kind=leftouter earlier on store_id, product_id
+    | extend usual_items = coalesce(earlier_items, 0) / ((lookback - window) / window)
+    | where recent_items >= 10 and recent_items >= 2 * usual_items
+    | project store_id, product_id, recent_items, usual_items
+}
+```
+
+- `window:timespan` and `lookback:timespan` are inputs. A **timespan** is a length of time, such as `5m`.
+- `recent` and `earlier` are the two totals.
+- `now()` is the current time.
+- `coalesce(earlier_items, 0)` uses 0 when there were no earlier sales.
+- `(lookback - window) / window` is how many windows fit in the earlier time: here 5.
+
+You should now see: one command, starting with two `//` notes.
+
+</Step>
+
+<Step id="make-function" title="8. Create the function">
+
+Press **Shift+Enter** inside the command.
+
+You should now see: a result row naming `StockOutRisk`.
+
+</Step>
+
+<Troubleshoot>
+
+A syntax message: click inside the command, and check that no blank line crept into it. Each `let` must end with `;`.
+
+</Troubleshoot>
+
+<Step id="call-function" title="9. Ask which products are at risk">
+
+In a new tab, run:
+
+```kql
+StockOutRisk(5m, 30m)
+```
+
+You should now see: the columns `store_id`, `product_id`, `recent_items` and `usual_items`, or a message that there are no rows.
+
+</Step>
+
+**Empty is a right answer.** This was a normal run, so there may be no rush to flag. Also, more than 5 minutes after the run, the last 5 minutes hold no sales. In M11-L09 you send a rush on purpose.
+
+A row here is not an error either: with little history, the usual number can be very low.
+
+### Part 3: keep it in Git
+
+<Step id="save-view" title="10. Save the view file">
+
+In VS Code, create `m11-real-time/kql/04-sales-per-store-5m.kql` (**New File** in the Explorer), paste the block from step 1 and press **Ctrl+S**.
+
+You should now see: one command, and no dot beside the tab name.
+
+</Step>
+
+<Step id="save-function" title="11. Save the function file">
+
+Create `m11-real-time/kql/05-stock-out-risk.kql`, paste the block from step 7 and press **Ctrl+S**.
+
+You should now see: the function, saved.
+
+</Step>
+
+<Step id="commit" title="12. Commit and push">
+
+`git add` chooses the files for the next snapshot, `git commit` saves the snapshot with a message, and `git push` copies it to GitHub.
+
+```powershell
+git add m11-real-time/kql/04-sales-per-store-5m.kql m11-real-time/kql/05-stock-out-risk.kql
+git commit -m "M11-L07: 5-minute sales view and stock-out risk function"
+git push
+```
+
+You should now see: after the push, a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the two file names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: sales totals that stay current by themselves, and one saved rule anyone can run.
+
+## Stage 2 — Check yourself
+
+<QA q="What does `bin(till_ts, 5m)` do to a sale at 10:14:59?">
+
+It rounds it down to 10:10:00, so the sale counts in the block that starts then.
+
+</QA>
+
+<QA q="Why is the new materialized view empty until you send events?">
+
+By default it counts only rows that arrive after it is created.
+
+</QA>
+
+<QA q="FreshMart wants totals by when shoppers bought. Which column do you bin?">
+
+`till_ts`, the event time. `sent_ts` is only when the line set off for Fabric.
+
+</QA>
+
+<QA q="What does `arg_max(till_ts, product_id) by store_id` give you?">
+
+One row per store: its newest sale time and the product sold in that row.
+
+</QA>
+
+<QA q="A product usually sells 1 item in 5 minutes and now sold 4. Is it flagged?">
+
+No. It is more than twice the usual number, but it is below the floor of 10 items.
+
+</QA>
+
+<QA q="Why does `StockOutRisk` use a left outer join and not an inner join?">
+
+A product with no earlier sales has no row in `earlier`. A left outer join keeps it, so a sudden new rush can still be flagged.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+<Cleanup>
+
+Cleanup here means looking for an earlier try before you build. You delete nothing.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: that folder name at the top of the Explorer.
+2. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, then the queryset `kqs_vans`.
+
+   You should now see: `VanStatus` under **Tables**.
+3. In a new query tab, paste this and press **Shift+Enter**. It lists the views you already have.
+
+   ```kql
+   .show materialized-views
+   ```
+
+   You should now see: no `PingsPerRoute5m`. If it is there, you tried before: your command updates it, so carry on. Skipping this check only means an old view may surprise you.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants two things: quick ping totals per route, and a list of late shipments (requirement R4).
+
+- Create a materialized view `PingsPerRoute5m` on `VanStatus`. It counts pings for each route in 5-minute blocks of **ping time**, with the columns `route_id`, `ping_ts` and `pings`.
+- Send run `M11-L07` with seed 7 and 300 events. If you used the key fallback, add `--auth key`.
+- Read the view for the last 10 minutes.
+- Create a function `LateShipments()`. A shipment is late when its **latest** ping is not `delivered` **and** its promised date is before today. Time here is UTC, the world clock that the event times use.
+- It returns `shipment_id`, `route_id`, `van_id`, `status`, `promised_date` and `last_ping_ts`.
+- Run `LateShipments()`.
+- In `{{REPO}}`, save the commands as `m11-real-time/kql/04-pings-per-route-5m.kql` and `m11-real-time/kql/05-late-shipments.kql`, then commit and push.
+
+Done looks like: the view shows rows for your run, the function runs without an error (rows or none), and both files are on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Create the view before you send the run.
+- A view that counts rows uses `summarize` with `count()` and a `bin()`.
+- Take the latest ping for each `shipment_id` first, and filter after that. Filtering first can pick an old ping of a delivered parcel.
+- `startofday(now())` is midnight at the start of today.
+- This run promises parcels for later days, and gives every live shipment a newer ping, so expect no rows once it has landed. A row would be a shipment this run did not ping, left over from an earlier day.
+- Send the run with this:
+
+  ```powershell
+  python m11-real-time/gps_simulator.py --run-id M11-L07 --seed 7 --max-events 300
+  ```
+
+</details>
+
+<Troubleshoot>
+
+- The view has no rows: it only counts pings that arrived after it was created. Send the run again as `M11-L07-b`.
+- The view has rows but none are new: wait a few minutes, then run the query again.
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as you), then send the run again.
+- An error naming a column: names are case-sensitive and must match `VanStatus`.
+
+</Troubleshoot>
+
+### How to submit
+
+In a terminal in `{{REPO}}`, run the check script. It only looks at files on your laptop, so tick the Fabric results yourself.
+
+```powershell
+python check.py M11-L07
+```
+
+You should now see: a `[PASS]` line about the materialized view and the function, then `1 passed, 0 failed`. If `python` opens the Microsoft Store, type `py` instead.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-07: [create-or-alter materialized view](https://learn.microsoft.com/en-us/kusto/management/materialized-views/materialized-view-create-or-alter?view=microsoft-fabric), [materialized views](https://learn.microsoft.com/en-us/kusto/management/materialized-views/materialized-view-overview?view=microsoft-fabric), [bin()](https://learn.microsoft.com/en-us/kusto/query/bin-function?view=microsoft-fabric), [arg_max()](https://learn.microsoft.com/en-us/kusto/query/arg-max-aggregation-function?view=microsoft-fabric) and [leftouter join](https://learn.microsoft.com/en-us/kusto/query/join-leftouter?view=microsoft-fabric).
+
+These could not be confirmed on a real screen: the **+** button for a new query tab, the exact shape of each command's result, the wording of an empty result, and how long new sales take to reach the view.
+
+- **Steps 1 and 2, view.** What: defined the 5-minute totals. Why: dashboards (M11-L08) ask for them again and again. Alternative: run the `summarize` on `TillSales` each time.
+- **Step 3, send.** What: new sales after the view existed. Why: the view starts from now. Alternative: at step 2, create it with `.create async materialized-view with (backfill=true)` instead, which also counts old rows and works in the background.
+- **Step 4, read.** What: queried the view like a table. Why: to see it fill. Alternative: `materialized_view("SalesPerStore5m")` reads only the part already worked out, which can be slightly behind.
+- **Step 5, by sale time.** What: grouped one run by `till_ts`. Why: it counts when shoppers bought. Alternative: group by `sent_ts` to see when lines were sent.
+- **Step 6, latest sale.** What: tried `arg_max`. Why: "the newest row per thing" is a common question. Alternative: `summarize max(till_ts) by store_id`, which gives the newest time but not what was sold.
+- **Steps 7 and 8, function.** What: saved the rule with two inputs. Why: the dashboard and the alert call the same rule. Alternative: paste the whole query wherever it is needed.
+- **Step 9, call.** What: ran the rule by hand. Why: to see that it works before anything depends on it. Alternative: call it with a longer window, such as `StockOutRisk(10m, 1h)`.
+- **Steps 10 to 12, Git.** What: kept the commands as files. Why: you can rebuild them in another database. Alternative: VS Code's **Source Control** view.
+
+### Why the view is always current
+
+A view has two parts: totals already worked out in the background, and the newest rows not yet added. Querying the view by its name combines both.
+
+Changing a view later has limits. You cannot change what it groups by.
+
+`bin()` makes fixed blocks with no overlap. That is a [tumbling window](/glossary/#tumbling-window), here on sale time. A late sale raises its older block.
+
+<Compare id="m11-l07-view-or-not" />
+
+FreshMart reads the same store totals often, so they live in a view. The risk rule depends on "now", so it stays a function.
+
+### The real R4 call
+
+FreshMart's real rule compares the last hour with the same hour of the day over 4 weeks. Calling `StockOutRisk(1h, 28d)` uses the right lengths, but it averages **all** hours, nights included.
+
+To compare like with like, `hourofday()` (the hour of a time, 0 to 23) filters the earlier sales. This sketch replaces the two `let` parts. It is not part of your files and has not been run:
+
+```kql
+let hourStart = bin(now(), 1h) - 1h;
+let recent = TillSales
+    | where till_ts >= hourStart and till_ts < hourStart + 1h
+    | summarize recent_items = sum(quantity) by store_id, product_id;
+let earlier = TillSales
+    | where till_ts >= hourStart - 28d and till_ts < hourStart
+    | where hourofday(till_ts) == hourofday(hourStart)
+    | summarize earlier_items = sum(quantity) by store_id, product_id;
+```
+
+Then change the `extend` line to `| extend usual_items = coalesce(earlier_items, 0) / 28.0`, so a product with no earlier sales still counts as 0. The times are UTC, and the eventhouse would need 4 weeks of sales.
+
+The course's KQL track (M22) goes deeper into KQL.
+
+### How the exam asks about this
+
+<QA q="DP-700 2.3.4: A FreshMart dashboard totals millions of till lines every few seconds. What do you create?">
+
+A materialized view with that aggregation. It keeps the totals ready.
+
+</QA>
+
+<QA q="DP-700 2.3.5: SwiftShip wants pings per route in fixed 5-minute blocks, in a KQL query. What do you write?">
+
+`summarize count() by route_id, bin(ping_ts, 5m)`.
+
+</QA>
+
+<QA q="DP-700 2.3.4: SwiftShip needs the newest status of each shipment. Which aggregation?">
+
+`arg_max(ping_ts, status) by shipment_id`.
+
+</QA>
+
+## Exam links
+
+- **DP-700 2.3.4**, process data with KQL: here, a materialized view, `arg_max` and a function over streamed sales.
+- **DP-700 2.3.5**, create windowing functions: here, 5-minute blocks with `bin()`, and "last window against earlier time".
+
+See which lessons cover which skills on the [Exam Map](/exam-map/).
