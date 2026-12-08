@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-07 — M11-L01–L04 done and pushed (run session 1)",
+  updated: "2026-12-08 — M11-L01–L06 done and pushed (run session 2)",
   phase: "v0 — Plans 1–11 merged (109 lessons, M00–M10, 78/179 exam skills); Plan 12 (M11, 14 lessons planned) written, run session next; real Azure run (Parts A–H) and one lesson sign-off pending",
-  now: "Plan 12: M11 lessons 4 of 14 done and pushed. Next batch: M11-L05 (time windows) and L06 (update policy). Also waiting: the real run (Parts A–H) and one lesson sign-off",
+  now: "Plan 12: M11 lessons 6 of 14 done and pushed. Next batch: M11-L07 (materialized view and R4 function) and L08 (Real-Time Dashboard). Also waiting: the real run (Parts A–H) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 11, of: 12 },
@@ -213,6 +213,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-08", what: "M11-L05 (time windows in the eventstream) and M11-L06 (update policy) reviewed, committed and pushed" },
     { when: "2026-12-07", what: "M11-L03 (first eventstream) and M11-L04 (into the eventhouse, first KQL) reviewed, committed and pushed; full verify green" },
     { when: "2026-12-07", what: "M11-L01 (batch or stream) and M11-L02 (till simulator) written, reviewed, committed and pushed; verify green apart from one stale browser test, fixed (75/75)" },
     { when: "2026-12-07", what: "Plan 12 Tasks 1–3 done and reviewed: till and gps simulators, M11 expected numbers, tested KQL / change-streaming SQL / notebook cells, two new check.py checks, M11 rubrics and SwiftShip answers" },

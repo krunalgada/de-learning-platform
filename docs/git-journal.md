@@ -328,3 +328,9 @@ later on GitHub as a *pull request*.
 - `git add` and `git commit` saved each task and each review fix as its own snapshot.
 - `git push origin claude/practical-sutherland-99c508:feat/m11-real-time` sends the local branch into the Plan 12 branch on GitHub. `main` is untouched until you merge the pull request.
 - Lesson batches 1 and 2 (M11-L01–L04): one `git commit` per reviewed lesson, then `git push` after each batch, so finished lessons are never only on the laptop.
+
+## 2026-12-08 — Plan 12, run session 2
+
+- `git switch -c plan12-run2 --track origin/feat/m11-real-time` made a local branch in this worktree that starts where the Plan 12 branch on GitHub is, and remembers that link.
+- One `git commit` per reviewed lesson (M11-L05, M11-L06).
+- `git push origin plan12-run2:feat/m11-real-time` sends them to the Plan 12 branch on GitHub. `main` is untouched.
