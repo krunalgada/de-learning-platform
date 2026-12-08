@@ -1,0 +1,499 @@
+---
+title: Choose the models; create Azure OpenAI
+description: Compare the models FreshMart could use, then create an Azure OpenAI resource with one embedding deployment and one chat deployment.
+sidebar:
+  order: 7
+lessonId: M12-L07
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Needs a pay-as-you-go subscription. Azure OpenAI is billed per token (the pieces of text a model reads or writes). This lesson sends no text to a model. Check current prices on the Azure OpenAI pricing page and check Cost Management the next day. You delete the resource in M12-L21."
+lastVerified: 2026-12-08
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.1.1" }
+prerequisites: [M12-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will pick two AI models for FreshMart and create them in Azure with one script.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes. Waiting for Azure is a few minutes on top.
+- Needs [pay-as-you-go](/glossary/#pay-as-you-go). Step 3 checks yours before anything is created.
+- Cost: billed per token once text is sent (none is sent here). Prices change; see the [pricing page](https://azure.microsoft.com/pricing/details/azure-openai/).
+:::
+
+**Why this matters:** FreshMart wants to search reviews by meaning and answer staff questions about its catalogue. Both need a model that you rent from Azure.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- your resource group `{{RG}}` ([M04-L01](/modules/m04-azure-foundations/l01-subscriptions-and-resource-groups/)) and its budget ([M04-L03](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/))
+- your FreshMart folder `{{REPO}}`
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l07-openai-resource" />
+
+<ConceptBridge lang="tsql" title="Models, tokens and deployments">
+
+An [AI model](/glossary/#ai-model) is a program that learned from a lot of data. You send it text and it sends something back. FreshMart needs two kinds:
+
+| Kind | You send | You get back | FreshMart use |
+|---|---|---|---|
+| [Embedding model](/glossary/#embedding-model) | a review | a list of numbers (a [vector](/glossary/#vector)) | search by meaning |
+| [Chat model](/glossary/#chat-model) | a question and some text | a written answer | answer from the catalogue |
+
+- A [**token**](/glossary/#token-ai) is a small piece of text, often part of a word. Models count, limit and charge by tokens.
+- [**Azure OpenAI**](/glossary/#azure-openai) is the Azure service that rents you OpenAI's models. Microsoft's pages also file it under the name Microsoft Foundry.
+- A **resource** is one thing you create in Azure, such as your database server. Yours will be `{{AOAI}}`.
+- A [**deployment**](/glossary/#model-deployment) is your own named copy of one model inside that resource. Your code calls the deployment name, here `embed` and `chat`.
+
+</ConceptBridge>
+
+The choice, in short (Stage 4 compares more):
+
+| Deployment | Model | Why this one |
+|---|---|---|
+| `embed` | `text-embedding-3-small` | 1,536 numbers per text, works with several languages, listed as cheaper than the large one |
+| `chat` | `gpt-5-mini` | a smaller chat model is enough to answer from a few short paragraphs |
+
+<CostNote>
+
+**This can cost real money.** You pay per token, and no budget stops spending: your [M04-L03 budget](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/) only emails you.
+
+- The resource and these two deployments have no hourly cost. Charges start when text is sent to a model (from M12-L08), for what goes in and what comes back. This lesson sends none.
+- Check **Cost Management** the next day, because cost figures arrive late. The [pricing page](https://azure.microsoft.com/pricing/details/azure-openai/) has today's prices.
+- Stopping the course early? `az cognitiveservices account delete --resource-group {{RG}} --name {{AOAI}}` removes the resource and its deployments.
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...**, pick the folder `{{REPO}}`, then click **Select Folder**.
+
+You should now see: the folder name `{{REPO}}` at the top of the Explorer panel.
+
+</Step>
+
+<Step id="open-terminal" title="2. Open a terminal">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with `{{REPO}}`.
+
+</Step>
+
+<Step id="check-subscription" title="3. Check what kind of subscription you have">
+
+Run this line. It only reads.
+
+```powershell
+az rest --method get --url "https://management.azure.com/subscriptions/{subscriptionId}?api-version=2022-12-01" --query subscriptionPolicies.quotaId --output tsv
+```
+
+- `az rest` sends one request to Azure using your sign-in. `--method get` means "read".
+- `--url` is the address to ask. Type `{subscriptionId}` exactly as shown: the [Azure CLI](/glossary/#azure-cli) swaps in your own subscription's number. `api-version` says which version of the address to use.
+- `--query` keeps one value, the **quotaId**: a code for the kind of subscription. `--output tsv` prints it as plain text.
+
+You should now see: one line, such as `PayAsYouGo_2014-09-01`, `Pay-as-you-go_2014-09-01` or `FreeTrial_2014-09-01`.
+
+Any other value: this course has not checked it. Treat step 6 as possibly failing and see its **Something went wrong?** box.
+
+</Step>
+
+<Troubleshoot>
+
+- "Please run 'az login'": run `az login` (it opens a browser so you can sign in), then repeat this step.
+- "az is not recognized": close the terminal, open a new one and try again.
+- The wrong subscription: `az account list --output table` lists yours, and `az account set --subscription "your subscription name"` picks one.
+
+</Troubleshoot>
+
+:::caution[Starts with FreeTrial? Stop before step 6]
+A [free trial](/setup/m01-l04-azure-account-and-work-user/) gets no [quota](/glossary/#quota-azure-openai) for these models, so they cannot be deployed. **Quota** is the amount Azure allows you to use.
+
+- Upgrading to pay-as-you-go is your choice. It means you pay for usage and there is no automatic spending stop. See [upgrade your subscription](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/upgrade-azure-subscription).
+- If you upgrade, check your [M04-L03 budget](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/) first; it only emails you.
+- If you do not upgrade: do steps 4, 5, 9 and 10 (they only make files), skip steps 6, 7 and 8, and read M12-L07 to L17 and L20 to L21 as walkthroughs. You can still do L18 and L19. A free path is coming.
+:::
+
+<Step id="create-script" title="4. Create an empty script file">
+
+In the VS Code Explorer, click the **New File...** icon, type `m12-gen-ai/scripts/07-create-openai.ps1` and press **Enter**.
+
+You should now see: an empty editor tab named `07-create-openai.ps1`.
+
+</Step>
+
+<Step id="paste-script" title="5. Paste the script and save it">
+
+Copy the block below into the empty file and press **Ctrl+S**.
+
+```powershell title="m12-gen-ai/scripts/07-create-openai.ps1"
+# 07-create-openai.ps1 - creates your Azure OpenAI resource and its two model deployments.
+# Pay-as-you-go only. Run it again any time: Azure updates what is already there.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$AccountName,
+    [Parameter(Mandatory = $true)][string]$Location
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# The resource. The custom domain gives it its own web address, which managed identity sign-in needs.
+az cognitiveservices account create --resource-group $ResourceGroup --name $AccountName --location $Location --kind OpenAI --sku S0 --custom-domain $AccountName --yes --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the resource was not created."; exit 1 }
+
+# Capacity 10 means at most 10,000 tokens a minute, which limits how fast money can be spent.
+az cognitiveservices account deployment create --resource-group $ResourceGroup --name $AccountName --deployment-name embed --model-name text-embedding-3-small --model-version 1 --model-format OpenAI --sku-name GlobalStandard --sku-capacity 10 --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the embed deployment was not created."; exit 1 }
+
+az cognitiveservices account deployment create --resource-group $ResourceGroup --name $AccountName --deployment-name chat --model-name gpt-5-mini --model-version 2025-08-07 --model-format OpenAI --sku-name GlobalStandard --sku-capacity 10 --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the chat deployment was not created."; exit 1 }
+
+az cognitiveservices account deployment list --resource-group $ResourceGroup --name $AccountName --output table
+if ($LASTEXITCODE -ne 0) { exit 1 }
+```
+
+You should now see: the file with its first line starting `# 07-create-openai.ps1`, and no dot on the tab (a dot means unsaved).
+
+</Step>
+
+What the script does, line by line. Lines starting `#` are notes that do not run.
+
+| Part | What it does and why |
+|---|---|
+| `param(...)` | asks for three values when you run it, so no name is written inside. `Mandatory` means you must give each one |
+| `Get-Command az ... SilentlyContinue` | checks the `az` program exists, without printing an error of its own |
+| `$LASTEXITCODE -ne 0` | "the last `az` command failed" (`-ne` means not equal) |
+| `Write-Host` and `exit 1` | print a message and stop, so later commands do not run after a failure |
+
+The first `az` command, `az cognitiveservices account create`, makes the resource ("Cognitive Services" is the older family name for Azure's AI services):
+
+| Flag | Meaning |
+|---|---|
+| `--resource-group` | the group to put it in |
+| `--name` | the resource's name |
+| `--location` | the [region](/glossary/#region) |
+| `--kind OpenAI` | which AI service: Azure OpenAI |
+| `--sku S0` | the price plan. S0 is the standard one (**SKU** means a version you can buy) |
+| `--custom-domain` | gives it its own web address, `https://<name>.openai.azure.com`. M12-L08 needs it to sign in without a password |
+| `--yes` | accept the service terms without a question |
+| `--output none` | print nothing on success |
+
+Then `az cognitiveservices account deployment create` runs twice, once per model:
+
+| Flag | Meaning |
+|---|---|
+| `--resource-group`, `--name` | which resource gets the deployment |
+| `--deployment-name` | the name your code will call: `embed` or `chat` |
+| `--model-name` | which model |
+| `--model-version` | which release of that model |
+| `--model-format OpenAI` | who makes the model |
+| `--sku-name GlobalStandard` | [Global Standard](/glossary/#global-standard-deployment): pay per token, and Microsoft may process the request in any of its regions |
+| `--sku-capacity 10` | a limit of 10,000 [tokens per minute](/glossary/#tokens-per-minute). It caps how fast money can be spent, not the total |
+
+Last, `az cognitiveservices account deployment list` with `--output table` shows your deployments as a table.
+
+<Step id="run-script" title="6. Run the script">
+
+**This creates paid resources.** Run this in the terminal.
+
+```powershell
+.\m12-gen-ai\scripts\07-create-openai.ps1 -ResourceGroup {{RG}} -AccountName {{AOAI}} -Location {{REGION}}
+```
+
+- `.\` means "the file in this folder". The three values after it fill the script's `param` names.
+
+You should now see: after a few minutes, a table with a row for `embed` and a row for `chat`, and no line starting `FAILED:`.
+
+</Step>
+
+<Troubleshoot>
+
+Read the red text above the `FAILED:` line. The script is safe to run again after a fix.
+
+- **Quota 0, or "InsufficientQuota":** check your subscription's [quota tier](/glossary/#quota-tier). This only reads. It uses a **Preview** address (still being tested by Microsoft, so it may change):
+
+  ```powershell
+  az rest --method get --url "https://management.azure.com/subscriptions/{subscriptionId}/providers/Microsoft.CognitiveServices/quotaTiers/default?api-version=2025-10-01-preview" --query properties.currentTierName --output tsv
+  ```
+
+  At the free tier (`Free-Tier`, also called Tier 0), Learn lists quota for `text-embedding-3-small` but **0** for `gpt-5-mini`, and no way to ask for more. So `embed` can work while `chat` fails. Carry on: treat the chat calls in M12-L16 and L17 as a walkthrough.
+
+  Without the preview address: open the [Foundry portal](https://ai.azure.com) (Microsoft's website for managing models), select **Manage**, then **Quota**, and read the tokens per minute for each model.
+- **"already in use" for the name or domain:** the address must be unique in the world. On My Names, change only **Azure OpenAI resource** (for example add `2` at the end), then run the command again with that name. In the SwiftShip turn, type a different name after `-AccountName` and use it in later SwiftShip lessons.
+- **A message about a soft-deleted resource, or "FlagMustBeSetForRestore":** you deleted one with this name earlier. Remove the leftover with `az cognitiveservices account purge --location {{REGION}} --resource-group {{RG}} --name {{AOAI}}` (it deletes the leftover for good), then run the script again.
+- **"MissingSubscriptionRegistration":** run `az provider register --namespace Microsoft.CognitiveServices` (it switches this service on for your subscription), wait a few minutes, and run the script again.
+- **The model is not available in your region:** run the command again with another region after `-Location`, for example `swedencentral`. If the resource already exists, do these in order:
+  1. Run `az cognitiveservices account delete --resource-group {{RG}} --name {{AOAI}}` (removes it).
+  2. Run `az cognitiveservices account purge --location <old region> --resource-group {{RG}} --name {{AOAI}}` (frees the name). Replace `<old region>` with the region you used before. If Azure refuses, purging needs the Contributor role on the whole subscription.
+  3. Run the script with the new region.
+- **"running scripts is disabled on this system":** run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`. It lets your own scripts run in this terminal window only.
+
+</Troubleshoot>
+
+<Step id="check-deployments" title="7. Check which models are behind the names">
+
+Run this line. It reads the deployments again and keeps two columns.
+
+```powershell
+az cognitiveservices account deployment list --resource-group {{RG}} --name {{AOAI}} --query "[].{Deployment:name, Model:properties.model.name}" --output table
+```
+
+- `--query` here picks the deployment name and the model name from each item in the list, and gives the columns titles.
+
+You should now see: a table headed `Deployment` and `Model`, with `embed` beside `text-embedding-3-small` and `chat` beside `gpt-5-mini`.
+
+</Step>
+
+<Troubleshoot>
+
+- Only `embed` is listed: the chat deployment failed. See the quota point under step 6.
+- "ResourceNotFound": the resource name or group differs from what you typed in step 6.
+
+</Troubleshoot>
+
+<Step id="check-budget" title="8. Check your budget is still watching">
+
+In the [Azure portal](https://portal.azure.com), open **Resource groups** > `{{RG}}` > **Budgets**.
+
+You should now see: your budget from M04-L03 in the list. `{{AOAI}}` sits in this group, so its costs count toward it.
+
+</Step>
+
+<Troubleshoot>
+
+- No budget listed: create it now with [M04-L03](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/). It only emails you. Check **Cost Management** tomorrow, because cost figures arrive late.
+
+</Troubleshoot>
+
+<Step id="create-note" title="9. Create the note file">
+
+In the VS Code Explorer, click the **New File...** icon, type `m12-gen-ai/model-choice.md` and press **Enter**.
+
+You should now see: an empty editor tab named `model-choice.md`.
+
+</Step>
+
+<Step id="write-note" title="10. Paste and save the choice">
+
+Paste this into the empty file and press **Ctrl+S**.
+
+```markdown
+# Model choice: FreshMart
+
+| Job | Deployment | Model | Why |
+|---|---|---|---|
+| Embeddings | embed | text-embedding-3-small | 1536 numbers per text, several languages, the cheaper embedding model |
+| Chat | chat | gpt-5-mini | A small model is enough to answer from a few short paragraphs |
+
+Both are Global Standard with capacity 10, which limits how fast money can be spent.
+I check Cost Management the next day, and I delete the resource in M12-L21.
+```
+
+You should now see: your text in the file, and no dot on the `model-choice.md` tab.
+
+</Step>
+
+## Stage 2 — Check yourself
+
+<QA q="What does an embedding model give back, and what does a chat model give back?">
+
+An embedding model gives a list of numbers (a vector). A chat model gives written text.
+
+</QA>
+
+<QA q="What is a token?">
+
+A small piece of text, often part of a word. Models count, limit and charge by tokens.
+
+</QA>
+
+<QA q="What is the difference between the model `gpt-5-mini` and the deployment `chat`?">
+
+The model is OpenAI's program. The deployment is your named copy of it in `{{AOAI}}`. Your code calls `chat`.
+
+</QA>
+
+<QA q="What does `--sku-capacity 10` limit?">
+
+The speed: 10,000 tokens per minute. It does not limit the total you can spend over time.
+
+</QA>
+
+<QA q="Will your M04-L03 budget stop the charges?">
+
+No. It only sends emails. Deleting the resource stops them.
+
+</QA>
+
+<QA q="Step 3 prints a value starting with `FreeTrial`. What now?">
+
+Do not run the script. Either choose to upgrade to pay-as-you-go, or read the model lessons as walkthroughs.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. Waiting for Azure is extra.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart folder so SwiftShip files do not land in it. You delete nothing. Keep the FreshMart AI resource: later lessons use it, and it charges only when text is sent to it.
+
+1. Close every open editor tab (click its **x**).
+
+You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+2. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants the same two abilities for customer feedback and service policies. Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- Check your subscription as in step 3. If it starts with `FreeTrial` and you are not upgrading, make the two files but do not run the script.
+- In VS Code, create `m12-gen-ai/scripts/07-create-openai.ps1`: a script that creates one Azure OpenAI resource with deployments named `embed` and `chat`, each Global Standard with capacity 10, and then lists them. It takes the resource group, name and region as values.
+
+<CostNote>
+
+This creates a second Azure OpenAI resource. It is billed per token when text is sent to it. Check the budget on `{{RG}}` ([M04-L03](/modules/m04-azure-foundations/l03-budgets-alerts-cleanup/)) first. You delete it in M12-L21.
+
+</CostNote>
+
+- Run it for resource group `{{RG}}`, name `{{AOAI}}` and region `{{REGION}}`.
+- Create `m12-gen-ai/model-choice.md`: which model does which job, and one reason each, in SwiftShip's words.
+
+Done looks like: the list shows `embed` and `chat`, and both files are saved.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your Stage 1 script takes its names as values, so the same commands work: use step 5 and the flag tables.
+- Open **Terminal** > **New Terminal**, then run `.\m12-gen-ai\scripts-create-openai.ps1` followed by `-ResourceGroup`, `-AccountName` and `-Location` with your values.
+- The resource needs its own web address (a custom domain) with the same name.
+- Think about what SwiftShip's chat model has to read before it answers: long documents or a few short ones?
+- A `chat` failure at the free quota tier is not a mistake in your script.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your two files and changes nothing.
+
+```powershell
+python check.py M12-L07
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L07`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Azure, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-08: [models sold by Azure](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure), [quotas and limits](https://learn.microsoft.com/en-us/azure/foundry/openai/quotas-limits), [embeddings](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/embeddings) and the [az cognitiveservices account](https://learn.microsoft.com/en-us/cli/azure/cognitiveservices/account) commands. Not confirmed: the quotaId your subscription prints, the quota tier a new pay-as-you-go subscription gets, the wording of each error, the table's other columns, model availability in your region, and the portal's menu labels (including **Manage** > **Quota** in the Foundry portal).
+
+- **Steps 1 and 2, folder and terminal.** What: commands and files start in the right place. Why: the script path is relative to this folder. Alternative: Azure Cloud Shell (a terminal inside the portal website), but your files would not be in your repo.
+- **Step 3, quotaId.** What: you learned your subscription type. Why: finding out before creating beats a half-made setup. Alternative: look at the subscription's offer on its portal page.
+- **Steps 4 and 5, the script.** What: the setup is now a file. Why: you can run it again, review it and keep it in Git. Alternative: click through the portal, which leaves no record.
+- **Step 6, run.** What: one resource, two deployments. Why: the database will call them from M12-L08. Alternative: type the commands one at a time.
+- **Step 7, check.** What: you confirmed which model each name points to. Why: later code uses only the names. Alternative: the deployments list in the Foundry portal (Microsoft's website for managing models).
+- **Step 8, budget.** What: you confirmed the warning exists. Why: this is the first resource that charges per use. Alternative: look at **Cost Management** every day.
+- **Steps 9 and 10, the note.** What: the choice and its reason. Why: someone will ask why, often you. Alternative: a comment in the script.
+
+### Comparing models: size, languages, output
+
+Compare external models (models that live outside your database) on these points.
+
+| Model | Output | Size | Input limit |
+|---|---|---|---|
+| `text-embedding-3-small` | array of floating-point numbers (numbers with decimals) | 1,536 dimensions | 8,192 tokens |
+| `text-embedding-3-large` | array of floating-point numbers | 3,072 dimensions | 8,192 tokens |
+| `gpt-5-nano`, `gpt-5-mini`, `gpt-5` | text | smallest to largest model | 400,000 tokens of context (what it can hold at once, question and answer together) |
+
+- **Languages.** Microsoft reports that both third-generation embedding models do better than the older `text-embedding-ada-002` on a multi-language test, and the large one scores highest. If FreshMart's reviews arrived in several languages, test with real reviews in each.
+- **Dimensions cost storage.** A `VECTOR` column of the usual type holds at most 1,998 numbers (M12-L06). So 3,072 needs a smaller `dimensions` setting on the request, or the half-precision type (stores each number less exactly, in half the space).
+- **Never mix models.** Vectors from two models cannot be compared. Changing the embedding model means making every embedding again.
+- **Output format.** The chat models here also support **structured outputs**: the answer follows a JSON shape you describe. They accept images as well as text (**multimodal**). The embedding models above take text only.
+
+<Compare id="m12-l07-models" />
+
+<Compare id="m12-l07-chat-models" />
+
+### Quota, versions and retirement
+
+- Quota is shared by your whole subscription for each model, in tokens per minute.
+- A **quota tier** is the level Azure has put your subscription in. Higher tiers allow more.
+- Models are replaced over time. Learn marked some earlier small chat models as deprecated, meaning new customers cannot deploy them. That is why this course uses `gpt-5-mini`, version `2025-08-07`, which Learn gave a retirement date in July 2027.
+- Because code calls the deployment name `chat`, a newer model can replace it without changing that name.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart must store embeddings in an ordinary VECTOR column and keep storage small. Which suits better: a model that returns 1,536 numbers or one that returns 3,072 by default?">
+
+The 1,536 one. It fits the column's limit of 1,998 numbers and takes half the space. [DP-800:3.1.1](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's program must read the model's reply as JSON with fixed field names. Which capability should you look for?">
+
+Structured outputs, on a chat model. An embedding model returns numbers, not named fields. [DP-800:3.1.1](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart expects reviews in several languages. What should you compare before choosing an embedding model?">
+
+Its multi-language results, then test with FreshMart's own reviews, alongside size and price. [DP-800:3.1.1](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 3.1.1 (compare external models on size, languages and output format). Registering a model in the database comes in M12-L08. See the [Exam Map](/exam-map/).
