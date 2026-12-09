@@ -69,6 +69,10 @@ const PATTERN_RULES: Partial<Record<Token, [RegExp, string]>> = {
   EVENTHOUSE: [/^[A-Za-z][A-Za-z0-9_]{0,255}$/, 'starts with a letter, then letters, digits or _ (max 256)'],
   AOAI: [/^(?=.{2,64}$)[a-z0-9]+(-[a-z0-9]+)*$/, '2-64 lowercase letters, digits and hyphens, not starting or ending with a hyphen'],
   REPO: [/^[A-Za-z0-9._-]{1,100}$/, '1-100 characters: letters, digits, . _ -'],
+  TEST_USER: [/^[a-z0-9][a-z0-9._-]{0,63}$/, '1-64 lowercase letters, digits, . _ - (the part before the @)'],
+  MANAGERS_GROUP: [/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/, 'letters, digits, _ and -, starting with a letter or digit'],
+  DATA_OWNERS_GROUP: [/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/, 'letters, digits, _ and -, starting with a letter or digit'],
+  API_APP: [/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,119}$/, '1-120 characters: letters, digits, space, . _ -'],
 };
 
 /** Returns an error message naming the rule, or null if valid. */

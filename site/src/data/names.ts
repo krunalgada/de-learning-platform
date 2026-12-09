@@ -10,7 +10,11 @@ export type DerivedToken =
   | 'WAREHOUSE'
   | 'EVENTHOUSE'
   | 'AOAI'
-  | 'REPO';
+  | 'REPO'
+  | 'TEST_USER'
+  | 'MANAGERS_GROUP'
+  | 'DATA_OWNERS_GROUP'
+  | 'API_APP';
 export type Token = BaseToken | DerivedToken;
 
 export const BASE_DEFAULTS: Record<BaseToken, string> = {
@@ -32,6 +36,10 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
   EVENTHOUSE: 'eh_{{PROJECT}}',
   AOAI: 'oai-{{PROJECT}}-{{LEARNER}}-{{ENV}}',
   REPO: '{{PROJECT}}-data-platform',
+  TEST_USER: 'manager.{{LEARNER}}',
+  MANAGERS_GROUP: 'sg-managers-{{ENV}}',
+  DATA_OWNERS_GROUP: 'sg-data-owners-{{ENV}}',
+  API_APP: 'api-{{PROJECT}}-{{ENV}}',
 };
 
 export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
@@ -50,9 +58,14 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   EVENTHOUSE: { label: 'Eventhouse', help: 'Starts with a letter; letters, digits and underscores only.' },
   AOAI: { label: 'Azure OpenAI resource', help: 'Globally unique; 2-64 lowercase letters, digits and hyphens.' },
   REPO: { label: 'Git repository', help: 'Repository name: letters, digits, dot, underscore, hyphen.' },
+  TEST_USER: { label: 'Test user (a store manager)', help: 'The part before the @: lowercase letters, digits, dot, underscore, hyphen.' },
+  MANAGERS_GROUP: { label: 'Security group for managers', help: 'Letters, digits, underscore and hyphen; starts with a letter or digit.' },
+  DATA_OWNERS_GROUP: { label: 'Security group for data owners', help: 'Letters, digits, underscore and hyphen; starts with a letter or digit.' },
+  API_APP: { label: 'App registration for the data API', help: 'Letters, digits, space, dot, underscore, hyphen (1-120 characters).' },
 };
 
 export const ALL_TOKENS: Token[] = [
   'LEARNER', 'PROJECT', 'SS_PROJECT', 'ENV', 'REGION',
   'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'AOAI', 'REPO',
+  'TEST_USER', 'MANAGERS_GROUP', 'DATA_OWNERS_GROUP', 'API_APP',
 ];

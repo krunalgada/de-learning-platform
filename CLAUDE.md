@@ -279,6 +279,14 @@ Writers must get these right the first time; `lesson-author` and
   - `VECTOR_SEARCH` has no `TOP_N`: use `SELECT TOP (n) WITH APPROXIMATE … ORDER BY distance`. Never `TRUNCATE`.
   - Quote only data-derived numbers (`m12-expected.json`), never ids, distances, recall or timings from a model.
   - T-SQL, PowerShell and `dab-config.json` under `m12-gen-ai/` are tested code (`gen-ai-sql.test.ts`, `lesson-code-sync.test.ts`).
+- **Security lessons (Plan 14):**
+  - Two windows (SG2): the work user in the normal window changes things; the test user (`{{TEST_USER}}`, a store or depot manager) only checks, in a private window. Every test step names the window and the account, and the work user's view proves nothing.
+  - Grants go to groups or roles, never to a person: `[{{MANAGERS_GROUP}}]`, `store_reader`/`depot_reader`, `customer_service`; never `TO PUBLIC`. `security-sql.test.ts` and `warehouse-sql.test.ts` enforce it.
+  - Every row rule passes the people who run the pipelines: the warehouse predicate has a `'*'` region row for `<your-work-user>` and compares `USER_NAME()`; every Azure SQL predicate is `WITH SCHEMABINDING` and passes `IS_MEMBER('db_owner') = 1`. A mistyped work user would empty the M09 load, so L08 ends with a "rows I can see = rows in silver" check.
+  - Azure SQL counts drift with the learner's own work: quote invariants ("outside North: 0"), not totals. Fabric lessons quote only `m13-expected.json` keys.
+  - No passwords or secrets anywhere: no SQL logins, no `PASSWORD`, no app client secret, no storage key (auditing uses the server's managed identity), no exported certificate. Placeholders such as `<your-work-user>`, `<your-test-user>`, `<appId>` and `<tenant-id>` stay literal.
+  - Warehouse security scripts continue `m09-warehouse/` from `13-`; Azure SQL, PowerShell and DAB steps live in `m13-security/`; role DAX in `m10-semantic-model/security/`; the DAB config stays `m12-gen-ai/dab/dab-config.json` (M12's final version is the stage `stages/M12-L20/`).
+  - After M10-L24 the XMLA endpoint is Read Only: a lesson that edits the model sets it to Read Write first and back to Read Only last (SG8).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

@@ -37,6 +37,7 @@ const WAREHOUSE_NAMES: Record<Company, string[]> = {
     'stg.category_paths', 'stg.product_ranges', 'stg.product_range_members',
     'etl.usp_load_dim_store', 'etl.usp_load_dim_product', 'etl.usp_load_dim_customer', 'etl.usp_load_fact_sales', 'etl.usp_load_product_ranges',
     'rpt.v_sales', 'rpt.fn_store_day_sales',
+    'sec.region_managers', 'sec.fn_region_filter', 'sec.region_policy', // Plan 14 SG5
   ],
   swiftship: [
     'dim.calendar', 'dim.depot', 'dim.route', 'dim.customer', 'dim.route_group', 'dim.route_group_bridge',
@@ -44,8 +45,19 @@ const WAREHOUSE_NAMES: Record<Company, string[]> = {
     'stg.area_paths', 'stg.route_groups', 'stg.route_group_members',
     'etl.usp_load_dim_depot', 'etl.usp_load_dim_route', 'etl.usp_load_dim_customer', 'etl.usp_load_fact_parcels', 'etl.usp_load_route_groups',
     'rpt.v_parcels', 'rpt.fn_route_day_shipments',
+    'sec.area_managers', 'sec.fn_area_filter', 'sec.area_policy', // Plan 14 SG5
   ],
 };
+
+/**
+ * Plan 14 SG6: the column the managers group may not read (hidden in L07). No `rpt.` object may name it, or it
+ * would leave through a side door. SwiftShip's first_name is exposed by the existing rpt.v_parcels; its answer
+ * (Plan 14 Task 3) adds the entry here.
+ */
+const HIDDEN_COLUMN: Partial<Record<Company, string>> = { freshmart: 'unit_cost' };
+
+/** Plan 14 SG6: the only grantee in a Fabric warehouse script. */
+const GRANTEE = '{{MANAGERS_GROUP}}';
 
 const BANNED_TYPES = [
   'nvarchar', 'nchar', 'datetime', 'smalldatetime', 'datetimeoffset', 'money', 'smallmoney', 'tinyint',
@@ -55,6 +67,8 @@ const BANNED_TYPES = [
 // The check.py rule: strings, line comments and block comments are blanked out (an unclosed /* runs to the end).
 const SQL_TOKEN_RE = /'(?:[^']|'')*'?|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 const stripSql = (sql: string) => sql.replace(SQL_TOKEN_RE, ' ');
+/** Comments out, strings kept (for the '*' region row). */
+const keepStrings = (sql: string) => sql.replace(/('(?:[^']|'')*')|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (_m, str) => str ?? ' ');
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -127,8 +141,37 @@ function warehouseProblems(sql: string, company: Company): string[] {
     if (!guarded && !unknownMember && !bridge) problems.push(`INSERT INTO ${table} has no NOT EXISTS guard (a rerun would double the rows)`);
   }
 
+  // Plan 14 SG6: grants and denies go only to the managers group; a policy is dropped only under IF EXISTS.
+  for (const m of code.matchAll(/\b(GRANT|DENY|REVOKE)\b([^;]*)/gi)) {
+    const to = /[\s\S]*\b(?:TO|FROM)\s+([\w[\]{}, .@-]+?)\s*$/i.exec(m[2]);
+    if (!to) {
+      problems.push(`${m[1].toUpperCase()} has no TO or FROM`);
+      continue;
+    }
+    for (const who of to[1].split(',').map((w) => w.trim().replace(/^\[|\]$/g, ''))) {
+      if (who !== GRANTEE) problems.push(`${m[1].toUpperCase()} to ${who} is not allowed: only [${GRANTEE}]`);
+    }
+  }
+  for (const m of code.matchAll(/\bDROP\s+SECURITY\s+POLICY\b/gi)) {
+    const stmtStart = code.lastIndexOf(';', m.index) + 1;
+    if (!/\bIF\s+EXISTS\b/i.test(code.slice(stmtStart, m.index))) problems.push('DROP SECURITY POLICY must sit inside IF EXISTS');
+  }
+  // The predicate file: a schema-bound function that reads USER_NAME() and a '*' row for the pipeline's user.
+  if (/\bCREATE\s+(?:OR\s+ALTER\s+)?FUNCTION\s+sec\./i.test(code)) {
+    if (!/\bWITH\s+SCHEMABINDING\b/i.test(code)) problems.push('a predicate function must be WITH SCHEMABINDING');
+    if (!/\bUSER_NAME\s*\(\s*\)/i.test(code)) problems.push('a predicate function must compare USER_NAME()');
+    if (!/'\*'/.test(keepStrings(sql))) problems.push("the predicate file needs a '*' region row (the work user must see every row)");
+  }
+  const hidden = HIDDEN_COLUMN[company];
+  if (hidden) {
+    for (const stmt of code.split(/;|^\s*GO\s*$/im)) {
+      const object = /\bCREATE\s+(?:OR\s+ALTER\s+)?(?:VIEW|FUNCTION|PROCEDURE|PROC)\s+(rpt\.\w+)/i.exec(stmt);
+      if (object && new RegExp(`\\b${hidden}\\b`, 'i').test(stmt)) problems.push(`${object[1]} names ${hidden}, a column the managers may not read`);
+    }
+  }
+
   const known = new Set(WAREHOUSE_NAMES[company]);
-  for (const m of code.matchAll(/(?<![\w.])(dim|fact|etl|rpt|stg)\.(\w+)/gi)) {
+  for (const m of code.matchAll(/(?<![\w.])(dim|fact|etl|rpt|stg|sec)\.(\w+)/gi)) {
     const full = `${m[1]}.${m[2]}`.toLowerCase();
     if (!known.has(full)) problems.push(`unknown warehouse name ${full}`);
   }
@@ -192,6 +235,50 @@ describe('warehouse T-SQL lint (fixtures)', () => {
   });
 });
 
+describe('warehouse security lint (Plan 14, inline fixtures)', () => {
+  const PREDICATE = [
+    "CREATE OR ALTER FUNCTION sec.fn_region_filter (@store_key bigint) RETURNS TABLE WITH SCHEMABINDING AS RETURN",
+    "(SELECT 1 AS passes FROM dim.store AS s WHERE s.store_key = @store_key AND EXISTS",
+    "(SELECT 1 FROM sec.region_managers AS m WHERE m.user_upn = USER_NAME() AND (m.region = '*' OR m.region = s.region)));",
+  ].join('\n');
+  const bad = (sql: string) => warehouseProblems(sql, 'freshmart');
+
+  it('passes a grant to the managers group, a guarded drop, a policy and a mask', () => {
+    const sql = [
+      'GRANT SELECT ON SCHEMA::fact TO [{{MANAGERS_GROUP}}];',
+      'DENY EXECUTE ON SCHEMA::etl TO [{{MANAGERS_GROUP}}];',
+      'GRANT SELECT ON dim.product (product_key, product_name) TO [{{MANAGERS_GROUP}}];',
+      "IF EXISTS (SELECT 1 FROM sys.security_policies WHERE name = 'region_policy') DROP SECURITY POLICY sec.region_policy;",
+      PREDICATE,
+      'CREATE SECURITY POLICY sec.region_policy ADD FILTER PREDICATE sec.fn_region_filter(store_key) ON fact.sales WITH (STATE = ON);',
+      "ALTER TABLE dim.customer ALTER COLUMN first_name ADD MASKED WITH (FUNCTION = 'partial(1,\"xxxx\",0)');",
+    ].join('\n');
+    expect(bad(sql)).toEqual([]);
+  });
+  it.each([
+    ['a grant to PUBLIC', 'GRANT SELECT ON dim.store TO PUBLIC;', 'GRANT to PUBLIC is not allowed'],
+    ['a grant to one person', 'GRANT SELECT ON dim.store TO [manager.ab@example.com];', 'GRANT to manager.ab@example.com is not allowed'],
+    ['a deny to a role', 'DENY SELECT ON SCHEMA::stg TO store_reader;', 'DENY to store_reader is not allowed'],
+    ['a second grantee', 'GRANT SELECT ON dim.store TO [{{MANAGERS_GROUP}}], public;', 'GRANT to public is not allowed'],
+    ['an unguarded policy drop', 'DROP SECURITY POLICY sec.region_policy;', 'DROP SECURITY POLICY must sit inside IF EXISTS'],
+    ['a predicate with no USER_NAME()', PREDICATE.replace('USER_NAME()', "'someone'"), 'a predicate function must compare USER_NAME()'],
+    ['a predicate with no star row', PREDICATE.replace("m.region = '*' OR ", ''), "the predicate file needs a '*' region row"],
+    ['a predicate with no SCHEMABINDING', PREDICATE.replace('WITH SCHEMABINDING ', ''), 'a predicate function must be WITH SCHEMABINDING'],
+    ['an unknown sec name', 'SELECT * FROM sec.store_managers;', 'unknown warehouse name sec.store_managers'],
+    ['a view that names unit_cost', 'CREATE VIEW rpt.v_costs AS SELECT unit_cost FROM dim.product;', 'rpt.v_costs names unit_cost'],
+    ['a function that names unit_cost', 'CREATE FUNCTION rpt.fn_cost () RETURNS TABLE AS RETURN (SELECT unit_cost FROM dim.product);', 'rpt.fn_cost names unit_cost'],
+  ])('fails %s', (_name, sql, message) => {
+    expect(bad(sql).some((x) => x.includes(message)), bad(sql).join('; ')).toBe(true);
+  });
+  it('allows unit_cost in a dim script and in a grant list', () => {
+    expect(bad('ALTER TABLE dim.product ADD unit_cost decimal(10, 2) NULL;')).toEqual([]);
+  });
+  it('knows the SwiftShip security names', () => {
+    expect(warehouseProblems('SELECT * FROM sec.area_managers;', 'swiftship')).toEqual([]);
+    expect(warehouseProblems('SELECT * FROM sec.region_managers;', 'swiftship')).toHaveLength(1);
+  });
+});
+
 describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', () => {
   const fmFiles = [
     ...walk(join(REF, 'freshmart', 'm09-warehouse')),
@@ -201,7 +288,7 @@ describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', ()
   const ssFiles = walk(join(REF, 'swiftship', 'm09-warehouse')).filter((f) => f.endsWith('.sql'));
 
   it('the FreshMart m09-warehouse reference folder has its scripts', () => {
-    expect(fmFiles.length).toBeGreaterThanOrEqual(15);
+    expect(fmFiles.length).toBeGreaterThanOrEqual(20);
   });
   for (const [company, files] of [['freshmart', fmFiles], ['swiftship', ssFiles]] as const) {
     for (const f of files) {
@@ -211,3 +298,21 @@ describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', ()
     }
   }
 });
+
+describe('FreshMart security scripts use the values of m13-expected.json', () => {
+  const expected = JSON.parse(readFileSync(join(SITE, 'public', 'datasets', 'm13-expected.json'), 'utf8')).freshmart;
+  const read = (f: string) => readFileSync(join(REF, 'freshmart', 'm09-warehouse', f), 'utf8');
+
+  it('the region row, the mask and the visible product columns', () => {
+    const rows = read('16-row-security.sql');
+    expect(rows).toContain(`'${expected.test_region}'`);
+    expect(rows).toContain("'*'");
+    const mask = /partial\((\d+),"([^"]*)",(\d+)\)/.exec(read('15-columns-and-masks.sql'))!;
+    const name: string = expected.mask_example.first_name;
+    expect(name.slice(0, Number(mask[1])) + mask[2]).toBe(expected.mask_example.masked);
+    const grant = /GRANT SELECT ON dim\.product \(([^)]*)\)/.exec(read('15-columns-and-masks.sql'))![1].split(',');
+    expect(grant).toHaveLength(expected.warehouse.product_columns_visible);
+    expect(grant.map((c) => c.trim())).not.toContain('unit_cost');
+  });
+});
+

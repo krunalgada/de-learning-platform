@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 /**
@@ -21,6 +22,9 @@ interface Company {
   pbids: string;
   measureFiles: Record<string, string>; // file name -> measure name
   sourceTables: string[]; // the tables chosen when the model is created
+  securityTables: string[]; // hidden warehouse tables added by M13 (no relationship)
+  roles: Record<string, { table: string; file: string }[]>; // role -> its row filters and the .dax file each one equals
+  olsRole?: { role: string; table: string; column: string }; // object-level security (M13-L11)
   whatIfTable: string;
   relationships: [string, string][]; // [many side, one side]
   bothWays: [string, string];
@@ -48,6 +52,14 @@ const COMPANIES: Company[] = [
       '07-sales-at-new-price.dax': 'Sales at new price',
     },
     sourceTables: ['Calendar', 'Store', 'Product', 'Customer', 'Sales', 'Product range', 'Product range bridge'],
+    securityTables: ['Region manager'],
+    roles: {
+      'Store manager': [
+        { table: 'Store', file: 'security/store-manager-store.dax' },
+        { table: 'Region manager', file: 'security/store-manager-region-manager.dax' },
+      ],
+    },
+    olsRole: { role: 'Store manager', table: 'Product', column: 'unit_cost' },
     whatIfTable: 'Price change',
     relationships: [
       ['Sales', 'Calendar'],
@@ -80,6 +92,8 @@ const COMPANIES: Company[] = [
       '07-parcels-with-growth.dax': 'Parcels with growth',
     },
     sourceTables: ['Calendar', 'Depot', 'Route', 'Customer', 'Parcels', 'Route group', 'Route group bridge'],
+    securityTables: [], // Plan 14 Task 3 adds Area manager and the Depot manager role
+    roles: {},
     whatIfTable: 'Volume growth',
     relationships: [
       ['Parcels', 'Calendar'],
@@ -128,6 +142,7 @@ interface Measure {
 interface Table {
   name: string;
   described: boolean;
+  hidden?: boolean;
   columns: string[];
   measures: Measure[];
   partitions: { type: string; mode?: string; source: string }[];
@@ -191,7 +206,8 @@ function readModel(folder: string): Model {
       } else if (rel && text === 'crossFilteringBehavior: bothDirections') {
         rel.both = true;
       } else if (table && depth === 1) {
-        if ((m = text.match(new RegExp(`^column ${NAME}$`)))) table.columns.push(unquote(m[1]));
+        if (text === 'isHidden') table.hidden = true;
+        else if ((m = text.match(new RegExp(`^column ${NAME}$`)))) table.columns.push(unquote(m[1]));
         else if ((m = text.match(new RegExp(`^measure ${NAME} =(.*)$`)))) {
           const expression = m[2].trim() !== '' ? m[2].trim() : block(lines, i, 3);
           const props = block(lines, i, 2);
@@ -243,12 +259,65 @@ function balanced(code: string): boolean {
   return depth === 0;
 }
 
+interface Role {
+  name: string;
+  permission?: string;
+  filters: Record<string, string>; // table -> filterExpression
+  ols: Record<string, string[]>; // table -> columns with columnPermission none
+  tables: string[]; // every table with a tablePermission
+}
+
+/** The roles of a reference model: definition/roles/*.tmdl (tab-indented, as Desktop writes them). */
+function readRoles(folder: string): Role[] {
+  const roles: Role[] = [];
+  for (const file of walk(join(folder, 'definition', 'roles')).filter((f) => f.endsWith('.tmdl'))) {
+    const lines = read(file).split('\n');
+    let role: Role | undefined;
+    let table: string | undefined;
+    for (let i = 0; i < lines.length; i++) {
+      const text = lines[i].trim();
+      const depth = tabs(lines[i]);
+      let m: RegExpMatchArray | null;
+      if (depth === 0 && (m = text.match(new RegExp(`^role ${NAME}$`)))) {
+        role = { name: unquote(m[1]), filters: {}, ols: {}, tables: [] };
+        roles.push(role);
+      } else if (role && depth === 1) {
+        if ((m = text.match(/^modelPermission: (\w+)$/))) role.permission = m[1];
+        else if ((m = text.match(new RegExp(`^tablePermission ${NAME}(?: =(.*))?$`)))) {
+          table = unquote(m[1]);
+          role.tables.push(table);
+          if (m[2] !== undefined) role.filters[table] = m[2].trim() !== '' ? m[2].trim() : block(lines, i, 3);
+        }
+      } else if (role && table && depth === 2 && (m = text.match(new RegExp(`^columnPermission ${NAME} = none$`)))) {
+        (role.ols[table] ??= []).push(unquote(m[1]));
+      }
+    }
+  }
+  return roles;
+}
+
 function oneMeasure(text: string): { name: string; expression: string } | undefined {
   const code = noComments(text).trim();
   const m = code.match(/^([^=\[\]\n(]+?)\s*=\s*([\s\S]+)$/);
   if (!m || /^[A-Z][\w %]*=(?!=)/m.test(m[2])) return undefined;
   return { name: m[1], expression: m[2] };
 }
+
+describe('role reader (fixture)', () => {
+  it('reads a filter, a multi-line filter and an OLS column', () => {
+    const dir = join(tmpdir(), `roles-${process.pid}-${Date.now()}`);
+    mkdirSync(join(dir, 'definition', 'roles'), { recursive: true });
+    writeFileSync(
+      join(dir, 'definition', 'roles', 'R.tmdl'),
+      "role R\n\tmodelPermission: read\n\n\ttablePermission A = A[x] = 1\n\n\ttablePermission 'B b' =\n\t\t\tVAR v = 1\n\t\t\tRETURN v\n\n\ttablePermission C\n\t\tcolumnPermission c1 = none\n",
+    );
+    const [r] = readRoles(dir);
+    expect(r.name).toBe('R');
+    expect(r.filters).toEqual({ A: 'A[x] = 1', 'B b': 'VAR v = 1\nRETURN v' });
+    expect(r.ols).toEqual({ C: ['c1'] });
+    expect(r.tables).toEqual(['A', 'B b', 'C']);
+  });
+});
 
 describe('semantic model helpers', () => {
   const model: Model = {
@@ -327,9 +396,9 @@ for (const c of COMPANIES) {
       }
     });
 
-    it('holds the source tables plus the what-if table, each with columns, listed in model.tmdl', () => {
+    it('holds the source tables plus the what-if table and the security tables, each with columns, listed in model.tmdl', () => {
       const m = model();
-      expect(m.tables.map((t) => t.name).sort()).toEqual([...c.sourceTables, c.whatIfTable].sort());
+      expect(m.tables.map((t) => t.name).sort()).toEqual([...c.sourceTables, c.whatIfTable, ...c.securityTables].sort());
       const refs = read(file(`${c.model}/definition/model.tmdl`));
       for (const t of m.tables) {
         expect(t.columns.length, t.name).toBeGreaterThan(0);
@@ -350,6 +419,16 @@ for (const c of COMPANIES) {
       expect(Object.values(m.expressions).some((e) => e.includes('AzureStorage.DataLake'))).toBe(true);
     });
 
+    it('every security table is hidden, Direct Lake, and has no relationship', () => {
+      const m = model();
+      for (const name of c.securityTables) {
+        const t = m.tables.find((x) => x.name === name);
+        expect(t?.hidden, `${name} hidden`).toBe(true);
+        expect(t!.partitions[0].mode).toBe('directLake');
+        expect(m.relationships.filter((r) => r.from[0] === name || r.to[0] === name)).toEqual([]);
+      }
+    });
+
     it('has the six relationships on real columns, and only the bridge filters both ways', () => {
       const m = model();
       expect(m.relationships.map((r) => `${r.from[0]} -> ${r.to[0]}`).sort()).toEqual(c.relationships.map((r) => `${r[0]} -> ${r[1]}`).sort());
@@ -357,6 +436,32 @@ for (const c of COMPANIES) {
         for (const [t, col] of [r.from, r.to]) expect(m.tables.find((x) => x.name === t)?.columns, `${t}.${col}`).toContain(col);
       }
       expect(m.relationships.filter((r) => r.both).map((r) => [r.from[0], r.to[0]])).toEqual([c.bothWays]);
+    });
+
+    it('the roles filter with the .dax files, and the OLS role hides the cost column', () => {
+      const roles = readRoles(file(c.model));
+      expect(roles.map((r) => r.name).sort()).toEqual(Object.keys(c.roles).sort());
+      const refs = read(file(`${c.model}/definition/model.tmdl`));
+      for (const [name, filters] of Object.entries(c.roles)) {
+        const role = roles.find((r) => r.name === name)!;
+        expect(refs).toContain(`ref role ${name.includes(' ') ? `'${name}'` : name}`);
+        expect(role.permission).toBe('read');
+        for (const f of filters) {
+          const dax = read(file(f.file));
+          expect(balanced(dax), f.file).toBe(true);
+          expect(squash(role.filters[f.table] ?? ''), `${name} filter on ${f.table}`).toBe(squash(dax));
+          expect(referenceProblems(dax, model()), f.file).toEqual([]);
+        }
+        // The roles do not add members: the group is added in the service (SG8).
+        expect(readFileSync(join(file(c.model), 'definition', 'roles', `${name}.tmdl`), 'utf8')).not.toMatch(/^\s*member\b/m);
+      }
+      if (c.olsRole) {
+        const role = roles.find((r) => r.name === c.olsRole!.role)!;
+        expect(role.tables).toContain(c.olsRole.table);
+        expect(role.ols[c.olsRole.table]).toEqual([c.olsRole.column]);
+        expect(model().tables.find((t) => t.name === c.olsRole!.table)?.columns).toContain(c.olsRole.column);
+        expect(role.filters[c.olsRole.table], 'OLS table has no row filter').toBeUndefined();
+      }
     });
 
     it('the star tables and every measure have a /// description', () => {
