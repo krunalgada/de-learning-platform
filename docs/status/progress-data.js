@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 14 Tasks 1-3 + lessons L01-L10 done",
+  updated: "2026-12-09 — Plan 14 Tasks 1-3 + lessons L01-L12 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-5 (L05-L10) written and reviewed; next lesson batch 6 (L11-L12). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-6 (L05-L12) written and reviewed; next lesson batch 7 (L13-L14). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 batch 6: M13-L11 Object-level security and test the role, M13-L12 The report through the test user's eyes written, reviewed, committed; DP-600 3.1.9 and 3.1.10 covered; 3 glossary entries (ruling P19)" },
     { when: "2026-12-10", what: "Plan 14 batch 5: M13-L09 OneLake security and M13-L10 Dynamic row-level security in the model written, reviewed, committed; DP-600 3.1.9 covered, DP-700 1.3.3 gains L09; 5 glossary entries (ruling P18)" },
     { when: "2026-12-09", what: "Plan 14 batch 4: M13-L07 Hide a column, mask a value and M13-L08 Row-level security in the warehouse written, reviewed, committed; DP-700 1.3.3 and 1.3.4 covered; 4 glossary entries (ruling P17)" },
     { when: "2026-12-09", what: "Plan 14 batch 3: M13-L05 Share single items and M13-L06 Object permissions in the warehouse written, reviewed, committed; DP-600 1.2.2, DP-700 1.3.2 and 1.3.3 covered; 9 glossary entries (ruling P16)" },

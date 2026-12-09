@@ -1,0 +1,514 @@
+---
+title: "Object-level security: hide the cost column, then test the role"
+description: Hide FreshMart's product cost from the Store manager role with object-level security written in TMDL view, put the managers group into the role, and test as the test user.
+sidebar:
+  order: 11
+lessonId: M13-L11
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Power BI Desktop is free and the model uses the free Fabric trial capacity. You set the XMLA Endpoint back to Read Only in the last step. Nothing is scheduled and nothing keeps running. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "3.1.9" }
+  - { exam: DP-600, skill: "3.1.10" }
+prerequisites: [M13-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will hide FreshMart's product cost from the `Store manager` role, put the managers group into that role in the web, and test it as the test user.
+- Why: M13-L10 limited the rows a manager sees. Rows still carry every column, so margin would show what FreshMart paid its suppliers.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a store manager should know sales and stock, not what FreshMart pays for each product. Hiding the column in the model means no report, filter or Excel sheet can show it to them.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You edit the model and one report on the free trial capacity. In the last step you set the XMLA Endpoint back to **Read Only**.
+
+</CostNote>
+
+You need M13-L10 done: the role `Store manager` saved and committed in `sm_sales.pbip`, and the XMLA Endpoint still on **Read Write**. You also need `rep_sales.pbip` from M10-L08 and the security group `{{MANAGERS_GROUP}}` from M13-L02, with the test user in it.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Power BI and Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first.
+
+- **[Object-level security](/glossary/#object-level-security-ols)** (OLS) hides a whole table or one column from a role. For that role, it is as if the object does not exist.
+- **[TMDL view](/glossary/#tmdl)** is a Desktop screen where you read and change the model as text, in TMDL, the plain-text form of a model.
+- A **role member** is a person or group placed in a role. Desktop writes the rules. The members are added in the web.
+
+**Two windows, as always.** Every change below is made as the work user in your normal window. The test is a view as the test user. Never change a setting as the test user.
+
+<Step id="open-project" title="1. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on the project, with the tables `Sales`, `Store`, `Product`, `Calendar` and `Customer` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose your local project files (the [PBIP](/glossary/#power-bi-project-pbip)).
+- A message about the XMLA endpoint or write permission: M13-L10 step 1 set it to **Read Write**. Check it again in the Admin portal, wait a few minutes and reopen the file.
+- Never use **Open data model** in the browser. Your files would later overwrite the change.
+
+</Troubleshoot>
+
+<Step id="tmdl-view" title="2. Open TMDL view and start a new script">
+
+Select the **TMDL view** icon on the left edge of Desktop (under the Model view icon).
+
+You should now see: an empty text editor with a tab, and the model's objects listed beside it.
+
+</Step>
+
+<Troubleshoot>
+
+- No **TMDL view** icon: update Desktop from the Microsoft Store, then reopen the project. If it is still missing, write down your Desktop version and stop. This is on the unconfirmed list in Stage 4.
+- The editor is not empty: select **+** (or **New**) for a new script tab, or select all (**Ctrl+A**) and press **Delete**.
+
+</Troubleshoot>
+
+**createOrReplace and columnPermission, with FreshMart's role.** Think of it like SQL, but the model is the database. The script below writes the whole `Store manager` role again, with one new part at the end. Four pieces to know.
+
+| TMDL | What it does | In SQL terms |
+|---|---|---|
+| `createOrReplace` | makes the object, or replaces it if it exists | `CREATE OR ALTER` |
+| `role 'Store manager'` | the role from M13-L10 | `CREATE ROLE` |
+| `tablePermission Store = ...` | the row filter for one table (M13-L10) | `CREATE SECURITY POLICY ... FILTER` |
+| `columnPermission unit_cost = none` | hides one column from this role | `DENY SELECT (unit_cost)` |
+
+Replace means the old role is thrown away, so the script holds both row filters again. Nothing from L10 is lost.
+
+<Step id="paste-script" title="3. Paste the role script">
+
+Paste this script into the empty tab:
+
+```text
+createOrReplace
+
+    role 'Store manager'
+        modelPermission: read
+
+        tablePermission Store =
+                VAR currentUser = USERPRINCIPALNAME ( )
+                VAR allowedRegions =
+                    CALCULATETABLE (
+                        VALUES ( 'Region manager'[region] ),
+                        'Region manager'[user_upn] = currentUser
+                    )
+                RETURN
+                    "*" IN allowedRegions || Store[region] IN allowedRegions
+
+        tablePermission 'Region manager' = 'Region manager'[user_upn] = USERPRINCIPALNAME ( )
+
+        tablePermission Product
+            columnPermission unit_cost = none
+```
+
+`columnPermission unit_cost = none` is the new part. It says: for people in this role, `unit_cost` does not exist.
+
+You should now see: the script in the tab, ending with `columnPermission unit_cost = none`.
+
+</Step>
+
+<Troubleshoot>
+
+- A red error about indentation: TMDL reads spaces strictly. Select all, delete, and paste the script again, without retyping it.
+- An error naming `'Region manager'` or `unit_cost`: the table or column name differs from yours. Open **Model view** and read the exact names.
+
+</Troubleshoot>
+
+<Step id="apply-script" title="4. Apply the script">
+
+Select **Apply** above the editor.
+
+You should now see: a message that the script was applied, and no red error line.
+
+</Step>
+
+<Troubleshoot>
+
+- Use **Preview** before **Apply** if you want to see what will change. It changes nothing.
+- An error about write permission: M13-L10 step 1 did not stick. Set **XMLA Endpoint** to **Read Write**, wait a few minutes and reopen.
+
+</Troubleshoot>
+
+<Step id="save-model" title="5. Save the project">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error. The file `Store manager.tmdl` in `sm_sales.SemanticModel`, in the `roles` folder, now has the line `columnPermission unit_cost = none`.
+
+</Step>
+
+<Troubleshoot>
+
+- A prompt about the file format: accept it.
+- Unsure the OLS line was saved: open the file in VS Code and search for `unit_cost`. If it is missing, repeat step 3.
+
+</Troubleshoot>
+
+<Step id="open-report" title="6. Open rep_sales.pbip">
+
+In File Explorer, double-click `rep_sales.pbip` in the same folder.
+
+You should now see: Desktop open on the report, with the card, the column chart and the matrix.
+
+</Step>
+
+<Troubleshoot>
+
+- No `rep_sales.pbip`: build it first in [M10-L08](/modules/m10-semantic-model/l08-a-thin-report/).
+- Desktop asks to close the model first: save and close it.
+- A sign-in window appears: use your **work user**.
+
+</Troubleshoot>
+
+<Step id="add-table" title="7. Add an empty Table visual">
+
+Click an empty part of the page first, so no visual is selected. Then select the **Table** icon in the **Visualizations** pane.
+
+You should now see: an empty table visual on the page.
+
+</Step>
+
+<Troubleshoot>
+
+- An existing visual changed into a table: you did not click an empty part of the page first. Press **Ctrl+Z** and try again.
+
+</Troubleshoot>
+
+<Step id="tick-fields" title="8. Tick Cost and Margin">
+
+In the **Data** pane, tick `Cost` and then `Margin`.
+
+You should now see: a table with two columns, `Cost` and `Margin`, showing numbers. It shows numbers because you are the work user, who is not in the role.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cost` and `Margin` are missing: they are measures from M10-L07. Check that the report is connected to `sm_sales` and select **Refresh** on the **Home** ribbon.
+
+</Troubleshoot>
+
+<Step id="save-report" title="9. Save the report">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error.
+
+</Step>
+
+<Step id="publish-report" title="10. Publish to your workspace">
+
+On the **Home** ribbon, select **Publish**, choose `{{WORKSPACE}}` and select **Select**.
+
+You should now see: after a short wait, a success message with a link to the report.
+
+</Step>
+
+<Troubleshoot>
+
+- A question about replacing `rep_sales`: choose **Replace**.
+- A sign-in window appears: use your **work user**.
+- A question about replacing `sm_sales`: choose **Cancel**. You only publish the report.
+- Publishing fails: your report is saved on your laptop. Wait a minute and select **Publish** again.
+
+</Troubleshoot>
+
+<Step id="commit" title="11. Commit and push">
+
+Close Desktop. In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M13-L11: object-level security on unit_cost in sm_sales"
+git push
+```
+
+- `git add m10-semantic-model` marks the changed model and report files for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `files changed`, then a line ending `-> main` (or your branch name).
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save. Open `sm_sales.pbip`, press **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+<Step id="open-security" title="12. Open the model's Security page">
+
+In your normal window, signed in as the work user, open `https://app.fabric.microsoft.com` and `{{WORKSPACE}}`. Open the **...** menu next to `sm_sales` and select **Security**.
+
+You should now see: the Row-Level Security page, listing the role `Store manager`.
+
+</Step>
+
+<Troubleshoot>
+
+- The **Security** page lists no role: the model was not saved with the role. Return to steps 4 and 5.
+
+</Troubleshoot>
+
+<Step id="add-group" title="13. Put the managers group into the role">
+
+Select `Store manager`, type `{{MANAGERS_GROUP}}` in the **Members** box, select **Add**, then **Save**.
+
+You should now see: `Store manager` listing `{{MANAGERS_GROUP}}` under **Members**.
+
+</Step>
+
+<Troubleshoot>
+
+- The group is not found: it must be a security group. Check its name in the Entra admin centre. A Microsoft 365 group cannot be added.
+- Add the group, never the test user. A person left in a role by name is forgotten when they move teams.
+
+</Troubleshoot>
+
+<Step id="test-as-role" title="14. Test as role as the test user">
+
+On the **Security** page, next to `Store manager` select **...**, **Test as role**, **Now viewing as**, **Other user**, then type the test user's full sign-in name and confirm.
+
+You should now see: **Now viewing as** with the test user's name, the card at **7,585.25**, and an error in the table, saying a field cannot be found.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Other user** choice: write down the missing label and stop. Viewing as the work user shows every column and proves nothing.
+- The table shows numbers instead of an error (the expected result is the error): you are viewing as the work user, who is not in the role. Set **Now viewing as** to **Other user** again.
+- Numbers show even for the test user: Test as role may only test row filters. Check that step 10 published and the role still lists the group, then verify in the private window as the test user in M13-L12.
+
+</Troubleshoot>
+
+<Step id="xmla-readonly" title="15. Set the XMLA Endpoint back to Read Only">
+
+In Fabric as the work user, select the gear icon, **Admin portal**, **Capacity settings**, the **Trial** tab and your trial capacity's name. Expand **Power BI workloads**, set **Semantic models**, **XMLA Endpoint** to **Read Only**, and select **Apply**.
+
+You should now see: **XMLA Endpoint** showing **Read Only**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Capacity settings**: look for **OneLake catalog**, then **Govern**, then **Capacities**.
+
+</Troubleshoot>
+
+Later lessons that reopen `sm_sales.pbip` set it to **Read Write** again first and back to **Read Only** last.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made the change and which account was tested, and why does the work user's own view prove nothing?">
+
+The work user made every change. The test viewed the role as the test user. The work user is not in `Store manager` and is a workspace admin, so it sees every column whether or not the hiding works.
+
+</QA>
+
+<QA q="What is the difference between row-level security and object-level security?">
+
+Row-level security removes rows (North only). Object-level security removes a table or a column (no `unit_cost`). A person can need both, as the `Store manager` role does.
+
+</QA>
+
+<QA q="Why does the Cost visual show an error and not a blank?">
+
+For a person in the role, the column does not exist, so any visual that uses it cannot find it. A blank would suggest that the cost exists but has no value.
+
+</QA>
+
+<QA q="Why is the OLS rule in the same role as the row filters and not a second role?">
+
+Learn says a person in two roles gets the union of what each allows. A second role with no hiding would show the cost again. One role holds both.
+
+</QA>
+
+<QA q="Why did you add the group to the role and not the test user?">
+
+Groups keep access in one place. A moved manager changes group membership and nothing in the model.
+
+</QA>
+
+<QA q="Why does the Margin measure fail too, when you hid only unit_cost?">
+
+`Cost` and `Margin` are measures that read `unit_cost`. They are built from the hidden column, so they cannot be computed for the role.
+
+</QA>
+
+<QA q="Which two places can you test a role, and which does this lesson use and why?">
+
+Desktop **View as**, and the service **Test as role**. This lesson uses the service, because Learn says Desktop cannot validate roles on a Direct Lake model you live edit.
+
+</QA>
+
+<QA q="Where do you write OLS in Desktop, and where do you add the members?">
+
+OLS is written in TMDL view (or an external tool such as Tabular Editor). Members are added in the web, on the model's **Security** page.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers must not see customers' first names. You hide `first_name` from the `Depot manager` role in the parcel model and test it with the same test user.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you edit the wrong model. This cleanup deletes nothing. The FreshMart role stays in `sm_sales`.
+
+1. In Power BI Desktop, if `sm_sales.pbip` or `rep_sales.pbip` is open, press **Ctrl+S**, then close the window.
+
+   You should now see: no Power BI Desktop window. If you skip this, a new change may land in the FreshMart model.
+2. Close the private window.
+
+   You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+The XMLA Endpoint is on **Read Only**. You set it to **Read Write** first and back to **Read Only** last.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Set the XMLA Endpoint to **Read Write**, then open `m10-semantic-model/sm_parcels.pbip` in Power BI Desktop, then:
+
+- In TMDL view, change the role `Depot manager` so that people in it cannot see the column `first_name` of the table `Customer`. Keep both row filters from M13-L10.
+- Save the project.
+- In `rep_parcels.pbip`, add a table visual with `first_name`, save and publish it.
+- In the web, add `{{MANAGERS_GROUP}}` to `Depot manager`, and test the role as the test user.
+- Save, commit and push, then set the XMLA Endpoint back to **Read Only**.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: the role `Depot manager` in `sm_parcels.SemanticModel` hides `Customer[first_name]` and still has its two row filters, and the web test shows the `first_name` visual failing for the test user.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change the role, table and column names.
+- The role is created again with `createOrReplace`, so it needs the depot filter and the filter on `Area manager` too.
+- If the visual still shows names, you are viewing as the work user.
+- If an error names a table, open Model view and read its exact name.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the changed files, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M13-L11: SwiftShip hides first_name from Depot manager"
+git push
+python check.py M13-L11
+```
+
+`check.py` looks in `m10-semantic-model/sm_parcels.SemanticModel` for the role and the hidden column. It only reads files on your laptop and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L11`.
+- [FAIL]: read the Next step line, fix the model, press **Ctrl+S**, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [object-level security](https://learn.microsoft.com/en-us/fabric/security/service-admin-object-level-security), [row-level security with Power BI](https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security) and [TMDL](https://learn.microsoft.com/en-us/analysis-services/tmdl/tmdl-overview).
+
+- **Step 1, open `sm_sales.pbip`.** What: Desktop opens the project. Why: the PBIP in Git is the model's home. Alternative: **Open data model** in the web, which your files overwrite later.
+- **Steps 2 to 4, TMDL view.** What: you wrote the role as text and applied it. Why: Learn defines OLS in TMDL view or Tabular Editor, not in Manage roles. Alternative: Tabular Editor under **External tools**. Learn writes the column rule as `columnPermission Address` with `metadataPermission: none` below it. Your short form `columnPermission unit_cost = none` is the same rule, because TMDL treats `metadataPermission` as the default property.
+- **Step 5, save.** What: Ctrl+S writes the role file. Why: Git and `check.py` read the `roles` folder.
+- **Steps 6 to 10, the visual.** What: a table that needs the cost column. Why: it makes the hidden column visible by its failing. Alternative: skip it, then nothing proves the column is gone.
+- **Step 11, commit.** What: the model and report go to GitHub. Why: the PBIP in Git is the model's home.
+- **Steps 12 and 13, members.** What: the group joins the role. Why: Learn says members are assigned on the **Security** page in the service, and groups beat people.
+- **Step 14, Test as role.** What: you view the report as someone in the role. Why: a role has no effect until you see it work.
+- **Step 15, Read Only.** What: Desktop can no longer change the published model. Why: it is the safe setting between lessons.
+
+### Where this rule applies
+
+Learn says OLS applies only to **Viewers**. Workspace **Admin**, **Member** and **Contributor** can edit the model and see every column. A visual that uses a hidden column shows an error that the field cannot be found, and it looks broken to the viewer. Learn also lists features that do not work on a model with OLS, such as Quick insights and Smart narrative.
+
+Row-level and object-level rules for one person must live in one role. Two roles add together what each allows.
+
+### How the exam asks about this
+
+DP-600 3.1.9 and 3.1.10 ask you to choose the right security feature and to test it. A typical question hides a salary column from a group and asks which feature and where to define it.
+
+<QA q="You must hide a salary column from sales analysts and keep the table. Which feature fits?">
+
+Object-level security in the model: `columnPermission` set to none for the analysts' role.
+
+</QA>
+
+<QA q="Where do you test a role in the Power BI service?">
+
+On the model's **Security** page, select **...** next to the role, then **Test as role**.
+
+</QA>
+
+<QA q="A workspace Member sees the salary column. Is OLS broken?">
+
+No. OLS binds only Viewers. Admin, Member and Contributor can edit the model.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that the **TMDL view** icon, **Apply** and **Preview** appear as described in your Desktop version
+- that the short form `columnPermission unit_cost = none` is accepted by Desktop's TMDL view (Learn shows the longer form)
+- that **Test as role** applies OLS and shows the field-not-found error (Learn shows the error for viewers, and describes Test as role for row filters)
+- that **Other user** and the number 7,585.25 appear, as in M13-L10
+- that a role keeps its members when it is replaced by script (you add the group after the script, so this does not matter here)
+- the wording of **Security**, **Members**, **Add** and **Now viewing as**
+
+## Exam links
+
+This lesson covers DP-600 3.1.9 and 3.1.10, object-level security and testing a model role. M13-L12 shows the report through the test user's own sign-in. To see which lessons cover which skills, open the [Exam Map](/exam-map/).

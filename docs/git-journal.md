@@ -402,3 +402,5 @@ later on GitHub as a *pull request*.
 - Batch 4: `git add` chose the L07 and L08 lessons, glossary, coverage and progress files for the next snapshot; `git commit` saved L07 and L08 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch.
 
 - Batch 5: `git add` chose the L09 and L10 lessons, glossary, coverage and progress files; `git commit` saved L09 and L10 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+
+- Batch 6: `git add` chose the L11 and L12 lessons, compare, flow, glossary, coverage and progress files; `git commit` saved L11 and L12 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch on GitHub. `main` is not touched.
