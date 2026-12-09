@@ -441,6 +441,10 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 (The run session records provisional rulings P1, P2, … here; the branch review confirms or changes each. These override the text above.)
 
+- **P1 (Task 1) Expected-number inputs.** `m13_expected.py` also reads the reference M09 `02-tables.sql`/ALTER scripts (dimension column counts) and the landing folders (`files_shown`). Needed for `product_columns_visible` (6), `customer_columns_visible` (7) and `files_shown`. Cost if wrong: none.
+- **P2 (Task 1) November increments are counted**, as M10 does: `fact_rows_region` 1139 and `sales_region` 7585.25 (North, FreshMart). Lessons quote the `m13-expected.json` values, never base-seed counts.
+- **P3 (Task 1) Contact emails** are `firstname.<id>@example.com` (unique). SwiftShip JSON keys are named for areas (`test_area`, `depots_in_area`, `fact_rows_area`, `parcels_area`, `customer_columns_visible`, `rows_area`); SwiftShip OneLake table `silver.parcel_shipments`, folders `fuel_surcharges` (shown) / `rate_cards` (hidden). R12/R13 were free and used.
+
 ## Execution record
 
 (Filled in by the run session at Task 17.)
