@@ -1,0 +1,438 @@
+---
+title: "The report through the test user's eyes"
+description: Switch FreshMart's model to a fixed-identity connection, share the sales report with the managers group, and see the same report show the test user North only and no cost or margin.
+sidebar:
+  order: 12
+lessonId: M13-L12
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. A connection and a share cost nothing, and nothing runs on a schedule. The model reads the free trial capacity. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "3.1.10" }
+prerequisites: [M13-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give the model one stored sign-in to read the data, share the sales report with the managers group, and open it as the test user.
+- Why: the model's roles are only proven when a real manager opens a real report. The test user must see North only, and no cost or margin.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a North store manager should open `rep_sales` from a link and see North's sales, with no cost or margin. The manager must not need any right on the warehouse itself. One stored sign-in makes that possible.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You change one setting on the model and share a report. Nothing is scheduled and nothing keeps running.
+
+</CostNote>
+
+You need M13-L11 done. That means the model `sm_sales` has the role `Store manager` with the managers group in it and the unit cost column hidden from the role. It also means the published `rep_sales` holds the table with `Cost` and `Margin` that you added there. That table is what the test user must not be able to read. You also need the test user's private window from M13-L03.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Power BI and Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first.
+
+- A **[cloud connection](/glossary/#cloud-connection)** is a saved way to reach a data source, with a stored sign-in. Several models can share one.
+- A **[fixed identity](/glossary/#fixed-identity)** means every reader's question reaches the data under one stored sign-in, here the work user, instead of the reader's own sign-in.
+- **[Single sign-on (SSO)](/glossary/#single-sign-on-sso)** is the opposite: each reader's own sign-in goes to the data. It is the default for a Direct Lake model.
+- A **[thin report](/glossary/#thin-report)** (`rep_sales`) holds only pictures. It asks the [semantic model](/glossary/#semantic-model) `sm_sales` for every number.
+
+**Why a fixed identity here.** With SSO, the test user's own rights decide whether the model may read the warehouse. In M13-L05 the managers group got no data-reading right on it, so the report would fail. Learn's advice is a fixed identity when the model's [security role](/glossary/#security-role) is the guard. The model reads as the work user, and the role limits what each manager sees.
+
+<Compare id="m13-l12-sso-vs-fixed-identity" />
+
+<Flow id="m13-l12-same-report-different-rows" />
+
+**Two windows, as always.** Every change below is made as the work user in your normal window. The only test is made in the private window as the test user. Never change a setting as the test user.
+
+<Step id="open-settings" title="1. Open the model's settings">
+
+In your normal window, go to `https://app.fabric.microsoft.com`, signed in as the work user. Open `{{WORKSPACE}}`, select the **...** next to the model `sm_sales`, then **Settings**, then expand **Gateway and cloud connections**.
+
+You should now see: a section with a **Cloud connections** heading and a **Maps to** list.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Settings**: you picked the report or the SQL endpoint. Use the **...** on the row `sm_sales` of type **Semantic model**.
+- No **Cloud connections** or **Maps to**: look for **Data source credentials** instead, or the settings side pane on the right. If you find neither, write down the section names you see and stop. This is on the unconfirmed list in Stage 4.
+- You are not the work user: the model belongs to the work user. Sign in as the work user.
+
+</Troubleshoot>
+
+<Step id="start-connection" title="2. Start a new connection">
+
+Under **Cloud connections**, open the **Maps to** list and choose **Create a connection**.
+
+You should now see: a pane named **New connection**, with some boxes already filled in.
+
+</Step>
+
+<Step id="fill-connection" title="3. Fill in the new connection">
+
+In the **New connection** pane, fill in:
+
+- Connection name: `conn_sm_sales`
+- Authentication method: **OAuth 2.0**
+- **Single sign-on** (or "Use SSO via Microsoft Entra ID"): leave it **off**
+
+Leave every other box as it is.
+
+You should now see: the name, **OAuth 2.0** chosen, and the single sign-on box not ticked.
+
+</Step>
+
+<Troubleshoot>
+
+- The method list has **Key** or **SAS**: pick **OAuth 2.0**. Learn says Direct Lake models support only Microsoft Entra methods.
+- The single sign-on box is ticked: untick it. With it ticked, the test user's own rights are checked again and the report will fail.
+- No such box in this form: leave the form as it is and go on. Step 8 shows whether the report reads.
+
+</Troubleshoot>
+
+<Step id="sign-in-connection" title="4. Sign in and create the connection">
+
+Select **Sign in**. In the window that opens, pick the **work user**. Then select **Create**.
+
+You should now see: the pane closed and `conn_sm_sales` chosen in the **Maps to** list.
+
+</Step>
+
+<Troubleshoot>
+
+- The sign-in window offers the test user or another account: close it and pick the work user. This stored sign-in is what the model will use for every reader.
+- A prompt to approve the sign-in: approve it, then select **Create**.
+- A message says you lack permission to create connections: you are not signed in as the work user in this window.
+- Nothing happens after **Sign in**: allow pop-ups for the Fabric site, then try again.
+
+</Troubleshoot>
+
+<Step id="apply-connection" title="5. Apply the connection to the model">
+
+Select **Apply** under the **Maps to** list.
+
+You should now see: a short message that the settings were saved, and `conn_sm_sales` still showing in **Maps to**.
+
+</Step>
+
+<Troubleshoot>
+
+- **Apply** is greyed out: nothing changed. Choose `conn_sm_sales` in **Maps to** again.
+- The model lists more than one data source: map each of them to `conn_sm_sales`.
+- An error that the credentials are not valid: repeat step 4 and sign in again as the work user.
+
+</Troubleshoot>
+
+The model now reads the warehouse as the work user, whoever opens a report. The role `Store manager` is what keeps a manager to one region and hides the cost.
+
+<Step id="share-report" title="6. Share the report with the managers group">
+
+In `{{WORKSPACE}}`, point at the row `rep_sales` and click **Share**. In the form:
+
+- The names box: type `{{MANAGERS_GROUP}}` and click the group in the list.
+- **Allow recipients to share this report**: unticked.
+- **Allow recipients to build content with the data associated with this report**: unticked.
+- **Send an email notification**: unticked.
+
+Select **Grant access**.
+
+You should now see: a message that access was granted.
+
+</Step>
+
+<Troubleshoot>
+
+- The group does not appear: wait one minute and type it again. Pick the entry that is a group, never the test user itself.
+- The form shows only a link choice: pick **Specific people**, then type the group.
+- A box was ticked by mistake: open **Manage permissions** from the **...** on the row, and remove the group's extra rights.
+
+</Troubleshoot>
+
+**Read versus Build.** [Read](/glossary/#read-permission) lets the manager open the report and its numbers. [Build](/glossary/#build-permission) would let the manager make new reports on the whole model, which you do not want. You ticked neither extra box, so only Read is given. This is [least privilege](/glossary/#least-privilege) again.
+
+<Step id="work-user-view" title="7. Open the report as the work user">
+
+Still in your normal window, click `rep_sales` in `{{WORKSPACE}}`.
+
+You should now see: the table with `Cost` and `Margin` showing numbers, and the sales charts with every region. Nothing is hidden from the work user. This view proves nothing about the role.
+
+</Step>
+
+<Troubleshoot>
+
+- The report says it cannot load data: wait two minutes and select **Refresh**. If it stays, check step 5 shows `conn_sm_sales`, and that the work user can still read the warehouse.
+- No table with `Cost` and `Margin`: M13-L11 did not publish it. Finish M13-L11 steps 6 to 10 first.
+
+</Troubleshoot>
+
+<Step id="test-user-view" title="8. Open the report as the test user">
+
+In the private window, signed in as the test user, click **Browse** in the left menu, then **Shared with me**, then click `rep_sales`.
+
+You should now see: the same report. The `Sales amount` card shows about 7.6K (point at it to read **7,585.25**), the region chart shows North only, and the table with `Cost` and `Margin` shows an error message instead of numbers.
+
+</Step>
+
+<Troubleshoot>
+
+- `rep_sales` is not in **Shared with me**: wait two minutes, then sign out and sign in as the test user again. Group membership and shares take a short while to reach a sign-in. If it is still missing, try **OneLake catalog** in the left menu.
+- A message that you need permission: your share did not reach the group. Open **Manage permissions** for `rep_sales` in your normal window and check `{{MANAGERS_GROUP}}` is listed. Then run `az ad group member list --group {{MANAGERS_GROUP}} --query "[].userPrincipalName" --output tsv` in a VS Code terminal, as in M13-L02. It lists the group's members so you can check the test user is one.
+- Every region and numbers in the table: the window is the work user's. Close it, open a new private window and sign in as the test user.
+- All tiles blank or an error on every tile: the test user is not in the role `Store manager`, or its name in `sec.region_managers` does not match its sign-in name. Check M13-L11, and write down the exact message.
+- A message about the data source credentials: step 4 or 5 did not apply. Check them as the work user.
+
+</Troubleshoot>
+
+The table fails because the role hides `unit_cost`, and `Cost` and `Margin` need it. It is not "broken". It cannot be built for this person, which is the aim.
+
+<Step id="write-note" title="9. Write down what each person saw">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/report-test.md`, press **Enter**, then paste this and press **Ctrl+S**. Change the words if what you saw was different.
+
+```text
+# The report through the test user's eyes (M13-L12)
+
+Same report, rep_sales, opened by two people.
+
+| Person | Regions in the charts | Sales amount card | Cost and Margin table |
+|---|---|---|---|
+| Work user | all regions | all sales | numbers |
+| Test user | North only | 7,585.25 | an error, no numbers |
+
+The model reads the warehouse with one stored sign-in (conn_sm_sales, the work user, single sign-on off).
+The managers group has Read on the report and no Build. The role does the rest.
+```
+
+You should now see: the file saved in `m13-security`, with no dot beside its tab.
+
+</Step>
+
+<Step id="commit" title="10. Commit and push the note">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L12: report test note"
+git push
+```
+
+- `git add m13-security` marks the new note for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not press **Ctrl+S** in step 9. Save and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made each change, which account tested, and why does the work user's view prove nothing?">
+
+The work user made every change, in the normal window. The test user tested, in the private window. The work user owns the model and is a workspace Admin, so the role does not bind it. It sees every region whether or not the role works.
+
+</QA>
+
+<QA q="What does the fixed identity do, and what would go wrong with single sign-on here?">
+
+It makes the model read the warehouse under one stored sign-in, the work user's. With single sign-on, the test user's own rights are checked, and the group has no data-reading right on the warehouse, so the report would fail for it.
+
+</QA>
+
+<QA q="The test user can read the report but not the warehouse. Is that a gap or the design?">
+
+The design. The role limits rows inside the model, and the fixed identity means the manager needs no right on the warehouse. The manager gets the numbers only through the report.
+
+</QA>
+
+<QA q="Why share with Read only and leave Build unticked?">
+
+Build lets a person make new reports on the whole model. A manager needs to open one report, so Read is enough. Starting with the smallest right is least privilege.
+
+</QA>
+
+<QA q="Why does the Cost and Margin table show an error and not zero?">
+
+The role hides the `unit_cost` column, and `Cost` and `Margin` need it. The model cannot build the number for this person, so the table fails. A zero would be a wrong answer.
+
+</QA>
+
+<QA q="The test user sees 7,585.25. Where did the other regions go?">
+
+They were not deleted. The role keeps only the North stores, and that filter travels along the relationship to the sales lines, so only North's lines are added up.
+
+</QA>
+
+<QA q="A workspace Contributor opens the same report and sees every region. Is the role broken?">
+
+No. Model roles bind only people with the Viewer role or no workspace role. Admin, Member and Contributor can write to the model, so the role does not apply to them.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip's depot managers should open the parcel report and see only their own area, with no customer first names. You repeat the same steps on `sm_parcels` and `rep_parcels`, with the same test user and group. The table with the customer first name on `rep_parcels` comes from your M13-L11 SwiftShip turn.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you change the wrong model or test as the wrong person. This cleanup deletes nothing. FreshMart's connection, report and note stay.
+
+1. In Power BI Desktop, if any `.pbip` file is open, press **Ctrl+S**, then close the window.
+
+   You should now see: no Power BI Desktop window. If you skip this, a change may land in the FreshMart report.
+2. Close the private window.
+
+   You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+3. In your normal window, close every Fabric tab except one, and leave it on the workspace's item list.
+
+   You should now see: a single tab. If you skip this, you may change the FreshMart model's settings.
+4. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+5. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Then:
+
+- In the web, as the work user, give the model `sm_parcels` a cloud connection with OAuth 2.0, signed in as the work user, single sign-on off. Name it `conn_sm_parcels`. Apply it.
+- Share `rep_parcels` with `{{MANAGERS_GROUP}}`, Read only: no sharing, no build.
+- In the private window, as the test user, open `rep_parcels` from **Shared with me**. Look at the parcels and at the first-name table.
+- Create `m13-security/report-test.md` in this folder. Write what the work user saw and what the test user saw.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: the connection applied, the report shared with the group, the test user seeing only its own area's parcels and no first names, and the note saved at that path.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart steps are the pattern. Change the model, report and connection names.
+- The first-name table is the one you added in M13-L11. If it is missing from the published report, finish that turn first.
+- If the test user sees names, the hiding from M13-L11 is missing, or the window is the work user's.
+- If the test user sees every area, the window is the work user's, or the role has no members yet.
+- If the report cannot load for the test user, check that single sign-on is off on the connection.
+- The note is a small table: one row for each person.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m13-security
+git commit -m "M13-L12: SwiftShip report through the test user"
+git push
+python check.py M13-L12
+```
+
+`check.py` looks for the note file and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L12`.
+- [FAIL]: read the Next step line, create the file at that path, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Direct Lake security integration](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration), [connect to cloud data sources](https://learn.microsoft.com/en-us/power-bi/connect-data/service-connect-cloud-data-sources), [row-level security with Power BI](https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security) and [share a report](https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-share-reports).
+
+- **Steps 1 to 5, the fixed-identity connection.** What: the model reads its data under the work user's stored sign-in. Why: Learn says semantic model roles fit best when readers have no right on the source and the cloud connection uses a fixed identity with single sign-on off. Alternative: leave SSO on and give the managers group read access to the warehouse, which lets them bypass the model's roles by querying it directly.
+- **Step 6, share with Read only.** What: the group may open one report. Why: a report share gives Read on the report and the model behind it, without Build. Alternative: add the group to the workspace as Viewer, which M13-L04 showed is too wide.
+- **Step 7, the work user's view.** What: you looked first as the person the role does not bind. Why: so the difference in step 8 is visible. It is never the test.
+- **Step 8, the test user's view.** What: the real check. Why: the web **Test as role** uses your own identity for dynamic rules, so only a real sign-in proves the list match. Alternative: none that is as strong.
+- **Steps 9 and 10, note and commit.** What: the result is written down and pushed. Why: pipeline evidence is a Markdown note until Git integration (M14).
+
+### Where this rule applies
+
+Learn says model roles bind only people without write permission on the model. A workspace **Admin**, **Member** or **Contributor** has Write, so the role is not applied to them. It does apply to a **Viewer**, and to a person who has only an item share like the test user. Roles are additive: a person in two roles sees both sets of rows. A person in no role sees nothing.
+
+Learn also says the best place for rules that must hold across every engine is OneLake security (M13-L09). Model rules protect only reads through this model. A fixed identity makes the model the only door for managers, so the model's rules are enough in this setup.
+
+### How the exam asks about this
+
+DP-600 3.1.10 asks you to enforce semantic model security: test roles, assign members and know who the roles do not bind. Questions often give a user who "sees everything" and ask why.
+
+<QA q="A report builder with the workspace Contributor role sees every region. What should you check first?">
+
+Roles do not bind Admin, Member and Contributor. Test with an account that is a Viewer or has only a share.
+
+</QA>
+
+<QA q="Readers must not have any right on the lakehouse, yet must see a Direct Lake report. What connection setup do you choose?">
+
+A cloud connection with a fixed identity and single sign-on off. The fixed identity needs read access to the source. The readers need only access to the report and model.
+
+</QA>
+
+<QA q="You test a dynamic role with Test as role and it returns your own rows. Why, and what proves the role?">
+
+Learn says Test as role uses your own identity for dynamic rules. Signing in as the real person proves it.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that the model's settings show **Gateway and cloud connections**, **Cloud connections**, **Maps to** and **Create a connection** for a Direct Lake model, and whether it lists one data source or several
+- the label of the single sign-on box in the new connection pane
+- that a Fabric (Free) test user can open a report in a trial-capacity workspace through a share (Learn's sharing page names a Pro licence or a Premium capacity)
+- that **Browse** and **Shared with me** list the report for the test user, and the **OneLake catalog** fallback
+- that the model reads `sec.region_managers` and the unit cost under the work user without any right for the test user
+- that the Cost and Margin table shows an error and not blank cells for the test user
+- the number 7,585.25 on `rep_sales`, and the card's shortened label
+
+## Exam links
+
+This lesson covers DP-600 3.1.10, enforcing semantic model security. The Microsoft Learn module [Enforce semantic model security](https://learn.microsoft.com/en-us/training/modules/enforce-semantic-model-security/) goes wider. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
