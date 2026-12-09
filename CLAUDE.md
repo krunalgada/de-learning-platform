@@ -51,14 +51,17 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   lessons. Rulings RT1–RT12 and P1–P7 are in
   `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`. Real-run Part H
   is M11-L01–L14. See `docs/handoff/2026-12-08-after-plan-12.md`.
-- **Plan 13 (written, branch `feat/m12-gen-ai`):** M12 Gen AI in Azure SQL ×21
-  (review JSON, regex, fuzzy, full-text, vectors, Azure OpenAI through the SQL
-  server's managed identity, embeddings, vector index, hybrid search, RAG, Data
-  API builder). 30 DP-800 skills + 4 Learn modules → 115 of 179. Rulings G1–G14
-  are in `docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md`; G2 (Azure
-  OpenAI needs pay-as-you-go from M12-L07) is accepted by the owner; a
-  free-trial fallback (shipped embeddings) follows after real-run Part I.
-- **Next:** a Plan 13 run session (Sonnet, medium) starts Task 1.
+- **Plan 13 (finished, PR open from `feat/m12-gen-ai`, waiting for the owner to
+  merge):** M12 Gen AI in Azure SQL ×21 (review JSON, regex, fuzzy, full-text,
+  vectors, Azure OpenAI through the SQL server's managed identity, embeddings,
+  vector index, hybrid search, RAG, Data API builder), with an Opus
+  whole-branch review plus one fix wave. 115 of 179 skills covered, 144
+  lessons. Rulings G1–G14 and P1–P14 are in
+  `docs/superpowers/plans/2026-12-08-plan-13-m12-gen-ai.md`; G2 (Azure OpenAI
+  needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
+  fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
+  See `docs/handoff/2026-12-09-after-plan-13.md`.
+- **Next:** the owner merges the PR; then a Plan 14 (M13) plan session (Opus, high).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -261,6 +264,7 @@ Writers must get these right the first time; `lesson-author` and
   - Custom endpoint sources and direct-ingestion destinations have no pause switch: never promise "pause"; stop the sender instead.
   - Change event streaming is turned on and off in the same lesson, with a Paused check.
 - **Gen AI lessons (Plan 13):**
+  - After any publish of the M05 SQL project, rerun the compatibility level guard in `03-redact.sql` (regex and chunking need level 170).
   - From M12-L07 the learner needs pay-as-you-go (a free trial has no model quota). Deployments `embed` and `chat` are Global Standard capacity 10; code caps rows and answer tokens; M12-L21 deletes and purges the resource.
   - M12-L03 raises the compatibility level to 170 (regular expressions, chunking). Everything lives in `{{SQL_DB}}`, not in the M05 SQL project.
   - Managed identity only: no keys anywhere, `disableLocalAuth=true`; the only `SECRET` is the `resourceid` form.

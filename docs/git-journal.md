@@ -373,3 +373,10 @@ later on GitHub as a *pull request*.
 
 - `git switch -c m12-run3 origin/feat/m12-gen-ai`: a local branch that starts from the plan branch on GitHub.
 - One `git commit` per reviewed lesson, then `git push origin m12-run3:feat/m12-gen-ai` after each batch. `main` is not touched.
+
+## 2026-12-09 — Plan 13, finishing (M12-L21, review, pull request)
+
+- `git switch -c m12-finish origin/feat/m12-gen-ai`: a local branch that starts from the plan branch on GitHub.
+- `git commit`: one for lesson L21 and the menu, one for the review fixes, one for the records.
+- `git push origin m12-finish:feat/m12-gen-ai`: sends them to the plan branch. `main` is not touched.
+- `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.
