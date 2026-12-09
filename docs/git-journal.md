@@ -400,3 +400,5 @@ later on GitHub as a *pull request*.
 - `git commit` saved each reviewed task and each reviewed lesson on its own, so any one can be undone alone.
 - `git push origin HEAD:feat/m13-security` sent the commits to the plan branch on GitHub after each batch. `HEAD:feat/m13-security` means "my current commit goes to that branch". `main` is not touched; the owner merges through the pull request later.
 - Batch 4: `git add` chose the L07 and L08 lessons, glossary, coverage and progress files for the next snapshot; `git commit` saved L07 and L08 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch.
+
+- Batch 5: `git add` chose the L09 and L10 lessons, glossary, coverage and progress files; `git commit` saved L09 and L10 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
