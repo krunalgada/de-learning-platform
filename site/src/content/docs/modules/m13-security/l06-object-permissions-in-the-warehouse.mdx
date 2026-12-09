@@ -1,0 +1,440 @@
+---
+title: "Object permissions in the warehouse"
+description: Learn GRANT, DENY and REVOKE, give FreshMart's managers group the reporting tables and shut out the staging tables, then check each result as the test user.
+sidebar:
+  order: 6
+lessonId: M13-L06
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Running a few GRANT and DENY statements and short queries in the warehouse uses a very small part of the free Fabric trial capacity. Nothing keeps running, and the Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.3" }
+prerequisites: [M13-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will tell the warehouse, in T-SQL, which tables the managers group may read and which it may not, then check it as the test user.
+- Why: M13-L05 let the group open the warehouse and nothing more. Now you decide object by object what it can read.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a North store manager needs the report views, not the raw staging copies and not the product cost. Object permissions say that in one short script, at the smallest place: one schema or one table.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** A few permission statements and three short queries run on the free trial capacity in seconds. Nothing keeps running, and the Azure SQL database is not used, so there is nothing to pause.
+
+</CostNote>
+
+You need M13-L05 done: the managers group `{{MANAGERS_GROUP}}` has been shared the warehouse `{{WAREHOUSE}}` with **Read** only. You also need the test user's private window from M13-L03, and the warehouse tables from M09.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Three new words. A **[permission](/glossary/#permission)** is one thing an account may do to one object, such as read a table. You give or take permissions with three T-SQL statements:
+
+- **[GRANT](/glossary/#grant)** gives a permission. `GRANT SELECT ON dim.store TO [{{MANAGERS_GROUP}}]` lets the group read FreshMart's `dim.store` table.
+- **[DENY](/glossary/#deny)** forbids a permission, and it **wins over any GRANT**. Even if the group is granted a table by another route, a DENY keeps it out.
+- **[REVOKE](/glossary/#revoke)** takes back an earlier GRANT or DENY and leaves no opinion. It is "forget what I said", not "forbid".
+
+An object can be one table, or a whole **[schema](/glossary/#schema)**, the named folder that holds tables and views. `fact`, `dim`, `rpt`, `stg` and `etl` are the schemas of `{{WAREHOUSE}}`. Granting at the schema (`ON SCHEMA::rpt`) covers everything in it, now and later. This is [least privilege](/glossary/#least-privilege) at the smallest practical place.
+
+The three statements side by side:
+
+<Compare id="m13-l06-grant-deny-revoke" />
+
+Every change is made as the work user in your **normal window**. Every check is made as the test user in the **private window**. Never change a setting as the test user, and never test as the work user: it is the Admin and sees everything, so it proves nothing.
+
+<Step id="open-editor" title="1. Open a new SQL query in the warehouse">
+
+In your normal window, open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**. The [SQL query editor](/glossary/#sql-query-editor) is the text window where you type T-SQL and select **Run**.
+
+You should now see: a new tab with an empty editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the lakehouse and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` and try again.
+- You are not signed in as the work user: sign out, then sign in as the work user.
+
+</Troubleshoot>
+
+<Step id="create-sec" title="2. Create the security schema">
+
+Paste this and select **Run**. `IF SCHEMA_ID('sec') IS NULL` asks "is there no schema called `sec` yet?", and only then creates it, so the script is safe to run twice. The `EXEC(...)` wrapper is needed because `CREATE SCHEMA` must be alone in its batch (the group of statements the warehouse receives in one go). Later lessons keep their security tables in `sec`.
+
+```sql title="m09-warehouse/13-security-schema.sql"
+-- M13-L06. Safe to run twice. The schema "sec" holds the security tables and functions.
+IF SCHEMA_ID('sec') IS NULL EXEC('CREATE SCHEMA sec');
+```
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax`: the paste lost a line. Select all, delete, and paste again with the copy button at the top right of the block.
+
+</Troubleshoot>
+
+<Step id="run-grants" title="3. Run the grants script">
+
+Select all in the editor, paste this over the old text and select **Run**. The group name comes from your names. If you used a different one, the My Names page fills it in. Read it first: the five `GRANT` lines let the group read the fact schema, the report schema and three dimension tables, and the two `DENY` lines shut out staging and the load procedures.
+
+```sql title="m09-warehouse/14-grant-objects.sql"
+-- M13-L06. Safe to run twice. Every grant goes to the managers group, never to one person.
+-- Edit the group name to your own (the name you gave {{MANAGERS_GROUP}} in M13-L02).
+GRANT SELECT ON SCHEMA::fact TO [{{MANAGERS_GROUP}}];
+GRANT SELECT ON SCHEMA::rpt TO [{{MANAGERS_GROUP}}];
+GRANT SELECT ON dim.calendar TO [{{MANAGERS_GROUP}}];
+GRANT SELECT ON dim.store TO [{{MANAGERS_GROUP}}];
+GRANT SELECT ON dim.customer TO [{{MANAGERS_GROUP}}];
+
+-- DENY beats GRANT: nothing in these two schemas is readable or runnable by the group.
+DENY SELECT ON SCHEMA::stg TO [{{MANAGERS_GROUP}}];
+DENY EXECUTE ON SCHEMA::etl TO [{{MANAGERS_GROUP}}];
+```
+
+`dim.product` is left out on purpose: it holds `unit_cost`, which a manager must not see. M13-L07 grants only its safe columns.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find the user` or `Principal '...' could not be found`: the group name does not match M13-L02, or the group was only just made. Check the spelling in the Entra admin centre, wait two minutes and run again. Running it twice is safe.
+- `Invalid object name` or `Invalid schema` for `stg`, `etl` or a dimension: an earlier M09 lesson did not finish. Open that lesson's script and run it first.
+
+</Troubleshoot>
+
+<Step id="read-back" title="4. Read the permissions back">
+
+Select all, paste this over the old text and select **Run**. It lists what the warehouse recorded for the group: `state_desc` says `GRANT` or `DENY`, `permission_name` says what, `class_desc` says the kind of object (`SCHEMA` or `OBJECT_OR_COLUMN`, a table or view), and `major_id` is the warehouse's own number for that object, so you can ignore its value.
+
+```sql
+SELECT pr.name AS who, pe.state_desc, pe.permission_name, pe.class_desc, pe.major_id
+FROM sys.database_principals AS pr
+INNER JOIN sys.database_permissions AS pe
+    ON pe.grantee_principal_id = pr.principal_id
+WHERE pr.name = '{{MANAGERS_GROUP}}';
+```
+
+You should now see: rows for `{{MANAGERS_GROUP}}`, with `GRANT` and `SELECT` rows and two `DENY` rows (`SELECT` and `EXECUTE`).
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: step 3 did not run, or you edited the group name. Run step 3 again.
+- The `who` column is a person's name: a grant went to a person. Run `REVOKE SELECT ON SCHEMA::rpt FROM [<that name>]` and repeat for each object, then rerun step 3. Grants go to the group only.
+
+</Troubleshoot>
+
+Now you look from the other side. A permission only matters if the person it is for can actually use it, so the next four steps are done as the test user.
+
+<Step id="test-open" title="5. Open the warehouse as the test user">
+
+Switch to the private window, signed in as the test user (M13-L03). Open `https://app.fabric.microsoft.com`, open the **OneLake catalog** (the left menu), select `{{WAREHOUSE}}`, then select **New SQL query**.
+
+You should now see: an empty editor whose tab belongs to `{{WAREHOUSE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- The private window shows the work user's name: you are in the wrong window. Close it, open a new private window and sign in as the test user.
+- `{{WAREHOUSE}}` is not in the catalog: M13-L05's share has not arrived. Wait two minutes, sign out and in as the test user, and look again.
+- The warehouse opens but **New SQL query** is missing or the query cannot connect: the sharing or the group wait is not done. Check that **Manage permissions** in M13-L05 lists the group with **Read**, wait, then sign in again.
+
+</Troubleshoot>
+
+<Step id="test-rpt" title="6. Read the report view">
+
+Paste this and select **Run**. It counts the lines the view `rpt.v_sales` returns. The group has `SELECT` on the `rpt` schema, so this should work, even though the view reads tables the group was not granted.
+
+```sql
+SELECT COUNT(*) AS lines FROM rpt.v_sales;
+```
+
+You should now see: `lines` **5790**, the same number as in M09-L10.
+
+</Step>
+
+<Troubleshoot>
+
+- `The SELECT permission was denied on the object 'v_sales'`: step 3 did not reach the group yet, or the group name was spelled wrongly. Wait two minutes, sign out and in again as the test user and rerun. If it stays, run step 4 as the work user.
+- `The SELECT permission was denied on the object 'sales'` or a dimension: the view needs a table the group may not read. Check step 4 shows `GRANT` for `fact` and for the dimensions.
+- `Invalid object name 'rpt.v_sales'`: M09-L10 was not finished. Do it first.
+
+</Troubleshoot>
+
+<Step id="test-denied" title="7. Try two reads that must fail">
+
+Select all, paste this over the old text and select **Run**. The first query reads `stg.category_paths`, a raw copy the group is denied. The second reads `dim.product`, which was never granted: nobody forbade it, it was simply never given. Both must fail, so run them one after the other by selecting one line and then the other.
+
+```sql
+SELECT TOP 1 * FROM stg.category_paths;
+SELECT TOP 1 product_id FROM dim.product;
+```
+
+You should now see: for each line a red error saying the **SELECT permission was denied**, on `category_paths` and on `product`.
+
+</Step>
+
+<Troubleshoot>
+
+- Rows appear for `stg`: you are not the test user, or it is also in another allowed group. Check you are in the private window, then run step 4 as the work user and look for the `DENY` row on `stg`.
+- Rows appear for `dim.product`: something else granted it, for example a leftover Viewer role (M13-L04). In your normal window, open **Manage access** on the workspace and remove any role for the group.
+- `Invalid object name 'stg.category_paths'`: M09-L14 was not finished. Use another table you made in `stg`.
+
+</Troubleshoot>
+
+You now have the three answers: the report view works, the staging table is forbidden, and the product table is not granted. Switch back to your normal window for the last two steps.
+
+<Step id="save-schema-file" title="8. Save the schema script in your repo">
+
+In VS Code with `{{REPO}}` open, right-click the folder `m09-warehouse`, choose **New File**, type `13-security-schema.sql` and press **Enter**. Paste the script from step 2 and press **Ctrl+S**.
+
+You should now see: `13-security-schema.sql` in `m09-warehouse`, with no dot on its tab.
+
+</Step>
+
+<Step id="save-grants-file" title="9. Save the grants script in your repo">
+
+Right-click the folder `m09-warehouse` again, choose **New File**, type `14-grant-objects.sql` and press **Enter**. Paste the script from step 3 and press **Ctrl+S**.
+
+You should now see: `14-grant-objects.sql` next to the first file, with no dot on its tab.
+
+</Step>
+
+<Step id="commit-scripts" title="10. Commit and push">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L06: warehouse object permissions"
+git push
+```
+
+- `git add m09-warehouse` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save both files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+The grants stay in place: M13-L07 builds on them.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made the grants, which account tested them, and why does the work user's own view prove nothing?">
+
+The work user, in the normal window, ran the grants. The test user, in the private window, tested them. The work user is the Admin and reads everything, so it would show success even if the grants were wrong.
+
+</QA>
+
+<QA q="In plain words, what do GRANT, DENY and REVOKE each do?">
+
+GRANT gives a permission. DENY forbids it, and wins over any GRANT. REVOKE removes an earlier GRANT or DENY and leaves the account with no opinion on that object.
+
+</QA>
+
+<QA q="The test user could not read stg.category_paths and could not read dim.product. What is the difference between the two?">
+
+`stg` was forbidden with a DENY, so no other GRANT can open it. `dim.product` was never granted, so access is simply missing, and a later GRANT can open it.
+
+</QA>
+
+<QA q="The group was not granted the tables behind rpt.v_sales, yet the view worked. Why is a grant on the rpt schema a useful pattern?">
+
+When a view and the tables behind it have the same owner, the warehouse checks permission only on the view and trusts the tables it reads (this is called **ownership chaining**). So you can give people the view and keep the raw tables closed. It is least privilege at the report layer.
+
+</QA>
+
+<QA q="Why was every grant given to the managers group and not to the test user?">
+
+When a manager changes jobs, you move them between groups and no grant is rewritten. It also means one script serves every manager.
+
+</QA>
+
+<QA q="Why was `GRANT SELECT ON SCHEMA::fact` used and not one line per fact table?">
+
+A schema grant covers every table in it, including tables made later. That saves lines and means a new fact table is not left open or shut by accident. For `dim`, only some tables were opened, so those were granted one by one.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers should read parcel reports, not staging copies or customer details yet. You repeat the same steps in SwiftShip's warehouse `{{WAREHOUSE}}`, with the same test user and the same group.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you test against the wrong warehouse or save files in the wrong folder. This cleanup deletes nothing in Fabric. FreshMart's grants stay as they are.
+
+1. Close every SQL query tab you have open in Fabric, in both windows. If it asks to save, choose not to.
+
+You should now see: no query tabs. If you skip this, you may run a script against FreshMart's warehouse.
+
+2. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). Open the SwiftShip workspace and its warehouse, then:
+
+- Create the schema `sec` with a script `m09-warehouse/13-security-schema.sql`.
+- Write `m09-warehouse/14-grant-objects.sql` in the same folder. Grant the managers group read access to the fact schema, the report schema, and the calendar, depot and route dimensions. Deny it the staging schema and the load (`etl`) schema.
+- Leave the customer dimension ungranted for now (M13-L07 opens its safe columns).
+- Open a new private window, sign in as the test user, and in the warehouse's SQL query editor check three things: a SwiftShip report view works, a table in `stg` is denied, and the customer dimension is denied.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: the two files saved at those paths, and the three checks showing what the brief says.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change only the dimension names.
+- Look at the table names in the Explorer pane to see what `dim` holds for SwiftShip.
+- SwiftShip's report view is `rpt.v_parcels`, from M09-L10.
+- Both scripts must be safe to run twice.
+- If the test user sees data it should not, check you are in the private window.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L06: SwiftShip warehouse object permissions"
+git push
+python check.py M13-L06
+```
+
+`check.py` looks in `m09-warehouse` for the `sec` schema and the grants file. It only reads files on your laptop and changes nothing.
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L06`.
+- [FAIL]: read the Next step line, save the file with the exact name in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [SQL granular permissions in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/sql-granular-permissions), plus the T-SQL pages for [GRANT](https://learn.microsoft.com/en-us/sql/t-sql/statements/grant-transact-sql?view=fabric), [DENY](https://learn.microsoft.com/en-us/sql/t-sql/statements/deny-transact-sql?view=fabric) and [REVOKE](https://learn.microsoft.com/en-us/sql/t-sql/statements/revoke-transact-sql?view=fabric).
+
+- **Step 1, a new query.** What: an editor on the warehouse. Why: permissions live inside the warehouse, so they are set there. Alternative: connect from VS Code with the SQL connection string.
+- **Step 2, the `sec` schema.** What: a guarded `CREATE SCHEMA`. Why: M13-L08 puts its security objects there, and the guard allows reruns. Alternative: create it by hand, which cannot be rerun safely.
+- **Step 3, grants and denies.** What: schema-level grants for whole areas and table-level grants for chosen dimensions. Why: broad where safe, narrow where not. Alternative: grant a workspace role, which opens everything (M13-L04).
+- **Step 4, reading back.** What: you asked the warehouse what it recorded. Why: a script can run and miss. Alternative: only test as the user, which shows effect but not cause.
+- **Steps 5 to 8, the test user.** What: one allowed, one denied by DENY, one not granted. Why: this is how you see the three states. Alternative: run `sys.fn_my_permissions` as the test user, which lists the rights without touching a table.
+- **Steps 9 to 10, save and commit.** What: the scripts were kept. Why: M13-L25 re-reads them against your access matrix.
+
+### Who can connect, and who gets a database user
+
+Learn says a user needs a workspace role or the item **Read** permission to connect at all. Granting alone is not enough. You also cannot run `CREATE USER` in a Fabric warehouse: running `GRANT` or `DENY` creates the database user for you. That is why the order here is safe: the permissions can be written before the group ever connects.
+
+Note that a workspace role such as Viewer or Contributor gives rights outside these statements. Learn lists the system view for explicit grants as not showing rights that come from a workspace role or an item, so step 4 shows only what you granted.
+
+### GRANT, DENY and REVOKE side by side
+
+- **GRANT** sets "allowed". Several GRANTs add up.
+- **DENY** sets "forbidden". It beats a GRANT, wherever the GRANT came from, so use it sparingly. One forgotten DENY is a hard-to-find cause of "permission denied".
+- **REVOKE** removes either. After it, the account is neither allowed nor forbidden for that object.
+
+Never DENY when you only mean "not yet": leave it ungranted, as with `dim.product`.
+
+### How the exam asks about this
+
+DP-700 1.3.3 asks you to apply granular access: object, column, row and file level. This lesson is the object level. Typical questions give a person's job and ask for the narrowest grant, or ask what happens when one group is granted and denied the same object.
+
+<QA q="FreshMart's managers group is granted SELECT on the rpt schema and denied SELECT on stg. A manager is also in an analysts group granted SELECT on stg. Can the manager read stg?">
+
+No. A DENY wins over any GRANT, from any group the person is in.
+
+</QA>
+
+<QA q="SwiftShip wants a depot manager to read one reporting view and nothing else in the warehouse. Which statement, and where?">
+
+`GRANT SELECT` on the report schema or that view, to the managers group. Giving the whole workspace role would open far more than needed.
+
+</QA>
+
+<QA q="You want to undo a GRANT SELECT on dim.store and not forbid it. Which statement?">
+
+`REVOKE SELECT ON dim.store FROM` the group. DENY would forbid it, which is stronger and blocks later grants.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that `GRANT ... TO [group name]` accepts an Entra group by its display name in a Fabric warehouse
+- that a view in `rpt` reads tables the group was not granted (ownership chaining in Fabric)
+- that a user with only item **Read** can open the portal's **New SQL query** (otherwise use the connection string)
+- the wording of the permission-denied messages and of **OneLake catalog**, **New SQL query**
+- how long the group takes to reach the warehouse
+
+## Exam links
+
+This lesson covers DP-700 1.3.3 at object level. Column, row and file level follow in M13-L07 to M13-L09. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
