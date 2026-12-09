@@ -38,7 +38,7 @@ const LESSON_OF: Record<string, string> = {
 beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
   ({ good, broken } = await buildSamples(out));
-}, 60_000);
+}, 600_000); // the builder makes dozens of git commits; slow on a busy Windows disk
 // retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
 afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
@@ -427,6 +427,32 @@ describe('broken sample M11', () => {
     expect(r.out).toContain('[PASS] ' + label('M11-L14', 'trial-end-note-exists'));
     expect(failLine(r.out, 'M11-L07', 'view-and-function-defined'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L07 is the only M11 failure
+  }, 60_000);
+});
+
+describe('M12 rubrics and samples', () => {
+  const ids = Array.from({ length: 21 }, (_, i) => `M12-L${String(i + 1).padStart(2, '0')}`);
+
+  it('all twenty-one M12 lessons have a rubric with checks and a self-check', () => {
+    for (const id of ids) {
+      expect(rubrics[id], id).toBeDefined();
+      expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
+      expect(rubrics[id].selfCheck.length, id).toBeGreaterThan(0);
+    }
+  });
+  it('the good sample passes every M12 check', () => {
+    const r = py(['M12'], good);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+  }, 60_000);
+  it('the broken sample fails only the missing vector index', () => {
+    const r = py(['M12'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M12-L12', 'search-defined'));
+    expect(r.out).toContain('[PASS] ' + label('M12-L21', 'deploy-note-exists'));
+    expect(failLine(r.out, 'M12-L13', 'vector-index-defined'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L13 is the only M12 failure
   }, 60_000);
 });
 

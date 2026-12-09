@@ -341,3 +341,42 @@ later on GitHub as a *pull request*.
 - One `git commit` per lesson (M11-L11–L14), then the navigation change, the review fix wave and the closing documents.
 - `git push origin plan12-run3:feat/m11-real-time` sends them into the Plan 12 branch on GitHub.
 - `gh pr create` opens a pull request: a request to merge the branch into `main`. GitHub Actions runs `verify` on it. `main` changes only when you click Merge.
+
+## 2026-12-08 — Plan 13 plan session (M12 Gen AI in Azure SQL)
+
+- PR #14 is merged (`6c18ac0`): M11 is on `main`.
+- `git switch -c feat/m12-gen-ai` made a new branch for Plan 13, starting from the merged `main`. All Plan 13 work goes on this branch, so `main` changes only when you merge its pull request.
+- `git add` and `git commit` saved the plan file, the CLAUDE.md status, the progress page and this journal entry as one snapshot.
+- `git push -u origin feat/m12-gen-ai` sends the branch to GitHub and remembers the link (`-u`), so the run session can fetch it. `main` is untouched.
+- After your G2 decision, a second `git commit` saved the updated plan, progress page and CLAUDE.md, and `git push` sent it to the same branch.
+
+## 2026-12-08 — Plan 13, run session 1
+
+- `git fetch origin` downloads what GitHub has, without changing any of your files.
+- `git switch -c m12-run1 origin/feat/m12-gen-ai` made a local branch that starts where the Plan 13 branch on GitHub is. The name differs because `feat/m12-gen-ai` is already open in the plan session's folder, and Git allows a branch in one folder at a time.
+- One `git commit` per finished task or reviewed lesson.
+- `git push origin m12-run1:feat/m12-gen-ai` sends them into the Plan 13 branch on GitHub. `main` is untouched.
+
+## 2026-12-08 — Plan 13, run session 2
+
+- `git switch -c plan13-run origin/feat/m12-gen-ai` (after `git fetch origin`) made a local branch from the Plan 13 branch on GitHub.
+- One `git commit` per reviewed lesson.
+- After each batch of two, `git push origin plan13-run:feat/m12-gen-ai` sends the commits to the Plan 13 branch. `main` is untouched.
+
+## 2026-12-09 — Plan 13, lesson batches 5–7 (M12-L09 to L14)
+
+- `git switch -c run/plan13-b origin/feat/m12-gen-ai`: made a local branch from the plan branch on GitHub, so this session could carry on where the last one stopped.
+- `git add` + `git commit`, once per lesson after its review passed: each commit is one saved, reviewed lesson.
+- `git push origin run/plan13-b:feat/m12-gen-ai`, after each batch: sent the local branch to the plan branch on GitHub. `main` was not touched.
+
+## 2026-12-09 — Plan 13, lesson batch 8 onwards (M12-L15 on)
+
+- `git switch -c m12-run3 origin/feat/m12-gen-ai`: a local branch that starts from the plan branch on GitHub.
+- One `git commit` per reviewed lesson, then `git push origin m12-run3:feat/m12-gen-ai` after each batch. `main` is not touched.
+
+## 2026-12-09 — Plan 13, finishing (M12-L21, review, pull request)
+
+- `git switch -c m12-finish origin/feat/m12-gen-ai`: a local branch that starts from the plan branch on GitHub.
+- `git commit`: one for lesson L21 and the menu, one for the review fixes, one for the records.
+- `git push origin m12-finish:feat/m12-gen-ai`: sends them to the plan branch. `main` is not touched.
+- `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.

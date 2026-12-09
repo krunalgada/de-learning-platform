@@ -1,0 +1,591 @@
+---
+title: "Paging, filters and caching"
+description: Make FreshMart's API return rows in small pages, filtered and sorted on request, and reuse a recent answer for 30 seconds instead of asking the database again.
+sidebar:
+  order: 19
+lessonId: M12-L19
+module: M12
+useCase: both
+estMinutes: 23
+costNote: "No charge for Data API builder or for running it on your laptop. No AI model is called. The database wakes and uses some free monthly seconds; you stop the API at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: laptop
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.2" }
+prerequisites: [M12-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make FreshMart's API hand out rows in pages, filter and sort them, and reuse a recent answer for 30 seconds.
+- Time: about 23 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- No charge and no model call. Stop the API at the end (step 11).
+:::
+
+**Why this matters:** the FreshMart app shows a few rows per screen, and many shoppers open the same screen. Sending every row, every time, wastes the database.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need [M12-L18](/modules/m12-gen-ai/l18-data-api-builder-rest-and-graphql/) finished: the folder `m12-gen-ai/dab` in `{{REPO}}` holds `dotnet-tools.json` and `dab-config.json`. Open `{{REPO}}` in VS Code.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<ConceptBridge lang="tsql" title="Pages, filters and a cache">
+
+[**Paging**](/glossary/#paging) means returning rows a batch (a **page**) at a time, like `SELECT TOP (10)`. The answer also carries a [**continuation token**](/glossary/#continuation-token): a bookmark saying where this page ended.
+
+You ask with words added to the address after a `?`, joined by `&`:
+
+| In the address | Closest SQL |
+|---|---|
+| `$first=10` | `TOP (10)` |
+| `$after=...` | `WHERE key > last key seen` |
+| `$filter=category eq 'Fruit'` | `WHERE category = 'Fruit'` |
+| `$orderby=unit_price desc` | `ORDER BY unit_price DESC` |
+| `$select=product_name,unit_price` | the column list |
+
+A [**cache**](/glossary/#cache) is a saved copy of an answer, kept in memory. Its [**time to live**](/glossary/#time-to-live-ttl) (TTL) is how long the copy may be reused.
+
+</ConceptBridge>
+
+<Flow id="m12-l19-cache-path" />
+
+<CostNote>
+
+**No charge.** From step 3 the database is awake. **If you stop early, do step 10 (if you ran step 8) and step 11 first.** This stays a dev setup on your laptop: never publish it like this. Real deployments go dev, then test, then prod, with sign-in and approvals.
+
+</CostNote>
+
+<Step id="update-config" title="1. Add paging and caching to the settings">
+
+Open `m12-gen-ai/dab/dab-config.json`, select everything (**Ctrl+A**), paste this over it and save (**Ctrl+S**).
+
+```json title="m12-gen-ai/dab/dab-config.json"
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v2.1.7/dab.draft.schema.json",
+  "data-source": {
+    "database-type": "mssql",
+    "connection-string": "@env('FM_SQL_CONNECTION')"
+  },
+  "runtime": {
+    "rest": {
+      "enabled": true,
+      "path": "/api",
+      "request-body-strict": false
+    },
+    "graphql": {
+      "enabled": true,
+      "path": "/graphql",
+      "allow-introspection": true
+    },
+    "mcp": {
+      "enabled": true,
+      "path": "/mcp"
+    },
+    "host": {
+      "cors": {
+        "origins": [],
+        "allow-credentials": false
+      },
+      "authentication": {
+        "provider": "Unauthenticated"
+      },
+      "mode": "development"
+    },
+    "telemetry": {
+      "open-telemetry": {
+        "enabled": true,
+        "endpoint": "@env('OTEL_EXPORTER_OTLP_ENDPOINT')",
+        "headers": "@env('OTEL_EXPORTER_OTLP_HEADERS')",
+        "service-name": "@env('OTEL_SERVICE_NAME')"
+      }
+    },
+    "cache": {
+      "enabled": true
+    },
+    "pagination": {
+      "default-page-size": 20,
+      "max-page-size": 100,
+      "next-link-relative": false
+    },
+    "health": {
+      "enabled": true,
+      "roles": []
+    }
+  },
+  "autoentities": {},
+  "entities": {
+    "Product": {
+      "source": {
+        "object": "dbo.products",
+        "type": "table"
+      },
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Product",
+          "plural": "Products"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ]
+    },
+    "Review": {
+      "source": {
+        "object": "dbo.product_reviews",
+        "type": "table"
+      },
+      "fields": [],
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Review",
+          "plural": "Reviews"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read",
+              "fields": {
+                "exclude": [
+                  "embedding",
+                  "text_hash",
+                  "embed_input",
+                  "review_text"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "cache": {
+        "enabled": true,
+        "ttl-seconds": 30
+      }
+    }
+  }
+}
+```
+
+Three things matter:
+
+- `runtime.pagination`: a request that names no size gets `default-page-size` rows (20). No page may exceed `max-page-size` (100). `next-link-relative: false` makes the next-page address a full one.
+- `runtime.cache.enabled`: the master switch for caching.
+- `cache` under `Review`: this entity is cached, for `ttl-seconds` (30). `Product` has no such block.
+
+The other new lines (`health`, and `fields` under `Review`) are not used in this lesson; leave them.
+
+You should now see: the file saved, with `"ttl-seconds": 30` near the bottom and no red underlines.
+
+</Step>
+
+<Step id="sign-in" title="2. Sign in with the Azure CLI">
+
+Open a [terminal](/glossary/#terminal) (**Terminal** > **New Terminal**) and run:
+
+```powershell
+cd m12-gen-ai/dab
+az login
+```
+
+`cd` moves into the API folder. `az login` signs your laptop in to Azure, which DAB uses instead of a password. Pick your **work user** in the browser (M05-L02).
+
+You should now see: your subscription listed. If it asks you to choose one, press **Enter**.
+
+</Step>
+
+<Troubleshoot>
+
+- `az` is not recognized: close VS Code, open it again, then run both lines in a new terminal.
+- The wrong account was picked: run `az login` again with the work user.
+
+</Troubleshoot>
+
+<Step id="start-api" title="3. Start the API">
+
+In the same terminal:
+
+```powershell
+$env:FM_SQL_CONNECTION = "Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;"
+dotnet tool run dab start --no-https-redirect
+```
+
+The first line puts the database address in an [environment variable](/glossary/#environment-variable). The second starts DAB, which reads the settings once, at start. `--no-https-redirect` keeps the plain `http` address on your laptop. Leave it running.
+
+You should now see: log lines ending with `Now listening on: http://localhost:5000`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to complete runtime initialization`: the database may still be waking. Wait a minute and run the second line again.
+- A message about the settings file: step 1's paste was incomplete. Paste again, save, rerun the second line.
+- `Login failed`: run `az login` with the work user. A firewall message: add your IP address (M05-L03).
+- `address already in use`: another DAB is running. Find its terminal and press **Ctrl+C**.
+
+</Troubleshoot>
+
+<Step id="two-pages" title="4. Read two pages of products">
+
+Open a **second** terminal (the **+** on the terminal panel) and run:
+
+```powershell
+$page1 = Invoke-RestMethod 'http://localhost:5000/api/Product?$first=10'
+$page1.value | Format-Table product_id, product_name
+$page1.nextLink
+$page2 = Invoke-RestMethod $page1.nextLink
+$page2.value | Format-Table product_id, product_name
+```
+
+- `Invoke-RestMethod` sends a `GET` request. **Use single quotes** around the address: in double quotes PowerShell would treat `$first` as its own variable and delete it.
+- `Format-Table` prints the chosen columns as a table.
+- `nextLink` is the ready-made address of the next page. It carries `$after` and the token. Do not edit it.
+
+You should now see: product ids 1 to 10, then a long address containing `$after=`, then ids 11 to 20.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to connect`: look at the first terminal; DAB is not running.
+- Many more than 10 rows: you used double quotes. Run it again with single quotes.
+
+</Troubleshoot>
+
+<Step id="default-size" title="5. See the default page size">
+
+```powershell
+$reviews = Invoke-RestMethod 'http://localhost:5000/api/Review'
+$reviews.value.Count
+$reviews.nextLink
+```
+
+You asked for no size. `.Count` counts the rows that came back.
+
+You should now see: `20` (not all 404 reviews) and a `nextLink`.
+
+</Step>
+
+<Step id="filter-sort" title="6. Filter, sort and pick columns">
+
+```powershell
+(Invoke-RestMethod 'http://localhost:5000/api/Product?$filter=category eq ''Fruit''&$orderby=unit_price desc&$select=product_name,unit_price&$first=5').value
+```
+
+`eq` means equals. `desc` means highest first. Inside a single-quoted PowerShell string, `''` stands for one `'`, so DAB receives `'Fruit'`.
+
+You should now see: five rows with only `product_name` and `unit_price`, prices going down.
+
+</Step>
+
+<Troubleshoot>
+
+A `400` (bad request) error: a column name or quote is wrong. Names are case-sensitive. Copy the line again.
+
+</Troubleshoot>
+
+<Step id="prepare-change" title="7. Prepare a database change, but do not run it">
+
+Click the **MSSQL** icon, connect ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), right-click `{{SQL_DB}}`, click **New Query** and paste:
+
+```sql
+UPDATE dbo.product_reviews SET rating = 6 - rating WHERE review_id = 10;
+SELECT rating FROM dbo.product_reviews WHERE review_id = 10;
+```
+
+It flips the rating of review 10 to its mirror value on the 1 to 5 scale. Running it a second time flips it back. **Do not click Run yet.**
+
+You should now see: the two lines in a query tab, not yet run.
+
+</Step>
+
+<Troubleshoot>
+
+- The connection times out or says the database is not available: it is waking. Wait a minute and connect again.
+- A firewall message: add your IP address (M05-L03).
+
+</Troubleshoot>
+
+**Read steps 8 and 9 first.** You have 30 seconds from the first call to the last.
+
+<Step id="fill-cache" title="8. Read review 10, then change it">
+
+1. In the second terminal run the line below.
+2. Straight away, switch to the query tab and click **Run**.
+
+```powershell
+(Invoke-RestMethod 'http://localhost:5000/api/Review/review_id/10').value.rating
+```
+
+The call asks the database and DAB saves the answer. The query then changes the row behind DAB's back.
+
+You should now see: one rating in the terminal, and a **different** rating in the query results.
+
+</Step>
+
+<Step id="cache-hit" title="9. Ask again, at once and after 30 seconds">
+
+1. In the second terminal press the **Up arrow** and **Enter**.
+2. Count to 30, then press the **Up arrow** and **Enter** again.
+
+You should now see: first the **old** rating (the saved copy, although the database has changed), then the **new** one (the copy expired).
+
+</Step>
+
+<Troubleshoot>
+
+The new rating appears at once: more than 30 seconds passed. Click **Run** in the query tab (this restores the rating), wait 30 seconds, then repeat steps 8 and 9.
+
+</Troubleshoot>
+
+<Step id="undo-change" title="10. Put the rating back">
+
+1. In the query tab click **Run** once more.
+2. Right-click the server in MSSQL and click **Disconnect**.
+
+You should now see: the same rating as your very first call in step 8, and no green mark on the server.
+
+</Step>
+
+<Troubleshoot>
+
+The rating is not the first one: the query has been run an odd number of times in total. Click **Run** once more (reconnect first if asked), compare, then disconnect.
+
+</Troubleshoot>
+
+<Step id="stop-api" title="11. Stop the API">
+
+Click the first terminal and press **Ctrl+C**.
+
+You should now see: the log stops and the prompt returns.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, check that no terminal still runs DAB, close VS Code, then wait 15 more minutes.
+
+## Stage 2 — Check yourself
+
+<QA q="What does `nextLink` give you, and when is it missing?">
+
+The ready-made address of the next page, with `$after` and a continuation token. It is missing on the last page.
+
+</QA>
+
+<QA q="A caller asks for `/api/Review` with no `$first`. How many rows come back with FreshMart's settings?">
+
+20, the `default-page-size`.
+
+</QA>
+
+<QA q="Write the part of the address that keeps only the Bakery products.">
+
+`?$filter=category eq 'Bakery'`
+
+</QA>
+
+<QA q="Why did the API still show the old rating in step 9?">
+
+DAB answered from its cache. The row was changed directly in the database, so DAB did not know, and the copy lives until its 30 seconds are over.
+
+</QA>
+
+<QA q="Which two settings turned caching on for reviews?">
+
+`runtime.cache.enabled` (the master switch) and the `cache` block on the `Review` entity.
+
+</QA>
+
+<QA q="Why use single quotes around the address in PowerShell?">
+
+Double quotes would make PowerShell replace `$first` or `$filter` with its own (empty) variables.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup means switching off FreshMart's API and closing its folder, so SwiftShip can use the same address. You delete no files.
+
+1. In each terminal, press **Ctrl+C**.
+
+You should now see: a prompt in each. If you skip this, SwiftShip's API cannot start.
+
+2. Click the bin icon on each terminal.
+
+You should now see: no terminals. This also forgets the FreshMart environment variable.
+
+3. Close every open query tab without saving.
+
+You should now see: no query tabs. This stops you running the FreshMart change again by accident.
+
+4. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, you would edit FreshMart's settings.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's app lists delivery feedback a screen at a time.
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). Edit the file you made in M12-L18, `m12-gen-ai/dab/dab-config.json`.
+
+- Pages: 20 rows by default, never more than 100.
+- Caching switched on, with `Feedback` cached for 30 seconds.
+- Start the API from `m12-gen-ai/dab` with `SS_SQL_CONNECTION`.
+- Read the first 10 feedback rows, then the next page.
+- Read only low-rated feedback (rating 1), newest first, with three columns of your choice.
+- Prove the cache: read `feedback_id` 9, change its rating in the database, read again within 30 seconds, then after. Write down the old rating first.
+- Put the old rating back, disconnect, and stop the API.
+
+Done looks like: two different pages, a filtered and sorted list, one old answer followed by a new one, the rating restored, and later the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- In a new terminal run `cd m12-gen-ai/dab`, then `az login` (signs you in), then set `$env:SS_SQL_CONNECTION` to `Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;` (the database address, with no password), then `dotnet tool run dab start --no-https-redirect` (starts the API).
+- Your SwiftShip file needs the same kinds of settings as FreshMart's. Add them to your own file; do not paste FreshMart's over it.
+- `cache` sits inside the entity, after its permissions. Put a comma before it.
+- Ratings are whole numbers from 1 to 5. A rating of 3 does not change under the mirror trick, so choose another number.
+- The column that says when feedback arrived is a good one to sort by.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder (type `cd ../..` if you are still in `dab`), run this. It reads your settings file and changes nothing.
+
+```powershell
+python check.py M12-L19
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L19`.
+- [FAIL]: read the Next step line, fix the settings file, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your running API, so tick these only after you saw the answers.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [REST calls](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/rest/overview), [$first](https://learn.microsoft.com/en-us/azure/data-api-builder/keywords/first-rest), [$after](https://learn.microsoft.com/en-us/azure/data-api-builder/keywords/after-rest), [$filter](https://learn.microsoft.com/en-us/azure/data-api-builder/keywords/filter-rest), [runtime settings](https://learn.microsoft.com/en-us/azure/data-api-builder/configuration/runtime) and [level 1 cache](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/cache/level-1).
+
+- **Step 1, settings.** What: page limits and a cache. Why: the server, not each caller, decides the limits. Alternative: the commands below.
+- **Steps 2 and 3, sign-in and start.** What: the same start as M12-L18. Why: DAB reads settings at start. Alternative: none needed on a laptop.
+- **Step 4, two pages.** What: you followed a bookmark. Why: a token continues after the last row seen, so new rows do not shift later pages. Alternative: `OFFSET ... FETCH` in SQL, which counts rows to skip.
+- **Step 5, default size.** What: a request with no size. Why: a careless caller cannot pull a whole table at once. Alternative: `$first=-1` asks for the largest allowed page.
+- **Step 6, filter.** What: the database did the filtering and sorting. Why: less data travels. Alternative: fetch everything and filter in the app, which is wasteful.
+- **Step 7, prepare.** What: the change, ready. Why: the cache lasts only 30 seconds. Alternative: a longer TTL while testing.
+- **Steps 8 and 9, the proof.** What: a stale (out of date) answer, then a fresh one. Why: it shows the price of caching. Alternative: read DAB's log for database queries.
+- **Step 10, undo.** What: the data is as before. Why: later lessons average these ratings. Alternative: none.
+- **Step 11, stop.** What: the doorway closed and the cache (held in memory) gone. Why: a running DAB can keep the database awake. Alternative: close the terminal.
+
+### The same settings as commands
+
+You pasted the file. DAB's tool can write these settings too. Run them with DAB stopped:
+
+```powershell
+dotnet tool run dab configure --runtime.cache.enabled true --runtime.pagination.default-page-size 20 --runtime.pagination.max-page-size 100
+dotnet tool run dab update Review --cache.enabled true --cache.ttl 30
+```
+
+`configure` changes server-wide settings. `update` changes one entity. The tool may write the entity's block a little differently (Learn says it can leave `enabled` out), so check the file afterwards.
+
+### Paging and filtering in GraphQL
+
+The same ideas, different words: `products(first: 10, filter: { category: { eq: "Fruit" } }, orderBy: { unit_price: DESC })`. Ask for `items`, `hasNextPage` and `endCursor` (GraphQL's name for the continuation token), then pass the cursor back as `after`. Learn's page says this level 1 cache applies to REST.
+
+**Search:** to find part of a word, GraphQL filters have `contains`, for example `products(filter: { product_name: { contains: "Apple" } })`. Searching by meaning needs a stored procedure published in the API (M12-L20).
+
+### How long should an answer live?
+
+<Compare id="m12-l19-cache-ttl" />
+
+### Things worth knowing
+
+- DAB clears a cached answer when the data is changed **through DAB**. Changes made any other way wait for the TTL.
+- Each different address (another filter, another page) is a separate cache entry.
+- The pasted file no longer has `set-session-context`. Its default is `false`. When it is `true` (used when the database shows each signed-in person only their own rows), DAB skips the cache.
+- A filter or `$select` cannot be used to read a column your permission hides.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip's API must never return more than 100 rows in one response. Which setting?">
+
+`runtime.pagination.max-page-size`. [DP-800:2.4.2](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's app wants page 2 of a list. What does it send?">
+
+The `nextLink` from page 1 (in GraphQL, `after` with `endCursor`). [DP-800:2.4.2](/exam-map/)
+
+</QA>
+
+<QA q="The same product report is read hundreds of times a minute and may be half a minute old. What do you configure?">
+
+`runtime.cache.enabled` true, plus a cache on that entity with `ttl-seconds` 30. [DP-800:2.4.2](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run itself, including that `nextLink` keeps the `http` address on a laptop
+- what happens when `$first` is above the maximum: one Learn page says error `400`, another says the result is capped
+- the 30-second proof, and whether DAB's log shows a cache hit
+- that a hidden column in `$filter` or `$select` is refused exactly as described
+
+## Exam links
+
+This lesson covers DP-800 skill 2.4.2 (pagination, search, filtering and caching in Data API builder). It belongs to the Microsoft Learn module [integrate SQL solutions with Azure services](https://learn.microsoft.com/en-us/training/modules/integrate-sql-solutions-azure-services/). See the [Exam Map](/exam-map/).

@@ -1,0 +1,447 @@
+---
+title: Vectors by hand
+description: Measure which FreshMart product is closest to a shopper's wish, using vectors of three numbers that you can check yourself.
+sidebar:
+  order: 6
+lessonId: M12-L06
+module: M12
+useCase: both
+estMinutes: 20
+costNote: "Free. This lesson uses only the free Azure SQL database and calls no AI model. It wakes the database, so it uses some of its free monthly seconds. You disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.3" }
+  - { exam: DP-800, skill: "3.2.4" }
+prerequisites: [M12-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will find the FreshMart product closest to a shopper's wish by measuring the distance between small lists of numbers.
+- Time: about 20 minutes. Your SwiftShip turn: about 15 more minutes. A wait of at least 15 minutes before the Paused check comes on top.
+- Free. No table and no AI model. Disconnect at the end (step 8).
+:::
+
+**Why this matters:** keyword search only finds the words a FreshMart shopper typed. Searching by meaning compares lists of numbers, so you first need to see how that comparison works.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l06-vectors-by-hand" />
+
+<CostNote>
+
+**Free, if you disconnect.** From step 1 the database is awake and uses its free monthly [vCore seconds](/glossary/#vcore-second). **If you stop early, do step 8 first.**
+
+This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Vectors, dimensions and distance">
+
+A [**vector**](/glossary/#vector) is an ordered list of numbers. FreshMart describes a product with three made-up scores from 0 to 9, always in this order: **sweet, crunchy, juicy**.
+
+So Grapes is `[7, 3, 8]`: fairly sweet, not very crunchy, very juicy.
+
+Each position is a [**dimension**](/glossary/#vector-dimension). These vectors have 3 dimensions. `VECTOR(3)` is the SQL type that holds exactly three numbers.
+
+A [**vector distance**](/glossary/#vector-distance) is one number saying how unalike two vectors are. **Smaller means more alike.**
+
+</ConceptBridge>
+
+<Step id="connect" title="1. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="one-distance" title="2. Work out one distance two ways">
+
+A shopper wants `[8, 3, 6]`. Press **Ctrl+N** for a new query, paste this and click **Run**. If asked for a connection, pick the one from step 1.
+
+```sql
+DECLARE @wants VECTOR(3) = '[8, 3, 6]', @grapes VECTOR(3) = '[7, 3, 8]';
+SELECT VECTOR_DISTANCE('euclidean', @grapes, @wants) AS from_database,
+       SQRT(SQUARE(7 - 8) + SQUARE(3 - 3) + SQUARE(8 - 6)) AS by_hand;
+```
+
+- `DECLARE` makes two variables and fills each from text that looks like a list.
+- [`VECTOR_DISTANCE`](/glossary/#vector-distance) measures the gap. `'euclidean'` means the straight-line gap.
+- `by_hand` does the same sum: subtract each pair, square it (`SQUARE`), add them, take the square root (`SQRT`).
+
+You should now see: one row where both columns are about 2.236.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near` or an unknown type `VECTOR`: the editor is not on your Azure SQL database. Check the status bar shows `{{SQL_DB}}`.
+- An error about dimensions: a list does not have exactly three numbers. Check the commas.
+
+</Troubleshoot>
+
+<Step id="create-file" title="3. Create the vectors script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/06-vectors-by-hand.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/06-vectors-by-hand.sql"
+-- M12-L06: vectors small enough to read. Three made-up axes: sweet, crunchy, juicy. Reads only.
+DECLARE @shopper_wants VECTOR(3) = '[8, 3, 6]';
+
+SELECT v.name,
+       v.vec,
+       ROUND(VECTOR_DISTANCE('cosine', CAST(v.vec AS VECTOR(3)), @shopper_wants), 3) AS cosine_distance,
+       ROUND(VECTOR_DISTANCE('euclidean', CAST(v.vec AS VECTOR(3)), @shopper_wants), 3) AS euclidean_distance,
+       ROUND(VECTOR_DISTANCE('dot', CAST(v.vec AS VECTOR(3)), @shopper_wants), 3) AS dot_distance
+FROM (VALUES
+    (N'Apples',   '[6, 8, 6]'),
+    (N'Bananas',  '[8, 1, 2]'),
+    (N'Carrots',  '[3, 9, 3]'),
+    (N'Grapes',   '[7, 3, 8]'),
+    (N'Cucumber', '[1, 6, 9]'),
+    (N'Mango',    '[9, 1, 7]')
+) AS v (name, vec)
+ORDER BY cosine_distance;
+
+-- The length of a vector, and the same vector shrunk to length 1.
+SELECT ROUND(VECTOR_NORM(@shopper_wants, 'norm2'), 3) AS length_of_vector,
+       VECTOR_NORMALIZE(@shopper_wants, 'norm2') AS same_direction_length_one;
+GO
+```
+
+What the parts do:
+
+- `VALUES` builds a small table of six products inside the query. Nothing is created or saved in the database.
+- `CAST(... AS VECTOR(3))` turns each text list into a vector.
+- Three ways to measure:
+  - `'euclidean'` is the straight-line gap you met in step 2.
+  - `'cosine'` compares only direction: which way a list leans, for example mostly sweet or mostly juicy, whatever the size of its numbers.
+  - `'dot'` multiplies the two lists position by position, adds the results (the **dot product**) and puts a minus sign in front. Bigger numbers push it further below zero.
+- `ROUND(..., 3)` keeps three decimal places.
+- `VECTOR_NORM(..., 'norm2')` gives the [length of a vector](/glossary/#vector-norm).
+- `VECTOR_NORMALIZE(..., 'norm2')` keeps the direction and makes the length 1.
+
+You should now see: `06-vectors-by-hand.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-file" title="4. Run it and read the three orders">
+
+With `06-vectors-by-hand.sql` open, click **Run**.
+
+You should now see: two result tables. The first has six rows, in this order: Grapes, Mango, Bananas, Apples, Cucumber, Carrots. Grapes has a `cosine_distance` of about 0.02.
+
+Now read the other two columns of that same table:
+
+| Measure | Nearest to farthest |
+|---|---|
+| cosine | Grapes, Mango, Bananas, Apples, Cucumber, Carrots |
+| euclidean | the same as cosine here |
+| dot | **Mango**, Grapes, Apples, Cucumber, Bananas, Carrots |
+
+`dot_distance` is negative. The smallest number is the one furthest below zero, and that is the nearest.
+
+The second table shows `length_of_vector` of about 10.44, and a list of three smaller numbers.
+
+</Step>
+
+<Troubleshoot>
+
+- Only one table is visible: scroll down in the results panel.
+- The short numbers look like `7.66e-001`: that is scientific notation, meaning 0.766. Nothing is wrong.
+
+</Troubleshoot>
+
+<Step id="double-length" title="5. Double a vector and measure again">
+
+Go back to your query tab from step 2, replace the text with this and click **Run**.
+
+```sql
+DECLARE @wants VECTOR(3) = '[8, 3, 6]', @one VECTOR(3) = '[7, 3, 8]', @two VECTOR(3) = '[14, 6, 16]';
+SELECT ROUND(VECTOR_DISTANCE('cosine', @one, @wants), 3) AS cosine_one,
+       ROUND(VECTOR_DISTANCE('cosine', @two, @wants), 3) AS cosine_two,
+       VECTOR_DISTANCE('dot', @one, @wants) AS dot_one,
+       VECTOR_DISTANCE('dot', @two, @wants) AS dot_two;
+```
+
+`@two` is Grapes with every number doubled: same direction, twice as long.
+
+You should now see: `cosine_one` and `cosine_two` the same (about 0.02), but `dot_one` is -113 and `dot_two` is -226. Dot calls the longer one nearer.
+
+</Step>
+
+<Step id="normalize" title="6. Shrink both to length 1">
+
+Replace the query text with this and click **Run**.
+
+```sql
+DECLARE @one VECTOR(3) = '[7, 3, 8]', @two VECTOR(3) = '[14, 6, 16]';
+SELECT VECTOR_NORMALIZE(@one, 'norm2') AS one_normalized,
+       VECTOR_NORMALIZE(@two, 'norm2') AS two_normalized;
+```
+
+A vector with length 1 is [**normalized**](/glossary/#normalized-vector).
+
+You should now see: two columns holding the same three numbers. Once both have length 1, the doubling advantage is gone.
+
+</Step>
+
+<Step id="notes" title="7. Write down what you saw">
+
+In the Explorer, click **New File**, type `m12-gen-ai/vectors-notes.md`, press **Enter**, paste this and press **Ctrl+S**.
+
+```text
+# Vectors by hand: FreshMart
+
+Axes: sweet, crunchy, juicy. The shopper wants [8, 3, 6].
+
+- Cosine order: Grapes, Mango, Bananas, Apples, Cucumber, Carrots.
+- Euclidean order: the same as cosine here.
+- Dot order: Mango, Grapes, Apples, Cucumber, Bananas, Carrots. Dot also rewards long vectors.
+- The length of the shopper vector is about 10.44. The nearest cosine distance is about 0.02.
+
+A real model such as text-embedding-3-small uses 1536 numbers, and nobody names its axes.
+```
+
+You should now see: `vectors-notes.md` in the `m12-gen-ai` folder with no dot on its tab.
+
+</Step>
+
+<Step id="disconnect" title="8. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What do the three numbers in `[7, 3, 8]` mean in this lesson?">
+
+How sweet, crunchy and juicy Grapes is, in that order. Each position is one dimension, and FreshMart made them up.
+
+</QA>
+
+<QA q="Is a smaller distance more alike or less alike?">
+
+More alike, for all three measures. For `dot`, smaller means further below zero.
+
+</QA>
+
+<QA q="Why does `dot` put Mango ahead of Grapes when `cosine` does not?">
+
+`dot` rewards both direction and length. Grapes points slightly closer to the shopper's direction, but Mango's numbers give a bigger dot product.
+
+</QA>
+
+<QA q="What does `VECTOR_NORMALIZE` change, and what stays?">
+
+The length becomes 1. The direction stays the same.
+
+</QA>
+
+<QA q="Can you measure the distance between a `VECTOR(3)` and a list of four numbers?">
+
+No. Both vectors need the same number of dimensions, made in the same order.
+
+</QA>
+
+<QA q="Does a real embedding have axes called sweet or juicy?">
+
+No. A model such as `text-embedding-3-small` returns 1536 numbers by default. The model's makers chose that size: it is not something you count from the text. So many positions leave room for far more shades of meaning than three scores can. They carry meaning together, and nobody names each one.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not land in it. You delete nothing: this lesson saved nothing in the database, and your FreshMart files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to suggest the delivery service closest to what a customer asks for. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Then click the **MSSQL** icon and your `{{SQL_SERVER}}.database.windows.net` connection, to reach the SwiftShip database `{{SQL_DB}}`.
+
+The three dimensions are **fast, careful, friendly**, in that order. The customer wants `[7, 8, 4]`.
+
+| Service | Vector |
+|---|---|
+| Same day | `[9, 4, 3]` |
+| Next day | `[7, 5, 5]` |
+| Economy | `[2, 4, 5]` |
+| Fragile care | `[3, 9, 5]` |
+| Signature | `[4, 8, 8]` |
+| Doorstep help | `[2, 6, 9]` |
+
+In VS Code, create `m12-gen-ai/sql/06-vectors-by-hand.sql` that:
+
+- shows each service with its cosine, euclidean and dot distance from the customer, rounded to 3 places, nearest by cosine first
+- shows the length of the customer vector, and the same vector normalized
+- creates nothing in the database
+
+Run it. Then create `m12-gen-ai/vectors-notes.md` with the three orders and one sentence on why one of them differs. Finish by disconnecting.
+
+Done looks like: six rows; the nearest cosine distance is about 0.035; the length is about 11.358; one measure gives a different order from the other two; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Declare the customer vector once with `DECLARE`, as `VECTOR(3)`.
+- Build the six services with `FROM (VALUES (...), (...)) AS v (name, vec)`.
+- Cast each text list to `VECTOR(3)` before measuring.
+- The length and the normalized form each have their own function, and both take `'norm2'`.
+- For `dot`, read from the number furthest below zero.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your script and your note. It changes nothing.
+
+```powershell
+python check.py M12-L06
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L06`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-08: [the vector data type](https://learn.microsoft.com/en-us/sql/t-sql/data-types/vector-data-type), [VECTOR_DISTANCE](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-distance-transact-sql), [VECTOR_NORM](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-norm-transact-sql) and [VECTOR_NORMALIZE](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-normalize-transact-sql). Not confirmed: how VS Code displays a vector or a rounded number on your screen, and the exact wording of error messages.
+
+- **Step 1, connect.** What: you woke the database. Why: the vector functions run inside it. Alternative: do the sums in a spreadsheet, which does not scale to thousands of rows.
+- **Step 2, one distance.** What: the function matched your own sum. Why: trust a function after checking it once by hand. Alternative: `SQRT` sums for every row, which is long and easy to get wrong.
+- **Steps 3 and 4, the script.** What: six products ranked three ways. Why: see that the measure you choose can change the winner. Alternative: put the products in a table with a `VECTOR(3)` column.
+- **Step 5, doubling.** What: cosine stayed, dot changed. Why: it shows that dot depends on length. Alternative: compare any two vectors that point the same way.
+- **Step 6, normalizing.** What: both became the same list. Why: with length 1, only direction is left. Alternative: use `cosine`, which ignores length by itself.
+- **Step 7, the note.** What: you recorded the result. Why: a design choice needs its reason written down. Alternative: a comment in the script.
+- **Step 8, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code completely.
+
+### The three measures, in numbers
+
+- **dot product:** multiply position by position and add. Mango: 9×8 + 1×3 + 7×6 = 117. Grapes: 7×8 + 3×3 + 8×6 = 113.
+- SQL returns the **negative** of it (-117, -113), so that smaller still means closer.
+- **length (norm2):** square, add, square root. For the shopper: the square root of 64 + 9 + 36.
+- **cosine distance:** 1 minus the dot product divided by both lengths. It runs from 0 (same direction) to 2 (opposite).
+
+<Compare id="m12-l06-distance-metrics" />
+
+Azure OpenAI says its embeddings come back already normalized. For such vectors, cosine and dot give the same order.
+
+### Designing a real vector column
+
+A column is declared like any other: `embedding VECTOR(1536) NULL`. You add one in M12-L09.
+
+- The number of dimensions must match what the model returns. A different size is an error.
+- By default each number takes 4 bytes (called float32), and one vector can have up to 1998 dimensions.
+- A half-size form, `float16`, allows up to 3996 dimensions with less precision. Learn lists it as generally available in Azure SQL Database.
+- Compare only vectors from the **same model**. Two models do not share axes.
+- A vector column cannot be a primary key, and an ordinary index cannot be built on it.
+
+`VECTOR_DISTANCE` is always exact: it measures every row you give it. A **vector index** answers faster by checking only likely rows. You build one in M12-L13.
+
+### Preview or not
+
+Learn showed no preview label on these functions or the `VECTOR` type for Azure SQL Database when checked. SQL Server 2025 has different rules for some vector features, so read the "applies to" line on Learn.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart stores embeddings from a model that returns 1536 numbers. How should the column be declared?">
+
+`VECTOR(1536)`. The dimensions must match the model's output. [DP-800:3.2.3](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's vectors have different lengths, and only direction should count. Which metric, or what preparation?">
+
+Use `cosine`, or normalize the vectors first and then `dot` gives the same order. [DP-800:3.2.4](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart query uses `VECTOR_DISTANCE` with `ORDER BY` on a table that has a vector index. Is the index used?">
+
+No. `VECTOR_DISTANCE` is exact and ignores vector indexes. An approximate search uses `VECTOR_SEARCH`. [DP-800:3.2.4](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skills 3.2.3 (design vector columns and dimensions; indexes continue in M12-L13) and 3.2.4 (vector normalization and distance functions; search continues in M12-L12). See the [Exam Map](/exam-map/).

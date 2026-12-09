@@ -38,6 +38,7 @@ export default defineConfig({
 						{ label: 'M09 — Warehouse and T-SQL serving', items: [{ autogenerate: { directory: 'modules/m09-warehouse' } }] },
 						{ label: 'M10 — Semantic model, DAX and Power BI', items: [{ autogenerate: { directory: 'modules/m10-semantic-model' } }] },
 						{ label: 'M11 — Real-time: Eventstream, Eventhouse and KQL', items: [{ autogenerate: { directory: 'modules/m11-real-time' } }] },
+						{ label: 'M12 — Gen AI in Azure SQL', items: [{ autogenerate: { directory: 'modules/m12-gen-ai' } }] },
 					],
 				},
 				{

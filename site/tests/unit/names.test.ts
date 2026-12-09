@@ -14,6 +14,14 @@ describe('names', () => {
     expect(validateName('EVENTHOUSE', 'eh-fm')).toEqual(expect.any(String));
     expect(validateName('EVENTHOUSE', 'eh_fm')).toBeNull();
   });
+  it('AOAI is a web-address-safe derived name', () => {
+    expect(resolveNames({ base: {}, overrides: {} }).AOAI).toBe('oai-fm-ab-dev');
+    expect(resolveSwiftShipNames({ base: {}, overrides: {} }).AOAI).toBe('oai-ss-ab-dev');
+    expect(validateName('AOAI', 'oai-fm-ab-dev')).toBeNull();
+    expect(validateName('AOAI', 'oai_FM')).toEqual(expect.any(String));
+    expect(validateName('AOAI', 'o')).toEqual(expect.any(String));
+    expect(validateName('AOAI', 'a'.repeat(65))).toEqual(expect.any(String));
+  });
   it('base change flows into derived', () => {
     const n = resolveNames({ base: { PROJECT: 'ss', LEARNER: 'kp', ENV: 'test' }, overrides: {} });
     expect(n.STORAGE).toBe('stsskptest');

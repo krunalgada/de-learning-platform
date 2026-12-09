@@ -514,6 +514,11 @@ SQL_KINDS = {
     "trigger": r"CREATE\s+(?:OR\s+(?:ALTER|REPLACE)\s+)?TRIGGER\s+",
     "sequence": r"CREATE\s+SEQUENCE\s+",
     "index": r"CREATE\s+(?:UNIQUE\s+)?(?:(?:CLUSTERED|NONCLUSTERED)\s+)?(?:COLUMNSTORE\s+)?INDEX\s+",
+    # A schema is usually created inside EXEC('...'), so it is searched with strings kept.
+    "schema": r"CREATE\s+SCHEMA\s+",
+    "external_model": r"CREATE\s+EXTERNAL\s+MODEL\s+",
+    "vector_index": r"CREATE\s+VECTOR\s+INDEX\s+",
+    "fulltext_index": r"CREATE\s+FULLTEXT\s+INDEX\s+ON\s+",  # the name is the table
 }
 SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
 
@@ -524,6 +529,10 @@ SQL_TOKEN_RE = re.compile(r"'(?:[^']|'')*'?|--[^\n]*|/\*.*?(?:\*/|\Z)", re.S)
 def strip_sql_comments(sql):
     """Blank out string literals and comments (an unclosed /* runs to the end of the file)."""
     return SQL_TOKEN_RE.sub(" ", sql)
+
+
+def _keep_strings(match):
+    return match.group(0) if match.group(0).startswith("'") else " "
 
 
 SKIPPED_FOLDERS = {"bin", "obj", ".git", "node_modules"}
@@ -561,17 +570,19 @@ def check_sql_defines(check, repo, names):
         files = sql_files_under(target)
         if not files:
             return False, "no .sql files found in " + rel
-        code = "\n".join(strip_sql_comments(read_text(f)) for f in files)
+        texts = [read_text(f) for f in files]
     else:
         rel, text, bad = load_learner_file(check, repo, names)
         if bad:
             return False, bad
-        code = strip_sql_comments(text)
+        texts = [text]
+    code = "\n".join(strip_sql_comments(t) for t in texts)
+    with_strings = "\n".join(SQL_TOKEN_RE.sub(_keep_strings, t) for t in texts)
     missing = []
     for obj in check["objects"]:
         kind, name = obj["kind"], obj["name"]
         pattern = SQL_KINDS[kind] + SQL_QUALIFIER + r"[\[\"`]?" + re.escape(name) + r"[\]\"`]?(?!\w)"
-        if not re.search(pattern, code, re.I):
+        if not re.search(pattern, with_strings if kind == "schema" else code, re.I):
             missing.append("no CREATE for %s %s in %s" % (kind, name, rel))
     if missing:
         return False, "; ".join(missing)
@@ -764,6 +775,53 @@ def check_kql_defines(check, repo, names):
     return True, "the .kql files in %s have everything listed" % rel
 
 
+# ---------------------------------------------------------------- json
+_MISSING = object()
+
+
+def json_pointer(doc, pointer):
+    """The value at a JSON Pointer ("/runtime/rest/path"; ~1 means / and ~0 means ~), or _MISSING."""
+    if pointer == "":
+        return doc
+    if not pointer.startswith("/"):
+        return _MISSING
+    for part in pointer[1:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(doc, dict) and part in doc:
+            doc = doc[part]
+        elif isinstance(doc, list) and re.match(r"(?:0|[1-9]\d*)$", part) and int(part) < len(doc):
+            doc = doc[int(part)]
+        else:
+            return _MISSING
+    return doc
+
+
+def check_json_has(check, repo, names):
+    """`keys` is a list of {pointer, equals?}; with equals the value must match exactly."""
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return False, "%s is not valid JSON (needed: %s)" % (rel, ", ".join(k["pointer"] for k in check["keys"]))
+    problems = []
+    for key in check["keys"]:
+        value = json_pointer(doc, key["pointer"])
+        if value is _MISSING:
+            problems.append("nothing at %s" % key["pointer"])
+        elif "equals" in key:
+            want = key["equals"]
+            if isinstance(want, str):
+                want = fill(want, names)
+            # compare as JSON text, so true and 1 are different
+            if json.dumps(value, sort_keys=True) != json.dumps(want, sort_keys=True):
+                problems.append("%s is not %s" % (key["pointer"], json.dumps(want)))
+    if problems:
+        return False, "%s: %s" % (rel, "; ".join(problems))
+    return True, rel + " has everything listed"
+
+
 # ---------------------------------------------------------------- git
 NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
@@ -940,6 +998,7 @@ CHECKS = {
     "sql_defines": check_sql_defines,
     "tmdl_defines": check_tmdl_defines,
     "kql_defines": check_kql_defines,
+    "json_has": check_json_has,
     "git_ignored": check_git_ignored,
     "git_min_commits": check_git_min_commits,
     "git_branch_merged": check_git_branch_merged,

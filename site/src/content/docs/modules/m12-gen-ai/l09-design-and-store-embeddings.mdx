@@ -1,0 +1,455 @@
+---
+title: Design and store embeddings
+description: Decide which FreshMart columns the embedding model reads, then generate one embedding for every review and store it beside the review.
+sidebar:
+  order: 9
+lessonId: M12-L09
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Pay per token. This lesson sends one short text for each review to the embedding model, once for FreshMart and once for SwiftShip, which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.1.4" }
+  - { exam: DP-800, skill: "3.1.6" }
+prerequisites: [M12-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will decide what the model reads, then store one [embedding](/glossary/#embedding) for every FreshMart review.
+- Time: about 22 minutes. Your SwiftShip turn: about 20 more minutes. Waits come on top: embedding all the reviews can take several minutes, and the Paused check needs at least 15.
+- Costs a small amount per token (pay-as-you-go). Disconnect at the end (step 9).
+:::
+
+**Why this matters:** FreshMart wants to find reviews by meaning, so every review needs its numbers stored, without sending a customer's email or phone to the model.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the table `dbo.product_reviews` with its `clean_text` column ([M12-L03](/modules/m12-gen-ai/l03-clean-the-text-with-regex/) and [M12-L04](/modules/m12-gen-ai/l04-fuzzy-matching/))
+- the external model `embed_model` ([M12-L08](/modules/m12-gen-ai/l08-the-databases-own-identity/))
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run these steps. Read the lesson as a walkthrough, including Stage 2. Reading costs nothing.
+:::
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l09-embed-rows" />
+
+<ConceptBridge lang="tsql" title="Three words for this lesson">
+
+- **Model input** is the exact text you send to the model. Here it is stored in a new column, `embed_input`. Anything not in it cannot be searched by meaning.
+- A [**hash**](/glossary/#hash) is a short fingerprint of a text. If the text changes, the fingerprint changes.
+- A [**backfill**](/glossary/#backfill) fills a new column for rows that already exist.
+
+</ConceptBridge>
+
+<Step id="write-design" title="1. Write down what the model will read">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/embedding-design.md`, press **Enter**, paste this and press **Ctrl+S**.
+
+```markdown
+# Embedding design: FreshMart
+
+embed_input is product_name | category | clean_text.
+
+| Column | In or out | Why |
+|---|---|---|
+| product_name, category | in | A short review may not say what it is about |
+| clean_text | in | The meaning, with email and phone hidden |
+| review_text | out | It can hold personal data |
+| rating | out | Filter on it with SQL instead |
+| store, channel, tags, dates | out | They add noise and tokens |
+
+Model text-embedding-3-small, column VECTOR(1536). text_hash records what was embedded.
+```
+
+You should now see: `embedding-design.md` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="create-script" title="2. Create the embedding script">
+
+In the Explorer, click **New File**, type `m12-gen-ai/sql/09-embeddings.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/09-embeddings.sql"
+-- M12-L09: store one embedding for each review. Safe to run twice.
+IF COL_LENGTH(N'dbo.product_reviews', N'embed_input') IS NULL
+    ALTER TABLE dbo.product_reviews ADD
+        embed_input nvarchar(2200) NULL,
+        text_hash   varbinary(32)  NULL,
+        embedding   VECTOR(1536)   NULL,
+        embedded_at datetime2(0)   NULL;
+GO
+
+-- What the model reads: product, category and the clean text. No rating, no personal data.
+UPDATE r
+SET embed_input = CONCAT(p.product_name, N' | ', p.category, N' | ', r.clean_text)
+FROM dbo.product_reviews AS r
+JOIN dbo.products AS p ON p.product_id = r.product_id
+WHERE r.embed_input IS NULL;
+GO
+
+UPDATE dbo.product_reviews
+SET text_hash = HASHBYTES('SHA2_256', embed_input)
+WHERE text_hash IS NULL;
+GO
+
+-- Embeds new and changed rows only. text_hash remembers what was embedded.
+CREATE OR ALTER PROCEDURE ai.refresh_review_embeddings
+    @max_rows int = 500
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE TOP (@max_rows) dbo.product_reviews
+    SET embedding   = AI_GENERATE_EMBEDDINGS(embed_input USE MODEL embed_model),
+        text_hash   = HASHBYTES('SHA2_256', embed_input),
+        embedded_at = SYSUTCDATETIME()
+    WHERE embed_input IS NOT NULL
+      AND (embedding IS NULL OR text_hash <> HASHBYTES('SHA2_256', embed_input));
+
+    SELECT @@ROWCOUNT AS rows_embedded;
+END;
+GO
+
+EXEC ai.refresh_review_embeddings;
+GO
+```
+
+The script has five parts, and each is safe to run again.
+
+- **New columns.** `COL_LENGTH` returns NULL when a column is missing, so `ALTER TABLE ... ADD` runs only once. `VECTOR(1536)` holds one [vector](/glossary/#vector) of 1536 numbers, the size `embed_model` sends back.
+- **Backfill the input.** `CONCAT` glues the product name, category and clean text, with ` | ` between them. `GO` ends one batch before the next begins.
+- **Backfill the hash.** `HASHBYTES('SHA2_256', ...)` makes the fingerprint. SHA2_256 is the name of the method.
+- **The procedure.** `ai.refresh_review_embeddings` is a [stored procedure](/glossary/#stored-procedure), a saved block of T-SQL. `CREATE OR ALTER` creates the procedure or replaces it. `SET NOCOUNT ON` hides the "rows affected" messages. `@max_rows int = 500` is an input that is 500 unless you give another number. It embeds a row only if it has no embedding, or its text no longer matches the fingerprint. `UPDATE TOP (@max_rows)` limits one run to 500 rows, so one run cannot spend without end.
+- **`EXEC`** runs the procedure. `SYSUTCDATETIME()` records the time in UTC, and `@@ROWCOUNT` is how many rows the update changed.
+
+You should now see: `09-embeddings.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="3. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<CostNote>
+
+**The next step is paid.** The database sends each review's `embed_input` to the model, and you pay per [token](/glossary/#token-ai). The texts are short, so the amount is small. Check **Cost Management** the next day; your [budget](/glossary/#budget) warns you but does not stop spending. **If you stop early, do step 9 first.** This is dev only; test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="run-script" title="4. Run the script">
+
+Open `09-embeddings.sql` and click **Run**. If asked for a connection, pick the one from step 3, with the database `{{SQL_DB}}`. Then wait: there is one model call for each review, so it can take several minutes.
+
+You should now see: a result with the column `rows_embedded` holding **404**, one for every FreshMart review.
+
+</Step>
+
+<Troubleshoot>
+
+- An error mentioning `429` (too many requests), or the run fails part way: the unfinished update is undone, but the calls already made are still billed. Press **Ctrl+N** and run `EXEC ai.refresh_review_embeddings @max_rows = 50;` (embed up to 50 rows). Run it again until it shows `0`. Each finished run is kept.
+- `rows_embedded` is below 404 and no error: run `EXEC ai.refresh_review_embeddings;` once more, then check step 5.
+- An error naming `embed_model`: do [M12-L08](/modules/m12-gen-ai/l08-the-databases-own-identity/) first.
+- `Invalid column name 'clean_text'`: run `03-redact.sql` from M12-L03 first.
+- An error mentioning `401` or `403`: the role from M12-L08 is missing. Run its grant script again, wait 10 minutes, then run this.
+
+</Troubleshoot>
+
+<Step id="count-rows" title="5. Count the stored embeddings">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. It only reads. `COUNT(*)` counts all rows, and `COUNT(embedding)` skips rows where the column is NULL.
+
+```sql
+SELECT COUNT(*) AS reviews, COUNT(embedding) AS with_embedding
+FROM dbo.product_reviews;
+```
+
+You should now see: `404` in both columns.
+
+</Step>
+
+<Troubleshoot>
+
+If **Ctrl+N** opens a plain file with no **Run** button, right-click `{{SQL_DB}}` in **Object Explorer** and click **New Query**.
+
+</Troubleshoot>
+
+<Step id="look-at-row" title="6. Look at one stored row">
+
+In the same tab, replace the text with this and click **Run**. Review 2 had an email in it. `VECTORPROPERTY(..., 'Dimensions')` ([Microsoft Learn](https://learn.microsoft.com/en-us/sql/t-sql/functions/vectorproperty-transact-sql)) reports how many numbers the vector holds.
+
+```sql
+SELECT embed_input, VECTORPROPERTY(embedding, 'Dimensions') AS numbers, embedded_at
+FROM dbo.product_reviews
+WHERE review_id = 2;
+```
+
+You should now see: a text made of product, category and review with `[email]` where the address was, `1536` under `numbers`, and a date and time.
+
+</Step>
+
+<Step id="check-private" title="7. Check that nothing personal was sent">
+
+Replace the text with this and click **Run**. `LIKE` with `%` looks for the example email ending or the example phone start anywhere in the model input.
+
+```sql
+SELECT COUNT(*) AS personal_rows
+FROM dbo.product_reviews
+WHERE embed_input LIKE N'%@example.com%' OR embed_input LIKE N'%07700 900%';
+```
+
+You should now see: `0` under `personal_rows`.
+
+</Step>
+
+<Step id="run-again" title="8. Run the procedure again">
+
+Replace the text with this and click **Run**. It looks for rows that are new or changed.
+
+```sql
+EXEC ai.refresh_review_embeddings;
+```
+
+You should now see: `0` under `rows_embedded`. Nothing was sent, so nothing was billed.
+
+</Step>
+
+<Troubleshoot>
+
+A number above `0`: the first run did not finish every row. Run it again until it shows `0`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="9. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What is in FreshMart's `embed_input`?">
+
+The product name, the category and the clean review text.
+
+</QA>
+
+<QA q="Why is `review_text` left out?">
+
+It can still hold emails and phone numbers. `clean_text` is the same review with them hidden.
+
+</QA>
+
+<QA q="Why is the rating not sent to the model?">
+
+An exact number is better filtered with an ordinary `WHERE` in SQL.
+
+</QA>
+
+<QA q="Why did the second run embed 0 rows?">
+
+Every row had an embedding, and every fingerprint matched its `embed_input`.
+
+</QA>
+
+<QA q="What is `@max_rows` for?">
+
+It limits how many rows one run sends to the model, so cost and run time stay under control.
+
+</QA>
+
+<QA q="Why must the column be `VECTOR(1536)`?">
+
+The model sends back 1536 numbers, and the column's size must match.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The embedding run and the Paused check are extra waits.
+
+The embedding run is billed per token (pay-as-you-go only). Without pay-as-you-go, write the two files but do not run the script.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files and names do not mix with it. You delete nothing: the FreshMart columns, procedure and embeddings stay, and cost nothing while nobody calls the model.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to search delivery feedback by meaning. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). Your names are server `{{SQL_SERVER}}` and database `{{SQL_DB}}`.
+
+- Create `m12-gen-ai/embedding-design.md`. Say which columns go into the model input, which stay out, and why. The clean text is in; nothing personal is.
+- Create `m12-gen-ai/sql/09-embeddings.sql` for `dbo.delivery_feedback`. Add the columns `embed_input`, `text_hash`, `embedding` and `embedded_at`, and fill the first two.
+- In the same script, create the procedure `ai.refresh_feedback_embeddings` with a `@max_rows` limit (default 500), then run it. The script must be safe to run twice.
+- Run the procedure a second time, then disconnect.
+
+Done looks like: **404** rows embedded, then **0**, no email or phone in `embed_input`, and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Join `dbo.delivery_feedback` to `dbo.depots` on `depot_id` to get facts about the place.
+- Ask which depot facts someone might type into a search.
+- `IF COL_LENGTH(N'dbo.delivery_feedback', N'embed_input') IS NULL` guards the `ALTER TABLE`.
+- Check the hash inside the procedure's `WHERE`, so only new or changed rows are sent.
+- If the run hits "too many requests", call your procedure with `@max_rows = 50` until it returns 0.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your two files. It changes nothing.
+
+```powershell
+python check.py M12-L09
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L09`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [AI_GENERATE_EMBEDDINGS](https://learn.microsoft.com/en-us/sql/t-sql/functions/ai-generate-embeddings-transact-sql), [the vector data type](https://learn.microsoft.com/en-us/sql/t-sql/data-types/vector-data-type), [Azure OpenAI models](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure) and [quotas and limits](https://learn.microsoft.com/en-us/azure/foundry/openai/quotas-limits).
+
+- **Step 1, the design note.** What: you chose the model input. Why: changing it later means paying to embed every row again. Alternative: write the choice as a comment in the script.
+- **Step 2, the script.** What: columns, backfill and procedure in one file. Why: it can be repeated and reviewed. Alternative: a separate table of embeddings keyed by `review_id`, which suits keeping vectors from several models, or several pieces of one long text.
+- **Step 3, connect.** What: you woke the database. Why: the data and the model entry live there. Alternative: the query editor in the portal.
+- **Step 4, the run.** What: one model call per row, stored beside the row. Why: you embed once and search many times. Alternative: a program outside the database that reads rows, calls the model in groups and writes back.
+- **Step 5, the count.** What: you compared rows with embeddings. Why: a partial run is easy to miss. Alternative: `WHERE embedding IS NULL` to list the missing ones.
+- **Step 6, one row.** What: you read what the model read. Why: it is the quickest test of your design. Alternative: look at several rows with `TOP (5)`.
+- **Step 7, the privacy check.** What: you searched the input for the example email and phone. Why: personal data must never reach the model. Alternative: `REGEXP_LIKE`, as in M12-L03. A pattern check does not find names or addresses.
+- **Step 8, run again.** What: nothing was sent. Why: a refresh you can repeat safely can run often. Alternative: embed everything every time, which pays again for unchanged rows.
+- **Step 9, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+Not confirmed:
+
+- how long the run takes with capacity 10, and whether it meets a "too many requests" limit
+- that a failed run is still billed for the calls it made
+- `AI_GENERATE_EMBEDDINGS` on the free database offer
+- the wording of error messages
+
+`embed_input` is a stored column, not a [computed column](/glossary/#computed-column), because it needs the product name from another table. The catch: when a review or product changes, something must rebuild it. M12-L10 covers keeping embeddings in step.
+
+### Which columns go in
+
+<Compare id="m12-l09-embed-input" />
+
+A useful test for each column: would a person searching describe it in words? If yes, consider it. If it is an exact value, an ID or a date, filter on it with SQL. If it identifies a person, leave it out.
+
+### Size: small or large vectors
+
+| Choice | Numbers per text | What it means here |
+|---|---|---|
+| `text-embedding-3-small` | 1536 | the course choice; fits `VECTOR(1536)` |
+| `text-embedding-3-large` | 3072 | listed as more capable; costs more and takes more space, and is over the 1,998 limit of the default vector type |
+| either, with `dimensions` | fewer, as you ask | smaller storage and faster search, with some loss of detail |
+
+- A [dimension](/glossary/#vector-dimension) is one number in the vector. Each is stored in 4 bytes by default (**float32**).
+- `float16` uses 2 bytes per number and allows up to 3,996 of them, with less precision.
+- The `dimensions` setting goes in `PARAMETERS`, for example `AI_GENERATE_EMBEDDINGS(embed_input USE MODEL embed_model PARAMETERS @params)` with `@params` holding `{"dimensions":768}`. The column size must match.
+- Both models take up to 8,192 tokens of input. Short reviews fit easily; long pages do not (M12-L11).
+- Never mix vectors from different models or sizes. Changing either means embedding every row again.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart's search for 'bruised fruit' misses short reviews such as 'they were all soft'. What would you change in the model input?">
+
+Add the product name and category in front of the review text, then embed the rows again. [DP-800:3.1.4](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's feedback has a customer email column. Should it be part of the embedding?">
+
+No. It is personal data, and it says nothing about what the feedback means. [DP-800:3.1.4](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart must add embeddings for new reviews each night without paying again for old ones. What do you run?">
+
+A T-SQL update that calls `AI_GENERATE_EMBEDDINGS` only for rows with no embedding or a changed hash, with a row limit, storing the result in a `VECTOR` column. [DP-800:3.1.6](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skills 3.1.4 (decide which columns feed into embeddings) and 3.1.6 (generate and store embeddings). Microsoft Learn has a matching module: [design and implement models and embeddings with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/). See the [Exam Map](/exam-map/).

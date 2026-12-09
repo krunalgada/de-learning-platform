@@ -1,0 +1,596 @@
+---
+title: "Data API builder: REST and GraphQL"
+description: Put a REST and a GraphQL web API over FreshMart's products and reviews with Data API builder, running on your own laptop, without writing application code.
+sidebar:
+  order: 18
+lessonId: M12-L18
+module: M12
+useCase: both
+estMinutes: 24
+costNote: "No charge for the tool or for running the API on your laptop. No AI model is called. The database wakes and uses some free monthly seconds; you stop the API at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: laptop
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.1" }
+  - { exam: DP-800, skill: "2.4.3" }
+prerequisites: [M12-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will publish FreshMart's products and reviews as a web API on your own laptop, using one settings file and no application code.
+- Time: about 24 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- No charge and no model call. Stop the API at the end (step 11).
+:::
+
+**Why this matters:** the FreshMart app team wants product and review data, but they should not get a database login or write SQL.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the .NET SDK ([M05-L01](/modules/m05-source-db/l01-tools-for-m05/)) and the [Azure CLI](/glossary/#azure-cli), the `az` command
+- the tables `dbo.products` (M05) and `dbo.product_reviews` (M12-L02 to L04)
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[Skipped the pay-as-you-go lessons? Do this first]
+The settings below hide three of the four columns that M12-L09 adds. Without them the API will not start.
+
+1. Connect with the **MSSQL** icon ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+2. Right-click `{{SQL_DB}}` and click **New Query**.
+3. Paste this and click **Run**. It adds empty columns and calls no model. Running it twice is safe.
+
+```sql
+IF COL_LENGTH(N'dbo.product_reviews', N'embed_input') IS NULL
+    ALTER TABLE dbo.product_reviews ADD
+        embed_input nvarchar(2200) NULL,
+        text_hash   varbinary(32)  NULL,
+        embedding   VECTOR(1536)   NULL,
+        embedded_at datetime2(0)   NULL;
+```
+
+4. You should now see: "Commands completed successfully". Right-click the server and click **Disconnect**.
+:::
+
+<ConceptBridge lang="tsql" title="APIs, REST, GraphQL and HTTP verbs">
+
+An [**API**](/glossary/#api) is a doorway one program uses to ask another for things. A **web API** takes requests over **HTTP**, the language a browser uses to talk to a website. Each request has an address (a URL) and a [**verb**](/glossary/#http-verb) saying what you want:
+
+| Verb | Meaning | Closest SQL |
+|---|---|---|
+| `GET` | read | `SELECT` |
+| `POST` | send something, often to create | `INSERT` |
+| `PATCH` | change part of a row | `UPDATE` |
+| `DELETE` | remove a row | `DELETE` |
+
+The answer comes back as [JSON](/glossary/#json) with a [**status code**](/glossary/#http-status-code): `200` means fine, `404` means no such address.
+
+- [**REST**](/glossary/#rest): one address per kind of thing. `GET /api/Product/product_id/7` reads product 7.
+- [**GraphQL**](/glossary/#graphql): one address, `/graphql`. You `POST` a query that lists the exact fields you want.
+
+</ConceptBridge>
+
+[**Data API builder**](/glossary/#data-api-builder) (DAB) is a free Microsoft program that reads a settings file and serves both kinds of API over your database. Press **Next** to see the path of one request.
+
+<Flow id="m12-l18-request-path" />
+
+<CostNote>
+
+**No charge.** DAB is free and runs on your laptop. From step 8 the database is awake. **If you stop early, do step 11 first.** This is a dev setup on your own machine. It lets anyone who can reach it read these tables, so never publish it like this. Real deployments go dev, then test, then prod, with sign-in and approvals.
+
+</CostNote>
+
+<Step id="dab-folder" title="1. Open a terminal in a new dab folder">
+
+Open a [terminal](/glossary/#terminal) (**Terminal** > **New Terminal**) and run:
+
+```powershell
+New-Item -ItemType Directory -Force m12-gen-ai/dab
+cd m12-gen-ai/dab
+```
+
+The first line makes the folder (`-Force` means no error if it exists). `cd` moves the terminal into it, so the next files are created there.
+
+You should now see: a prompt ending in `m12-gen-ai\dab>`.
+
+</Step>
+
+<Step id="install-dab" title="2. Install Data API builder for this folder">
+
+```powershell
+dotnet new tool-manifest
+dotnet tool install microsoft.dataapibuilder --version 2.1.7
+```
+
+The first command creates a [**tool manifest**](/glossary/#tool-manifest), `dotnet-tools.json`: a list of the tools this folder uses and their versions. The second downloads that exact version of DAB and writes it in the list, so a teammate gets the same one.
+
+You should now see: a message that the tool `microsoft.dataapibuilder` (version '2.1.7') was successfully installed, and `dotnet-tools.json` in the `dab` folder.
+
+</Step>
+
+<Troubleshoot>
+
+- `dotnet` is not recognized: close VS Code, open it again, then repeat from step 1.
+- A message that the package was not found: check your internet connection and the spelling, then run the second line again.
+- The file appears in a `.config` folder instead: your .NET SDK is older than 10. Install the one in M05-L01, delete `.config`, and repeat this step.
+
+</Troubleshoot>
+
+<Step id="dab-init" title="3. Create the settings file">
+
+```powershell
+dotnet tool run dab init --database-type mssql --connection-string "@env('FM_SQL_CONNECTION')" --host-mode development
+```
+
+- `dotnet tool run dab` runs the DAB listed in the manifest.
+- `init` writes a new `dab-config.json`.
+- `--database-type mssql` means SQL Server and Azure SQL.
+- `@env('FM_SQL_CONNECTION')` means: read the [connection string](/glossary/#sql-connection-string) (the database's address) from an [**environment variable**](/glossary/#environment-variable) with that name. So the address is not stored in a file you commit.
+- `--host-mode development` gives fuller logs and error messages, for your laptop only.
+
+You should now see: a line ending `Config file generated.`
+
+</Step>
+
+<Step id="dab-add" title="4. Publish products and reviews">
+
+```powershell
+dotnet tool run dab add Product --source dbo.products --permissions "anonymous:read"
+dotnet tool run dab add Review --source dbo.product_reviews --permissions "anonymous:read" --fields.exclude "embedding,text_hash,embed_input,review_text"
+```
+
+Each line adds one [**entity**](/glossary/#entity-data-api-builder): a table published under a name.
+
+- `--source` is the table.
+- `anonymous:read` means callers who have not signed in may read, and nothing else.
+- `--fields.exclude` hides columns. The first three are search workings. `review_text` is the raw text, which can hold emails and phone numbers. The cleaned `clean_text` stays visible.
+
+You should now see: `Added new entity: Product` and `Added new entity: Review`.
+
+</Step>
+
+<Troubleshoot>
+
+An error that the entity already exists, or a mistyped name or column: run `Remove-Item dab-config.json` (it deletes the settings file), then run step 3 again, then both lines of this step.
+
+</Troubleshoot>
+
+<Step id="read-config" title="5. Read the settings file">
+
+In the Explorer, open `m12-gen-ai/dab/dab-config.json` and compare it with this.
+
+```json title="m12-gen-ai/dab/dab-config.json"
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v2.1.7/dab.draft.schema.json",
+  "data-source": {
+    "database-type": "mssql",
+    "connection-string": "@env('FM_SQL_CONNECTION')",
+    "options": {
+      "set-session-context": false
+    }
+  },
+  "runtime": {
+    "rest": {
+      "enabled": true,
+      "path": "/api",
+      "request-body-strict": false
+    },
+    "graphql": {
+      "enabled": true,
+      "path": "/graphql",
+      "allow-introspection": true
+    },
+    "mcp": {
+      "enabled": true,
+      "path": "/mcp"
+    },
+    "host": {
+      "cors": {
+        "origins": [],
+        "allow-credentials": false
+      },
+      "authentication": {
+        "provider": "Unauthenticated"
+      },
+      "mode": "development"
+    },
+    "telemetry": {
+      "open-telemetry": {
+        "enabled": true,
+        "endpoint": "@env('OTEL_EXPORTER_OTLP_ENDPOINT')",
+        "headers": "@env('OTEL_EXPORTER_OTLP_HEADERS')",
+        "service-name": "@env('OTEL_SERVICE_NAME')"
+      }
+    }
+  },
+  "autoentities": {},
+  "entities": {
+    "Product": {
+      "source": {
+        "object": "dbo.products",
+        "type": "table"
+      },
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Product",
+          "plural": "Products"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ]
+    },
+    "Review": {
+      "source": {
+        "object": "dbo.product_reviews",
+        "type": "table"
+      },
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Review",
+          "plural": "Reviews"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read",
+              "fields": {
+                "exclude": [
+                  "embedding",
+                  "text_hash",
+                  "embed_input",
+                  "review_text"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+- `data-source`: which kind of database, and where the address comes from.
+- `runtime`: the whole server. `rest.path` is `/api` and `graphql.path` is `/graphql`.
+- `entities`: what is published, from which table, and who may do what.
+- Leave every other setting as DAB wrote it; this lesson does not use them.
+
+You should now see: your file matching this one, including the four names under `exclude`.
+
+</Step>
+
+<Step id="az-login" title="6. Sign in with the Azure CLI">
+
+```powershell
+az login
+```
+
+This signs your laptop in to Azure so DAB can use that sign-in instead of a password. In the browser, pick your **work user**, the one you use for the database (M05-L02).
+
+You should now see: your subscription listed in the terminal. If it asks you to choose one, press **Enter**.
+
+</Step>
+
+<Troubleshoot>
+
+`az` is not recognized: close VS Code, open it again, then run `cd m12-gen-ai/dab` in a new terminal and repeat this step.
+
+</Troubleshoot>
+
+<Step id="set-address" title="7. Give the terminal the database address">
+
+```powershell
+$env:FM_SQL_CONNECTION = "Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;"
+```
+
+`$env:` creates an environment variable that lasts until this terminal closes. There is no password in it: [`Active Directory Default`](/glossary/#microsoft-entra-authentication) means "use a Microsoft Entra sign-in already on this laptop", here the one from `az login`. `Connect Timeout=60` allows time for a sleeping database.
+
+You should now see: a new prompt with no message.
+
+</Step>
+
+<Step id="dab-start" title="8. Start the API">
+
+```powershell
+dotnet tool run dab start --no-https-redirect
+```
+
+`start` reads the settings file, checks the tables, and waits for requests. `--no-https-redirect` keeps the plain `http` address, which is fine only because nothing leaves your laptop. Leave this terminal running.
+
+You should now see: many log lines, including `[Product] REST path: /api/Product` and `Now listening on: http://localhost:5000`. `localhost` means this laptop. A warning about Open Telemetry (a monitoring service you have not set up) is expected.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to complete runtime initialization`: read the lines below it. The first start can fail while the database wakes, so wait a minute and run step 8 again.
+- A sign-in or `Login failed` message: run `az login` with the work user, then step 8 again.
+- A firewall message: add your IP address under **Set server firewall** (M05-L03).
+- An invalid column message: do the box at the top of Stage 1.
+- `address already in use`: another DAB is still running. Find that terminal and press **Ctrl+C**.
+- No database address found: you are in a different terminal. Run step 7 again here.
+
+</Troubleshoot>
+
+<Step id="call-rest" title="9. Call the REST API">
+
+Open a **second** terminal (the **+** on the terminal panel) and run:
+
+```powershell
+(Invoke-RestMethod http://localhost:5000/api/Product/product_id/7).value
+(Invoke-RestMethod http://localhost:5000/api/Review/review_id/10).value
+```
+
+`Invoke-RestMethod` sends a `GET` request and turns the JSON answer into an object. The rows arrive in a list called `value`. The address is entity, then key column, then key value.
+
+You should now see: product 7 with `product_name` and `category`. Then review 10 with `clean_text`, and no `review_text` or `embedding`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to connect`: DAB is not running. Look at the first terminal.
+- `404`: names are case-sensitive. Type `Product` and `Review` with a capital letter.
+
+</Troubleshoot>
+
+<Step id="call-graphql" title="10. Ask the same API with GraphQL">
+
+In the second terminal:
+
+```powershell
+$body = @{ query = '{ product_by_pk(product_id: 7) { product_name category } }' } | ConvertTo-Json
+(Invoke-RestMethod -Method Post -Uri http://localhost:5000/graphql -ContentType 'application/json' -Body $body).data
+```
+
+The first line wraps the GraphQL query in JSON. `product_by_pk` is the name DAB makes for "one product by its primary key". The braces list the only two fields you want. The second line sends it with `POST`; GraphQL answers arrive under `data`.
+
+You should now see: `product_by_pk` holding just `product_name` and `category`.
+
+</Step>
+
+<Troubleshoot>
+
+An empty answer: show the whole reply by removing `.data` and the outer brackets, then read `errors`. A spelling or brace mistake in the query is the usual cause.
+
+</Troubleshoot>
+
+<Step id="stop-api" title="11. Stop the API">
+
+Click the first terminal and press **Ctrl+C**.
+
+You should now see: the log stops and the prompt returns. A running DAB can keep the database awake.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, check that no terminal still runs DAB and no MSSQL server shows a green mark, close VS Code, then wait 15 more minutes.
+
+## Stage 2 — Check yourself
+
+<QA q="Which HTTP verb reads data, and which one does a GraphQL query use?">
+
+REST reads with `GET`. GraphQL sends its query with `POST`, even when it only reads.
+
+</QA>
+
+<QA q="What is an entity in `dab-config.json`?">
+
+A database object, such as `dbo.products`, published under a name with its own permissions.
+
+</QA>
+
+<QA q="Why does the file say `@env('FM_SQL_CONNECTION')` instead of the address?">
+
+DAB reads the address from the terminal's environment variable, so it is never committed to Git and can differ per environment.
+
+</QA>
+
+<QA q="Why is `review_text` excluded but `clean_text` is not?">
+
+The raw text can hold emails and phone numbers. The cleaned text has them removed (M12-L03).
+
+</QA>
+
+<QA q="Can a caller delete a product through this API?">
+
+No. The only action granted is `read`.
+
+</QA>
+
+<QA q="FreshMart's app needs only a product's name. Which style lets the caller ask for just that field in the query itself?">
+
+GraphQL: the query lists the fields. (REST has a `$select` option for this, which the next lesson uses.)
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means switching off the FreshMart API so SwiftShip can use the same address. You delete nothing.
+
+1. In each terminal, press **Ctrl+C**.
+
+You should now see: a prompt in each. If you skip this, SwiftShip's API cannot start (the address is in use) and the FreshMart database may stay awake.
+
+2. Click the bin icon on each terminal.
+
+You should now see: no terminals. This also forgets the FreshMart environment variable.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's app team wants depots and delivery feedback as an API.
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**) and in a terminal create the folder `m12-gen-ai/dab` and move into it.
+
+- A tool manifest `m12-gen-ai/dab/dotnet-tools.json` with Data API builder 2.1.7.
+- A settings file `m12-gen-ai/dab/dab-config.json`. The connection string comes from the environment variable `SS_SQL_CONNECTION`, with no password.
+- An entity `Depot` over `dbo.depots`, read only.
+- An entity `Feedback` over `dbo.delivery_feedback`, read only, hiding the vector, the text hash, the model input and the raw feedback text.
+- Run it. Read one depot by key with REST, one feedback row by key (try `feedback_id` 9), and one depot with GraphQL.
+- Stop the API.
+
+If you skipped the pay-as-you-go lessons, `dbo.delivery_feedback` needs four columns before the API will start:
+
+1. Click the **MSSQL** icon and connect to your server.
+2. Right-click `{{SQL_DB}}` and click **New Query**.
+3. Paste this and click **Run**. It adds empty columns and calls no model.
+
+```sql
+IF COL_LENGTH(N'dbo.delivery_feedback', N'embed_input') IS NULL
+    ALTER TABLE dbo.delivery_feedback ADD
+        embed_input nvarchar(2200) NULL,
+        text_hash   varbinary(32)  NULL,
+        embedding   VECTOR(1536)   NULL,
+        embedded_at datetime2(0)   NULL;
+```
+
+You should now see: "Commands completed successfully".
+
+4. Right-click the server and click **Disconnect**.
+
+Done looks like: both REST calls return a row, the feedback row has no raw text or vector, the GraphQL answer has only the fields you named, and later the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The steps are the same as FreshMart: manifest, install, init, add, set the environment variable, start.
+- Look at the column names of the feedback table before you list what to hide.
+- A key address is entity, key column, key value.
+- The GraphQL query name is the entity's singular name, starting with a small letter, plus `_by_pk`.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder (type `cd ../..` if you are still in `dab`), run this. It reads your two files and changes nothing.
+
+```powershell
+python check.py M12-L18
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L18`.
+- [FAIL]: read the Next step line, fix the file in `m12-gen-ai/dab`, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your running API, so tick these only after you saw the answers.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [install the DAB CLI](https://learn.microsoft.com/en-us/azure/data-api-builder/command-line/install), [dab init](https://learn.microsoft.com/en-us/azure/data-api-builder/command-line/dab-init), [dab add](https://learn.microsoft.com/en-us/azure/data-api-builder/command-line/dab-add), [dab start](https://learn.microsoft.com/en-us/azure/data-api-builder/command-line/dab-start), [REST](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/rest/overview) and [GraphQL](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/graphql/overview). The `init` and `add` commands were run to check the file they write, without a database.
+
+- **Step 1, the folder.** What: a home for the API files. Why: the settings and tool version travel together in Git. Alternative: the repo root, which gets crowded.
+- **Step 2, the install.** What: a local tool, pinned. Why: everyone runs the same version. Alternative: `dotnet tool install --global`, one copy for the whole laptop. Learn's install page asks for .NET 8 or later; version 2.1.7 is built for .NET 10, which you have.
+- **Step 3, init.** What: the empty settings file. Why: the CLI writes valid JSON for you. Alternative: write it by hand.
+- **Step 4, add.** What: two entities with permissions. Why: nothing is published until you list it. Alternative: `--fields.include`, which names the columns to show, so a new column stays hidden. That is safer for personal data.
+- **Step 5, reading.** What: you checked what will be public. Why: this file is the API's contract and goes through review like code. Alternative: none worth taking.
+- **Step 6, sign-in.** What: a token (a short-lived proof of who you are) on your laptop. Why: no password anywhere. Alternative: a deployed API uses a [managed identity](/glossary/#managed-identity) (M12-L21).
+- **Step 7, the variable.** What: the address, held in memory. Why: dev, test and prod use the same file with different values. Alternative: a `.env` file that Git ignores.
+- **Step 8, start.** What: the server. Why: it reads the tables' columns at start, which is why missing columns stop it. Alternative: run it in a container, a packaged copy of the program (M12-L21).
+- **Step 9, REST.** What: two reads by key. Why: it proves the hidden columns are hidden. Alternative: paste the address into a browser.
+- **Step 10, GraphQL.** What: one read naming its fields. Why: the app gets only what it asks for. Alternative: a GraphQL client program.
+- **Step 11, stop.** What: you closed the doorway. Why: it is open to any program on your laptop, and its connections can keep the database awake. Alternative: close the terminal.
+
+### REST or GraphQL?
+
+<Compare id="m12-l18-rest-vs-graphql" />
+
+### Other things in the file
+
+- `mcp` is on by default in this version. MCP is a way for AI assistants to call tools; this lesson does not use it.
+- `authentication` is `Unauthenticated`: every caller is `anonymous`. A real API needs Microsoft Entra sign-in and roles (M13).
+- A permission in DAB is on top of the database's own. DAB signs in as **you** here, so the database would allow far more than the API offers.
+- Paging (rows in small batches), filters and caching (reusing a recent answer) are the next lesson. Views, procedures and links between entities come after it.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip must publish a table without ever storing its connection string in the repo. What goes in `dab-config.json`?">
+
+`"connection-string": "@env('NAME')"`, with the value set as an environment variable where DAB runs. [DP-800:2.4.1](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's reviews have a column that must never leave the database through the API. How do you set that?">
+
+Exclude the field in the entity's permission for the role (`--fields.exclude`). [DP-800:2.4.1](/exam-map/)
+
+</QA>
+
+<QA q="With default paths, where does a REST read of product 7 go, and where does a GraphQL query go?">
+
+REST: `GET /api/Product/product_id/7`. GraphQL: `POST /graphql` with the query in the body. [DP-800:2.4.3](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run against the free database, including whether DAB 2.1.7 accepts the table's `json` and `VECTOR` columns
+- the exact success messages of `dotnet new tool-manifest`, `dotnet tool install` and `az login`
+- the log lines at start, and the port when other settings exist on the laptop
+- which sign-in `Active Directory Default` picks if the laptop holds several
+- whether a running DAB with no requests lets the database pause
+
+## Exam links
+
+This lesson covers DP-800 skills 2.4.1 (write Data API builder configuration files) and 2.4.3 (set up REST and GraphQL endpoints). The matching Microsoft Learn module is [integrate SQL solutions with Azure services](https://learn.microsoft.com/en-us/training/modules/integrate-sql-solutions-azure-services/). See the [Exam Map](/exam-map/).

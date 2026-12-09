@@ -1,0 +1,499 @@
+---
+title: "RAG: call and answer"
+description: Send FreshMart's prompt to the chat model from T-SQL, handle good and bad replies, and log every call.
+sidebar:
+  order: 17
+lessonId: M12-L17
+module: M12
+useCase: both
+estMinutes: 23
+costNote: "Pay per token. Stage 1 makes five embedding calls and four chat calls (plus one refused call in step 6), with each answer capped at 300 tokens. It needs a pay-as-you-go subscription with quota for the chat model. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.3.4" }
+  - { exam: DP-800, skill: "3.3.5" }
+prerequisites: [M12-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will send last lesson's messages to the chat model from T-SQL, get real answers, and log every call.
+- Time: about 23 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a small amount per token (pay-as-you-go). Disconnect at the end (step 7).
+:::
+
+**Why this matters:** a FreshMart shopper wants an answer, and FreshMart wants to know afterwards what was asked, what it cost and what went wrong.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the deployment `chat` ([M12-L07](/modules/m12-gen-ai/l07-choose-models-create-openai/))
+- the credential and the role for the server's identity ([M12-L08](/modules/m12-gen-ai/l08-the-databases-own-identity/))
+- the procedure `ai.get_catalogue_context` ([M12-L16](/modules/m12-gen-ai/l16-rag-when-and-the-prompt/))
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go, or no chat quota?]
+If you have no `chat` deployment, read this lesson as a walkthrough, including Stage 2.
+:::
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l17-rag-call" />
+
+<Compare id="m12-l17-where-to-call" />
+
+<CostNote>
+
+**Paid calls.** Charges are per [token](/glossary/#token-ai) (a small piece of text), for what you send and what comes back. Your [budget](/glossary/#budget) warns you but does not stop spending. Run the script once, and check **Cost Management** (the Azure portal page that shows spending) the next day.
+
+From step 3 the database is awake. **If you stop early, do step 7 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Calling a web address from SQL">
+
+`sys.sp_invoke_external_rest_endpoint` is a procedure built into the database. It sends a request to a web address and hands you the reply.
+
+- Web requests use [**HTTP**](/glossary/#http-status-code). `POST` is the kind of request that sends data. That data is the **payload**.
+- Every reply carries an **HTTP status code**: a number saying how it went. Numbers from 200 to 299 mean success. `401` or `403` mean not allowed, `404` not found, `429` too many requests.
+- The model's reply also has a [**finish reason**](/glossary/#finish-reason): why it stopped writing. `stop` is a normal end. `length` means it hit your cap.
+
+</ConceptBridge>
+
+<Step id="create-script" title="1. Create the ask script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/17-ask-catalogue.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/17-ask-catalogue.sql"
+-- M12-L17: send the messages to the chat model, handle the answer, and log every call. Safe to run twice.
+-- First replace <your-openai-resource> (both places) with your Azure OpenAI resource name.
+IF OBJECT_ID(N'ai.rag_log', N'U') IS NULL
+CREATE TABLE ai.rag_log
+(
+    log_id            int IDENTITY(1, 1) NOT NULL,
+    question          nvarchar(400)      NOT NULL,
+    chunk_ids         nvarchar(200)      NULL,
+    prompt_tokens     int                NULL,
+    completion_tokens int                NULL,
+    http_code         int                NULL,
+    finish_reason     nvarchar(30)       NULL,
+    answer            nvarchar(max)      NULL,
+    asked_at          datetime2(0)       NOT NULL CONSTRAINT df_rag_log_asked_at DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT pk_rag_log PRIMARY KEY CLUSTERED (log_id)
+);
+GO
+
+CREATE OR ALTER PROCEDURE ai.ask_catalogue
+    @question nvarchar(400),
+    @answer   nvarchar(max) OUTPUT,
+    @deployment nvarchar(100) = N'chat'
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @messages nvarchar(max), @chunk_ids nvarchar(200), @response nvarchar(max), @returned int;
+
+    EXEC ai.get_catalogue_context @question = @question, @messages = @messages OUTPUT, @chunk_ids = @chunk_ids OUTPUT;
+
+    -- max_completion_tokens caps the cost of one answer. Minimal reasoning leaves the cap for the answer.
+    DECLARE @payload nvarchar(max) = JSON_OBJECT(
+        'model': @deployment,
+        'messages': JSON_QUERY(@messages),
+        'max_completion_tokens': 300,
+        'reasoning_effort': 'minimal');
+
+    EXEC @returned = sys.sp_invoke_external_rest_endpoint
+        @url = N'https://<your-openai-resource>.openai.azure.com/openai/v1/chat/completions',
+        @method = 'POST',
+        @credential = [https://<your-openai-resource>.openai.azure.com/],
+        @payload = @payload,
+        @timeout = 60,
+        @retry_count = 2,
+        @response = @response OUTPUT;
+
+    DECLARE @http_code int = JSON_VALUE(@response, '$.response.status.http.code');
+    DECLARE @finish nvarchar(30) = JSON_VALUE(@response, '$.result.choices[0].finish_reason');
+
+    SET @answer = CASE
+        WHEN @returned <> 0 THEN NULL
+        WHEN @finish = N'content_filter' THEN N'The safety filter stopped this answer. Try other words.'
+        WHEN @finish = N'length' THEN N'The answer was too long and was cut off. Ask a narrower question.'
+        ELSE (SELECT content FROM OPENJSON(@response, '$.result.choices[0].message') WITH (content nvarchar(max)))
+    END;
+
+    INSERT INTO ai.rag_log (question, chunk_ids, prompt_tokens, completion_tokens, http_code, finish_reason, answer)
+    VALUES (@question, @chunk_ids,
+            JSON_VALUE(@response, '$.result.usage.prompt_tokens'),
+            JSON_VALUE(@response, '$.result.usage.completion_tokens'),
+            @http_code, @finish, @answer);
+
+    IF @returned <> 0
+    BEGIN
+        DECLARE @problem nvarchar(200) = CONCAT(N'The chat model call failed with HTTP code ', COALESCE(@http_code, @returned), N'.');
+        THROW 51000, @problem, 1;
+    END;
+END;
+GO
+
+DECLARE @a nvarchar(max);
+
+EXEC ai.ask_catalogue @question = N'Can I return an opened item?', @answer = @a OUTPUT;
+SELECT @a AS answer_1;
+
+EXEC ai.ask_catalogue @question = N'Can I order online and collect in the store?', @answer = @a OUTPUT;
+SELECT @a AS answer_2;
+
+EXEC ai.ask_catalogue @question = N'What time do the shops open on a Sunday?', @answer = @a OUTPUT;
+SELECT @a AS answer_3;
+
+-- Not in the catalogue: the model should say it does not know.
+EXEC ai.ask_catalogue @question = N'Do you sell car insurance?', @answer = @a OUTPUT;
+SELECT @a AS answer_4;
+
+SELECT TOP (4) question, chunk_ids, prompt_tokens, completion_tokens, http_code, finish_reason, asked_at
+FROM ai.rag_log
+ORDER BY log_id DESC;
+GO
+```
+
+The parts, in order:
+
+- `IF OBJECT_ID(...) IS NULL` makes the table `ai.rag_log` only if it does not exist. `IDENTITY(1, 1)` numbers the rows 1, 2, 3. `DEFAULT (SYSUTCDATETIME())` stamps the time (UTC, the world clock). `GO` ends a batch.
+- `SET NOCOUNT ON` hides the 'rows affected' messages, so only your results show.
+- `EXEC ai.get_catalogue_context` is last lesson's procedure: it gives the messages and the chunk ids.
+- `JSON_OBJECT` builds the payload. `model` is the deployment name: the parameter `@deployment`, which is `chat` unless a caller says otherwise (step 6 does). `JSON_QUERY` says "this text is already JSON, do not wrap it in quotes".
+- `max_completion_tokens` caps each answer at 300 tokens. The chat model is a [reasoning model](/glossary/#reasoning-model) (it can spend tokens thinking before it writes), so `reasoning_effort` is set to `minimal`.
+- `@url` is the address of your chat deployment's service. `@method = 'POST'` sends data.
+- `@credential` names the saved sign-in from M12-L08. It uses the server's [managed identity](/glossary/#managed-identity), so there is no secret in the script.
+- `@timeout = 60` gives the whole call, retries included, 60 seconds. `@retry_count = 2` tries up to 2 more times after problems that may pass, such as `429`.
+- `EXEC @returned =` catches the [return value](/glossary/#return-value): `0` for success, otherwise the HTTP code.
+- `JSON_VALUE` reads one value from the reply by its path. `OPENJSON ... WITH` reads the answer, because `JSON_VALUE` returns nothing for text over 4,000 characters.
+- `CASE` picks what to hand back. `INSERT` then logs the call. `COALESCE` takes the first value that is not empty.
+- `THROW 51000` raises your own error, so the caller cannot mistake a failure for an empty answer. The log row is written before it.
+- The last lines ask four questions and show the four newest log rows. The fourth question is not in the catalogue.
+
+You should now see: `17-ask-catalogue.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="replace-name" title="2. Put your resource name in">
+
+In the `17-ask-catalogue.sql` tab, press **Ctrl+H**, type `<your-openai-resource>` in the first box and `{{AOAI}}` in the second, click **Replace All**, then press **Ctrl+S**.
+
+You should now see: `https://{{AOAI}}.openai.azure.com` in the `@url` and `@credential` lines, and no `<your-openai-resource>` left.
+
+</Step>
+
+<Step id="connect" title="3. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-script" title="4. Run it and read the answers">
+
+With the `17-ask-catalogue.sql` tab open, click **Run**. If asked for a connection, pick the one from step 3, with the database `{{SQL_DB}}`. It can take a minute.
+
+You should now see: results `answer_1` to `answer_4`, then a table of four log rows. The wording is the model's own, so yours will differ. What it should say:
+
+| Result | Question | The answer should |
+| --- | --- | --- |
+| `answer_1` | Can I return an opened item? | name the page `Returns` |
+| `answer_2` | Can I order online and collect in the store? | name the page `Click and collect` and say it is not offered |
+| `answer_3` | What time do the shops open on a Sunday? | name the page `Opening hours` |
+| `answer_4` | Do you sell car insurance? | say it does not know from the catalogue |
+
+In the log, `http_code` should be 200 and `finish_reason` should be `stop`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Could not find stored procedure 'ai.get_catalogue_context'`: run your `16-rag-context.sql` first, on `{{SQL_DB}}`.
+- `The chat model call failed with HTTP code 401` or `403`: the identity has no role on the model. See M12-L08. A new role can take up to 10 minutes.
+- `HTTP code 404`: check that the deployment `chat` exists (M12-L07) and that the name you typed in step 2 is right. In the script, press **Ctrl+H**, change the wrong name to `{{AOAI}}`, click **Replace All**, press **Ctrl+S**, then click **Run**.
+- `HTTP code 429`: you asked too fast, or your chat quota is 0. Wait a minute and run again. If it repeats, check the quota as in M12-L07.
+- An error about the credential not existing: the name in `@credential` must match M12-L08 exactly, including the `/` at the end.
+- An answer saying it was cut off, with `finish_reason` `length`: ask that one question again. Do not raise the cap in a loop.
+- `HTTP code 400`: the request or the question was refused. Check the payload lines against step 1.
+
+</Troubleshoot>
+
+<Step id="check-pages" title="5. Check which pages each answer was given">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this into the new tab and click **Run**. It calls no model.
+
+```sql
+SELECT l.log_id, l.question, p.title
+FROM (SELECT TOP (4) log_id, question, chunk_ids FROM ai.rag_log ORDER BY log_id DESC) AS l
+CROSS APPLY STRING_SPLIT(l.chunk_ids, N',') AS s
+JOIN dbo.catalogue_chunks AS c ON c.chunk_id = CAST(s.value AS int)
+JOIN dbo.catalogue_pages AS p ON p.page_id = c.page_id
+ORDER BY l.log_id, p.title;
+```
+
+`STRING_SPLIT` cuts the comma list into one row per id. `CROSS APPLY` does that for each log row. This reads the log and changes nothing.
+
+You should now see: three rows for each question. The car insurance rows show pages that cannot answer it. If an answer named a page that is not in its rows, do not trust that answer.
+
+</Step>
+
+<Troubleshoot>
+
+`Invalid object name 'ai.rag_log'`: the tab is on another database. Check the status bar shows `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="see-failure" title="6. See what a failed call looks like">
+
+In the same tab, replace all the text with this and click **Run**. It asks your procedure to use a deployment that does not exist, so no chat model answers. The question is still sent to the embedding model (one small paid call).
+
+```sql
+DECLARE @a nvarchar(max);
+EXEC ai.ask_catalogue @question = N'Can I return an opened item?', @answer = @a OUTPUT, @deployment = N'no-such-deployment';
+GO
+SELECT TOP (1) question, http_code, finish_reason, answer
+FROM ai.rag_log
+ORDER BY log_id DESC;
+```
+
+You should now see: a red message "The chat model call failed with HTTP code 404." and one log row with `http_code` 404 and no answer. The failure was logged first, then raised. Nothing needs restoring: the default deployment is still `chat`.
+
+</Step>
+
+<Troubleshoot>
+
+- `@deployment is not a parameter` or `too many arguments`: run your `17-ask-catalogue.sql` again, then this query.
+- A code other than 404: read it with the list under step 4.
+- A red message but no new log row: the call could not be made at all. Check the resource name in the script.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="7. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What does `sys.sp_invoke_external_rest_endpoint` do?">
+
+It sends a web request from the database and hands back the reply.
+
+</QA>
+
+<QA q="How does the call sign in, with no secret in the script?">
+
+`@credential` names a saved sign-in that uses the SQL server's managed identity.
+
+</QA>
+
+<QA q="The return value is 429. What happened?">
+
+Too many requests (or no quota). The procedure had already retried, then returned the code.
+
+</QA>
+
+<QA q="The finish reason is `length`. What does the shopper get?">
+
+A plain message that the answer was cut off, not half an answer.
+
+</QA>
+
+<QA q="Why is the log row written before `THROW`?">
+
+`THROW` stops the procedure. Logging first keeps a record of the failure.
+
+</QA>
+
+<QA q="Why does the payload have `max_completion_tokens`?">
+
+It caps how much one answer can cost.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+The calls are billed per token (a small amount; pay-as-you-go only). Without a `chat` deployment, write the script but do not run it.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart table, procedure and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run the FreshMart script again and pay for it.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants real answers from its service policies, with a record of every call.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need the `chat` deployment on `{{AOAI}}`, your credential from M12-L08 and `ai.get_policy_context` from M12-L16.
+
+Create `m12-gen-ai/sql/17-ask-policies.sql`, safe to run twice, with:
+
+- A table `ai.rag_log`: the question, chunk ids, prompt and completion tokens, HTTP code, finish reason, answer and time asked.
+- A procedure `ai.ask_policies` that takes `@question` and hands back `@answer`.
+- A capped, signed-in call to the chat model, with a time limit and retries.
+- Handling: a failed call is logged and raises an error; a filtered or cut-off reply gives a plain message; every call is logged.
+- Four questions: `What happens if my parcel arrives damaged?`, `Do you deliver on Saturdays?`, `Can I change the delivery address after booking?` and `Can you help me renew my passport?`.
+
+Run it once, then disconnect.
+
+Done looks like: the first three answers should name `Claims for damage`, `Saturday delivery` (and say it is not offered) and `Address changes`; the passport answer should say it does not know from the policies; the log has a row for each; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Create the table only if it is missing.
+- The messages are already JSON. Which function stops them being quoted again?
+- The return value and the finish reason each cover a different kind of problem.
+- Think about the order of logging and raising the error.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your procedure and table in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L17
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L17`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [sp_invoke_external_rest_endpoint](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql), [reasoning models](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning), [content filtering](https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/content-filter) and the module [design and implement RAG with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/).
+
+- **Step 1, the script.** What: call, handling and log in one procedure. Why: every caller gets the same safety. Alternative: call from an application.
+- **Step 2, your name.** What: you pointed the script at your resource. Why: the address is unique to you. Alternative: pass the address as a parameter, which would let a caller send your data elsewhere.
+- **Step 3, connect.** What: you woke the database. Why: the call starts there. Alternative: the query editor in the portal.
+- **Step 4, the run.** What: four real answers. Why: three you can check and one that should be refused. Alternative: ask one at a time to watch the cost.
+- **Step 5, the pages.** What: you traced answers to their sources. Why: a log is only useful if you can check an answer with it. Alternative: store the chunk text in the log, which survives later page changes but takes more space.
+- **Step 6, a failure.** What: you saw your procedure log a failed call, then raise an error. Why: the built-in call only returns the code, so code that ignores it would carry on silently. Alternative: return a status value to the caller instead of raising an error.
+- **Step 7, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### The whole trip
+
+This is the picture from M12-L01, now with every part built.
+
+<Flow id="m12-l01-embeddings-to-rag" />
+
+### Three kinds of failure
+
+- **The call cannot be made**, for example it runs past `@timeout`. The built-in procedure raises an error itself, so `ai.ask_catalogue` stops before logging. A `TRY ... CATCH` block (T-SQL's way to catch an error) could log it too.
+- **A reply with a code outside 200 to 299.** No error by itself. You check the return value. Retries cover `408`, `429`, `500`, `502`, `503` and `504`.
+- **A successful reply that is not a good answer.** The [content filter](/glossary/#content-filter) (the service's safety check) can stop an answer: finish reason `content_filter`. If it blocks your **question** instead, the code is `400`, so you get the error.
+
+### Things to keep in mind
+
+- The cap covers thinking tokens as well as the answer. If it runs out early, the answer can be empty with `length`.
+- Do not send `temperature` or `max_tokens`: reasoning models do not accept them.
+- `ai.rag_log` holds what people typed and what came back. Treat it as private data, limit who reads it, and decide how long to keep it.
+- Anyone who can run the procedure can spend your money. Other users need `EXECUTE` on the procedure, the `EXECUTE ANY EXTERNAL ENDPOINT` permission (may call web addresses) and `REFERENCES` on the credential (may use the saved sign-in). Grant them to as few as you can.
+- A `stop` finish reason does not mean the answer is true. Check answers against the pages.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart wants a database procedure to send a prompt to a model without storing a key. What do you use?">
+
+`sys.sp_invoke_external_rest_endpoint` with a database scoped credential that uses a managed identity. [DP-800:3.3.4](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's procedure shows an empty answer when the service is busy, with no error. What is missing?">
+
+Checking the return value (and HTTP code). Set `@retry_count`, then log and raise an error when it is not 0. [DP-800:3.3.5](/exam-map/)
+
+</QA>
+
+<QA q="Where in the reply is the model's text, as returned by the built-in procedure?">
+
+Under `$.result.choices[0].message.content`. The web details are under `$.response`. [DP-800:3.3.5](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run on the free database offer, and how long four calls take
+- that the cap of 300 never ends with `length` and an empty answer
+- the code a missing deployment returns (404 expected), and the wording of errors
+- the answers themselves, which the model decides
+
+## Exam links
+
+This lesson covers DP-800 skills 3.3.4 (send the prompt to a model) and 3.3.5 (read and handle the reply). It finishes the Microsoft Learn module [design and implement RAG with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/). See the [Exam Map](/exam-map/).

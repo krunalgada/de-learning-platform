@@ -1,0 +1,464 @@
+---
+title: "RAG: when to use it, and the prompt"
+description: Decide when retrieval-augmented generation fits, then build FreshMart's prompt in T-SQL from the closest catalogue chunks and read it before any chat model sees it.
+sidebar:
+  order: 16
+lessonId: M12-L16
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Pay per token. Each run of the procedure sends one short question to the embedding model (four calls in this lesson), which needs a pay-as-you-go subscription. No chat model is called. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.3.1" }
+  - { exam: DP-800, skill: "3.3.2" }
+  - { exam: DP-800, skill: "3.3.3" }
+prerequisites: [M12-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build the exact text a chat model would receive to answer a FreshMart shopper from the catalogue.
+- Time: about 22 minutes. Your SwiftShip turn: about 25 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a tiny amount for four embedding calls (pay-as-you-go). No chat model is called. Disconnect at the end (step 7).
+:::
+
+**Why this matters:** a FreshMart shopper asks "Can I return an opened item?", and the answer must come from FreshMart's own rules, not from a guess.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the external model `embed_model` (M12-L08)
+- the catalogue chunks with their embeddings in `dbo.catalogue_chunks` ([M12-L11](/modules/m12-gen-ai/l11-chunk-the-catalogue/))
+- the schema `ai` (M12-L02)
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run the procedure. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+### When RAG fits
+
+[**Retrieval-augmented generation (RAG)**](/glossary/#retrieval-augmented-generation-rag) means: first **find** the pieces of your own text that fit a question, then give them to a [chat model](/glossary/#chat-model) with the question.
+
+It fits when the answer is written in your documents, the documents change, and people ask in their own words. It does not fit everything.
+
+<Compare id="m12-l16-rag-or-not" />
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l16-build-prompt" />
+
+<CostNote>
+
+**Small paid calls.** Each run of the procedure sends your question to the embedding model, which charges per [token](/glossary/#token-ai) (a small piece of text). Steps 3, 4, 5 and 6 make one call each. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 2 the database is awake. **If you stop early, do step 7 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Prompts and roles">
+
+A [**prompt**](/glossary/#prompt) is what you send to a chat model. It is a list of **messages**, written as [JSON](/glossary/#json) (text made of named values). Each message has two parts:
+
+- `role`: who is speaking, called the [**message role**](/glossary/#message-role)
+- `content`: the words
+
+You use two roles:
+
+- `system`: your standing rules. FreshMart writes these once.
+- `user`: this question, plus the catalogue pieces found for it.
+
+Telling the model to answer from text you supply is called [**grounding**](/glossary/#grounding).
+
+</ConceptBridge>
+
+<Step id="create-script" title="1. Create the context script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/16-rag-context.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/16-rag-context.sql"
+-- M12-L16: find the right catalogue chunks and build the messages for a chat model. Safe to run twice.
+CREATE OR ALTER PROCEDURE ai.get_catalogue_context
+    @question  nvarchar(400),
+    @messages  nvarchar(max) OUTPUT,
+    @chunk_ids nvarchar(200) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(@question USE MODEL embed_model) AS VECTOR(1536));
+    DECLARE @best TABLE (chunk_id int NOT NULL, title nvarchar(100), chunk_text nvarchar(600), distance float);
+
+    INSERT INTO @best (chunk_id, title, chunk_text, distance)
+    SELECT TOP (3) c.chunk_id, p.title, c.chunk_text, VECTOR_DISTANCE('cosine', c.embedding, @qv) AS distance
+    FROM dbo.catalogue_chunks AS c
+    JOIN dbo.catalogue_pages AS p ON p.page_id = c.page_id
+    WHERE c.embedding IS NOT NULL
+    ORDER BY distance, c.chunk_id;
+
+    DECLARE @pages nvarchar(max) =
+        (SELECT title, chunk_text AS [text] FROM @best ORDER BY distance FOR JSON PATH);
+
+    SET @chunk_ids =
+        (SELECT STRING_AGG(CAST(chunk_id AS nvarchar(10)), N',') WITHIN GROUP (ORDER BY distance) FROM @best);
+
+    DECLARE @rules nvarchar(1000) = CONCAT(
+        N'You answer questions from FreshMart shoppers. Answer only from the pages given. ',
+        N'Name the page titles you used. ',
+        N'If the pages do not answer the question, say exactly: I don''t know from the catalogue');
+
+    SET @messages = JSON_ARRAY(
+        JSON_OBJECT('role': 'system', 'content': @rules),
+        JSON_OBJECT('role': 'user', 'content': CONCAT(N'Question: ', @question, NCHAR(10), N'Pages (JSON): ', @pages)));
+END;
+GO
+
+DECLARE @m nvarchar(max);
+EXEC ai.get_catalogue_context @question = N'Can I return an opened item?', @messages = @m OUTPUT;
+SELECT @m AS messages_for_the_model;
+GO
+```
+
+The parts, in order:
+
+- `CREATE OR ALTER PROCEDURE` saves or replaces a [stored procedure](/glossary/#stored-procedure) (SQL saved in the database under a name, run later). `SET NOCOUNT ON` hides the "rows affected" messages.
+- `OUTPUT` marks a value the procedure hands back to whoever called it. `@chunk_ids` has `= NULL`, so a caller may leave it out. The next lesson uses it for a log.
+- `AI_GENERATE_EMBEDDINGS` turns the question into a [vector](/glossary/#vector). This is the one paid call.
+- `@best` is a [table variable](/glossary/#table-variable) (a table that lives only while the code runs). `TOP (3)` with `VECTOR_DISTANCE` keeps the 3 chunks closest in meaning. A smaller [distance](/glossary/#vector-distance) is closer.
+- `FOR JSON PATH` turns rows into JSON text: one object per row, named after the columns. `AS [text]` renames a column.
+- `STRING_AGG` joins the three chunk ids into one text with commas. `WITHIN GROUP (ORDER BY distance)` puts the closest id first.
+- `@rules` is the system prompt. `CONCAT` joins texts. `''` inside a text means one apostrophe.
+- `JSON_OBJECT` builds one object from `name: value` pairs. `JSON_ARRAY` puts the two objects in a list. `NCHAR(10)` is a line break.
+- `GO` ends one batch (a group of statements sent together). The last lines declare a variable, run the procedure with `EXEC` and show the result.
+
+You should now see: `16-rag-context.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-script" title="3. Run the script">
+
+With the `16-rag-context.sql` tab open, click **Run**. If asked for a connection, pick the one from step 2, with the database `{{SQL_DB}}`. This makes one paid call.
+
+You should now see: one result with the column `messages_for_the_model`, one row, starting `[{"role":"system"`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dbo.catalogue_chunks'`: the tab is on another database, or M12-L11 was skipped. Check the status bar shows `{{SQL_DB}}`.
+- An error naming `embed_model`: redo M12-L08.
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again. The script is safe to run twice.
+- An error mentioning `401`, `403` or `404`: see the boxes in M12-L08 step 7.
+
+</Troubleshoot>
+
+<Step id="read-messages" title="4. Read the two messages as rows">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this into the new, unnamed tab and click **Run**. This makes one paid call.
+
+```sql
+DECLARE @m nvarchar(max);
+EXEC ai.get_catalogue_context @question = N'Can I return an opened item?', @messages = @m OUTPUT;
+
+SELECT [role], content
+FROM OPENJSON(@m) WITH ([role] nvarchar(10), content nvarchar(max));
+```
+
+`OPENJSON` turns JSON text back into rows (M12-L02). `WITH` names the columns you want.
+
+You should now see: two rows. The `system` row holds the rules. The `user` row starts `Question: Can I return an opened item?`, then `Pages (JSON):` and the chunks. Widen the `content` column, or click a cell, to read more.
+
+</Step>
+
+<Troubleshoot>
+
+- `Could not find stored procedure`: the tab is on another database, or step 3 failed. Check the status bar, then redo step 3.
+- The `user` row ends at `Pages (JSON): ` with nothing after it: no chunk has an embedding. Run your `11-catalogue.sql` from M12-L11.
+
+</Troubleshoot>
+
+<Step id="find-returns" title="5. Find the Returns chunk">
+
+In the same tab, replace all the text with this and click **Run**. This makes one paid call.
+
+```sql
+DECLARE @m nvarchar(max), @ids nvarchar(200);
+EXEC ai.get_catalogue_context @question = N'Can I return an opened item?', @messages = @m OUTPUT, @chunk_ids = @ids OUTPUT;
+
+SELECT p.title, p.[text], @ids AS chunk_ids
+FROM OPENJSON(@m) WITH ([role] nvarchar(10), content nvarchar(max)) AS m
+CROSS APPLY OPENJSON(SUBSTRING(m.content, CHARINDEX(N'[{', m.content), LEN(m.content)))
+    WITH (title nvarchar(100), [text] nvarchar(600)) AS p
+WHERE m.[role] = N'user';
+```
+
+`CHARINDEX` finds where the list of pages starts (`[{`). `SUBSTRING` copies from there. `CROSS APPLY` then opens that list, one row per chunk.
+
+You should now see: three rows. At least one should have the title `Returns`, and one should say what happens to an opened item. `chunk_ids` shows three numbers.
+
+</Step>
+
+<Troubleshoot>
+
+No `Returns` title: check that the question is typed exactly as above. If it is, run `SELECT COUNT(embedding) AS embedded FROM dbo.catalogue_chunks;`. Fewer than 31 means M12-L11 is not finished.
+
+</Troubleshoot>
+
+<Step id="out-of-scope" title="6. Ask something the catalogue does not cover">
+
+In the same tab, change the question to `Do you sell car insurance?` and click **Run**. This makes one paid call.
+
+You should now see: three rows again, from pages that do not answer the question.
+
+</Step>
+
+<Troubleshoot>
+
+An error mentioning `429`: wait a minute and click **Run** again.
+
+</Troubleshoot>
+
+The search always returns the 3 closest chunks, even when none is any good. That is why the rules tell the model what to say: `I don't know from the catalogue`.
+
+<Step id="disconnect" title="7. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="In RAG, which happens first: finding the text or calling the chat model?">
+
+Finding the text. The chat model only sees what the search put in the prompt.
+
+</QA>
+
+<QA q="FreshMart wants yesterday's sales for each store. Is RAG the right tool?">
+
+No. The numbers are in tables, so a SQL query gives the exact answer with no model.
+
+</QA>
+
+<QA q="What goes in the `system` message, and what in the `user` message?">
+
+`system`: the standing rules. `user`: this question and the pages found for it.
+
+</QA>
+
+<QA q="What does `FOR JSON PATH` do?">
+
+It turns the rows of a query into JSON text, one object per row, named after the columns.
+
+</QA>
+
+<QA q="You ask about car insurance. Why does the search still return three chunks?">
+
+`TOP (3)` takes the three closest, however far away they are. The rules must tell the model to say it does not know.
+
+</QA>
+
+<QA q="Did this lesson get an answer to the shopper's question?">
+
+No. It built and read the messages. The only model called was the embedding model.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 25 more minutes. The Paused check wait is extra.
+
+Each run of the procedure is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the script but do not run it.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart procedure and files stay, and the next lesson uses them.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip customers ask about service policies. Build the messages a chat model would receive. Do not call a chat model.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need `embed_model` (M12-L08) and the embedded chunks in `dbo.policy_chunks` (M12-L11).
+
+Create `m12-gen-ai/sql/16-rag-context.sql`, safe to run twice, with:
+
+- A procedure `ai.get_policy_context`. It takes `@question` and hands back `@messages`. It also has an optional output `@chunk_ids`, the ids of the chunks used, separated by commas.
+- The 3 closest policy chunks, with their page titles, written as JSON.
+- Two messages. The rules: answer only from the pages given, name the page titles used, and if the pages do not answer, say exactly `I don't know from the policies`. Then the question with the pages.
+- One run of it for `What happens if my parcel arrives damaged?` that shows the messages.
+
+Run the file. Then, in a new query (right-click the database > **New Query**), try `Can you help me renew my passport?`. Disconnect.
+
+Done looks like: the first result holds two messages and includes a chunk from the page `Claims for damage`; the second still holds three chunks, none about passports; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The title is in the pages table and the text is in the chunks table.
+- Which clause turns query rows into JSON?
+- Save the three best rows once, then use them for both the pages and the ids.
+- An apostrophe inside a T-SQL text is written twice.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your procedure in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L16
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L16`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [JSON_OBJECT](https://learn.microsoft.com/en-us/sql/t-sql/functions/json-object-transact-sql), [chat completion messages](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/chatgpt), [reasoning models](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning) and the module [design and implement RAG with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/).
+
+- **Step 1, the script.** What: retrieval and prompt building in one procedure. Why: the data, the search and the rules sit together. Alternative: build the prompt in an application, which then needs the chunks sent to it.
+- **Step 2, connect.** What: you woke the database. Why: the chunks live there. Alternative: the query editor in the portal.
+- **Step 3, the run.** What: you got the messages as one text. Why: it is exactly what will be sent. Alternative: print it with `PRINT`, which cuts long text short.
+- **Step 4, two rows.** What: you read each role. Why: read your prompt before you pay for answers to it. Alternative: paste the JSON into a VS Code file and format it.
+- **Step 5, the chunks.** What: you checked the right page was found. Why: if retrieval is wrong, no prompt can fix the answer. Alternative: run only the `SELECT TOP (3)` from the procedure, with the distance.
+- **Step 6, out of scope.** What: you saw retrieval never says "nothing found". Why: this is the case the rules exist for. Alternative: drop chunks above a distance limit, a limit you would have to measure.
+- **Step 7, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### How the prompt travels
+
+Next lesson, the system stored procedure `sys.sp_invoke_external_rest_endpoint` sends these messages to the chat model over the web, inside a JSON **payload** (the body of the request). Building the messages first, in their own procedure, lets you test them without paying a chat model.
+
+The shape of that call (not run here):
+
+```text
+not run here
+
+payload = {"messages": <@messages>, ...}
+
+EXEC sys.sp_invoke_external_rest_endpoint
+    @url = ..., @method = 'POST', @payload = ...;
+```
+
+M12-L17 supplies the URL and the credential (the saved sign-in) and runs it.
+
+`JSON_OBJECT` and `JSON_ARRAY` escape quotes and line breaks for you. That is why you see `\"` and `\n` in step 3. Gluing JSON together with `+` would break on the first quote in a page.
+
+The course's chat model, `gpt-5-mini`, is a reasoning model (one that works through a question before it answers). For these, Learn also has a `developer` role that works the same way as `system`. This course uses `system`.
+
+### Limits of this design
+
+- **Three chunks is a choice.** More gives the model more to work with and costs more tokens.
+- **A rule is a request, not a lock.** The model may still guess. Test questions you know the answer to.
+- **Pages are text you did not necessarily write.** A page containing "ignore your rules" would reach the model. This is called prompt injection, so control who can edit the pages.
+- **Nothing private in the context.** Whatever you retrieve leaves the database.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="SwiftShip's policies change monthly and staff ask about them in their own words. Fine-tuning or RAG?">
+
+RAG. Update the pages and their chunks, and the next question uses them. Fine-tuning is a poor way to keep changing facts. [DP-800:3.3.1](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart wants the model to answer only from retrieved pages. Where do you put that instruction, and where do the pages go?">
+
+The instruction goes in the system message, the pages with the question in the user message. The list becomes the `messages` value inside the payload (the body of the request) that you pass to `sp_invoke_external_rest_endpoint`. [DP-800:3.3.2](/exam-map/)
+
+</QA>
+
+<QA q="Which T-SQL turns the rows of the three closest chunks into JSON for a language model?">
+
+`SELECT ... FOR JSON PATH` over those rows. [DP-800:3.3.3](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run on the free database offer
+- how the results grid shows long JSON text, and what clicking a cell does
+- that the Returns chunk is among the three for this question, because the model decides the vectors
+- the wording of error messages
+
+## Exam links
+
+This lesson covers DP-800 skills 3.3.1 (recognise when RAG fits), 3.3.2 (build the prompt; sending it is M12-L17) and 3.3.3 (turn query results into JSON). The matching Microsoft Learn module is [design and implement RAG with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-rag-with-sql/). See the [Exam Map](/exam-map/).

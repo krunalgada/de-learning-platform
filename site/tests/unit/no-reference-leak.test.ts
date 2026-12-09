@@ -132,3 +132,26 @@ describe('no eventstream key or SAS token in lessons or reference files', () => 
   });
 });
 
+
+/** Plan 13 ruling G6: models are called with managed identity, so no key form appears anywhere. */
+const MODEL_KEY = /api-key|"key1"/i;
+const usesModelKey = (files: string[]) => files.filter((f) => MODEL_KEY.test(readFileSync(f, 'utf8')));
+
+describe('no Azure OpenAI key form in lessons or reference files', () => {
+  it('the scan catches both forms (fixture)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leak-aoai-'));
+    const write = (name: string, text: string) => {
+      const p = join(dir, name);
+      writeFileSync(p, text);
+      return p;
+    };
+    const header = write('header.sql', "SECRET = '{\"" + 'api' + "-key\":\"abc\"}'");
+    const list = write('list.mdx', '{ "' + 'key1' + '": "abc" }');
+    const ok = write('ok.mdx', 'Keys are turned off, so there is no key to copy.');
+    expect(usesModelKey([header, list, ok])).toEqual([header, list]);
+  });
+  it('no lesson .mdx and no reference file contains one', () => {
+    const files = [...walk(join(SITE, 'src', 'content')).filter((f) => f.endsWith('.mdx')), ...walk(join(ROOT, 'evaluation', 'reference'))];
+    expect(usesModelKey(files).map((f) => relative(ROOT, f))).toEqual([]);
+  });
+});

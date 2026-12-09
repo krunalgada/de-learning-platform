@@ -1,0 +1,484 @@
+---
+title: The database's own identity
+description: Let the FreshMart database sign in to its embedding model as itself, turn keys off, register the model inside the database and make one test call.
+sidebar:
+  order: 8
+lessonId: M12-L08
+module: M12
+useCase: both
+estMinutes: 21
+costNote: "Pay per token. This lesson makes one very small embedding call for FreshMart and one for SwiftShip, which needs a pay-as-you-go subscription. The role and the settings are free. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-08
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.1.7" }
+  - { exam: DP-800, skill: "3.1.2" }
+prerequisites: [M12-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let the FreshMart database sign in to the embedding model as itself, with no key, and make one test call.
+- Time: about 21 minutes. Your SwiftShip turn: about 20 more minutes. Waits come on top: a new role can take up to 10 minutes, and the Paused check needs at least 15.
+- Costs a tiny amount per call (pay-as-you-go). Disconnect at the end (step 9).
+:::
+
+**Why this matters:** FreshMart wants the database to turn reviews into embeddings, but a password or key saved for that could be copied and used to spend FreshMart's money.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- your Azure OpenAI resource `{{AOAI}}` with the deployments `embed` and `chat` (M12-L07)
+- your SQL server `{{SQL_SERVER}}` with its identity turned on ([M07-L11](/modules/m07-fabric-lakehouse/l11-mirroring/))
+- your VS Code connection to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code, and the Azure CLI signed in ([M04-L01](/modules/m04-azure-foundations/l01-subscriptions-and-resource-groups/))
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the resource from M12-L07 you cannot run these steps. Read the lesson as a walkthrough, including Stage 2. Nothing here costs money if you only read.
+:::
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l08-keyless-call" />
+
+<CostNote>
+
+**One tiny paid call.** Step 7 sends two words to the model. Models charge per [token](/glossary/#token-ai), a small piece of text, so this is a very small amount. Check **Cost Management** the next day. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 5 the database is awake. **If you stop early, do step 9 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="A server that signs in as itself">
+
+A [**managed identity**](/glossary/#managed-identity) is a sign-in that Azure creates for a resource. Here the resource is your SQL server. **System-assigned** means it belongs to this one server and disappears with it.
+
+The server has no password to type or store. When it needs to call the model, Azure hands it a short-lived pass.
+
+A sign-in alone opens nothing. A [**role assignment**](/glossary/#role-assignment) says what that identity may do, and where (the [**scope**](/glossary/#scope)). You give it one role, on `{{AOAI}}` only.
+
+</ConceptBridge>
+
+<Step id="create-grant-script" title="1. Create the grant script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/scripts/08-grant-sql-identity.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m12-gen-ai/scripts/08-grant-sql-identity.ps1"
+# 08-grant-sql-identity.ps1 - lets your SQL server's own identity call the models, and turns keys off.
+# Run it again any time: the role is not added twice.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$AccountName
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# The id of the server's identity (made in M07).
+$principalId = az sql server show --resource-group $ResourceGroup --name $SqlServer --query identity.principalId --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $principalId) {
+    Write-Host "FAILED: the SQL server has no identity yet. See the Troubleshoot box in M12-L08."
+    exit 1
+}
+
+$accountId = az cognitiveservices account show --resource-group $ResourceGroup --name $AccountName --query id --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $accountId) { Write-Host "FAILED: the Azure OpenAI resource was not found."; exit 1 }
+
+# Permission to use the models, on this one resource only.
+az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role "Cognitive Services OpenAI User" --scope $accountId --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the role was not given."; exit 1 }
+
+# Keys stop working for everyone: only Microsoft Entra sign-in is left.
+az resource update --ids $accountId --set properties.disableLocalAuth=true --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: key sign-in was not turned off."; exit 1 }
+
+Write-Host "DONE: the SQL server can use the models, and keys are off."
+```
+
+What the parts do:
+
+- `param(...)` lists the three names you must give when you run the script.
+- `Get-Command az` checks the Azure CLI exists. `$LASTEXITCODE` is not 0 when the last `az` command failed, so the script stops there.
+- `az sql server show` reads the server. `--query identity.principalId` keeps only the ID of its identity (the **principal ID**, the identity's [object ID](/glossary/#object-id)). `--output tsv` prints it as plain text.
+- `az cognitiveservices account show` reads your Azure OpenAI resource and keeps its long resource ID, used as the scope.
+- `az role assignment create` gives the role. `--assignee-object-id` says who. `--assignee-principal-type ServicePrincipal` says it is a program, not a person. `--output none` prints nothing on success.
+- **Cognitive Services OpenAI User** lets an identity use the deployed models, and not create or change them.
+- `az resource update --ids ... --set` changes one setting. `disableLocalAuth=true` turns off [**local authentication**](/glossary/#local-authentication), which means signing in with the resource's **keys** (long secret texts) instead of with [Microsoft Entra ID](/glossary/#microsoft-entra-id), Azure's own sign-in service.
+
+You should now see: `08-grant-sql-identity.ps1` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-grant-script" title="2. Run the grant script">
+
+Open **Terminal** > **New Terminal** and run this. The `.\` means "the file in this folder", and the three values are the names the script asks for.
+
+```powershell
+.\m12-gen-ai\scripts\08-grant-sql-identity.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -AccountName {{AOAI}}
+```
+
+You should now see: `DONE: the SQL server can use the models, and keys are off.`
+
+</Step>
+
+<Troubleshoot>
+
+- `the SQL server has no identity yet`: turn it on, then run step 2 again. This command asks Azure to give the server a system-assigned identity: `az sql server update --resource-group {{RG}} --name {{SQL_SERVER}} -i --identity-type SystemAssigned`. The `-i` means "assign an identity".
+- A message about `Microsoft.Authorization/roleAssignments/write`: your account may not give roles. In the portal, open your subscription, then **Access control (IAM)**, and check your work user has the **Owner** role.
+- `running scripts is disabled on this system`: allow your own scripts for your user only, as in [M06-L03](/modules/m06-landing-zone/l03-landing-the-files/): `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`. This sets the Windows [execution policy](/glossary/#execution-policy).
+- `Please run 'az login'`: run `az login` (it opens a sign-in for the Azure CLI), sign in, then run step 2 again.
+- `the Azure OpenAI resource was not found`: the name differs from the one you created in M12-L07.
+
+</Troubleshoot>
+
+<Step id="check-keys-off" title="3. Check that keys are off">
+
+Run this. It reads the setting you just changed and changes nothing.
+
+```powershell
+az cognitiveservices account show --resource-group {{RG}} --name {{AOAI}} --query properties.disableLocalAuth
+```
+
+You should now see: `true`.
+
+</Step>
+
+<Troubleshoot>
+
+It prints `false` or nothing: the script stopped early. Read its `FAILED` line, fix that, and run step 2 again. Running it twice is safe.
+
+</Troubleshoot>
+
+<Step id="create-model-script" title="4. Create the model script">
+
+In the Explorer, click **New File**, type `m12-gen-ai/sql/08-external-model.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/08-external-model.sql"
+-- M12-L08: let the database call the embedding model as itself. No key anywhere. Safe to run twice.
+-- First replace <your-openai-resource> (all places) with your Azure OpenAI resource name.
+IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'##MS_DatabaseMasterKey##')
+    CREATE MASTER KEY;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.database_scoped_credentials WHERE name = N'https://<your-openai-resource>.openai.azure.com/')
+    CREATE DATABASE SCOPED CREDENTIAL [https://<your-openai-resource>.openai.azure.com/]
+    WITH IDENTITY = 'Managed Identity', SECRET = '{"resourceid":"https://cognitiveservices.azure.com"}';
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.external_models WHERE name = N'embed_model')
+    CREATE EXTERNAL MODEL embed_model
+    WITH
+    (
+        LOCATION = 'https://<your-openai-resource>.openai.azure.com/openai/deployments/embed/embeddings?api-version=2024-10-21',
+        API_FORMAT = 'Azure OpenAI',
+        MODEL_TYPE = EMBEDDINGS,
+        MODEL = 'text-embedding-3-small',
+        CREDENTIAL = [https://<your-openai-resource>.openai.azure.com/],
+        -- If the model says "too many requests", the database waits and tries again.
+        PARAMETERS = '{"sql_rest_options":{"retry_count":10}}'
+    );
+GO
+
+-- One test call. The length of the vector comes out at about 1.0.
+DECLARE @v VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'bruised pears' USE MODEL embed_model) AS VECTOR(1536));
+SELECT VECTOR_NORM(@v, 'norm2') AS length_of_vector;
+GO
+```
+
+The script makes three things. Each `IF NOT EXISTS` skips a thing you already have.
+
+- A [**database master key**](/glossary/#database-master-key) protects saved sign-ins. You may already have it from M11.
+- A [**database scoped credential**](/glossary/#database-scoped-credential) says how to sign in. Its name is the web address it may be used for. `IDENTITY = 'Managed Identity'` means "as the server itself". The `SECRET` here is not a password: it names the service the pass is for.
+- An [**external model**](/glossary/#external-model) is a saved entry that tells the database where a model lives. `LOCATION` is its [**endpoint**](/glossary/#endpoint) (web address), ending in your deployment `embed`. `api-version` picks the version of that web address's rules.
+- `API_FORMAT` is the message style, `MODEL_TYPE` says it makes embeddings, `MODEL` names it, and `CREDENTIAL` links the sign-in.
+- `retry_count` is how many times to try again.
+
+The last lines use it:
+
+- [`AI_GENERATE_EMBEDDINGS`](/glossary/#embedding) sends the text to the model and gets its embedding back as a list.
+- `CAST(... AS VECTOR(1536))` turns the list into a [vector](/glossary/#vector) of 1536 numbers.
+- `VECTOR_NORM(..., 'norm2')` gives the [length of the vector](/glossary/#vector-norm).
+
+You should now see: `08-external-model.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="5. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="replace-name" title="6. Put your resource name in the script">
+
+Open `08-external-model.sql`, press **Ctrl+H**, type `<your-openai-resource>` in the first box and `{{AOAI}}` in the second, then click **Replace All** and press **Ctrl+S**.
+
+You should now see: lines holding `https://{{AOAI}}.openai.azure.com/`, and no `<your-openai-resource>` left.
+
+</Step>
+
+<Step id="run-model-script" title="7. Run the script">
+
+With `08-external-model.sql` open, click **Run**. If asked for a connection, pick the one from step 5, with the database `{{SQL_DB}}`.
+
+You should now see: one result with a column `length_of_vector`, holding a number of about 1.0. These models send back vectors of length 1, so this shows a real embedding arrived.
+
+</Step>
+
+<Troubleshoot>
+
+- An error mentioning `401`, `403` or `PermissionDenied`: the new role has not reached the model yet. Wait up to 10 minutes and click **Run** again.
+- Still refused after 10 minutes: run step 2 again and read its last line.
+- An error mentioning `404`: check that M12-L07 made a deployment called `embed`. If the resource name in the script is wrong: press **Ctrl+N**, run `DROP EXTERNAL MODEL embed_model;` and `DROP DATABASE SCOPED CREDENTIAL [https://wrong-name.openai.azure.com/];` (with the wrong name you typed; each removes only that saved entry). Then in `08-external-model.sql` use **Ctrl+H** to change the wrong name to `{{AOAI}}`, press **Ctrl+S** and do step 7 again.
+- You ran it before replacing the name: the credential and model were saved with the wrong address. Run `DROP EXTERNAL MODEL embed_model;` then `DROP DATABASE SCOPED CREDENTIAL [https://<your-openai-resource>.openai.azure.com/];` (each removes only that saved entry), then do steps 6 and 7.
+- An error mentioning `429`: too many requests. Wait a minute and run again.
+
+</Troubleshoot>
+
+<Step id="check-registered" title="8. Look at what the database saved">
+
+Press **Ctrl+N** for a new query, paste this and click **Run**. `sys.external_models` is the database's own list of registered models, so this only reads.
+
+```sql
+SELECT name, location, model FROM sys.external_models;
+```
+
+You should now see: one row named `embed_model`, with your resource address under `location`.
+
+</Step>
+
+<Troubleshoot>
+
+If **Ctrl+N** opens a plain file, right-click the server in **Object Explorer** and click **New Query**.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="9. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the SQL server's managed identity?">
+
+A sign-in that Azure creates for the server itself. There is no password for you to store.
+
+</QA>
+
+<QA q="The identity exists. Why was a role assignment still needed?">
+
+An identity only says who is asking. The role says what it may do, here using the models on `{{AOAI}}` only.
+
+</QA>
+
+<QA q="What changed when `disableLocalAuth` became `true`?">
+
+Key sign-in was turned off for everyone. Only Microsoft Entra sign-in is left.
+
+</QA>
+
+<QA q="What does the database scoped credential hold in this lesson?">
+
+No password and no key. It says to sign in as the managed identity, for the Azure AI services address.
+
+</QA>
+
+<QA q="What is an external model?">
+
+A saved entry in the database with a model's address, format, type, name and credential. T-SQL then uses the model by that name.
+
+</QA>
+
+<QA q="Why does a length of about 1.0 show the call worked?">
+
+The vector came back from the model, and these models return vectors scaled to length 1.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. Waits for the role and the Paused check are extra.
+
+Your test call is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the two files but do not run them.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files and names do not mix with it. You delete nothing: the FreshMart resource, role and model entry stay, and cost nothing while unused. M12-L21 removes the paid resource.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its database to embed delivery feedback with no stored secret. Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**).
+
+Your SwiftShip names: resource group `{{RG}}`, server `{{SQL_SERVER}}`, database `{{SQL_DB}}`, Azure OpenAI resource `{{AOAI}}` (from M12-L07).
+
+- Create `m12-gen-ai/scripts/08-grant-sql-identity.ps1` and run it with the SwiftShip names. The server's identity gets **Cognitive Services OpenAI User** on `{{AOAI}}` only, and key sign-in is turned off.
+- Check that `disableLocalAuth` is `true`.
+- Create `m12-gen-ai/sql/08-external-model.sql`. It registers an external model called `embed_model` on your `embed` deployment, signing in with the managed identity, and is safe to run twice.
+- End the script with a test call on the text `crushed box` that shows the vector's length.
+- Disconnect.
+
+Done looks like: `true` for the setting, a length of about 1.0, one registered model, and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The PowerShell script takes names as values, so the same text works for SwiftShip. Only the run line changes.
+- In the SQL, the credential's name is the resource's web address, and the model's `LOCATION` starts with the same address.
+- Server has no identity: `az sql server update --resource-group {{RG}} --name {{SQL_SERVER}} -i --identity-type SystemAssigned`.
+- A refusal just after the grant usually means the role has not arrived yet.
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your two files. It changes nothing.
+
+```powershell
+python check.py M12-L08
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L08`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Azure or your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-08: [CREATE EXTERNAL MODEL](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-external-model-transact-sql), [AI_GENERATE_EMBEDDINGS](https://learn.microsoft.com/en-us/sql/t-sql/functions/ai-generate-embeddings-transact-sql), [calling endpoints from the database](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql), [Azure OpenAI roles](https://learn.microsoft.com/en-us/azure/foundry-classic/openai/how-to/role-based-access-control) and [turning off local authentication](https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth).
+
+Not confirmed:
+
+- that **Cognitive Services OpenAI User** is enough for the external model on Azure SQL Database (Learn shows it for calling the endpoint directly, and a stronger role for SQL Server 2025)
+- the external model and the function on the free database offer
+- how long the new role takes, and the wording of error messages
+- the `-i --identity-type SystemAssigned` repair command
+
+- **Step 1, the grant script.** What: you saved the commands. Why: the same change can be repeated and reviewed. Alternative: add the role in the portal under **Access control (IAM)**.
+- **Step 2, running it.** What: the server's identity got a role and keys were turned off. Why: access goes to one program, on one resource. Alternative: a role on the whole resource group, which is wider than needed.
+- **Step 3, the check.** What: you read the setting back. Why: a security setting is worth seeing yourself. Alternative: open the resource's JSON view in the portal.
+- **Step 4, the model script.** What: credential, model and test in one file. Why: it can be run again in another database. Alternative: call the endpoint yourself with `sp_invoke_external_rest_endpoint`, a built-in procedure that sends a web request. You do that for chat in M12-L17.
+- **Step 5, connect.** What: you woke the database. Why: the objects live inside it. Alternative: the query editor in the portal.
+- **Step 6, the name.** What: your address replaced the placeholder. Why: the credential name must match the start of the address being called. Alternative: edit each place by hand, which is easy to miss.
+- **Step 7, the run.** What: the first real model call. Why: a registration is only proven by using it. Alternative: embed one review, which sends more text.
+- **Step 8, the list.** What: you saw the registration. Why: you need to know what a database can call. Alternative: look in a database export of the schema.
+- **Step 9, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### Managed identity or something else
+
+<Compare id="m12-l08-model-sign-in" />
+
+Turning keys off protects the money too: a copied key is useless. Learn says the change can take from a few minutes to several hours to be enforced everywhere.
+
+### Looking after an external model
+
+Registering is the start. The same object is maintained with T-SQL:
+
+| Task | Statement |
+|---|---|
+| Point it at another deployment or address | `ALTER EXTERNAL MODEL embed_model SET (...)` |
+| Remove the entry (the Azure model stays) | `DROP EXTERNAL MODEL embed_model` |
+| List what is registered | `SELECT * FROM sys.external_models` |
+| Let another database user use it | `GRANT EXECUTE ON EXTERNAL MODEL::embed_model TO [user]` |
+
+- A user who calls the endpoint through the credential also needs `GRANT REFERENCES ON DATABASE SCOPED CREDENTIAL::[...]`.
+- Creating a model needs the `CREATE EXTERNAL MODEL` or `ALTER ANY EXTERNAL MODEL` permission. You have it as the server's administrator.
+- Changing to a **different model** is more than an edit: old embeddings cannot be compared with new ones, so every row must be embedded again.
+- Azure SQL only calls a fixed list of Azure service addresses, such as `*.openai.azure.com`.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart's database must call Azure OpenAI and no secret may be stored. What do you set up?">
+
+Turn on the server's managed identity, give it Cognitive Services OpenAI User on the resource, and create a database scoped credential with `IDENTITY = 'Managed Identity'`. [DP-800:2.1.7](/exam-map/)
+
+</QA>
+
+<QA q="A security rule says nobody may sign in to SwiftShip's model resource with a key. What do you change?">
+
+Set `disableLocalAuth` to `true` on the resource, so only Microsoft Entra sign-in works. [DP-800:2.1.7](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart analyst gets a permission error using `embed_model`. Which database grant is needed?">
+
+`GRANT EXECUTE ON EXTERNAL MODEL::embed_model` to the analyst. [DP-800:3.1.2](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skills 2.1.7 (secure model endpoints with managed identities) and 3.1.2 (register and maintain external models). Microsoft Learn has a matching module: [design and implement models and embeddings with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-models-embeddings-with-sql/). See the [Exam Map](/exam-map/).

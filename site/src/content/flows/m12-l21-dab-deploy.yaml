@@ -1,0 +1,42 @@
+title: "How FreshMart's API would reach Azure"
+nodes:
+  - { id: laptop, label: "your laptop", x: 80, y: 60 }
+  - { id: acr, label: "image registry", x: 260, y: 60 }
+  - { id: app, label: "container app", x: 440, y: 60 }
+  - { id: id, label: "app identity", x: 620, y: 60 }
+  - { id: caller, label: "caller", x: 80, y: 200 }
+  - { id: db, label: "SQL database", x: 440, y: 200 }
+  - { id: model, label: "embedding model", x: 620, y: 200 }
+edges:
+  - { from: laptop, to: acr }
+  - { from: acr, to: app }
+  - { from: app, to: id }
+  - { from: id, to: db }
+  - { from: app, to: db }
+  - { from: caller, to: app }
+  - { from: db, to: model }
+steps:
+  - narration: "Walkthrough 1. Azure builds your settings file and a two-line recipe into one image, and stores it in the registry."
+    highlight: [laptop, acr]
+    token: { from: laptop, to: acr }
+  - narration: "Walkthrough 2. A container app is created from that image. It runs the API without you managing a server."
+    highlight: [acr, app]
+    token: { from: acr, to: app }
+  - narration: "The app gets its own identity in Microsoft Entra. No person and no password is involved."
+    highlight: [app, id]
+    token: { from: app, to: id }
+  - narration: "Walkthrough 3. In the database you create a user for that identity and grant only what the API needs."
+    highlight: [id, db]
+    token: { from: id, to: db }
+  - narration: "Walkthrough 4. The app is told where the database is. The setting says to sign in as the managed identity."
+    highlight: [app, db]
+    token: { from: app, to: db }
+  - narration: "Walkthrough 5. Ingress gives the app a web address. A test call arrives from outside."
+    highlight: [caller, app]
+    token: { from: caller, to: app }
+  - narration: "The app signs in as itself and asks the database for the rows."
+    highlight: [app, db]
+    token: { from: app, to: db }
+  - narration: "A meaning search also makes the database call the model. This is why the app needs two extra grants."
+    highlight: [db, model]
+    token: { from: db, to: model }

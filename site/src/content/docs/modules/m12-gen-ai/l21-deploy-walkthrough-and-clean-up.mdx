@@ -1,0 +1,483 @@
+---
+title: "Deploy Data API builder (walkthrough), then clean up"
+description: Read how FreshMart's API would be deployed to Azure, then delete and purge the Azure OpenAI resource so it can no longer cost money.
+sidebar:
+  order: 21
+lessonId: M12-L21
+module: M12
+useCase: both
+estMinutes: 24
+costNote: "The walkthrough is read only: you create nothing, so it costs nothing. The cleanup deletes and purges your Azure OpenAI resource. The database wakes once; you check Paused. Check Cost Management the next day."
+lastVerified: 2026-12-09
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: release
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.5" }
+prerequisites: [M12-L20]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- Part A: read how the API would be [deployed](/glossary/#deploy) (put somewhere others can use it). You run nothing.
+- Part B: really delete your Azure OpenAI resource, so it cannot cost money.
+- Time: about 24 minutes. Your SwiftShip turn: about 15 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+:::
+
+**Why this matters:** FreshMart's API runs only on your laptop, so nobody else can use it. And a model you have finished with should not stay switched on.
+
+## Stage 1 — Follow along (FreshMart)
+
+### Part A: the deployment, read only
+
+**Do not run anything in Part A.** A registry bills for as long as it exists, a running app can bill too, and a half-finished cleanup is easy to miss.
+
+Four new words:
+
+- A [**container image**](/glossary/#container-image) is a sealed package: a program plus the files it needs. A **container** is one running copy of it.
+- [**Azure Container Registry**](/glossary/#azure-container-registry) stores your images.
+- [**Azure Container Apps**](/glossary/#azure-container-apps) runs containers for you.
+- [**Ingress**](/glossary/#ingress) is the setting that lets web requests reach the app.
+
+Press **Next** to step through the whole path.
+
+<Flow id="m12-l21-dab-deploy" />
+
+<Compare id="m12-l21-hosting" />
+
+**Before step 1: make the settings safe.** Your `dab-config.json` is a laptop file. A copy that goes to Azure needs `host.mode` set to `production`, a real sign-in instead of `Unauthenticated`, and no `anonymous` permission to run `SearchReviews` (a paid call). Sign-in and roles come in M13.
+
+**Walkthrough 1: build the image.** A **Dockerfile** is the recipe for an image. FreshMart's would be two lines, saved beside `dab-config.json`:
+
+```text
+FROM mcr.microsoft.com/azure-databases/data-api-builder:2.1.7
+COPY dab-config.json /App/dab-config.json
+```
+
+`FROM` starts from Microsoft's ready-made image of the same version you installed. `COPY` puts your settings where it looks for them. Then (`<your-registry>` stands for a name nobody else has):
+
+```powershell
+az acr create --resource-group {{RG}} --name <your-registry> --sku Basic
+az acr build --registry <your-registry> --image dab:1 .
+```
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+- `az acr create` makes the registry. `--sku Basic` is its smallest price plan.
+- `az acr build` sends the folder (the final `.`) to Azure, which builds the image and stores it as `dab:1`.
+
+**Walkthrough 2: create the app with its own identity.**
+
+```powershell
+az containerapp env create --resource-group {{RG}} --name dab-env --location {{REGION}} --logs-destination none
+az containerapp create --resource-group {{RG}} --name dab-api --environment dab-env --image <your-registry>.azurecr.io/dab:1 --system-assigned --registry-server <your-registry>.azurecr.io --registry-identity system --ingress external --target-port 5000 --min-replicas 0 --max-replicas 1 --env-vars "FM_SQL_CONNECTION=Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Managed Identity;Encrypt=True;"
+```
+
+- `env create` makes the **environment**, the shared space apps run in. `--logs-destination none` keeps no logs, to save money.
+- `--system-assigned` gives the app a [managed identity](/glossary/#managed-identity): an account Azure looks after, with no password. `--registry-identity system` uses it to fetch the image.
+- `--registry-server` names the registry the app fetches the image from.
+- `--min-replicas 0 --max-replicas 1` allows from none to one running copy.
+
+The same command also covers walkthroughs 4 and 5: `--env-vars` sets the connection setting, and `--ingress external --target-port 5000` opens a web address that forwards to port 5000. A **port** is the numbered door where a program waits for requests, and DAB waits at that one.
+
+**Walkthrough 3: let that identity into the database.** An administrator would run this in `{{SQL_DB}}`:
+
+```sql
+CREATE USER [dab-api] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_datareader ADD MEMBER [dab-api];
+GRANT EXECUTE ON OBJECT::ai.search_reviews TO [dab-api];
+GRANT EXECUTE ON EXTERNAL MODEL::embed_model TO [dab-api];
+GRANT REFERENCES ON DATABASE SCOPED CREDENTIAL::[https://<your-openai-resource>.openai.azure.com/] TO [dab-api];
+```
+
+| Line | What it allows |
+|---|---|
+| `CREATE USER ... FROM EXTERNAL PROVIDER` | the app's Entra identity becomes a database user |
+| `db_datareader` | a built-in role: read every table and view |
+| `EXECUTE` on the procedure | run the review search |
+| `EXECUTE` on the [external model](/glossary/#external-model) | use `embed_model`, which the search does inside |
+| `REFERENCES` on the [credential](/glossary/#database-scoped-credential) | use the saved sign-in that reaches the model |
+
+The last two matter: you never needed them on the laptop, because you are the administrator.
+
+**Walkthrough 4: the connection setting.** `Authentication=Active Directory Managed Identity` replaces the laptop's `Active Directory Default`. It holds no password. The database [firewall](/glossary/#firewall-rule) must also let the app in. Yours allows only your own address, and a real project would plan a private network route rather than open it wide.
+
+**Walkthrough 5: test it.**
+
+```powershell
+az containerapp show --resource-group {{RG}} --name dab-api --query properties.configuration.ingress.fqdn --output tsv
+Invoke-RestMethod https://<the-address-it-printed>/api/Product/product_id/7
+```
+
+The first line prints the app's web address. The second asks it for product 7, as you did in M12-L18. (With sign-in turned on, the request would also need an [access token](/glossary/#access-token): a short-lived proof of who is calling.)
+
+All of this would happen in **dev** first, then **test**, then **prod** with a person's approval. Never straight to prod.
+
+### Part B: clean up for real
+
+<CostNote>
+
+**This deletes `{{AOAI}}` for good.** Both model [deployments](/glossary/#model-deployment) go with it. Your database and its data stay. Skipped pay-as-you-go? You have nothing to delete: still do every step, and the script changes nothing.
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...**, pick `{{REPO}}`, then click **Select Folder**.
+
+You should now see: `{{REPO}}` at the top of the Explorer panel.
+
+</Step>
+
+<Step id="create-script" title="2. Create the cleanup script">
+
+Click **New File...**, type `m12-gen-ai/scripts/21-remove-openai.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m12-gen-ai/scripts/21-remove-openai.ps1"
+# 21-remove-openai.ps1 - deletes the two deployments and the Azure OpenAI resource, then purges it.
+# Without the purge the resource is only "soft deleted" and its name stays taken.
+# Run it again any time: what is already gone is left alone.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$AccountName,
+    [Parameter(Mandatory = $true)][string]$Location
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+$account = az cognitiveservices account list --resource-group $ResourceGroup --query "[?name=='$AccountName'].name" --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not look for the resource."; exit 1 }
+
+if ($account) {
+    $deployments = az cognitiveservices account deployment list --resource-group $ResourceGroup --name $AccountName --query "[].name" --output tsv
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not list the deployments."; exit 1 }
+
+    foreach ($deployment in $deployments) {
+        az cognitiveservices account deployment delete --resource-group $ResourceGroup --name $AccountName --deployment-name $deployment
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the $deployment deployment was not deleted."; exit 1 }
+    }
+
+    az cognitiveservices account delete --resource-group $ResourceGroup --name $AccountName
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the resource was not deleted."; exit 1 }
+}
+
+# A deleted resource waits in a "soft deleted" list until it is purged.
+$deleted = az cognitiveservices account list-deleted --query "[?name=='$AccountName'].name" --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not look for the deleted resource."; exit 1 }
+
+if ($deleted) {
+    az cognitiveservices account purge --resource-group $ResourceGroup --name $AccountName --location $Location
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the resource was deleted but not purged."; exit 1 }
+}
+
+Write-Host "DONE: the deployments and the resource are gone."
+```
+
+What it does, in order. It looks for your resource. If found, it deletes each deployment, then the resource. A deleted resource is kept aside for 48 hours (**soft deleted**) and keeps its name, so the script then [**purges**](/glossary/#purge) it (removes it for good). Each `if` stops the script with a `FAILED:` line when an `az` command goes wrong.
+
+You should now see: the file in the Explorer, with no unsaved dot on its tab.
+
+</Step>
+
+<Step id="open-terminal" title="3. Open a terminal">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a path ending with `{{REPO}}`.
+
+</Step>
+
+<Step id="run-script" title="4. Run the script">
+
+```powershell
+.\m12-gen-ai\scripts\21-remove-openai.ps1 -ResourceGroup {{RG}} -AccountName {{AOAI}} -Location {{REGION}}
+```
+
+`.\` means "the file in this folder". The three values fill the script's `param` names.
+
+You should now see: after a few minutes at most, `DONE: the deployments and the resource are gone.`
+
+</Step>
+
+<Troubleshoot>
+
+- "Please run 'az login'": run `az login` (it signs you in through the browser), then run the script again.
+- "running scripts is disabled": run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (allows your scripts in this window only), then retry.
+- `FAILED: the resource was deleted but not purged.`: if you created it in another region, use that region after `-Location`. A permission message means purging needs the Contributor role on the whole subscription, which your own subscription's owner has.
+
+</Troubleshoot>
+
+<Step id="check-gone" title="5. Check it is gone">
+
+```powershell
+az cognitiveservices account list --resource-group {{RG}} --query "[?name=='{{AOAI}}'].name" --output tsv
+```
+
+It lists the AI resources in your group and keeps only the one with your name.
+
+You should now see: nothing printed, just a new prompt.
+
+</Step>
+
+<Troubleshoot>
+
+The name still prints: wait a few minutes and run step 4 again. It is safe to repeat.
+
+</Troubleshoot>
+
+<Step id="prove-database" title="6. See what stopped working">
+
+In the **MSSQL** view, connect to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT COUNT(*) AS keyword_hits FROM dbo.product_reviews WHERE CONTAINS(clean_text, N'bruised');
+EXEC ai.search_reviews @query = N'squashed bananas';
+```
+
+The first line is keyword search, which lives inside the database. The second needs the deleted model.
+
+You should now see: a count from the first line, then an error from the second. **That error is correct.** Your tables, stored embeddings and procedures all stay; anything that calls a model now fails. Skipped pay-as-you-go: you see the count, then "Could not find stored procedure".
+
+</Step>
+
+<Troubleshoot>
+
+The whole run fails while the database wakes: wait a minute and click **Run** again.
+
+</Troubleshoot>
+
+<Step id="close-query" title="7. Close the query tab">
+
+Close the query tab without saving.
+
+You should now see: the query tab gone.
+
+</Step>
+
+<Step id="disconnect" title="8. Disconnect from the database">
+
+Right-click your server in the **MSSQL** view and click **Disconnect**.
+
+You should now see: no green mark on the server.
+
+</Step>
+
+<Step id="deploy-notes" title="9. Write your deployment note">
+
+Create `m12-gen-ai/deploy-notes.md`, paste this and press **Ctrl+S**.
+
+```markdown
+# Deploying the API: FreshMart (not done for real)
+
+1. Build an image with dab-config.json and store it in a container registry.
+2. Create a container app with its own identity.
+3. Make that identity a database user. Grant: read, run the search,
+   use the model, use the credential.
+4. Set the connection setting to sign in with the managed identity.
+5. Turn on ingress and test one request.
+
+Dev, then test, then prod with an approval. No anonymous paid calls.
+
+## Cleanup
+
+21-remove-openai.ps1 ran. The model procedures now fail, as expected.
+```
+
+You should now see: the saved note, with no unsaved dot.
+
+</Step>
+
+<Step id="check-paused" title="10. Check the database paused">
+
+After at least 15 minutes, open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and read **Status** on **Overview**.
+
+You should now see: **Paused** next to **Status**.
+
+</Step>
+
+<Troubleshoot>
+
+It says **Online**: check no terminal still runs Data API builder, close VS Code and wait 15 more minutes.
+
+</Troubleshoot>
+
+Tomorrow, look at [Cost Management](/glossary/#cost-management) once.
+
+## Stage 2 — Check yourself
+
+<QA q="What is inside FreshMart's container image?">
+
+Data API builder and your `dab-config.json`. No password.
+
+</QA>
+
+<QA q="How would the deployed API sign in to the database?">
+
+With the container app's managed identity. The connection setting names the method and holds no secret.
+
+</QA>
+
+<QA q="Which two grants does the review search need besides running the procedure?">
+
+`EXECUTE` on the external model `embed_model`, and `REFERENCES` on the database scoped credential.
+
+</QA>
+
+<QA q="Why delete the deployments and then purge?">
+
+A deleted resource stays soft deleted and keeps its name until it is purged.
+
+</QA>
+
+<QA q="After cleanup, which still works: keyword search or meaning search?">
+
+Keyword search. Meaning search has to ask the model for the question's embedding, and the model is gone.
+
+</QA>
+
+<QA q="Why was the deployment not done for real?">
+
+The registry and app can bill while they exist, and a forgotten piece is easy to miss.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+This first cleanup only leaves the FreshMart folder. It deletes nothing.
+
+1. Close every editor tab (click its **x**).
+
+You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+2. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip is finished with its model too. Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- Create `m12-gen-ai/scripts/21-remove-openai.ps1`: a script that deletes SwiftShip's deployments and resource and then purges it. It must be safe to run twice.
+- Run it for resource group `{{RG}}`, name `{{AOAI}}` and region `{{REGION}}`. No resource? Save the file anyway.
+- Confirm no AI resource of yours is left: `az cognitiveservices account list --output table` lists every one in your subscription. Neither course resource should be there.
+- In `m12-gen-ai/deploy-notes.md`, describe in your own words how SwiftShip's API would be deployed, including every right its identity needs for the feedback search, and what no longer works after cleanup.
+
+Create nothing for the deployment itself.
+
+Done looks like: both files saved, and neither AI resource in the list.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your Stage 1 script takes its names as values.
+- Think about what the procedure uses inside, not only the procedure itself.
+- Deleting is not the last step for this kind of resource.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run this. It looks for your two files and changes nothing.
+
+```powershell
+python check.py M12-L21
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L21`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Azure, so tick these only after you looked yourself. Then, if you connected to SwiftShip's database today, disconnect and check it shows **Paused** later.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [deploy Data API builder to Container Apps](https://learn.microsoft.com/en-us/azure/data-api-builder/deployment/azure-container-apps), [az containerapp](https://learn.microsoft.com/en-us/cli/azure/containerapp), [CREATE EXTERNAL MODEL permissions](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-external-model-transact-sql#permissions), [credential permissions](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-invoke-external-rest-endpoint-transact-sql#grant-permissions-to-use-credential) and [recover or purge deleted resources](https://learn.microsoft.com/en-us/azure/ai-services/recover-purge-resources).
+
+- **Part A, walkthroughs.** What: the five moves of a deployment. Why: the exam asks for them, and every team does them. Alternative: Learn's guide creates the app in the portal website and, for simplicity, allows anonymous users everything. Do not copy that for real data.
+- **Steps 1 to 3, folder, file, terminal.** What: the cleanup is now a file in your repo. Why: you can review and rerun it. Alternative: delete in the portal, which leaves no record.
+- **Step 4, run.** What: deployments, resource and soft-deleted copy removed. Why: nothing left to call or pay for. Alternative: delete the whole resource group, which would also remove your database.
+- **Step 5, check.** What: you asked Azure, not the script. Why: a success message is a claim; the list is evidence. Alternative: search the name in the portal.
+- **Step 6, proof.** What: you saw which parts depended on the model. Why: so a later error does not surprise you. Alternative: read each procedure's code.
+- **Step 7, close the tab.** What: the throwaway test query is gone. Why: it is not part of your repo. Alternative: save it as a file.
+- **Step 8, disconnect.** So the database can pause. Alternative: close VS Code.
+- **Step 9, note.** What: the plan in your words. Why: M14 builds real pipelines on this order. Alternative: a diagram.
+- **Step 10, Paused check.** What: you saw the database asleep. Why: an awake free database uses up its monthly allowance. Alternative: check the next time you open the portal, which finds a problem later.
+
+### Tighter than db_datareader
+
+`db_datareader` reads every table, including the raw review text that the API hides. The [least privilege](/glossary/#least-privilege) choice is `GRANT SELECT` on only `dbo.products`, `dbo.product_reviews` and `dbo.v_product_rating`.
+
+### What deployment adds that the laptop did not
+
+- **Production mode** turns off developer conveniences such as the interactive API pages.
+- **Dev, test, prod** each get their own app, identity and database. The same image moves along; only the settings change. A person approves the move to prod.
+- **Scaling to zero** saves money, but anything that keeps calling the app (a health monitor, for example) also keeps the free database awake.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart deploys Data API builder to Container Apps and may store no password. How should the app reach Azure SQL?">
+
+Give the app a managed identity, create a database user for it from the external provider, and use `Authentication=Active Directory Managed Identity` in the connection string. [DP-800:2.4.5](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's deployed API can read tables but its search request fails with a permission error on the model. What is missing?">
+
+`EXECUTE` on the external model for the app's user (and check `REFERENCES` on the credential). [DP-800:2.4.5](/exam-map/)
+
+</QA>
+
+<QA q="Where does the settings file go when you build a custom Data API builder image?">
+
+At `/App/dab-config.json` inside the image. [DP-800:2.4.5](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- none of Part A was run: the commands, the app starting with this settings file (it also reads three `OTEL_` environment variables, for sending monitoring data, which this app does not set), and the health of a production-mode start
+- whether the search also needs the database permission `EXECUTE ANY EXTERNAL ENDPOINT`. Learn requires it for calling web addresses directly and does not say so for `AI_GENERATE_EMBEDDINGS`; if an error names it, grant it
+- Learn states the `REFERENCES` rule for anyone using a saved credential, but does not restate it for calls through an external model
+- the exact error text in step 6, and how long the delete and purge take
+
+## Exam links
+
+This lesson covers DP-800 skill 2.4.5 (deploy Data API builder), read only. It ends module M12. See the [Exam Map](/exam-map/).

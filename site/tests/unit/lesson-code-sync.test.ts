@@ -83,7 +83,7 @@ function orphanProblems(
   langs: string[] = ['sql'],
   stageSub = '',
 ): string[] {
-  const EXTENSIONS: Record<string, string[]> = { kql: ['.kql'], python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
+  const EXTENSIONS: Record<string, string[]> = { powershell: ['.ps1'], kql: ['.kql'], python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
   const exts = langs.flatMap((l) => EXTENSIONS[l] ?? ['.' + l]);
   const quoted = new Map<string, Set<string>>(); // lessonId -> quoted paths
   for (const f of mdxFiles) {
@@ -450,5 +450,63 @@ describe('M11 lessons quote the FreshMart real-time files exactly', () => {
   });
   it('every M11 stage file is quoted by a block in its own lesson', () => {
     expect(orphanProblems(mdx(), STAGES, 'm11-real-time', M11_LANGS, 'm11-real-time')).toEqual([]);
+  });
+});
+
+const M12_LANGS = ['sql', 'powershell', 'json'];
+// The folder under m12-gen-ai/ keeps the languages apart: sql/, scripts/ (.ps1) and dab/ (.json).
+const m12Problems = (files: string[], ref: string, stages: string) => {
+  const all = M12_LANGS.map((lang) => syncProblems(files, ref, stages, lang, 'm12-gen-ai', 'm12-gen-ai'));
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+const m12Orphans = (files: string[], stages: string) => orphanProblems(files, stages, 'm12-gen-ai', M12_LANGS, 'm12-gen-ai');
+
+describe('sql, powershell and json blocks titled m12-gen-ai/ (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m12-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  for (const sub of ['sql', 'scripts', 'dab']) mkdirSync(join(ref, sub), { recursive: true });
+  mkdirSync(join(stages, 'M12-L18', 'm12-gen-ai', 'dab'), { recursive: true });
+  writeFileSync(join(ref, 'sql', 'a.sql'), 'SELECT 1;\n');
+  writeFileSync(join(ref, 'scripts', 'b.ps1'), 'Write-Host 1\n');
+  writeFileSync(join(ref, 'dab', 'dab-config.json'), '{ "final": true }\n');
+  writeFileSync(join(stages, 'M12-L18', 'm12-gen-ai', 'dab', 'dab-config.json'), '{ "final": false }\n');
+  const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="m12-gen-ai/' + path + '"', body, '```', ''].join('\n');
+  const lesson = (name: string, id: string, ...blocks: string[]) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n${blocks.join('\n')}`);
+    return p;
+  };
+
+  it('passes equal blocks of all three languages and fails a different one', () => {
+    const good = lesson('good.mdx', 'M12-L02', fence('sql', 'sql/a.sql', 'SELECT 1;'), fence('powershell', 'scripts/b.ps1', 'Write-Host 1'), fence('json', 'dab/dab-config.json', '{ "final": true }'));
+    expect(m12Problems([good], ref, stages)).toEqual({ problems: [], checked: 3 });
+    const bad = lesson('bad.mdx', 'M12-L02', fence('powershell', 'scripts/b.ps1', 'Write-Host 2'));
+    expect(m12Problems([bad], ref, stages).problems[0]).toContain('block differs from scripts/b.ps1');
+  });
+  it('uses the stage config for its lesson, and names an unquoted stage file', () => {
+    const f = lesson('stage.mdx', 'M12-L18', fence('json', 'dab/dab-config.json', '{ "final": false }'));
+    expect(m12Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(m12Orphans([f], stages)).toEqual([]);
+    const other = lesson('orphan.mdx', 'M12-L18', fence('sql', 'sql/a.sql', 'SELECT 1;'));
+    expect(m12Orphans([other], stages)[0]).toContain('dab/dab-config.json');
+  });
+});
+
+describe('M12 lessons quote the FreshMart Gen AI files exactly', () => {
+  const REF_AI = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm12-gen-ai');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m12-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference folder exists', () => {
+    expect(existsSync(REF_AI)).toBe(true);
+  });
+  it('every titled sql, powershell and json block matches its reference file (zero blocks passes)', () => {
+    expect(m12Problems(mdx(), REF_AI, STAGES).problems).toEqual([]);
+  });
+  it('every M12 stage file is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm12-gen-ai', M12_LANGS, 'm12-gen-ai')).toEqual([]);
   });
 });

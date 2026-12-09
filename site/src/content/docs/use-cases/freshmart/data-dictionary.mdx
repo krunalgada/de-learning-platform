@@ -143,6 +143,63 @@ A list of promotions, each one a group of named values (called keys), listed bel
 | starts_on | date | First day of the offer | 2026-11-03 | |
 | ends_on | date | Last day of the offer | 2026-11-13 | |
 
+## Review and catalogue data (added in Module 12)
+
+Customer reviews and catalogue pages for requirement R10. All of it is invented. The lessons create the tables, then you load them with the scripts in the `sql/m12` folder. Each script only adds rows that are missing, so running it twice is safe.
+
+### review_inbox (420 rows)
+
+Reviews exactly as they arrived. Script: [review_inbox.sql](/datasets/freshmart/sql/m12/review_inbox.sql)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| inbox_id | whole number | Unique number of the arrival | 1 | PK |
+| received_at | date and time | When it arrived | 2026-11-02 09:01:51 | |
+| payload | long text | The review as [JSON](/glossary/#json): `review_id`, `store_id`, `product` (as the customer typed it), `rating`, `text`, `channel` (app or web), `tags` (a list, may be empty) | | |
+
+Planted problems: 4 payloads are cut off (not valid JSON), 6 have a `rating` outside 1 to 5, and 30 have a misspelled `product`. Some texts contain a made-up email address, phone number or order reference (`FM-` and 6 digits).
+
+### product_reviews
+
+The clean reviews you build from the inbox.
+
+| Column | Type | Meaning | Key |
+|---|---|---|---|
+| review_id | whole number | Number of the review | PK |
+| product_id | whole number | The product reviewed | FK to products |
+| store_id | whole number | The store | FK to stores |
+| rating | whole number | 1 (bad) to 5 (good) | |
+| review_text | text | What the customer wrote | |
+| channel | text | app or web | |
+| tags | JSON list | Labels sent with the review | |
+| received_at | date and time | When it arrived | |
+| clean_text | text | The text with email addresses and phone numbers hidden | |
+| embed_input | text | Product name, category and clean text joined: what the AI model reads | |
+| text_hash | binary | A fingerprint of `embed_input`, used to spot changes | |
+| embedding | vector | A list of 1536 numbers that stands for the meaning of the text | |
+| embedded_at | date and time | When the embedding was made | |
+
+### review_rejects
+
+Rows set aside, never silently dropped (N6): `inbox_id`, `reason`, `payload` and `resolved_at` (filled when a problem is fixed).
+
+### catalogue_pages (12 rows) and catalogue_chunks
+
+Script: [catalogue_pages.sql](/datasets/freshmart/sql/m12/catalogue_pages.sql)
+
+| Table | Columns |
+|---|---|
+| catalogue_pages | `page_id` (PK), `title`, `body` (the page text) |
+| catalogue_chunks | `chunk_id` (PK), `page_id`, `chunk_order`, `chunk_text`, `embedding`, `embedded_at` |
+
+A **chunk** is a short piece of a page, cut so the AI model can search it.
+
+### search_judgements
+
+The answer key for testing search: which reviews a good search should find for five test queries. Script: [search_judgements.sql](/datasets/freshmart/sql/m12/search_judgements.sql). Columns: `query_id`, `query_text`, `review_id`. The primary key is the pair (`query_id`, `review_id`).
+
+[generate_gen_ai_data.py](/datasets/generate_gen_ai_data.py) builds these scripts.
+
 ## Known quirks (on purpose)
 
 The data is [synthetic](/glossary/#seed-data): a script made it up. It plants two problems, only in the landing files, because real supplier files are always messy.

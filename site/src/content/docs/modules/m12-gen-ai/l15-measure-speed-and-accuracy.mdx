@@ -1,0 +1,543 @@
+---
+title: Measure speed and accuracy
+description: Mark FreshMart's four kinds of search against an answer key, time them, and choose one from your own numbers.
+sidebar:
+  order: 15
+lessonId: M12-L15
+module: M12
+useCase: both
+estMinutes: 24
+costNote: "Pay per token. One run of the measuring script sends 15 short questions to the embedding model, which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: test
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.10" }
+prerequisites: [M12-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will mark FreshMart's four kinds of search against an answer key, and time each one.
+- Time: about 24 minutes. Your SwiftShip turn: about 30 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a tiny amount per run (pay-as-you-go). Disconnect at the end (step 10).
+:::
+
+**Why this matters:** FreshMart's manager asks which search to switch on. "It looked good when I tried it" is not an answer; a small table of numbers is.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the full-text index (M12-L05), the model `embed_model` (M12-L08) and an embedding for every review (M12-L09 and M12-L10)
+- `ai.search_reviews` (M12-L12), the vector index (M12-L13) and `ai.hybrid_search_reviews` ([M12-L14](/modules/m12-gen-ai/l14-hybrid-search-and-rrf/))
+- your VS Code connection to `{{SQL_DB}}` on `{{SQL_SERVER}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model and the stored embeddings you cannot run the measuring script. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+<ConceptBridge lang="tsql" title="Marking a search">
+
+An [**answer key**](/glossary/#answer-key) is a list, written in advance, of the rows each test question **should** find. FreshMart's key has five questions.
+
+[**Recall at 10**](/glossary/#recall-at-k) is: right rows in the top 10, divided by **all** the right rows in the key.
+
+For `squashed bananas` the key marks 68 reviews. Ten results can never hold them all, so this recall is always small. That is expected: compare the methods with each other, not with 1.
+
+The script also shows `found_in_top_10`: how many of the 10 were right. That one can reach 10.
+
+[**Latency**](/glossary/#latency) is how long you wait for one answer, here in milliseconds (thousandths of a second).
+
+</ConceptBridge>
+
+Press **Next** to see one measurement.
+
+<Flow id="m12-l15-measure" />
+
+<CostNote>
+
+**Small paid calls.** Step 8 asks five questions with three methods that call the model, so one run makes 15 calls, each charged per [token](/glossary/#token-ai) (a small piece of text). Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 3 the database is awake. **If you stop early, do step 10 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<Step id="create-table-script" title="1. Create the answer key table script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/15-judgement-table.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/15-judgement-table.sql"
+-- M12-L15: the answer key table. Safe to run twice.
+IF OBJECT_ID(N'dbo.search_judgements', N'U') IS NULL
+CREATE TABLE dbo.search_judgements
+(
+    query_id   int           NOT NULL,
+    query_text nvarchar(200) NOT NULL,
+    review_id  int           NOT NULL,
+    CONSTRAINT pk_search_judgements PRIMARY KEY CLUSTERED (query_id, review_id)
+);
+GO
+```
+
+- `IF OBJECT_ID(...) IS NULL` creates the table only if it is missing, so running twice is safe.
+- Each row says: for this question, this review is a right answer. The [primary key](/glossary/#primary-key) stops the same pair going in twice.
+- `GO` ends one batch (a group of statements sent together).
+
+You should now see: `15-judgement-table.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="save-key" title="2. Download the answer key">
+
+Right-click [search_judgements.sql](/datasets/freshmart/sql/m12/search_judgements.sql), click **Save link as**, and save it in `{{REPO}}` inside `m12-gen-ai\sql`.
+
+It is a ready-made script of `INSERT` rows. It adds only the rows that are not there yet.
+
+You should now see: `search_judgements.sql` next to your table script in the Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+If the file is saved as `search_judgements.sql.txt`, rename it in the Explorer and remove `.txt`.
+
+</Troubleshoot>
+
+<Step id="connect" title="3. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-table" title="4. Create the table">
+
+Open the `15-judgement-table.sql` tab and click **Run**. If asked for a connection, pick the one from step 3, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Step id="load-key" title="5. Load the answer key">
+
+In the Explorer, click `search_judgements.sql`, then click **Run**, with the same connection.
+
+You should now see: a message that the commands completed, with no error.
+
+</Step>
+
+<Troubleshoot>
+
+`Invalid object name 'dbo.search_judgements'`: step 4 did not run in this database. Check the status bar shows `{{SQL_DB}}`, then redo step 4.
+
+</Troubleshoot>
+
+<Step id="check-key" title="6. Count the answer key">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this and click **Run**. It only reads.
+
+```sql
+SELECT query_id, query_text, COUNT(*) AS relevant_count
+FROM dbo.search_judgements
+GROUP BY query_id, query_text
+ORDER BY query_id;
+```
+
+You should now see: five rows.
+
+| query_id | query_text | relevant_count |
+|---|---|---|
+| 1 | squashed bananas | 68 |
+| 2 | nothing left on the shelves | 67 |
+| 3 | lovely fresh bread | 68 |
+| 4 | waited ages to pay | 69 |
+| 5 | staff went out of their way | 65 |
+
+</Step>
+
+<Troubleshoot>
+
+Fewer rows or smaller counts: run `search_judgements.sql` again (it adds only what is missing), then count again.
+
+</Troubleshoot>
+
+<Step id="create-measure" title="7. Create the measuring script">
+
+Click **New File**, type `m12-gen-ai/sql/15-measure-search.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/15-measure-search.sql"
+-- M12-L15: how good and how fast is each kind of search? Run search_judgements.sql first.
+-- Changes no table: the results live only while the script runs.
+SET NOCOUNT ON;
+
+DECLARE @found TABLE (review_id int NOT NULL);
+DECLARE @exact TABLE (review_id int, product_name nvarchar(100), rating smallint, clean_text nvarchar(2000), distance float);
+DECLARE @hybrid TABLE (review_id int, product_name nvarchar(100), rating smallint, clean_text nvarchar(2000), score decimal(6, 4));
+DECLARE @results TABLE (query_id int, method nvarchar(20), found int, milliseconds decimal(10, 1));
+
+DECLARE @query_id int = (SELECT MIN(query_id) FROM dbo.search_judgements);
+DECLARE @query_text nvarchar(200);
+DECLARE @started datetime2(7);
+DECLARE @qv VECTOR(1536);
+
+WHILE @query_id IS NOT NULL
+BEGIN
+    SET @query_text = (SELECT TOP (1) query_text FROM dbo.search_judgements WHERE query_id = @query_id);
+
+    -- 1. keyword
+    DELETE FROM @found;
+    SET @started = SYSUTCDATETIME();
+    INSERT INTO @found (review_id)
+    SELECT TOP (10) f.[KEY]
+    FROM FREETEXTTABLE(dbo.product_reviews, clean_text, @query_text, 10) AS f
+    ORDER BY f.[RANK] DESC, f.[KEY];
+    INSERT INTO @results
+    SELECT @query_id, N'1 keyword', COUNT(j.review_id), DATEDIFF_BIG(microsecond, @started, SYSUTCDATETIME()) / 1000.0
+    FROM @found AS f
+    LEFT JOIN dbo.search_judgements AS j ON j.query_id = @query_id AND j.review_id = f.review_id;
+
+    -- 2. exact vector (the time includes embedding the question, as in the next two)
+    DELETE FROM @exact;
+    SET @started = SYSUTCDATETIME();
+    INSERT INTO @exact EXEC ai.search_reviews @query = @query_text, @k = 10;
+    INSERT INTO @results
+    SELECT @query_id, N'2 exact vector', COUNT(j.review_id), DATEDIFF_BIG(microsecond, @started, SYSUTCDATETIME()) / 1000.0
+    FROM @exact AS f
+    LEFT JOIN dbo.search_judgements AS j ON j.query_id = @query_id AND j.review_id = f.review_id;
+
+    -- 3. approximate vector
+    DELETE FROM @found;
+    SET @started = SYSUTCDATETIME();
+    SET @qv = CAST(AI_GENERATE_EMBEDDINGS(@query_text USE MODEL embed_model) AS VECTOR(1536));
+    INSERT INTO @found (review_id)
+    SELECT TOP (10) WITH APPROXIMATE t.review_id
+    FROM VECTOR_SEARCH(
+            TABLE = dbo.product_reviews AS t,
+            COLUMN = embedding,
+            SIMILAR_TO = @qv,
+            METRIC = 'cosine'
+        ) AS s
+    ORDER BY s.distance;
+    INSERT INTO @results
+    SELECT @query_id, N'3 approximate vector', COUNT(j.review_id), DATEDIFF_BIG(microsecond, @started, SYSUTCDATETIME()) / 1000.0
+    FROM @found AS f
+    LEFT JOIN dbo.search_judgements AS j ON j.query_id = @query_id AND j.review_id = f.review_id;
+
+    -- 4. hybrid
+    DELETE FROM @hybrid;
+    SET @started = SYSUTCDATETIME();
+    INSERT INTO @hybrid EXEC ai.hybrid_search_reviews @query = @query_text, @k = 10;
+    INSERT INTO @results
+    SELECT @query_id, N'4 hybrid', COUNT(j.review_id), DATEDIFF_BIG(microsecond, @started, SYSUTCDATETIME()) / 1000.0
+    FROM @hybrid AS f
+    LEFT JOIN dbo.search_judgements AS j ON j.query_id = @query_id AND j.review_id = f.review_id;
+
+    SET @query_id = (SELECT MIN(query_id) FROM dbo.search_judgements WHERE query_id > @query_id);
+END;
+
+-- recall@10 = found in the top 10, divided by all the reviews that should be found.
+SELECT r.query_id, k.query_text, r.method, r.found AS found_in_top_10, k.relevant_count,
+       CAST(r.found * 1.0 / k.relevant_count AS decimal(5, 3)) AS recall_at_10,
+       r.milliseconds
+FROM @results AS r
+JOIN
+(
+    SELECT query_id, query_text, COUNT(*) AS relevant_count
+    FROM dbo.search_judgements
+    GROUP BY query_id, query_text
+) AS k ON k.query_id = r.query_id
+ORDER BY r.query_id, r.method;
+
+SELECT method, SUM(found) AS found_out_of_50, CAST(AVG(milliseconds) AS decimal(10, 1)) AS average_milliseconds
+FROM @results
+GROUP BY method
+ORDER BY method;
+GO
+```
+
+Do not read it line by line. It is one loop: for each question, it runs and times four searches.
+
+- `DECLARE ... TABLE` makes [table variables](/glossary/#table-variable), temporary tables that vanish when the script ends. So no real table changes.
+- `SET NOCOUNT ON` hides the "rows affected" messages, so only the results show.
+- `DELETE FROM @found` (and `@exact`, `@hybrid`) empties the table variable, so the last question's results are not counted again. No real table is touched.
+- `WHILE` repeats the block for each of the five questions.
+- `SYSUTCDATETIME()` is the time now. Saving it before a search and using `DATEDIFF_BIG(microsecond, start, now)` after gives the stopwatch reading. Dividing by 1000 gives milliseconds.
+- `INSERT INTO ... EXEC` stores what a [stored procedure](/glossary/#stored-procedure) returns in a table.
+- `AI_GENERATE_EMBEDDINGS`, `VECTOR_SEARCH` and `TOP (10) WITH APPROXIMATE` are the approximate search from M12-L13.
+- `FREETEXTTABLE` is the keyword search from M12-L14.
+- `LEFT JOIN` to the answer key, then `COUNT(j.review_id)`, counts only the results that are in the key.
+- The last two `SELECT`s show every result, then one summary line per method.
+
+You should now see: `15-measure-search.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="run-measure" title="8. Run the measurement">
+
+With that tab open, click **Run** and wait for it to finish. It makes 15 paid calls.
+
+You should now see: two result tables.
+
+- The first has one row for each question and method, with `found_in_top_10`, `recall_at_10` and `milliseconds`.
+- The second has one row per method: `1 keyword`, `2 exact vector`, `3 approximate vector`, `4 hybrid`, with `found_out_of_50` and `average_milliseconds`.
+
+The values are your own. Expect keyword search to be quicker, because it calls no model.
+
+</Step>
+
+<Troubleshoot>
+
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again.
+- `Could not find stored procedure`: run `12-similar-reviews.sql` or `14-hybrid.sql` (whichever defines it), then run this again.
+- An error saying the table is not full-text indexed: run `05-full-text.sql`, wait a minute, then run this again.
+- An error naming the vector index or `VECTOR_SEARCH`: run `13-vector-index.sql`. If the error still points at part 3, delete the lines from `-- 3. approximate vector` down to the line above `-- 4. hybrid`, save, run, and write "not run" for that method.
+
+</Troubleshoot>
+
+### How to read your table
+
+| If your numbers show | Lean towards |
+|---|---|
+| keyword finds about as much as the others | keyword: no model to pay for |
+| vector finds clearly more | exact vector while the table is small |
+| exact and approximate find about the same, and exact is getting slow | approximate |
+| people also type codes, and hybrid holds up | hybrid |
+
+<Step id="write-results" title="9. Write your results note">
+
+Click **New File**, type `m12-gen-ai/search-results.md`, press **Enter**, paste this, replace each `?` with your numbers from the second table and your own choice, then press **Ctrl+S**.
+
+```text
+# FreshMart search results
+
+| Method | Found out of 50 | Average milliseconds |
+|---|---|---|
+| keyword | ? | ? |
+| exact vector | ? | ? |
+| approximate vector | ? | ? |
+| hybrid | ? | ? |
+
+I would choose ? because ?
+I would change my mind if ?
+```
+
+You should now see: the note in the Explorer with no dot on its tab, and no `?` left in it.
+
+</Step>
+
+<Step id="disconnect" title="10. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+<Compare id="m12-l15-how-to-judge" />
+
+## Stage 2 — Check yourself
+
+<QA q="What is in the answer key?">
+
+For each test question, the ids of the reviews that should be found. It was written in advance, not by any of the searches.
+
+</QA>
+
+<QA q="A question has 68 right reviews and a search returns 10 right ones. Is a small recall at 10 a fault?">
+
+No. Ten results cannot hold 68 reviews. Compare methods on the same question instead.
+
+</QA>
+
+<QA q="What is the difference between `found_in_top_10` and `recall_at_10`?">
+
+The first is how many results were right. The second divides that by all the right reviews in the key.
+
+</QA>
+
+<QA q="Why is the time for a vector search not only database time?">
+
+It includes sending the question to the embedding model and waiting for the vector.
+
+</QA>
+
+<QA q="Why should you not choose from one single run?">
+
+Times change from run to run. The first run after a pause can be much slower.
+
+</QA>
+
+<QA q="Approximate search is no faster than exact search in your table. Is the vector index broken?">
+
+Not necessarily. With a few hundred rows there is little work to save, and the database may even search exactly.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 30 more minutes. The Paused check wait is extra.
+
+One run of your script makes 15 paid calls (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the scripts but do not run the measuring one.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart tables and files stay.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's support lead wants proof of which feedback search to use.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need the full-text index, your embeddings, `ai.search_feedback`, your vector index and `ai.hybrid_search_feedback`.
+
+- Create `m12-gen-ai/sql/15-judgement-table.sql`: the table `dbo.feedback_judgements` with `query_id`, `query_text` and `feedback_id`, safe to run twice. Run it.
+- Save [feedback_judgements.sql](/datasets/swiftship/sql/m12/feedback_judgements.sql) into `m12-gen-ai/sql`, then run it.
+- Create `m12-gen-ai/sql/15-measure-search.sql`: measure keyword, exact vector, approximate vector and hybrid search for every question in the key. Show right results in the top 10, recall at 10 and milliseconds, then a summary per method. Run it.
+- Write `m12-gen-ai/search-results.md` with your four rows of numbers, your choice, and what would change your mind.
+- Disconnect.
+
+Done looks like: your key has five questions with 69, 68, 70, 64 and 67 right rows; your summary has four methods; your note has your own numbers and a reason; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is a pattern. Which table, column and procedure names change?
+- A table that receives `INSERT ... EXEC` needs the same columns, in the same order and types, as the procedure returns. Open your two procedures and look.
+- Which join to the key lets you count only the results that are right?
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It checks that your two files exist. It changes nothing.
+
+```powershell
+python check.py M12-L15
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L15`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database or judge your numbers, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [vector search and recall](https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors) and [DATEDIFF_BIG](https://learn.microsoft.com/en-us/sql/t-sql/functions/datediff-big-transact-sql).
+
+- **Steps 1, 4 and 5, the key.** What: you stored the right answers in a table. Why: the script can mark itself with a join. Alternative: a spreadsheet marked by hand, which is slow to repeat.
+- **Step 2, download.** What: you saved a ready-made key. Why: marking hundreds of reviews takes hours. Alternative: mark a sample yourself.
+- **Step 3, connect.** What: you woke the database. Why: the searches run next to the data. Alternative: the query editor in the portal.
+- **Step 6, count.** What: you checked the key. Why: a half-loaded key gives wrong marks with no error. Alternative: count all rows only, which hides which question is short.
+- **Steps 7 and 8, measure.** What: every method got the same questions. Why: a fair test changes one thing at a time. Alternative: time each query by hand in the editor.
+- **Step 9, the note.** What: you wrote numbers and a reason. Why: you can compare after a change. Alternative: save the results into a table.
+- **Step 10, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### Two meanings of recall
+
+Your script measures recall against **human judgement**: did the search find the right reviews?
+
+Microsoft Learn also uses recall for a **vector index**: how many of the exact nearest rows did approximate search find? There 1 means nothing was lost. You measured a one-question version in M12-L13. A search can score well on one meaning and badly on the other.
+
+### Getting better numbers
+
+- **Repeat and take the middle.** Run several times and use the median (the middle value), so one slow call does not decide.
+- **Separate the model time.** Embed each question once, then time only the database part.
+- **Use real questions.** Collect what staff actually type, and add them to the key.
+- **Measure again after changes**: a new model, new chunk or input design, or many more rows.
+- **Look in the database too.** [Query Store](/glossary/#query-store) keeps durations and reads per query.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart's approximate search is fast. How do you measure what it gives up?">
+
+Run the same questions with exact search (`VECTOR_DISTANCE`) and approximate search (`VECTOR_SEARCH`), and count the share of the exact top k that approximate also returns: its recall. [DP-800:3.2.10](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip changes to hybrid search and users say it feels slower. What do you measure before deciding?">
+
+Latency and accuracy of both versions on the same test questions, run more than once. Hybrid does two searches and a fusion, so check that the extra right results are worth the time. [DP-800:3.2.10](/exam-map/)
+
+</QA>
+
+<QA q="A question has 70 relevant rows and you return 10. Which number tells you how many of the returned rows were right?">
+
+Precision at 10: right results divided by 10. Recall at 10 divides by 70. [DP-800:3.2.10](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- `INSERT ... SELECT TOP (n) WITH APPROXIMATE` into a table variable
+- `INSERT ... EXEC` of procedures that call the embedding model
+- whether the database uses the vector index for the approximate search on a table this small
+- how long the script takes on the free database offer, and the wording of error messages
+
+## Exam links
+
+This lesson covers DP-800 skill 3.2.10 (measure the speed and accuracy of vector and hybrid queries). It completes the Microsoft Learn module [design and implement intelligent search with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/). See the [Exam Map](/exam-map/).

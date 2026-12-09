@@ -1,0 +1,442 @@
+---
+title: Find similar complaints
+description: Search FreshMart reviews by meaning, so damaged-fruit complaints are found even when they use none of the words you typed.
+sidebar:
+  order: 12
+lessonId: M12-L12
+module: M12
+useCase: both
+estMinutes: 22
+costNote: "Pay per token. Each search sends one short question to the embedding model (a handful of calls in this lesson), which needs a pay-as-you-go subscription. The database wakes and uses some free monthly seconds; you disconnect at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "3.2.7" }
+  - { exam: DP-800, skill: "3.2.4" }
+prerequisites: [M12-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will search FreshMart reviews by meaning, with a procedure you can call with any question.
+- Time: about 22 minutes. Your SwiftShip turn: about 20 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+- Costs a tiny amount per search (pay-as-you-go). Disconnect at the end (step 8).
+:::
+
+**Why this matters:** in M12-L05, a search for `squashed bananas` could not find a complaint about soft, brown pears. A FreshMart manager needs those complaints too.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the full-text index on `dbo.product_reviews` (M12-L05)
+- the external model `embed_model` (M12-L08)
+- an [embedding](/glossary/#embedding) stored for every review (M12-L09 and M12-L10)
+- your VS Code connection to `{{SQL_DB}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+Without the model from M12-L07 and M12-L08 you cannot run these steps. Read the lesson as a walkthrough, including Stage 2.
+:::
+
+What you are about to build. Press **Next** to step through it.
+
+<Flow id="m12-l12-exact-search" />
+
+<CostNote>
+
+**Small paid calls.** Each search sends your question to the model, which charges per [token](/glossary/#token-ai) (a small piece of text). The stored reviews are not sent again. Your [budget](/glossary/#budget) warns you but does not stop spending.
+
+From step 2 the database is awake. **If you stop early, do step 8 first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+<ConceptBridge lang="tsql" title="Searching by meaning">
+
+You already have the two pieces:
+
+- every review has a stored [vector](/glossary/#vector) (M12-L09)
+- [`VECTOR_DISTANCE`](/glossary/#vector-distance) says how far apart two vectors are (M12-L06)
+
+So a search is: turn the question into a vector with the **same model**, measure its distance to every review, and sort. **Smaller distance means closer in meaning.** The closest rows are the [nearest neighbours](/glossary/#nearest-neighbours).
+
+Measuring against every row is called [**exact search**](/glossary/#exact-vector-search). The letter **k** is how many rows you ask for.
+
+</ConceptBridge>
+
+<Step id="create-script" title="1. Create the search script">
+
+In the VS Code Explorer, click **New File**, type `m12-gen-ai/sql/12-similar-reviews.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m12-gen-ai/sql/12-similar-reviews.sql"
+-- M12-L12: find the reviews whose meaning is nearest to a question. Safe to run twice.
+CREATE OR ALTER PROCEDURE ai.search_reviews
+    @query nvarchar(400),
+    @k     int = 5
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(@query USE MODEL embed_model) AS VECTOR(1536));
+
+    SELECT TOP (@k) r.review_id, p.product_name, r.rating, r.clean_text,
+           VECTOR_DISTANCE('cosine', r.embedding, @qv) AS distance
+    FROM dbo.product_reviews AS r
+    JOIN dbo.products AS p ON p.product_id = r.product_id
+    WHERE r.embedding IS NOT NULL
+    ORDER BY distance, r.review_id;
+END;
+GO
+
+EXEC ai.search_reviews @query = N'squashed bananas';
+GO
+```
+
+What the parts do:
+
+- `CREATE OR ALTER PROCEDURE` saves (or replaces) a [stored procedure](/glossary/#stored-procedure), so a second run does no harm.
+- `@query` is the question. `@k` is 5 unless you give another number.
+- `SET NOCOUNT ON` hides the "rows affected" messages.
+- `AI_GENERATE_EMBEDDINGS` calls the model **once**, for the question. `CAST` makes the answer a `VECTOR(1536)`, the same size as the column.
+- `'cosine'` compares direction, as in M12-L06.
+- `ORDER BY distance` puts the closest first, and `TOP (@k)` keeps that many. `review_id` settles ties.
+- `GO` ends one batch (a group of statements sent together).
+- `EXEC` runs the procedure.
+
+You should now see: `12-similar-reviews.sql` in the Explorer with no dot on its tab.
+
+</Step>
+
+<Step id="connect" title="2. Connect to the database">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-search" title="3. Search for squashed bananas">
+
+With `12-similar-reviews.sql` open, click **Run**. If asked for a connection, pick the one from step 2, with the database `{{SQL_DB}}`.
+
+You should now see: five reviews with a `distance` column, smallest first. They should be about damaged fruit. Read each `clean_text`: some may not use the word `squashed` or `bananas` at all.
+
+Your rows, their order and the distances are decided by the model, so they are yours to read, not to match against this page.
+
+</Step>
+
+<Troubleshoot>
+
+- An error mentioning `429` (too many requests): wait a minute and click **Run** again.
+- An error mentioning `401`, `403` or `404`: the model sign-in or address is wrong. See the boxes in M12-L08 step 7.
+- No rows: no review has an embedding. Run `EXEC ai.refresh_review_embeddings;` (it embeds the waiting rows, a paid call each), then run this script again.
+
+</Troubleshoot>
+
+<Step id="compare-keyword" title="4. See which of the five keyword search could find">
+
+In **Object Explorer**, expand your server, right-click `{{SQL_DB}}` and click **New Query**. Paste this and click **Run**.
+
+```sql
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+
+SELECT TOP (5) review_id,
+       IIF(review_id IN (SELECT review_id FROM dbo.product_reviews
+                         WHERE FREETEXT(clean_text, N'squashed bananas')), 'yes', 'no') AS keyword_finds_it,
+       clean_text
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL
+ORDER BY VECTOR_DISTANCE('cosine', embedding, @qv), review_id;
+```
+
+`FREETEXT` is your M12-L05 keyword search. `IIF(test, a, b)` gives `a` when the test is true and `b` when it is not. Nothing is changed.
+
+You should now see: five rows, each marked `yes` or `no`. A `no` row is one that only meaning search brought you.
+
+</Step>
+
+<Troubleshoot>
+
+- An error saying the table is not full-text indexed: run your M12-L05 script `05-full-text.sql`, wait a minute and click **Run** again.
+- Every row says `yes`: that can happen. Step 5 asks in words that fewer reviews share.
+
+</Troubleshoot>
+
+Why this matters: FreshMart's answer key (you load it in M12-L15) marks 68 reviews as damaged-fruit complaints for this question. 52 of them contain neither `squashed` nor `bananas`, so word matching cannot find them. Five rows show only a few of the 68.
+
+<Step id="other-words" title="5. Ask in completely different words">
+
+In the same unnamed query tab, replace all the text with this and click **Run**.
+
+```sql
+EXEC ai.search_reviews @query = N'the fruit was spoiled when I got home', @k = 3;
+```
+
+`@k = 3` asks for three rows instead of five.
+
+You should now see: three reviews that should be about fruit in poor condition, even where they never say `spoiled`.
+
+</Step>
+
+<Step id="filter" title="6. Add an ordinary SQL filter">
+
+The manager wants only unhappy shoppers. In the same unnamed query tab, replace all the text with this and click **Run**.
+
+```sql
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+
+SELECT TOP (5) review_id, rating, clean_text,
+       VECTOR_DISTANCE('cosine', embedding, @qv) AS distance
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL
+  AND rating <= 2
+ORDER BY distance, review_id;
+```
+
+`WHERE` removes rows first, as in any SQL query. The distance then sorts what is left.
+
+You should now see: rows whose `rating` is 1 or 2 only, smallest distance first.
+
+</Step>
+
+<Step id="two-metrics" title="7. Compare two distance measures">
+
+In the same unnamed query tab, replace all the text with this and click **Run**.
+
+```sql
+DECLARE @qv VECTOR(1536) = CAST(AI_GENERATE_EMBEDDINGS(N'squashed bananas' USE MODEL embed_model) AS VECTOR(1536));
+
+SELECT VECTOR_NORM(@qv, 'norm2') AS length_of_question_vector;
+
+SELECT TOP (5) review_id,
+       VECTOR_DISTANCE('cosine', embedding, @qv) AS cosine_distance,
+       VECTOR_DISTANCE('dot', embedding, @qv) AS dot_distance
+FROM dbo.product_reviews
+WHERE embedding IS NOT NULL
+ORDER BY cosine_distance, review_id;
+```
+
+You should now see: a length of about 1.0. This model returns [normalized vectors](/glossary/#normalized-vector). So in each row `cosine_distance` is `dot_distance` plus about 1, and both put the rows in the same order (apart from near ties).
+
+</Step>
+
+<Step id="disconnect" title="8. Disconnect from the database">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+<Troubleshoot>
+
+An open query tab can keep its own connection. Close the query tabs (**Don't Save** for the unnamed one).
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+### Which rows to return
+
+You asked for the nearest five. That is one of three common choices.
+
+<Compare id="m12-l12-which-rows" />
+
+## Stage 2 — Check yourself
+
+<QA q="What are the two things a meaning search does after you type a question?">
+
+It turns the question into a vector with the model, then sorts the stored vectors by their distance from it.
+
+</QA>
+
+<QA q="Is the review with the smallest distance the best or the worst match?">
+
+The best. Smaller means closer.
+
+</QA>
+
+<QA q="Why must the question use the same model as the reviews?">
+
+Each model gives its numbers its own meaning. A distance between vectors from two different models means nothing, even if both lists are the same length.
+
+</QA>
+
+<QA q="Why did keyword search miss many damaged-fruit complaints?">
+
+They use neither `squashed` nor `bananas`. FreshMart's answer key counts 52 such reviews out of 68.
+
+</QA>
+
+<QA q="The search returns five rows. Does that prove all five match the question?">
+
+No. Exact search always returns the nearest k, even when the nearest are not close. Read them.
+
+</QA>
+
+<QA q="How many model calls does one run of `ai.search_reviews` make?">
+
+One, for the question. The reviews already have their vectors.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The Paused check wait is extra.
+
+Each search is billed per token (a very small amount; pay-as-you-go only). Without pay-as-you-go, write the script but do not run it.
+
+<Cleanup>
+
+Cleanup here means closing the FreshMart work so SwiftShip files do not mix with it. You delete nothing: the FreshMart procedure and files stay, and later lessons use them.
+
+1. Click the **MSSQL** icon. If any server shows a green mark, right-click it and click **Disconnect**.
+
+You should now see: no green mark. If you skip this, the FreshMart database stays awake and spends free seconds.
+
+2. Close every open editor tab (click its **x**). If asked to save an unnamed query, click **Don't Save**.
+
+You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED" in the left panel. If you skip this, your new files go into the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's support team wants to find complaints like "parcel left in the rain", however customers worded them.
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**) and connect to `{{SQL_DB}}` on `{{SQL_SERVER}}`. You need your `dbo.delivery_feedback` embeddings from M12-L09.
+
+- Create `m12-gen-ai/sql/12-similar-feedback.sql`.
+- In it, define the procedure `ai.search_feedback` with inputs for the question and for k (5 if not given).
+- It returns, closest first: the feedback id, the depot name, the rating, the clean text and the distance.
+- Have the script run it once for `parcel left in the rain`.
+- Run the script, then read the five rows. Then call the procedure with the same idea in your own words.
+- Disconnect.
+
+Done looks like: five rows with distances rising down the list, mostly about parcels that arrived in a bad state; the same file runs a second time without an error; and after at least 15 minutes the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The question needs to become a vector once, before the `SELECT`.
+- The depot name is in another table. Join on the depot id.
+- Skip rows that have no embedding.
+- Which sort order puts the closest first?
+
+</details>
+
+### How to submit
+
+Open a terminal (**Terminal** > **New Terminal**) in the SwiftShip folder and run this. It looks for your procedure in your scripts. It changes nothing.
+
+```powershell
+python check.py M12-L12
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M12-L12`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [VECTOR_DISTANCE](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-distance-transact-sql), [vector search and vector indexes](https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors) and [design and implement intelligent search with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/).
+
+- **Step 1, the script.** What: you wrapped the search in a procedure. Why: anyone, or any app, can call it with a question. Alternative: paste the query each time.
+- **Step 2, connect.** What: you woke the database. Why: the vectors live there. Alternative: the query editor in the portal.
+- **Step 3, the first search.** What: you read the nearest five. Why: only a person can judge whether they fit. Alternative: measure it against an answer key (M12-L15).
+- **Step 4, keyword check.** What: you marked which rows word search would also find. Why: it shows what meaning adds. Alternative: compare two result lists by eye.
+- **Step 5, other words.** What: you changed the wording. Why: people do not all describe a problem the same way. Alternative: `FREETEXT` with a long list of words you think of.
+- **Step 6, the filter.** What: `WHERE` and distance in one query. Why: your vectors sit beside ordinary columns, so ordinary SQL still works. Alternative: add a rating input to the procedure.
+- **Step 7, two measures.** What: cosine and dot agreed on order. Why: it follows from vectors of length 1. Alternative: `euclidean`, which also gives the same order for them.
+- **Step 8, disconnect.** What: you let the database sleep. Why: open connections use free seconds. Alternative: close VS Code.
+
+### What exact search costs
+
+`VECTOR_DISTANCE` is always exact and never uses a vector index. It does the sum for every row that passes your `WHERE`.
+
+- That is fine for a few hundred FreshMart reviews.
+- Learn's general advice is to use exact search up to about 50,000 vectors. A bigger table is fine if your filters leave no more than that.
+- Beyond it you trade a little accuracy for speed with a vector index (a saved structure that finds close vectors without measuring every one, M12-L13).
+
+### Reading a distance
+
+For cosine, 0 means the same direction and 2 means opposite. There is no fixed number that means "relevant": it depends on the model and the text. If you want a limit, test it on rows you have judged yourself.
+
+Meaning search is also weak where letters matter, such as an order reference. M12-L14 joins keyword and meaning search.
+
+### How the exam asks about this
+
+These are original practice questions.
+
+<QA q="FreshMart wants the ten reviews closest to a question vector, with guaranteed accuracy, on a small table. What do you write?">
+
+`SELECT TOP (10) ... ORDER BY VECTOR_DISTANCE('cosine', embedding, @qv)`. It is exact. [DP-800:3.2.7](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's embeddings are normalized. A colleague switches the search from cosine to dot. What changes?">
+
+The distance numbers change (dot is negative), but the order of results does not. [DP-800:3.2.4](/exam-map/)
+
+</QA>
+
+<QA q="A search must only cover low-rated reviews. Where does that rule go?">
+
+In an ordinary `WHERE` clause of the same query, which also cuts the rows to measure. [DP-800:3.2.7](/exam-map/)
+
+</QA>
+
+Not confirmed:
+
+- the run on the free database offer, and how long a search takes there
+- how the results grid shows the distance numbers
+- the wording of error messages
+
+## Exam links
+
+This lesson covers DP-800 skills 3.2.7 (write vector similarity search queries) and 3.2.4 (apply vector distance and search functions). The matching Microsoft Learn module is [design and implement intelligent search with SQL](https://learn.microsoft.com/en-us/training/modules/design-implement-intelligent-search-with-sql/). See the [Exam Map](/exam-map/).

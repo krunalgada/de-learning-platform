@@ -133,6 +133,7 @@ learner's values from **My Names**.
 | `{{WORKSPACE}}` | Fabric workspace | `ws-{{PROJECT}}-{{ENV}}` |
 | `{{LAKEHOUSE}}` | Fabric lakehouse prefix | `lh_{{PROJECT}}` |
 | `{{EVENTHOUSE}}` | Fabric eventhouse (and its KQL database) | `eh_{{PROJECT}}` |
+| `{{AOAI}}` | Azure OpenAI resource (its web address, so lowercase, digits, hyphens) | `oai-{{PROJECT}}-{{LEARNER}}-{{ENV}}` |
 | `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
 
 **How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).

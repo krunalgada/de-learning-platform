@@ -141,6 +141,62 @@ A list of weekly extras, each one a group of named values (called keys), listed 
 | week_starting | date | The Monday the surcharge starts to apply | 2026-09-07 | |
 | surcharge_pct | decimal | Percent added to the price that week | 6.8 | |
 
+## Feedback and policy data (added in Module 12)
+
+Delivery feedback and service policy pages for requirement R11. All of it is invented. You create the tables first, then load them with the scripts in the `sql/m12` folder. Each script only adds rows that are missing, so running it twice is safe.
+
+### feedback_inbox (420 rows)
+
+Feedback exactly as it arrived. Script: [feedback_inbox.sql](/datasets/swiftship/sql/m12/feedback_inbox.sql)
+
+| Column | Type | Meaning | Example | Key |
+|---|---|---|---|---|
+| inbox_id | whole number | Unique number of the arrival | 1 | PK |
+| received_at | date and time | When it arrived | 2026-11-02 09:24:46 | |
+| payload | long text | The feedback as [JSON](/glossary/#json): `feedback_id`, `depot` (a depot name as the customer typed it), `rating`, `text`, `channel` (app or web), `tags` (a list, may be empty) | | |
+
+Planted problems: 4 payloads are cut off (not valid JSON), 6 have a `rating` outside 1 to 5, and 30 have a misspelled `depot`. Some texts contain a made-up email address, phone number or tracking reference (`SS-` and 8 digits).
+
+### delivery_feedback
+
+The clean feedback you build from the inbox.
+
+| Column | Type | Meaning | Key |
+|---|---|---|---|
+| feedback_id | whole number | Number of the feedback | PK |
+| depot_id | whole number | The depot it is about | |
+| rating | whole number | 1 (bad) to 5 (good) | |
+| feedback_text | text | What the customer wrote | |
+| channel | text | app or web | |
+| tags | JSON list | Labels sent with the feedback | |
+| received_at | date and time | When it arrived | |
+| clean_text | text | The text with email addresses and phone numbers hidden | |
+| embed_input | text | The text the AI model reads: you decide which columns go in | |
+| text_hash | binary | A fingerprint of `embed_input`, used to spot changes | |
+| embedding | vector | A list of 1536 numbers that stands for the meaning of the text | |
+| embedded_at | date and time | When the embedding was made | |
+
+### feedback_rejects
+
+Rows set aside, never silently dropped (N6): `inbox_id`, `reason`, `payload` and `resolved_at` (filled when a problem is fixed).
+
+### policy_pages (12 rows) and policy_chunks
+
+Script: [policy_pages.sql](/datasets/swiftship/sql/m12/policy_pages.sql)
+
+| Table | Columns |
+|---|---|
+| policy_pages | `page_id` (PK), `title`, `body` (the page text) |
+| policy_chunks | `chunk_id` (PK), `page_id`, `chunk_order`, `chunk_text`, `embedding`, `embedded_at` |
+
+A **chunk** is a short piece of a page, cut so the AI model can search it.
+
+### feedback_judgements
+
+The answer key for testing search: which feedback a good search should find for five test queries. Script: [feedback_judgements.sql](/datasets/swiftship/sql/m12/feedback_judgements.sql). Columns: `query_id`, `query_text`, `feedback_id`. The primary key is the pair (`query_id`, `feedback_id`).
+
+[generate_gen_ai_data.py](/datasets/generate_gen_ai_data.py) builds these scripts.
+
 ## Known quirks (on purpose)
 
 The data is [synthetic](/glossary/#seed-data): a script made it up. It plants two problems, only in the landing files, because real carrier files are always messy.

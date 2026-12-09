@@ -1,0 +1,56 @@
+title: How can FreshMart keep review embeddings in step?
+options:
+  - id: batch
+    name: A refresh procedure
+    summary: A stored procedure you run, by hand or on a timer, that compares fingerprints and embeds only new or changed rows (this lesson).
+    goodFor:
+      - Reviews that may wait a while before search sees the new words
+      - Nothing extra to build outside the database
+    watchOut:
+      - Out of date until the next run
+      - Whatever changes the text must also rebuild embed_input
+  - id: trigger
+    name: A trigger
+    summary: Code that runs by itself on each change. It either calls the model at once, or only marks the row for later.
+    goodFor:
+      - Marking changed rows as soon as they change
+    watchOut:
+      - Its work is part of the write, so calling a model there slows every save
+      - If the model call fails, the customer's save can fail too
+  - id: tracking
+    name: Change tracking or CDC
+    summary: Database features that keep a list of changed rows. Change tracking notes which rows changed. Change data capture (CDC) also keeps the changed values.
+    goodFor:
+      - Large tables, where a job should read only the list of changes
+    watchOut:
+      - They only record changes, so you still need a job that embeds
+      - One more feature to turn on and look after
+  - id: outside
+    name: A service outside the database
+    summary: Azure Functions (your code, run by Azure), Logic Apps (a workflow you draw) or change event streaming (a message per change) does the follow-up.
+    goodFor:
+      - Updates soon after each change without slowing the save
+      - Work that also involves other systems
+    watchOut:
+      - More resources to create, secure and pay for
+      - A failed run must be noticed and tried again
+picker:
+  questions:
+    - id: wait
+      text: How soon must search see a changed review?
+      answers:
+        - text: A scheduled run later is fine
+          points: { batch: 3, tracking: 1 }
+        - text: Within moments, without slowing the save
+          points: { outside: 3 }
+        - text: The row must at least be marked during the save
+          points: { trigger: 3 }
+    - id: size
+      text: What is hardest about your data?
+      answers:
+        - text: Nothing, it is small and changes rarely
+          points: { batch: 2 }
+        - text: It is huge and comparing every row is too slow
+          points: { tracking: 3 }
+        - text: Other systems must hear about changes too
+          points: { outside: 2 }

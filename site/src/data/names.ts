@@ -9,6 +9,7 @@ export type DerivedToken =
   | 'LAKEHOUSE'
   | 'WAREHOUSE'
   | 'EVENTHOUSE'
+  | 'AOAI'
   | 'REPO';
 export type Token = BaseToken | DerivedToken;
 
@@ -29,6 +30,7 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
   LAKEHOUSE: 'lh_{{PROJECT}}',
   WAREHOUSE: 'wh_{{PROJECT}}',
   EVENTHOUSE: 'eh_{{PROJECT}}',
+  AOAI: 'oai-{{PROJECT}}-{{LEARNER}}-{{ENV}}',
   REPO: '{{PROJECT}}-data-platform',
 };
 
@@ -46,10 +48,11 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   LAKEHOUSE: { label: 'Lakehouse', help: 'Starts with a letter; letters, digits and underscores only.' },
   WAREHOUSE: { label: 'Warehouse', help: 'Starts with a letter; letters, digits and underscores only.' },
   EVENTHOUSE: { label: 'Eventhouse', help: 'Starts with a letter; letters, digits and underscores only.' },
+  AOAI: { label: 'Azure OpenAI resource', help: 'Globally unique; 2-64 lowercase letters, digits and hyphens.' },
   REPO: { label: 'Git repository', help: 'Repository name: letters, digits, dot, underscore, hyphen.' },
 };
 
 export const ALL_TOKENS: Token[] = [
   'LEARNER', 'PROJECT', 'SS_PROJECT', 'ENV', 'REGION',
-  'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'REPO',
+  'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'AOAI', 'REPO',
 ];
