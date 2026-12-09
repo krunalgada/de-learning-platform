@@ -39,6 +39,7 @@ export default defineConfig({
 						{ label: 'M10 — Semantic model, DAX and Power BI', items: [{ autogenerate: { directory: 'modules/m10-semantic-model' } }] },
 						{ label: 'M11 — Real-time: Eventstream, Eventhouse and KQL', items: [{ autogenerate: { directory: 'modules/m11-real-time' } }] },
 						{ label: 'M12 — Gen AI in Azure SQL', items: [{ autogenerate: { directory: 'modules/m12-gen-ai' } }] },
+						{ label: 'M13 — Security and governance', items: [{ autogenerate: { directory: 'modules/m13-security' } }] },
 					],
 				},
 				{
