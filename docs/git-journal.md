@@ -380,3 +380,9 @@ later on GitHub as a *pull request*.
 - `git commit`: one for lesson L21 and the menu, one for the review fixes, one for the records.
 - `git push origin m12-finish:feat/m12-gen-ai`: sends them to the plan branch. `main` is not touched.
 - `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.
+
+## 2026-12-09 — Why `git switch main` kept failing
+
+- Git lets a branch be open in only one folder (worktree) at a time. `main` is open in `D:\claude_code\learning_module`.
+- `git -C "D:\claude_code\learning_module" pull` updates it from any folder. `-C` means "run in that folder".
+- `git switch -c docs/after-merge-steps origin/main`: a new branch for this docs fix, merged through its own pull request.

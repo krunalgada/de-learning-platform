@@ -51,8 +51,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   lessons. Rulings RT1–RT12 and P1–P7 are in
   `docs/superpowers/plans/2026-12-07-plan-12-m11-real-time.md`. Real-run Part H
   is M11-L01–L14. See `docs/handoff/2026-12-08-after-plan-12.md`.
-- **Plan 13 (finished, PR open from `feat/m12-gen-ai`, waiting for the owner to
-  merge):** M12 Gen AI in Azure SQL ×21 (review JSON, regex, fuzzy, full-text,
+- **Plan 13 (merged, PR #15):** M12 Gen AI in Azure SQL ×21 (review JSON, regex, fuzzy, full-text,
   vectors, Azure OpenAI through the SQL server's managed identity, embeddings,
   vector index, hybrid search, RAG, Data API builder), with an Opus
   whole-branch review plus one fix wave. 115 of 179 skills covered, 144
@@ -61,7 +60,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
   fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
   See `docs/handoff/2026-12-09-after-plan-13.md`.
-- **Next:** the owner merges the PR; then a Plan 14 (M13) plan session (Opus, high).
+- **Next:** a Plan 14 (M13) plan session (Opus, high).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -143,7 +142,11 @@ content that breaks any of them.
   `implementer` per task, a `task-reviewer` after each, lessons through
   `lesson-author` + `lesson-reviewer`, one `branch-reviewer` (Opus) review, one fix
   wave by `implementer`), one branch per plan, pushed and merged through a
-  pull request ("Create a merge commit"), then `git switch main && git pull`.
+  pull request ("Create a merge commit"). After the merge the owner runs
+  `git -C "D:\claude_code\learning_module" pull`. **Never tell them to
+  `git switch main`:** `main` is already open in that folder, so the command
+  fails in every worktree. A `git branch -d` also fails while an old worktree
+  has that branch open; remove the worktree first.
 - **Session rules** (from the 2026-12-01 usage analysis; the main session's
   re-read context was over half of all usage):
   - A **plan session** (Opus, high effort) writes the plan.
