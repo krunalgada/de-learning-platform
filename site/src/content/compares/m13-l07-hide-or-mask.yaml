@@ -1,0 +1,39 @@
+title: Hide a column, mask a value, or build a view for FreshMart's managers?
+options:
+  - id: hide
+    name: Hide the column (column-level security)
+    summary: Grant the group only the columns it may read. Any query that names a hidden column, or uses SELECT *, fails with a permission error.
+    goodFor:
+      - Keeping the product cost out of reach, such as dim.product unit_cost
+      - A column nobody in the group has a reason to see at all
+    watchOut:
+      - SELECT * fails for the group, so tools that select every column break
+      - A column list works only if no table-level GRANT also covers the table
+  - id: mask
+    name: Mask the value (dynamic data masking)
+    summary: The column stays readable, but the warehouse shows a disguised value, such as Bxxxx for Ben, to people without the right to see the real one.
+    goodFor:
+      - Keeping a first name usable for counting and joining while hiding it from view
+      - Stopping a casual look at personal data
+    watchOut:
+      - It does not stop a person who can run many queries from guessing the real value
+      - Workspace Admin, Member and Contributor always see the real value
+  - id: view
+    name: Build a view without the column
+    summary: Make a view that leaves the column out and give the group the view only. It works anywhere, but you maintain one more object.
+    goodFor:
+      - Reports that always need the same safe set of columns
+    watchOut:
+      - Someone must keep the view in step with the table
+      - The group must not also be granted the table itself
+picker:
+  questions:
+    - id: need
+      text: What should the manager see in that column?
+      answers:
+        - text: Nothing at all, not even that a value exists
+          points: { hide: 4 }
+        - text: A disguised value, so the column still works in reports
+          points: { mask: 4 }
+        - text: Only a fixed, ready-made set of columns for one report
+          points: { view: 4 }

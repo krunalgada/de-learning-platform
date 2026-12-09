@@ -1,0 +1,423 @@
+---
+title: "Hide a column, mask a value"
+description: Hide FreshMart's product cost from the managers group with a column-level grant, mask customers' first names, then check both as the test user.
+sidebar:
+  order: 7
+lessonId: M13-L07
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. One short script and a few small queries in the warehouse use a very small part of the free Fabric trial capacity. Nothing keeps running, and the Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.3" }
+  - { exam: DP-700, skill: "1.3.4" }
+prerequisites: [M13-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will hide the product cost column from the managers group, and mask customers' first names, then check both as the test user.
+- Why: M13-L06 opened tables. Some tables hold one column a manager must not read, or a value that should only be disguised.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** `dim.product` holds `unit_cost`, what FreshMart pays suppliers. A store manager needs the product name, not the cost. And `dim.customer` holds first names a manager may count and join on, but does not need to read. Two small features cover both.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** One script and a few small queries run on the free trial capacity in seconds. Nothing keeps running, and the Azure SQL database is not used, so there is nothing to pause.
+
+</CostNote>
+
+You need M13-L06 done: the managers group `{{MANAGERS_GROUP}}` can read `dim.customer` and the report views, and `dim.product` is not granted yet. You also need the test user's private window from M13-L03.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+Two new ideas:
+
+- **[Column-level security](/glossary/#column-level-security)** lets you grant a group only some columns of a table. A column left off the list stays hidden: a query that names it fails. You do it with a `GRANT SELECT ON table (column list)` statement. It is [least privilege](/glossary/#least-privilege) at the smallest place, one column.
+- **[Dynamic data masking](/glossary/#dynamic-data-masking)** keeps a column readable, but shows a disguised value to people who are not allowed the real one. The data in the table does not change; the disguise is added when the query result is built. `partial(1,"xxxx",0)` is the mask used here: keep the first 1 character, add `xxxx`, keep the last 0 characters. So `Ben` shows as `Bxxxx`.
+
+Who sees the real value? In a Fabric warehouse, the workspace roles Admin, Member and Contributor always do. A group with only **Read** sees the mask. The permission that lifts a mask is called `UNMASK`, and you will not grant it here.
+
+Hiding or masking, side by side:
+
+<Compare id="m13-l07-hide-or-mask" />
+
+Every change is made as the work user in your **normal window**. Every check is made as the test user in the **private window**. Never test as the work user: it is the Admin and sees everything, so it proves nothing.
+
+<Step id="open-editor" title="1. Open a new SQL query in the warehouse">
+
+In your normal window, open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**. The [SQL query editor](/glossary/#sql-query-editor) is the text window where you type T-SQL and select **Run**.
+
+You should now see: a new tab with an empty editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the lakehouse and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` and try again.
+- You are not signed in as the work user: sign out, then sign in as the work user.
+
+</Troubleshoot>
+
+<Step id="run-script" title="2. Run the columns and masks script">
+
+Paste this and select **Run**. The first statement is a `GRANT` with a list of columns in brackets: the group may read exactly those six columns of `dim.product`, and `unit_cost` is not among them. The second statement adds the mask to `dim.customer.first_name`. `ALTER TABLE ... ALTER COLUMN ... ADD MASKED WITH` attaches a mask to a column that already exists. Both are safe to run twice.
+
+```sql title="m09-warehouse/15-columns-and-masks.sql"
+-- M13-L07. Safe to run twice.
+-- 1. Column-level security: the group may read every column of dim.product except unit_cost.
+--    (A column list in GRANT names the columns that are allowed; every column not listed stays hidden.)
+GRANT SELECT ON dim.product (product_key, product_id, product_name, category, is_active, department) TO [{{MANAGERS_GROUP}}];
+
+-- 2. Dynamic data masking: the first letter stays, the rest shows as xxxx. People allowed to see
+--    real values (the work user is a workspace admin) are not masked.
+ALTER TABLE dim.customer ALTER COLUMN first_name ADD MASKED WITH (FUNCTION = 'partial(1,"xxxx",0)');
+```
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find the user` or `Principal '...' could not be found`: the group name does not match M13-L02. Fix the spelling and run again.
+- `Invalid column name 'department'` or `'unit_cost'`: M09-L15 did not finish. Open that lesson's script, run it first, then run this one again.
+- `Incorrect syntax near MASKED`: the paste lost a line or the quote marks changed. Select all, delete, and paste again with the copy button at the top right of the block.
+
+</Troubleshoot>
+
+<Step id="work-view" title="3. Read the real first name as the work user">
+
+Select all, paste this over the old text and select **Run**. It reads one current customer. `is_current = 1` keeps only the newest version of that customer (the Type 2 history from M09-L06 can hold several rows for one person). You, the work user, are the Admin, so no mask applies to you.
+
+```sql
+SELECT customer_id, first_name FROM dim.customer WHERE customer_id = 1 AND is_current = 1;
+```
+
+You should now see: one row, `customer_id` **1**, `first_name` **Ben**. Remember it, because the test user will see something different.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the dimension is empty. Run the M09 load procedures again (M09-L08).
+- `first_name` shows `Bxxxx` for you: your account is not Admin on the workspace. In the workspace **Manage access** list, check that the work user has the Admin role.
+
+</Troubleshoot>
+
+Now you look from the other side. The next three steps are done as the test user.
+
+<Step id="test-open" title="4. Open the warehouse as the test user">
+
+Switch to the private window, signed in as the test user (M13-L03). In Fabric, open `{{WAREHOUSE}}` from the **OneLake catalog** and select **New SQL query**.
+
+You should now see: an empty editor whose tab belongs to `{{WAREHOUSE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- The private window shows the work user's name: you are in the wrong window. Close it, open a new private window and sign in as the test user.
+- The private window is not on Fabric: open `https://app.fabric.microsoft.com` and pick **OneLake catalog** in the left menu.
+- `{{WAREHOUSE}}` is not in the catalog, or **New SQL query** is missing: the share from M13-L05 has not arrived. Wait two minutes, sign out and in as the test user, and look again.
+
+</Troubleshoot>
+
+<Step id="test-star" title="5. Try SELECT * on the product table">
+
+Paste this and select **Run**. `SELECT *` means every column, so it asks for `unit_cost` too. `TOP 1` returns one row only.
+
+```sql
+SELECT TOP 1 * FROM dim.product;
+```
+
+You should now see: a red error saying the **SELECT permission was denied on the column** `unit_cost` of the object `product`.
+
+</Step>
+
+<Troubleshoot>
+
+- Rows appear, including `unit_cost`: you are in the wrong window (check the name in the corner), or the group also has a table-level grant on `dim.product`, such as a leftover Viewer role (M13-L04). A table-level grant covers every column. In your normal window, open **Manage access** and remove any role for the group.
+- `The SELECT permission was denied on the object 'product'` (no column named): step 2 did not reach the group. Wait two minutes, sign out and in as the test user, and rerun.
+
+</Troubleshoot>
+
+<Step id="test-columns" title="6. List only the allowed columns">
+
+Select all, paste this over the old text and select **Run**. It names the six columns you granted, so it is allowed.
+
+```sql
+SELECT TOP 3 product_key, product_id, product_name, category, is_active, department FROM dim.product;
+```
+
+You should now see: three product rows with **6** columns.
+
+</Step>
+
+<Troubleshoot>
+
+- Permission denied on one column: you typed a column that was not in the list, such as `unit_cost`. Remove it and run again.
+- `Invalid column name 'department'`: M09-L15 was not finished. See step 2.
+
+</Troubleshoot>
+
+<Step id="test-mask" title="7. Read the masked first name">
+
+Select all, paste this over the old text and select **Run**. It is the same query the work user ran in step 3.
+
+```sql
+SELECT customer_id, first_name FROM dim.customer WHERE customer_id = 1 AND is_current = 1;
+```
+
+You should now see: `customer_id` **1** and `first_name` **Bxxxx**, not `Ben`.
+
+</Step>
+
+<Troubleshoot>
+
+- It shows `Ben`: the mask is missing or the test user is an Admin, Member or Contributor of the workspace. In your normal window, rerun step 2, then check M13-L04 left the group with no workspace role.
+- `The SELECT permission was denied on the object 'customer'`: M13-L06's grant has not reached the group. Wait two minutes and sign in again.
+
+</Troubleshoot>
+
+You now have the three answers: the cost column is hidden, the allowed columns work, and the first name is disguised. Switch back to your normal window for the last two steps.
+
+<Step id="save-file" title="8. Save the script in your repo">
+
+In VS Code with `{{REPO}}` open, right-click the folder `m09-warehouse`, choose **New File**, type `15-columns-and-masks.sql` and press **Enter**. Paste the script from step 2 and press **Ctrl+S**.
+
+You should now see: `15-columns-and-masks.sql` in `m09-warehouse`, with no dot on its tab.
+
+</Step>
+
+<Step id="commit-script" title="9. Commit and push">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L07: hide unit_cost, mask first_name"
+git push
+```
+
+- `git add m09-warehouse` marks the new file for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+The column grant and the mask stay in place: M13-L08 builds on them.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account ran the script, which account tested it, and why does the work user's own view prove nothing?">
+
+The work user, in the normal window, ran the script. The test user, in the private window, tested it. The work user is an Admin: it reads every column and is never masked, so it would show success even if the script were wrong.
+
+</QA>
+
+<QA q="The test user ran SELECT * on dim.product and it failed. Listing six columns worked. Why?">
+
+SELECT * asks for every column, including `unit_cost`, which was left off the column grant, so the warehouse refuses the whole query. Naming only the granted columns asks for nothing forbidden.
+
+</QA>
+
+<QA q="What did the test user see in first_name, what did the work user see, and is the stored data different?">
+
+The test user saw `Bxxxx` and the work user saw `Ben`. The stored data is the same: the mask is applied when the result is built, not saved into the table.
+
+</QA>
+
+<QA q="When would you hide a column, and when would you mask it?">
+
+Hide it when the person has no reason to see it at all, such as the supplier cost. Mask it when the column should stay usable, for counting or joining, but its real value should not be read casually, such as a first name.
+
+</QA>
+
+<QA q="Why is a mask not enough to protect something truly secret?">
+
+Someone who can run many queries can guess the real value by filtering on it, even though the output looks masked. A mask prevents casual exposure only. Learn says to combine it with column-level security and row-level security.
+
+</QA>
+
+<QA q="Which workspace roles always see the real value and can run SELECT * on a table with a hidden column?">
+
+Admin, Member and Contributor. Their rights do not come from these GRANT statements, so a column grant or a mask cannot restrict them. That is why the managers group has no workspace role.
+
+</QA>
+
+<QA q="Why was the grant written for the managers group and not for the test user?">
+
+When a manager changes jobs you move them between groups and no grant is rewritten. One script serves every manager.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers should count customers, but not read customers' first names, and a customer's city is personal enough to be disguised too. You repeat the same steps in SwiftShip's warehouse `{{WAREHOUSE}}`, with the same test user and the same group.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you test against the wrong warehouse or save files in the wrong folder. This cleanup deletes nothing in Fabric. FreshMart's grant and mask stay as they are.
+
+1. Close every SQL query tab you have open in Fabric, in both windows. If it asks to save, choose not to.
+
+You should now see: no query tabs. If you skip this, you may run a script against FreshMart's warehouse.
+
+2. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). Open the SwiftShip workspace and its warehouse, then:
+
+- Write `m09-warehouse/15-columns-and-masks.sql`. It must be safe to run twice and do two things for the managers group:
+  - Grant it every column of the customer dimension **except** `first_name`, with a column list.
+  - Put a `default()` mask on the customer dimension's `city` column.
+- Check the report view `rpt.v_parcels` from M09-L10. If it still selects `first_name` from the customer dimension, remove that column from the view, run the view script again, and save it. A column the group may not read would make the whole view fail for it.
+- Open a new private window, sign in as the test user, and in the warehouse's SQL query editor check three things: `SELECT *` on the customer dimension fails, listing the allowed columns works, and `city` shows a disguised value.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: the file saved at that path, and the three checks showing what the brief says.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change the table, the column list and the mask.
+- To get the column list, open the customer dimension in the Explorer pane, or read the column names in your M09 table script.
+- The customer dimension is the history table, so it holds its date columns and the current-row flag too. They are columns like any other.
+- The brief names the mask function; use the same `ADD MASKED WITH` shape as your FreshMart script.
+- If the test user sees real values, check you are in the private window.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L07: SwiftShip hidden column and mask"
+git push
+python check.py M13-L07
+```
+
+`check.py` looks in `m09-warehouse` for the mask on the column. It only reads files on your laptop and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L07`.
+- [FAIL]: read the Next step line, save the file with the exact name in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [column-level security in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/column-level-security), [dynamic data masking](https://learn.microsoft.com/en-us/fabric/data-warehouse/dynamic-data-masking) and [how to implement it](https://learn.microsoft.com/en-us/fabric/data-warehouse/howto-dynamic-data-masking).
+
+- **Step 2, the script.** What: a column-list `GRANT` and an `ALTER COLUMN ... ADD MASKED`. Why: both live in the warehouse, so they follow the data into every tool. Alternative: a view without the column (see the Compare), which you must keep in step with the table.
+- **Step 3, the work user's read.** What: the baseline `Ben`. Why: without it you cannot tell a mask from a typo. Alternative: skip it, and risk not knowing what the real value was.
+- **Steps 4 to 7, the test user.** What: the failure, the allowed list and the mask. Why: each is a different state, and only the real user proves it. Alternative: `sys.fn_my_permissions` for the rights, which shows the cause but not the effect.
+- **Steps 8 to 9, save and commit.** What: the script was kept. Why: M13-L25 re-reads it against your access matrix.
+
+### What Learn says about the two features
+
+- **Column-level security** is applied in the database tier, so it holds for every tool that connects, including a shared warehouse or a lakehouse read through its SQL analytics endpoint. Power BI reading a warehouse in Direct Lake mode falls back to DirectQuery to obey it. Only Microsoft Entra sign-in is supported.
+- **Dynamic data masking** has four functions: `default()`, `email()`, `random()` for numbers, and `partial(prefix,padding,suffix)` as used here. Add and remove a mask with `ALTER COLUMN ... ADD MASKED WITH` and `DROP MASKED`. It needs the `ALTER ANY MASK` permission.
+- **Who is unmasked.** Learn says Admin, Member and Contributor, or anyone with elevated permissions on the warehouse (the `CONTROL` permission), see real values. A user granted `UNMASK` on a column sees it too. Grant `UNMASK` only to a role or group, and rarely.
+- **Mask limits.** Learn warns that masking does not stop inference. A person who can run many queries can filter on the column and work out the real value. Use it to prevent accidental exposure, not to protect secrets.
+
+### Hiding a column that a report still needs
+
+A hidden column breaks any query that names it, and `SELECT *`. That is the correct result, but it explains a common fault: a report built by an Admin selects `unit_cost`, and then fails for managers. M13-L10 meets the same idea in Power BI as object-level security.
+
+### How the exam asks about this
+
+DP-700 1.3.3 asks for granular access at column level, and 1.3.4 asks for dynamic data masking. A typical question gives a table with one sensitive column and a role, and asks which of GRANT with a column list, a mask, or a view is the right, narrowest choice. Another asks which users still see unmasked data.
+
+<QA q="FreshMart's managers group is granted SELECT on dim.product with a list of six columns. A manager runs SELECT * FROM dim.product. What happens?">
+
+The query fails with a permission error naming the column left off the list. Only a query that names granted columns succeeds.
+
+</QA>
+
+<QA q="A Contributor of the workspace queries dim.customer, whose first_name has a partial mask. Does the Contributor see Bxxxx?">
+
+No. Contributors have elevated permissions on the warehouse, so they see the real value. A group with only Read sees the mask.
+
+</QA>
+
+<QA q="A manager must see a customer's first name but only as the first letter. Which feature and which function?">
+
+Dynamic data masking with a partial mask, for example `partial(1,"xxxx",0)`. Column-level security would hide the whole column.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact wording of the column permission-denied message, and that `SELECT TOP 1 *` names `unit_cost`
+- that a user with a column list on a table and a table-level grant on a view that reads it works as described
+- that a user with only item **Read** (through the group) sees the mask, not the real value
+- how long the grant and the mask take to reach the test user
+- the labels **OneLake catalog**, **New SQL query** and **Manage access**
+
+## Exam links
+
+This lesson covers DP-700 1.3.3 at column level and DP-700 1.3.4 (dynamic data masking). Row and file level follow in M13-L08 and M13-L09. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
