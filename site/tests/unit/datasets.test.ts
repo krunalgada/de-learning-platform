@@ -22,11 +22,12 @@ function listFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     // sql/m12 is made by generate_gen_ai_data.py and m12-expected.json by m12_expected.py (their own tests)
-    if (statSync(p).isDirectory()) { if (name !== 'm12') found.push(...listFiles(p)); }
+    // sql/m13 is made by generate_security_data.py and m13-expected.json by m13_expected.py (security-data.test.ts, m13-expected.test.ts)
+    if (statSync(p).isDirectory()) { if (name !== 'm12' && name !== 'm13') found.push(...listFiles(p)); }
     // m08-expected.json is made by m08_expected.py, not generate_data.py (its own test checks it)
     // m09-expected.json and m10-expected.json likewise (m09_expected.py, m10_expected.py, their own tests)
     // m11-expected.json too (m11_expected.py, its own test)
-    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && name !== 'm11-expected.json' && name !== 'm12-expected.json' && /\.(csv|json|sql)$/.test(name)) found.push(p);
+    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && name !== 'm11-expected.json' && name !== 'm12-expected.json' && name !== 'm13-expected.json' && name !== 'generate_gen_ai_data.py' && name !== 'generate_security_data.py' && /\.(csv|json|sql)$/.test(name)) found.push(p);
   }
   return found.sort();
 }
