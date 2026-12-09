@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 14 Task 1 done",
+  updated: "2026-12-09 — Plan 14 Tasks 1-2 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Task 1 (contact data, expected numbers, R12/R13) done and reviewed; next Task 2. Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-2 (contact data; tested SQL/DAX/PowerShell/DAB code, security lint, check.py kinds, tokens) done and reviewed; next Task 3. Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "Plan 14 Task 2 done (0bcd7e1): M13 reference SQL, role DAX, PowerShell and DAB config are tested code; security lint; check.py roles, masks, key kinds; 4 name tokens; review PASS" },
     { when: "2026-12-09", what: "Plan 14 Task 1 done (9de9792): customer contacts seed for both companies, m13-expected.json, R12/R13 requirement packs; review PASS" },
     { when: "2026-12-09", what: "Rulings SG3 (labels) and SG13 (networking) accepted by you as walkthroughs; a paid-tier hands-on path with a subscription questionnaire comes after go-live" },
     { when: "2026-12-09", what: "Plan 14 written (plan session, Opus): M13 = 25 lessons, 19 exam skills + 6 Learn modules; a shared test user and two groups; security T-SQL, role DAX and API config become tested code; branch feat/m13-security" },

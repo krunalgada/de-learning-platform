@@ -445,6 +445,12 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P2 (Task 1) November increments are counted**, as M10 does: `fact_rows_region` 1139 and `sales_region` 7585.25 (North, FreshMart). Lessons quote the `m13-expected.json` values, never base-seed counts.
 - **P3 (Task 1) Contact emails** are `firstname.<id>@example.com` (unique). SwiftShip JSON keys are named for areas (`test_area`, `depots_in_area`, `fact_rows_area`, `parcels_area`, `customer_columns_visible`, `rows_area`); SwiftShip OneLake table `silver.parcel_shipments`, folders `fuel_surcharges` (shown) / `rate_cards` (hidden). R12/R13 were free and used.
 
+- **P4 (Task 2) Auditing without a key.** `az sql server audit-policy update` needs `--storage-key` for a storage target, which N2 bans. `22-turn-on-auditing.ps1` uses `az rest PUT` on `auditingSettings/default` (2021-11-01, `isManagedIdentityInUse: true`, `storageEndpoint`, `retentionDays: 7`) after a guarded *Storage Blob Data Contributor* grant to the server identity; `22-turn-off-auditing.ps1` uses `audit-policy update --state Disabled`. L22 Troubleshoot: a new role assignment can take ~2 minutes (rerun); the work user needs *Storage Blob Data Reader* to run `22-read-audit.sql`; Stage 4/cleanup says the contributor assignment stays (or delete it by hand).
+- **P5 (Task 2) Six M13 scripts, not five** (02, 20, 22 on, 22 off, 23, 24); all six are tested. Task 3 must also add SwiftShip versions of Area manager TMDL, depot SQL, DAB config, and fix SwiftShip `rpt.v_parcels` (selects `first_name`) then enable the SwiftShip hidden-column lint.
+- **P6 (Task 2) `API_APP`** contains `{{PROJECT}}`, so SwiftShip registers a second app `api-ss-<env>`. Accepted; L24 Stage 3 says so.
+- **P7 (Task 2) Lesson notes:** L08 Troubleshoot: Fabric may reject or schema-bind-block the `dim.store` self-referencing policy (SCD2 ALTERs: drop the policy first); republishing the M05 SQL project can fail while the SCHEMABINDING predicate on `dbo.stores` exists (drop the policy first, rerun `18-row-security.sql`). L18 says `order_lines` stays unfiltered for `store_reader` (policy covers `dbo.orders` only, as SG10). Part J watch: Desktop opens and saves the hand-written role TMDL.
+- **P8 (Task 2) Security lint gaps accepted:** `ALTER ROLE … ADD MEMBER` targets and `ALTER FUNCTION` predicates are not linted. Cost if wrong: a stray member grant in a reference file goes unnoticed.
+
 ## Execution record
 
 (Filled in by the run session at Task 17.)
