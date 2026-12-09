@@ -456,6 +456,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P12 (batch 1) Lifecycle values.** `secure` is a *reporting* phase; `dataEngineering: secure` in the plan is invalid. Every M13 lesson uses `dataEngineering: null`; `reporting: publish` for L10-L12, `reporting: secure` for all others.
 - **P13 (batch 1) M13-L02 stays one lesson at 16 Stage 1 steps** (`estMinutes` 25), because the personal-account `az login` and work-user `az login` steps and the split of every double-action step added steps. A split into user / groups would renumber 23 rubrics, references and samples. If the real run (Part J) shows it runs over, split at step 6 (user) / 7 (groups). Cost if wrong: one long lesson.
 - **P14 (batch 1) Test user and groups are created with the personal tenant-admin account** (the work user is only Fabric Administrator); the learner signs the Azure CLI back in as the work user at the end of L02. `swiftship-accounts.md` in Stage 3 is not checked. Glossary gained Access matrix, Row-level security, Security group, User principal name (UPN).
+- **P15 (batch 2) M13-L03 stays one lesson at 12 Stage 1 steps** (first sign-in is five screens as in M01-L05; a split would renumber 22 lessons). Part J watch: time it. Glossary gained Fabric (Free) licence, Private window, Security defaults. Coverage: DP-600 1.2.1 and DP-700 1.3.1 moved to covered with L04 (L05 adds itself to DP-600 1.2.1 and 1.2.2 later).
 
 ## Execution record
 
