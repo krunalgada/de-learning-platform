@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 14 Tasks 1-3 + lessons L01-L04 done",
+  updated: "2026-12-09 — Plan 14 Tasks 1-3 + lessons L01-L06 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batch 2 (L03-L04) written and reviewed; next lesson batch 3 (L05-L06). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batch 3 (L05-L06) written and reviewed; next lesson batch 4 (L07-L08). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "Plan 14 batch 3: M13-L05 Share single items and M13-L06 Object permissions in the warehouse written, reviewed, committed; DP-600 1.2.2, DP-700 1.3.2 and 1.3.3 covered; 9 glossary entries (ruling P16)" },
     { when: "2026-12-09", what: "Plan 14 batch 2: M13-L03 Sign in as the test user and M13-L04 Workspace roles written, reviewed, committed; DP-600 1.2.1 and DP-700 1.3.1 covered (ruling P15)" },
     { when: "2026-12-09", what: "Plan 14 batch 1: M13-L01 Security for FreshMart and M13-L02 A test user and two groups written, reviewed, committed; rulings P12-P14 (lifecycle values, L02 stays one 16-step lesson, personal account makes the users)" },
     { when: "2026-12-09", what: "Plan 14 Task 3 done (0b227f3): 25 M13 rubrics, SwiftShip answers, samples (broken sample fails only L18); review PASS. Branch pushed" },
