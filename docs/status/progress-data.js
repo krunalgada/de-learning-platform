@@ -196,7 +196,7 @@ window.PROGRESS = {
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons; plan in docs/superpowers/plans/2026-12-09-plan-14-m13-security.md, branch feat/m13-security", kind: "Plan written", gate: "Run session (Sonnet)", status: "next" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
-    { item: "Optional: a Microsoft 365 E5 trial would make the M13 sensitivity-label lesson hands-on (ruling SG3)", kind: "Decision", gate: "Your call", status: "planned" },
+    { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
     { item: "M14–M16 CI/CD, monitoring, AI-assisted dev (M13 written as Plan 14)", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
@@ -228,7 +228,7 @@ window.PROGRESS = {
     { q: "Go-ahead for Plan 12 (M11 real-time) → You: write it (2026-12-07); plan written, rulings RT1–RT12 open to your override (RT5: KQL and time-window skills DP-700 2.3.4/2.3.5 move from M22 to M11; RT6: change event streaming with the server's managed identity instead of the CDC connector, which needs a SQL password)", why: "The next module", status: "done" },
     { q: "Go-ahead for Plan 13 (M12 Gen AI) → You: write it (2026-12-08); plan written, rulings G1–G14 open to your override (G2: Azure OpenAI needs pay-as-you-go from M12-L07 because free trials get 0 quota; L01–L06 and L18–L19 stay free; L21 deletes the resource)", why: "The next module", status: "done" },
     { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route → You: accept G2 now, add the free-trial fallback (shipped embeddings) later (2026-12-08)", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "done" },
-    { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access)", why: "The next module", status: "waiting" },
+    { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access) → You: SG3 and SG13 agreed; add a paid-tier hands-on path after go-live (2026-12-09)", why: "The next module", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "Rulings SG3 (labels) and SG13 (networking) accepted by you as walkthroughs; a paid-tier hands-on path with a subscription questionnaire comes after go-live" },
     { when: "2026-12-09", what: "Plan 14 written (plan session, Opus): M13 = 25 lessons, 19 exam skills + 6 Learn modules; a shared test user and two groups; security T-SQL, role DAX and API config become tested code; branch feat/m13-security" },
     { when: "2026-12-09", what: "PR #15 merged (Plan 13); after-merge steps no longer use git switch main" },
     { when: "2026-12-09", what: "Plan 13 finished: Opus branch review (no Critical), fix wave, records; pull request opened" },

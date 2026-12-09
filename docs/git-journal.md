@@ -391,3 +391,5 @@ later on GitHub as a *pull request*.
 
 - `git commit` saves the plan, the progress page, the CLAUDE.md status and this journal entry in one commit on this session's branch.
 - `git push -u origin HEAD:feat/m13-security` sends that commit to a new branch `feat/m13-security` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
+
+- `git commit -am` saved the owner's SG3/SG13 decision; `git push` sent it to `feat/m13-security`.
