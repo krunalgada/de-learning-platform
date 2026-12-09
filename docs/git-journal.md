@@ -393,3 +393,9 @@ later on GitHub as a *pull request*.
 - `git push -u origin HEAD:feat/m13-security` sends that commit to a new branch `feat/m13-security` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
 
 - `git commit -am` saved the owner's SG3/SG13 decision; `git push` sent it to `feat/m13-security`.
+
+## 2026-12-09 — Plan 14 run session (Tasks 1–3, lessons L01–L06)
+
+- `git merge --ff-only origin/feat/m13-security` moved this session's branch up to the plan branch without making a merge commit (a fast-forward: nothing was lost or rewritten).
+- `git commit` saved each reviewed task and each reviewed lesson on its own, so any one can be undone alone.
+- `git push origin HEAD:feat/m13-security` sent the commits to the plan branch on GitHub after each batch. `HEAD:feat/m13-security` means "my current commit goes to that branch". `main` is not touched; the owner merges through the pull request later.
