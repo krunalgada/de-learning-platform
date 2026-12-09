@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 13 merged (PR #15)",
-  phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Nothing running. Next build: Plan 14 (M13) plan session. Waiting on you: the real run (Parts A–I) and one lesson sign-off",
+  updated: "2026-12-09 — Plan 14 (M13) written",
+  phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
+  now: "Plan 14 (M13 security and governance, 25 lessons) is written on branch feat/m13-security. Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -131,6 +131,14 @@ window.PROGRESS = {
       ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
+    { id: "Plan 14", name: "M13 Security and governance: workspace roles, sharing, warehouse and OneLake security, model RLS/OLS, endorsement, labels (walkthrough), Azure SQL security, auditing, API sign-in (25 lessons planned; 19 exam skills, 6 Learn modules)", status: "next", merge: "—", tasks: [
+      ["Write the plan (done, plan session; rulings SG1–SG15)", "Opus 5.5 (high)"],
+      ["T1 customer contacts data, m13-expected.json, R12/R13", "implementer (Sonnet 5.5)"],
+      ["T2 security T-SQL, warehouse scripts 13–16, role DAX, PowerShell, DAB config are tested code; security lint; check.py roles, masks, key kinds; tokens", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T4–T16 twenty-five lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T17 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+    ]},
   ],
 
   // 3. What was achieved
@@ -186,7 +194,10 @@ window.PROGRESS = {
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
-    { item: "M13–M16 security, CI/CD, monitoring, AI-assisted dev (M12 written as Plan 13)", kind: "Plan not written", gate: "—", status: "planned" },
+    { item: "Plan 14: M13 security and governance — 25 lessons; plan in docs/superpowers/plans/2026-12-09-plan-14-m13-security.md, branch feat/m13-security", kind: "Plan written", gate: "Run session (Sonnet)", status: "next" },
+    { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
+    { item: "Optional: a Microsoft 365 E5 trial would make the M13 sensitivity-label lesson hands-on (ruling SG3)", kind: "Decision", gate: "Your call", status: "planned" },
+    { item: "M14–M16 CI/CD, monitoring, AI-assisted dev (M13 written as Plan 14)", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
@@ -217,6 +228,7 @@ window.PROGRESS = {
     { q: "Go-ahead for Plan 12 (M11 real-time) → You: write it (2026-12-07); plan written, rulings RT1–RT12 open to your override (RT5: KQL and time-window skills DP-700 2.3.4/2.3.5 move from M22 to M11; RT6: change event streaming with the server's managed identity instead of the CDC connector, which needs a SQL password)", why: "The next module", status: "done" },
     { q: "Go-ahead for Plan 13 (M12 Gen AI) → You: write it (2026-12-08); plan written, rulings G1–G14 open to your override (G2: Azure OpenAI needs pay-as-you-go from M12-L07 because free trials get 0 quota; L01–L06 and L18–L19 stay free; L21 deletes the resource)", why: "The next module", status: "done" },
     { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route → You: accept G2 now, add the free-trial fallback (shipped embeddings) later (2026-12-08)", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "done" },
+    { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access)", why: "The next module", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -226,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-09", what: "Plan 14 written (plan session, Opus): M13 = 25 lessons, 19 exam skills + 6 Learn modules; a shared test user and two groups; security T-SQL, role DAX and API config become tested code; branch feat/m13-security" },
     { when: "2026-12-09", what: "PR #15 merged (Plan 13); after-merge steps no longer use git switch main" },
     { when: "2026-12-09", what: "Plan 13 finished: Opus branch review (no Critical), fix wave, records; pull request opened" },
     { when: "2026-12-09", what: "M12-L21 (deploy walkthrough and cleanup) written and reviewed (21 of 21 M12 lessons); M12 added to the sidebar" },

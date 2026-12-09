@@ -60,7 +60,12 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
   fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
   See `docs/handoff/2026-12-09-after-plan-13.md`.
-- **Next:** a Plan 14 (M13) plan session (Opus, high).
+- **Plan 14 (written, branch `feat/m13-security`):** M13 Security and governance ×25
+  (19 skills, 6 Learn modules → 134 of 179). Rulings SG1–SG15 are in
+  `docs/superpowers/plans/2026-12-09-plan-14-m13-security.md`: one shared test
+  user and two groups (SG2), sensitivity labels and networking are walkthroughs
+  (SG3, SG13). Real-run Part J is M13-L01–L25.
+- **Next:** a Plan 14 run session (Sonnet, medium).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the

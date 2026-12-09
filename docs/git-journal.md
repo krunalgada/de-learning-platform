@@ -386,3 +386,8 @@ later on GitHub as a *pull request*.
 - Git lets a branch be open in only one folder (worktree) at a time. `main` is open in `D:\claude_code\learning_module`.
 - `git -C "D:\claude_code\learning_module" pull` updates it from any folder. `-C` means "run in that folder".
 - `git switch -c docs/after-merge-steps origin/main`: a new branch for this docs fix, merged through its own pull request.
+
+## 2026-12-09 — Plan 14 (M13) plan
+
+- `git commit` saves the plan, the progress page, the CLAUDE.md status and this journal entry in one commit on this session's branch.
+- `git push -u origin HEAD:feat/m13-security` sends that commit to a new branch `feat/m13-security` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
