@@ -450,6 +450,9 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P6 (Task 2) `API_APP`** contains `{{PROJECT}}`, so SwiftShip registers a second app `api-ss-<env>`. Accepted; L24 Stage 3 says so.
 - **P7 (Task 2) Lesson notes:** L08 Troubleshoot: Fabric may reject or schema-bind-block the `dim.store` self-referencing policy (SCD2 ALTERs: drop the policy first); republishing the M05 SQL project can fail while the SCHEMABINDING predicate on `dbo.stores` exists (drop the policy first, rerun `18-row-security.sql`). L18 says `order_lines` stays unfiltered for `store_reader` (policy covers `dbo.orders` only, as SG10). Part J watch: Desktop opens and saves the hand-written role TMDL.
 - **P8 (Task 2) Security lint gaps accepted:** `ALTER ROLE … ADD MEMBER` targets and `ALTER FUNCTION` predicates are not linted. Cost if wrong: a stray member grant in a reference file goes unnoticed.
+- **P9 (Task 3) L23 rubric** checks `provider` exists, `/runtime/mcp/allowed-hosts` exists and `/entities/Feedback/permissions/0/role` equals `authenticated`; L24 checks `provider` equals `EntraId` (the same file can't equal both).
+- **P10 (Task 3) SwiftShip `sec.fn_depot_filter`** walks `dbo.network_areas` city, parent, grandparent (a schema-bound function can't use the recursive `dbo.v_area_paths`). Areas at region or country level work; an area manager for the root "UK network" would see nothing (L18 Stage 3 says to use a region or country). SwiftShip `rpt.v_parcels` no longer selects `first_name`; the M13-L07 SwiftShip turn says to drop it from the M09-L10 view if the learner copied it.
+- **P11 (Task 3) Accepted gaps:** M13-L13 has no test-user self-check (the test user never sees the admin portal); the SwiftShip mask check on `city` is by column name only.
 
 ## Execution record
 
