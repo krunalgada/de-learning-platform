@@ -18,7 +18,8 @@ GO
 
 CREATE OR ALTER PROCEDURE ai.ask_catalogue
     @question nvarchar(400),
-    @answer   nvarchar(max) OUTPUT
+    @answer   nvarchar(max) OUTPUT,
+    @deployment nvarchar(100) = N'chat'
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -29,7 +30,7 @@ BEGIN
 
     -- max_completion_tokens caps the cost of one answer. Minimal reasoning leaves the cap for the answer.
     DECLARE @payload nvarchar(max) = JSON_OBJECT(
-        'model': 'chat',
+        'model': @deployment,
         'messages': JSON_QUERY(@messages),
         'max_completion_tokens': 300,
         'reasoning_effort': 'minimal');
