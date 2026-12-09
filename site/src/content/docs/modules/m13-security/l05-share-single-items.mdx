@@ -1,0 +1,410 @@
+---
+title: "Share single items"
+description: Learn Fabric item permissions, share FreshMart's warehouse and lakehouse with the managers group with no extra boxes ticked, and see what the test user can and cannot do.
+sidebar:
+  order: 5
+lessonId: M13-L05
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Sharing items costs nothing. This lesson does not run a notebook, and the query that fails does not wake the Azure SQL database."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.2" }
+  - { exam: DP-600, skill: "1.2.1" }
+  - { exam: DP-600, skill: "1.2.2" }
+prerequisites: [M13-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will share two FreshMart items, the warehouse and the lakehouse, with the managers group, and tick no extra boxes. Then you look as the test user.
+- Why: in M13-L04 the whole-workspace door was too wide. Sharing opens one item at a time, and a plain share opens it only a crack.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** a North store manager needs to find the sales warehouse, and must not read other regions from it. A share with no boxes ticked lets the group find and open the item, and nothing more. The next lessons add exactly the rights a manager needs.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+Sharing is free. This lesson runs no notebook. The warehouse query at the end is refused, so it does no work and costs nothing.
+
+</CostNote>
+
+You need the test user and the private window from M13-L03, and the groups from M13-L02. The managers group is not in the workspace any more (M13-L04 removed it), so it has no access at all yet.
+
+An **[item permission](/glossary/#item-permission)** is a right given on one [item](/glossary/#item) (one warehouse, one lakehouse) and not on the whole workspace. You give it by **sharing** the item. Five names matter:
+
+- **[Read](/glossary/#read-permission)**: always given when you share. The person can find the item in the [OneLake catalog](/glossary/#onelake-catalog), open it and connect to it. It lets them read no data.
+- **[ReadData](/glossary/#readdata-permission)**: read every table and view with T-SQL.
+- **[ReadAll](/glossary/#readall-permission)**: read the item's files and tables through OneLake and Spark.
+- **[Build](/glossary/#build-permission)**: make new reports on the item's semantic model.
+- **[Reshare](/glossary/#reshare-permission)**: pass the item on to other people. A share to a group never gives it.
+
+<Compare id="m13-l05-item-permissions" />
+
+You will tick **none** of the extra boxes. That is [least privilege](/glossary/#least-privilege): start with the smallest right, and add one only when a lesson shows a need.
+
+You change things as the work user in your **normal window** and look as the test user in the **private window**. Never change a setting as the test user.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<Step id="open-warehouse-share" title="1. Open the share form for the warehouse">
+
+In your normal browser window, go to `https://app.fabric.microsoft.com`, signed in as the work user. Click **Workspaces** in the left menu, then click `{{WORKSPACE}}`. In the item list, point at the row `{{WAREHOUSE}}` and click the **Share** icon that appears on that row.
+
+You should now see: a form headed with the warehouse name, with a box for names and a list of permission tick boxes.
+
+</Step>
+
+<Troubleshoot>
+
+- There is no **Share** icon on the row: click the **...** (More options) on the row instead, then choose **Share**.
+- You still cannot find **Share**: only an Admin or a Member can share. Check you are signed in as the work user.
+
+</Troubleshoot>
+
+<Step id="warehouse-share-fill" title="2. Share the warehouse with the group, no boxes ticked">
+
+On this form:
+
+- The names box: type `{{MANAGERS_GROUP}}`, then click the group in the list that appears.
+- The permission tick boxes (such as "Read all data using SQL" and "Read all data using Apache Spark"): leave every one of them **unticked**.
+
+Click **Grant access**.
+
+You should now see: the form closing, with a short message that access was granted.
+
+</Step>
+
+<Troubleshoot>
+
+- The group does not appear when you type: wait one minute and type it again, and check the spelling against M13-L02. Pick the entry that is a group, never the test user itself.
+- A tick box was ticked by mistake: open **Manage permissions** (step 4) and remove the extra permission there. Do not leave it.
+- The form offers to notify people by email: leave that as it is. A group needs no email.
+
+</Troubleshoot>
+
+<Step id="lakehouse-share" title="3. Share the lakehouse the same way">
+
+Back in the item list of `{{WORKSPACE}}`, point at the row `{{LAKEHOUSE}}` and click the **Share** icon. Type `{{MANAGERS_GROUP}}` in the names box and click the group. Leave every tick box **unticked**, then click **Grant access**.
+
+You should now see: the form closing, with a short message that access was granted.
+
+</Step>
+
+<Troubleshoot>
+
+- The list holds several rows that start with the lakehouse name (for example the SQL analytics endpoint): share the row of type **Lakehouse**, not the endpoint.
+
+</Troubleshoot>
+
+<Step id="manage-warehouse" title="4. Read the warehouse permissions back">
+
+In the item list, click the **...** on the row `{{WAREHOUSE}}`, then choose **Manage permissions**.
+
+You should now see: a list that holds `{{MANAGERS_GROUP}}` with only **Read** beside it, and the work user with the full set of permissions.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{MANAGERS_GROUP}}` is missing: the share did not save. Redo step 2.
+- The group shows more than **Read**: a box was ticked. Use the **...** beside the group's row to remove the extra permission, such as **Remove ReadData**.
+
+</Troubleshoot>
+
+<Step id="manage-lakehouse" title="5. Read the lakehouse permissions back">
+
+Close that page, click the **...** on the row `{{LAKEHOUSE}}`, then choose **Manage permissions**.
+
+You should now see: `{{MANAGERS_GROUP}}` with only **Read** beside it.
+
+</Step>
+
+Now the wait. Learn says a new permission can take **up to two hours** to reach SQL, and the person must sign in again to see it. It is often much faster. The next steps sign the test user in again.
+
+<Step id="sign-in-again" title="6. Sign the test user out and in again">
+
+Switch to the private window. Click the account picture at the top right, click **Sign out**, then go to `https://app.fabric.microsoft.com` and sign in as the test user with the password from your password manager.
+
+You should now see: the Fabric home page, with the test user's name when you click the account picture.
+
+</Step>
+
+<Troubleshoot>
+
+- The account picture shows the work user's name: you are in the wrong window. Close it, open a new private window, and sign in as the test user.
+- Sign-in asks you to approve the authenticator: do as you did in M13-L03.
+
+</Troubleshoot>
+
+<Step id="see-catalog" title="7. Look in the OneLake catalog as the test user">
+
+Still in the private window, click **OneLake** in the left menu.
+
+You should now see: `{{WAREHOUSE}}` and `{{LAKEHOUSE}}` in the list, and no other FreshMart item such as `rep_sales` or `nb_explore_bronze`.
+
+</Step>
+
+<Troubleshoot>
+
+- The list is empty: the share has not reached the test user yet. Wait two minutes, sign out and in again as in step 6, and look again. In M13-L03 this list was empty, so an empty list now means the wait is not over.
+- Still empty after two sign-ins? Stop here, come back later, and start again at step 6. Nothing is lost.
+- The list holds more items than the two: the group still has a workspace role. Check **Manage access** on the workspace in your normal window; M13-L04 should have removed it.
+- You see a message that you need a licence to open an item: note it down and read Stage 4. This lesson only needs the catalog list.
+
+</Troubleshoot>
+
+<Step id="open-query" title="8. Open a new SQL query on the warehouse">
+
+In the list, click `{{WAREHOUSE}}`, then choose **New SQL query**.
+
+You should now see: an empty query editor, or a message that the editor is not available. If you see the message, the test fails here and that is the correct result; go on to step 10.
+
+</Step>
+
+<Step id="try-query" title="9. Paste and run a query as the test user">
+
+Paste the line below and select **Run**. It asks for five rows of the store dimension. It is only a test: the share gave **Read**, which is connect and nothing else, so it should be refused.
+
+```sql
+SELECT TOP (5) * FROM dim.store;
+```
+
+You should now see: an error saying the test user has no permission to read the object. That means the query failed, which is the correct result.
+
+</Step>
+
+<Troubleshoot>
+
+- The query returns rows: stop. Either you are signed in as the work user (check the account picture), or a box was ticked in step 2. Read step 4 again in your normal window.
+- The warehouse does not open and shows a message about sign-in: sign out and in again in the private window, then repeat.
+
+</Troubleshoot>
+
+The next lessons give the group exactly what it needs on top of this: SQL rules (`GRANT`, taught in M13-L06) in M13-L06 to M13-L08, and OneLake rules in M13-L09. The shares stay in place on purpose, because those lessons build on them.
+
+<Step id="write-notes" title="10. Write down what you saw">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/shared-items.md`, press **Enter**, then paste this and press **Ctrl+S**. Change the words in the right column if what you saw was different.
+
+```text
+# Shared items (M13-L05)
+
+I shared the warehouse and the lakehouse with the managers group and ticked no extra boxes.
+
+| Try, as the test user | Result |
+|---|---|
+| OneLake catalog | the warehouse and the lakehouse, nothing else |
+| Query on the warehouse | failed, the share gave connect only |
+
+Manage permissions showed only Read for the group on both items.
+```
+
+You should now see: the file saved in `m13-security`, with no dot beside its tab.
+
+</Step>
+
+<Step id="commit-notes" title="11. Commit and push">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security/shared-items.md
+git commit -m "M13-L05: what a plain share allowed"
+git push
+```
+
+- `git add` marks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+You opened two items to one group, one at a time, and no data came with them.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made each change in this lesson, and which looked? Why does the work user's own view prove nothing?">
+
+The work user, in the normal window, shared the items. The test user, in the private window, looked. The work user is an Admin and reads everything, so a query that works for it says nothing about the group.
+
+</QA>
+
+<QA q="You ticked no boxes. What could the group do, and what could it not do?">
+
+It could find both items in the OneLake catalog, open them and connect. It could not read any table, view or file, because Read is a connect right and not a data right.
+
+</QA>
+
+<QA q="What is the difference between ReadData and ReadAll?">
+
+ReadData reads tables and views with T-SQL. ReadAll reads the files and tables through OneLake and Spark. They are separate permissions, and one does not include the other.
+
+</QA>
+
+<QA q="Why share the two items with the group and not with the test user?">
+
+A grant to a group follows the job. When a manager changes jobs, you move them between groups and edit no grant.
+
+</QA>
+
+<QA q="Why share single items here, when the Viewer role on the workspace was removed?">
+
+A role covers every item and gives a Viewer a T-SQL read of all rows. A share covers one item and, with no boxes ticked, gives no data at all, so later lessons can add narrow rights.
+
+</QA>
+
+<QA q="The test user shows both items in the OneLake catalog, yet the query fails. Is the share broken?">
+
+No. That is the expected result. Finding an item and reading its data are different rights.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip uses the same test user and group. Its depot manager must find the parcels warehouse and lakehouse and read nothing yet, so you repeat the same share.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why. Open windows and folders from FreshMart can make you test as the wrong person or save files in the wrong place. This cleanup deletes no data. The FreshMart shares stay: later lessons use them.
+
+1. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as the old, still signed-in user.
+
+2. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+3. In the terminal panel, click the small bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command you type may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- In your normal window, open the SwiftShip workspace. Share `{{WAREHOUSE}}` and `{{LAKEHOUSE}}` with `{{MANAGERS_GROUP}}`. Tick no extra box on either.
+- Open **Manage permissions** on both items and check `{{MANAGERS_GROUP}}` has only Read.
+- Open a new private window. Sign in as the test user (sign out first if it is already signed in).
+- Open the OneLake catalog and write down which items you see. Then try a query on the warehouse.
+- Create `m13-security/shared-items.md` in this folder. In your own words, say which items the test user saw, what happened to the query, and why.
+
+Done looks like: both items shared with the group and the note saved at that path.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- It is the same form as Stage 1: the **Share** icon on the item's row.
+- The names box takes the group, never the test user.
+- Leave every permission tick box alone.
+- Sign the test user in again after sharing, or the catalog may still look empty.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run this. It looks for your note file and changes nothing.
+
+```powershell
+python check.py M13-L05
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L05`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [share items in Fabric](https://learn.microsoft.com/en-us/fabric/fundamentals/share-items) and [share your warehouse and manage permissions](https://learn.microsoft.com/en-us/fabric/data-warehouse/share-warehouse-manage-permissions).
+
+- **Steps 1 to 3, share both items.** What: one form per item, one group, no box ticked. Why: Learn says Read is always granted on a share, and with no extra box it only allows connecting. Alternative: share a link to people in the organisation, which is wider than a named group.
+- **Steps 4 to 5, Manage permissions.** What: you asked the item, not your memory. Why: the page shows the permissions at once, even when SQL has not caught up. Alternative: none quicker.
+- **Step 6, sign out and in.** What: a fresh sign-in for the test user. Why: Learn says to sign in again so the permissions reach the SQL side. Alternative: wait, which is slower.
+- **Step 7, the catalog.** What: the test user sees only the two shared items. Why: Read is what lets a person discover an item. Alternative: none.
+- **Steps 8 to 9, the failed query.** What: a proof that connect is not read. Why: the warehouse needs a T-SQL grant (taught in M13-L06), or ReadData, before a table can be read. Alternative: tick ReadData, which opens every row to the group.
+- **Steps 10 to 11, notes and commit.** What: your result was written down and pushed. Why: L25 checks the final access against these notes. Alternative: remember it, which fails by next week.
+
+### Where item permissions sit
+
+A person's real access is the sum of their workspace role, their item permissions and any rules inside the item. Learn says you cannot change permissions inherited from a workspace role on the Manage permissions page, so a person with a broad role stays broad even when the item share is narrow. That is why M13-L04 removed the group from the workspace first.
+
+Learn also says the owner's identity is used when a shared recipient reaches a warehouse, so do not remove the owner from the workspace. And a report built on the warehouse needs more rights for its reader, depending on its storage mode (M10): Direct Lake and DirectQuery need ReadData or granular SQL rights, and Import does not.
+
+### How the exam asks about this
+
+DP-700 1.3.2 and DP-600 1.2.2 ask for item-level access: which permission to give for a given need. DP-600 1.2.1 asks you to tell workspace-level from item-level. Typical questions say "share the warehouse so a user can connect but only read some tables" and expect: share with no extra permission, then use T-SQL `GRANT` (taught in M13-L06).
+
+<QA q="FreshMart wants an analyst to read all of the warehouse with T-SQL and nothing else. Which permission do you give?">
+
+ReadData. ReadAll is for files and Spark, and the analyst does not need it.
+
+</QA>
+
+<QA q="SwiftShip wants a depot manager to see only some warehouse tables. What do you tick when sharing?">
+
+Nothing. Share with no extra permission so the manager can only connect, then grant access to chosen objects with T-SQL `GRANT` (taught in M13-L06).
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact place and look of the **Share** icon and the labels **Grant access** and **Manage permissions**
+- the exact text of the tick boxes for a lakehouse and for a warehouse
+- whether the **OneLake** left-menu entry lists only the two shared items for a Free licence
+- whether a Free-licence user can open a warehouse in a trial workspace, and what the failed query shows (an error or no editor)
+- how long the permission wait lasts in practice
+- that a share to a group never gives Reshare (Learn says shared recipients cannot reshare a warehouse, and that Reshare is given to Admin and Member by default)
+- that Direct Lake and DirectQuery reports need ReadData (or granular SQL rights) while Import does not; Learn says so for a warehouse, not tried here
+
+## Exam links
+
+This lesson covers DP-700 1.3.2, and DP-600 1.2.1 and 1.2.2 (item level). To see which lessons cover which skills, open the [Exam Map](/exam-map/).
