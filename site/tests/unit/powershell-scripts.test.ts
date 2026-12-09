@@ -34,7 +34,7 @@ const describePs = SHELLS.length ? describe.each(SHELL_ROWS) : describe.skip.eac
 const scripts = walk(REF).filter((f) => f.endsWith('.ps1'));
 
 describe('reference PowerShell scripts', () => {
-  it('there are the two M06 landing scripts, the three M12 scripts and the six FreshMart M13 scripts', () => {
+  it('there are the two M06 landing scripts, the three M12 scripts and the six M13 scripts of each company', () => {
     expect(scripts.map((f) => f.split('\\').join('/').split('/evaluation/reference/')[1]).sort()).toEqual([
       'freshmart/m06-landing-zone/land-files.ps1',
       'freshmart/m12-gen-ai/scripts/07-create-openai.ps1',
@@ -50,6 +50,12 @@ describe('reference PowerShell scripts', () => {
       'swiftship/m12-gen-ai/scripts/07-create-openai.ps1',
       'swiftship/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
       'swiftship/m12-gen-ai/scripts/21-remove-openai.ps1',
+      'swiftship/m13-security/scripts/02-create-groups.ps1',
+      'swiftship/m13-security/scripts/20-always-encrypted.ps1',
+      'swiftship/m13-security/scripts/22-turn-off-auditing.ps1',
+      'swiftship/m13-security/scripts/22-turn-on-auditing.ps1',
+      'swiftship/m13-security/scripts/23-mcp-tools.ps1',
+      'swiftship/m13-security/scripts/24-register-api.ps1',
     ]);
   });
 

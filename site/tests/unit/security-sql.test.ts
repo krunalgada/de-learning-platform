@@ -251,7 +251,7 @@ describe.each(['freshmart', 'swiftship'] as Company[])('%s m13-security SQL', (c
     ...walk(join(REF, company, 'stages')).filter((f) => /[\\/]m13-security[\\/]/.test(f)),
   ].filter((f) => f.endsWith('.sql'));
 
-  it.skipIf(company === 'swiftship' && files.length === 0)('has the scripts', () => {
+  it('has the scripts', () => {
     expect(files.length).toBeGreaterThanOrEqual(10);
   });
   it('every script passes the lint', () => {
@@ -284,6 +284,31 @@ describe('FreshMart security scripts use the values of m13-expected.json', () =>
     const table = read('19-contacts-table.sql');
     for (const column of ['customer_id', 'email', 'phone', 'date_of_birth', 'member_number']) expect(table).toContain(column);
     expect(readFileSync(join(SITE, 'public', 'datasets', 'freshmart', 'sql', 'm13', 'customer_contacts.sql'), 'utf8')).toContain(
+      'AS v (customer_id, email, phone, date_of_birth, member_number)',
+    );
+  });
+});
+
+describe('SwiftShip security scripts use the values of m13-expected.json', () => {
+  const expected = JSON.parse(readFileSync(join(SITE, 'public', 'datasets', 'm13-expected.json'), 'utf8')).swiftship;
+  const read = (f: string) => readFileSync(join(REF, 'swiftship', 'm13-security', 'sql', f), 'utf8');
+
+  it('the test area is in the row-security script and its check', () => {
+    expect(read('18-row-security.sql')).toContain(`N'${expected.test_area}'`);
+    expect(read('checks/18-rows.sql')).toContain(`N'${expected.test_area}'`);
+  });
+  it('the masks give the masked examples', () => {
+    const sql = read('19-masks.sql');
+    expect(sql).toContain("FUNCTION = 'email()'");
+    const [, prefix, padding, suffix] = /partial\((\d+),"([^"]*)",(\d+)\)/.exec(sql)!;
+    const { phone, masked_phone, email, masked_email } = expected.contacts.example;
+    expect(phone.slice(0, Number(prefix)) + padding + (Number(suffix) ? phone.slice(-Number(suffix)) : '')).toBe(masked_phone);
+    expect(email[0] + 'XXX@XXXX.com').toBe(masked_email);
+  });
+  it('the contacts table matches the seed columns', () => {
+    const table = read('19-contacts-table.sql');
+    for (const column of ['customer_id', 'email', 'phone', 'date_of_birth', 'member_number']) expect(table).toContain(column);
+    expect(readFileSync(join(SITE, 'public', 'datasets', 'swiftship', 'sql', 'm13', 'customer_contacts.sql'), 'utf8')).toContain(
       'AS v (customer_id, email, phone, date_of_birth, member_number)',
     );
   });

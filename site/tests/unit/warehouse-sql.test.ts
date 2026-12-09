@@ -51,10 +51,9 @@ const WAREHOUSE_NAMES: Record<Company, string[]> = {
 
 /**
  * Plan 14 SG6: the column the managers group may not read (hidden in L07). No `rpt.` object may name it, or it
- * would leave through a side door. SwiftShip's first_name is exposed by the existing rpt.v_parcels; its answer
- * (Plan 14 Task 3) adds the entry here.
+ * would leave through a side door. SwiftShip's rpt.v_parcels no longer selects first_name (Plan 14 Task 3, P5).
  */
-const HIDDEN_COLUMN: Partial<Record<Company, string>> = { freshmart: 'unit_cost' };
+const HIDDEN_COLUMN: Partial<Record<Company, string>> = { freshmart: 'unit_cost', swiftship: 'first_name' };
 
 /** Plan 14 SG6: the only grantee in a Fabric warehouse script. */
 const GRANTEE = '{{MANAGERS_GROUP}}';
@@ -270,6 +269,11 @@ describe('warehouse security lint (Plan 14, inline fixtures)', () => {
   ])('fails %s', (_name, sql, message) => {
     expect(bad(sql).some((x) => x.includes(message)), bad(sql).join('; ')).toBe(true);
   });
+  it('SwiftShip: a view that names first_name fails', () => {
+    expect(
+      warehouseProblems('CREATE VIEW rpt.v_names AS SELECT first_name FROM dim.customer;', 'swiftship').some((x) => x.includes('rpt.v_names names first_name')),
+    ).toBe(true);
+  });
   it('allows unit_cost in a dim script and in a grant list', () => {
     expect(bad('ALTER TABLE dim.product ADD unit_cost decimal(10, 2) NULL;')).toEqual([]);
   });
@@ -316,3 +320,26 @@ describe('FreshMart security scripts use the values of m13-expected.json', () =>
   });
 });
 
+describe('SwiftShip security scripts use the values of m13-expected.json', () => {
+  const expected = JSON.parse(readFileSync(join(SITE, 'public', 'datasets', 'm13-expected.json'), 'utf8')).swiftship;
+  const read = (f: string) => readFileSync(join(REF, 'swiftship', 'm09-warehouse', f), 'utf8');
+
+  it('the area row, the mask and the visible customer columns', () => {
+    const rows = read('16-row-security.sql');
+    expect(rows).toContain(`'${expected.test_area}'`);
+    expect(rows).toContain("'*'");
+    const mask = read('15-columns-and-masks.sql');
+    expect(mask).toContain("FUNCTION = 'default()'");
+    expect(mask).toContain('ALTER COLUMN city ADD MASKED');
+    expect(expected.mask_example.masked).toBe('xxxx'); // default() on text shows xxxx
+    const grant = /GRANT SELECT ON dim\.customer \(([^)]*)\)/.exec(mask)![1].split(',');
+    expect(grant).toHaveLength(expected.warehouse.customer_columns_visible);
+    expect(grant.map((c) => c.trim())).not.toContain('first_name');
+  });
+  it('the report view no longer names first_name, and the policy covers the depot and the fact', () => {
+    expect(read('09-report-objects.sql')).not.toMatch(/first_name/);
+    const rows = read('16-row-security.sql');
+    expect(rows).toContain('ON dim.depot');
+    expect(rows).toContain('ON fact.parcels');
+  });
+});

@@ -92,8 +92,14 @@ const COMPANIES: Company[] = [
       '07-parcels-with-growth.dax': 'Parcels with growth',
     },
     sourceTables: ['Calendar', 'Depot', 'Route', 'Customer', 'Parcels', 'Route group', 'Route group bridge'],
-    securityTables: [], // Plan 14 Task 3 adds Area manager and the Depot manager role
-    roles: {},
+    securityTables: ['Area manager'],
+    roles: {
+      'Depot manager': [
+        { table: 'Depot', file: 'security/depot-manager-depot.dax' },
+        { table: 'Area manager', file: 'security/depot-manager-area-manager.dax' },
+      ],
+    },
+    olsRole: { role: 'Depot manager', table: 'Customer', column: 'first_name' },
     whatIfTable: 'Volume growth',
     relationships: [
       ['Parcels', 'Calendar'],
