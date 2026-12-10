@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Fixed: four sessions in a row printed the NEXT SESSION block without the one-click card. New Stop hook .claude/hooks/next-session-card.mjs sends such a session back to make it" },
     { when: "2026-12-10", what: "Plan 14 batch 6: M13-L11 Object-level security and test the role, M13-L12 The report through the test user's eyes written, reviewed, committed; DP-600 3.1.9 and 3.1.10 covered; 3 glossary entries (ruling P19)" },
     { when: "2026-12-10", what: "Plan 14 batch 5: M13-L09 OneLake security and M13-L10 Dynamic row-level security in the model written, reviewed, committed; DP-600 3.1.9 covered, DP-700 1.3.3 gains L09; 5 glossary entries (ruling P18)" },
     { when: "2026-12-09", what: "Plan 14 batch 4: M13-L07 Hide a column, mask a value and M13-L08 Row-level security in the warehouse written, reviewed, committed; DP-700 1.3.3 and 1.3.4 covered; 4 glossary entries (ruling P17)" },

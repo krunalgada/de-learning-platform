@@ -70,9 +70,12 @@ Opus price. That, not effort, is what hit the 5-hour limit.
 | P3 | Branch review + fix wave | Same run session: `branch-reviewer` subagent (Opus, high), then `implementer` for the fix wave | Fixes committed, PR open, `verify` green | P4 | — |
 | P4 | Merge | Owner | Owner clicks Merge | P1 of the next plan | **Owner** opens a new Opus + high session from the NEXT SESSION block |
 
-Every phase end prints the NEXT SESSION block from `CLAUDE.md`, and the Stop
-hook `.claude/hooks/context-size.mjs` warns at 200k and 350k tokens. The block
-and the warning are reminders only; nothing switches by itself.
+Every phase end makes the card (when the next session is Sonnet or cheaper) and
+prints the NEXT SESSION block from `CLAUDE.md`. The Stop hook
+`.claude/hooks/next-session-card.mjs` enforces the card: a Sonnet or Haiku block
+without one sends the session back once. The Stop hook
+`.claude/hooks/context-size.mjs` only warns at 200k and 350k tokens. Nothing
+starts by itself; the owner still clicks.
 
 ## Why not one automated agent chain for the whole plan?
 

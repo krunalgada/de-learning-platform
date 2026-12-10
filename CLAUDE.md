@@ -169,8 +169,20 @@ content that breaks any of them.
     hook `.claude/hooks/context-size.mjs` warns when it is);
   - a PR is open for the owner to merge.
 
-  Every such turn ends with this block, filled in. The phase table in
-  `docs/context/model-routing.md` says which phase comes next:
+  Every such turn does both of these, in this order. The phase table in
+  `docs/context/model-routing.md` says which phase comes next.
+
+  1. **Make the one-click card** when the next session is Sonnet or cheaper:
+     call `mcp__ccd_session__start_session` (initiation `own_initiative`) with
+     that model, effort and first message. Its brief says the next handoff
+     needs both the card and the block; never write "done = the NEXT SESSION
+     block" alone. A Sonnet session cannot start an Opus session, so an Opus
+     phase has no card and the owner starts it from the block.
+  2. **End the reply with this block**, filled in.
+
+  The Stop hook `.claude/hooks/next-session-card.mjs` sends the session back
+  if it prints a Sonnet or Haiku block without making the card (four sessions
+  in a row skipped it on 2026-12-09).
 
   ```
   NEXT SESSION — <phase name>
@@ -179,11 +191,6 @@ content that breaks any of them.
   "<one or two lines: the plan file, the next task or batch, and
   'read docs/status/progress-data.js first'>"
   ```
-
-  If the next session uses the same or a cheaper model, also offer it as a
-  new-session card with that model, effort and first message (one click). A
-  Sonnet session cannot start an Opus session, so for an Opus phase the owner
-  starts it from the block.
 - **Checkpoint lesson batches** (from the 2026-11-30 usage review: a usage
   limit stopped five M07 writers mid-lesson). Write lessons in batches of
   two. Commit each lesson as soon as its review passes and update
