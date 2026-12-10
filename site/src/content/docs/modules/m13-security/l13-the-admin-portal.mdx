@@ -1,0 +1,481 @@
+---
+title: The admin portal (tour)
+description: Tour the Fabric admin settings as FreshMart's Fabric administrator, read what each area controls, and change exactly one setting so the data owners group can certify items.
+sidebar:
+  order: 13
+lessonId: M13-L13
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "Free. Reading settings costs nothing, and the one change (who may certify) creates nothing. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-600, skill: "1.1.2" }
+prerequisites: [M13-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will tour the places where a Fabric administrator controls the whole organisation, and change one setting: who may **certify** items.
+- Why: FreshMart's head of data must know which switch to reach for, and the next lesson needs certification turned on.
+- Time: about 23 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** FreshMart's managers will only trust a sales number if someone can say "this model is the official one". Deciding who may say that is an admin setting, and it applies to the whole company.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You read settings and change one. Nothing is created and nothing keeps running.
+
+</CostNote>
+
+You need your [work user](/glossary/#work-or-school-account), which has held the **Fabric Administrator** [Entra role](/glossary/#entra-role) since M01. You also need the group `{{DATA_OWNERS_GROUP}}` from M13-L02, with your work user in it.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+New words first.
+
+- The **admin portal** is the set of pages where a Fabric administrator controls Fabric for the whole organisation. Microsoft is moving these pages into the **Govern** section of the [OneLake catalog](/glossary/#onelake-catalog).
+- A [tenant setting](/glossary/#tenant-setting) is one switch for the whole [tenant](/glossary/#tenant), which is your organisation. It affects every person and every workspace.
+- A **[security group](/glossary/#security-group)** is a named list of users. A setting can be allowed for one group only.
+- To **certify** an item means to put a "trusted by the company" badge on it. You do the certifying in M13-L14. Today you decide who is allowed to.
+
+**This is a tour.** You have the rights to change almost everything here, and that is exactly why you will not. One careless switch can stop a feature for every person in a company. You **read** everything and **change one thing**.
+
+:::caution
+Change **only** the Certification setting in step 7. If you move any other switch by mistake, do not select **Apply**. Reload the page to throw the change away.
+:::
+
+This lesson uses only your normal browser window, as the work user. The test user has no admin role, so there is nothing for it to test here.
+
+Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+<Step id="create-notes" title="1. Create the notes file">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/admin-portal-notes.md`, press **Enter**, paste this and press **Ctrl+S**:
+
+```text
+# Admin portal notes (M13-L13)
+
+Account used: the work user (Fabric Administrator).
+
+| Area | What I looked at | What I saw |
+|---|---|---|
+| Export and sharing | Publish to web | |
+| OneLake | access by apps outside Fabric | |
+| Developer | service principals calling Fabric APIs | |
+| Information protection | applying sensitivity labels | |
+| Capacity settings | my trial capacity | |
+| Audit logs | where the link leads | |
+| Domains | the FreshMart domain | |
+| Workspaces | state of my workspace | |
+
+The one change: Certification, enabled for {{DATA_OWNERS_GROUP}} only.
+
+The setting I would change first, and why:
+```
+
+You should now see: the file in the `m13-security` folder, with a table whose last column is empty.
+
+</Step>
+
+Keep VS Code next to your browser. After each of steps 3 to 6 and 8 to 11, type a few words in the matching row: `on`, `off`, `not shown`, your capacity's name, `links to Purview`, whether the FreshMart domain is there, or your workspace's state.
+
+<Step id="open-tenant-settings" title="2. Open Tenant settings">
+
+In your normal window, go to `https://app.fabric.microsoft.com` as the work user, then select **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings**.
+
+You should now see: a long page of settings in named sections, such as **Export and sharing settings** and **Developer settings**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Govern**, or no **Configurations** under it: Microsoft is rolling this out region by region. Select the gear icon at the top right, then **Admin portal**, then **Tenant settings**. It is the same page.
+- Only **Help and support** links: this window is not signed in as an administrator. Sign out and sign in as the work user.
+- You just got the role: it can take a while to appear. Sign out, wait a few minutes and sign in again.
+- A shared company tenant: you may read, but do not do step 7. Ask your Fabric administrator.
+
+</Troubleshoot>
+
+Each setting opens when you select its name. Open it, read it, close it. If you see a search box at the top of the page, you can type the name there.
+
+<Step id="read-export" title="3. Read Publish to web">
+
+Find the section **Export and sharing settings**, and expand **Publish to web**.
+
+You should now see: a description about publishing reports on the web, with a switch showing **Enabled** or **Disabled**.
+
+A report published this way is public: it needs no sign-in, so anyone on the internet can read it.
+
+</Step>
+
+<Step id="read-onelake" title="4. Read the OneLake setting">
+
+Find the section **OneLake settings** and expand **Users can access data stored in OneLake with apps external to Fabric**.
+
+You should now see: the setting's description and its switch.
+
+It decides whether tools outside Fabric, such as a file program on your laptop, may read data in [OneLake](/glossary/#onelake). The mirroring lesson (M07-L11) needed it on, so leave it.
+
+</Step>
+
+<Step id="read-developer" title="5. Read the service principal setting">
+
+Find the section **Developer settings** and expand **Service principals can call Fabric public APIs**.
+
+You should now see: the setting's description and its switch, perhaps limited to named groups.
+
+A [service principal](/glossary/#service-principal) is an account for a program rather than a person. An [API](/glossary/#api) is the way one program asks another to do something. M11-L03 used this setting, so leave it.
+
+</Step>
+
+<Step id="read-protection" title="6. Read the sensitivity label setting">
+
+Find the section **Information protection** and expand **Allow users to apply sensitivity labels for content**.
+
+You should now see: the setting's description, with its switch most likely **Disabled** or greyed out.
+
+A **sensitivity label** is a tag such as "Confidential" that travels with data. It needs a paid licence, so M13-L15 only walks through it.
+
+</Step>
+
+<Troubleshoot>
+
+- A setting in steps 3 to 6 is missing: Microsoft renames and moves them. Search for a key word such as **web**, **OneLake**, **principals** or **sensitivity**. If it is still missing, write `not shown` and go on.
+- A yellow banner about new settings: it is only news. You can ignore it.
+
+</Troubleshoot>
+
+Now the one change.
+
+<Step id="enable-certification" title="7. Allow the data owners to certify">
+
+In the section **Export and sharing settings**, expand **Certification** and fill in:
+
+- The switch: **Enabled**
+- **Apply to**: **Specific security groups**
+- The group box: type `{{DATA_OWNERS_GROUP}}` and select it from the list
+- The web address box: leave it empty
+- Any other tick box: leave it unticked
+
+Then select **Apply**.
+
+You should now see: **Certification** marked as enabled for specific security groups, with `{{DATA_OWNERS_GROUP}}` listed. A message may say changes can take up to 15 minutes.
+
+</Step>
+
+<Troubleshoot>
+
+- The group is not in the list: type its full name and wait a few seconds. If it never appears, check it exists: in a VS Code terminal run `az ad group show --group {{DATA_OWNERS_GROUP}} --query displayName --output tsv`, which asks Microsoft Entra for that group and prints its name. If it says not found, redo M13-L02 steps 11 to 16: sign the CLI in with your personal account (`az login`), set the two names, run `02-create-groups.ps1`, check the members, then `az login` as the work user again.
+- **Apply** is greyed out: nothing has changed yet, or the group box is empty.
+- It is already enabled for the whole organisation: choose **Specific security groups**, add the group and select **Apply**.
+
+</Troubleshoot>
+
+**The wait:** up to 15 minutes before it works everywhere. This is not counted in the lesson time. Carry on with the tour. M13-L14 uses it.
+
+<Step id="read-capacity" title="8. Look at Capacity settings">
+
+Select the gear icon at the top right, then **Admin portal**, then **Capacity settings**, then the **Trial** tab. Change nothing.
+
+You should now see: a list with your trial [capacity](/glossary/#capacity).
+
+A capacity is the computing power your workspaces run on, as you saw in M04-L04.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Admin portal** in the gear menu: select **OneLake catalog** > **Govern** > **Capacities** instead.
+- An empty list: your trial has ended. Write `trial ended` and go on.
+
+</Troubleshoot>
+
+<Step id="find-audit-link" title="9. Find the audit logs link">
+
+Select **OneLake catalog** > **Govern** and find the **Quick access** card named **Audit logs** without opening it.
+
+You should now see: a card named **Audit logs** that mentions the Microsoft Purview portal.
+
+An **audit log** is the record of who did what and when. Microsoft Purview is a separate Microsoft site for governing data.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Quick access** cards: select the gear icon, then **Admin portal**, then **Audit logs** in the left list. That page holds the same link.
+- Neither is there: write `not shown` and go on.
+
+</Troubleshoot>
+
+<Step id="read-domains" title="10. Look at Domains">
+
+Select **OneLake catalog** > **Govern** > **Domains**.
+
+You should now see: a list with the **FreshMart** domain you made in M07-L02.
+
+A [domain](/glossary/#domain) groups workspaces by business area. It does not change who can open anything.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Domains** under **Govern**: select the gear icon, **Admin portal**, then **Domains**.
+- No FreshMart domain: M07-L02 allowed you to skip it. Write `none yet` and do not create one now.
+
+</Troubleshoot>
+
+<Step id="read-workspaces" title="11. Look at Workspaces">
+
+Select **OneLake catalog** > **Govern** > **Workspaces**, and find the row `{{WORKSPACE}}`. Do not open its menu.
+
+You should now see: a table of workspaces with columns such as **Name**, **State** and **Capacity name**, and **Active** in the State column of your row.
+
+This list holds every workspace in your organisation, not only yours.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Workspaces** under **Govern**: select the gear icon, **Admin portal**, then **Workspaces**.
+- A long list: type your workspace name in **Filter by keyword**.
+
+</Troubleshoot>
+
+Now finish your notes. Fill the last line with the setting **you** would change first and why. The comparison below helps you choose.
+
+<Compare id="m13-l13-admin-settings" />
+
+<Step id="commit" title="12. Save, commit and push the notes">
+
+In VS Code press **Ctrl+S**, then run these in a terminal in `{{REPO}}`, one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L13: admin portal notes"
+git push
+```
+
+- `git add m13-security` marks the notes for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save the file. Press **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, which brings down the newer commits and joins them with yours, then `git push`.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Which account did you use in this lesson, and why was there nothing for the test user to check?">
+
+The work user, in the normal window, because it holds the Fabric Administrator role. The test user has no admin role, so it never sees these pages. You also made no data rule today, so there is nothing a manager's sign-in would need to prove.
+
+</QA>
+
+<QA q="Which one setting did you change, and who may use it now?">
+
+**Certification**, enabled for specific security groups: only members of the data owners group may certify items.
+
+</QA>
+
+<QA q="Why is this lesson a tour, even though you have the rights to change things?">
+
+A tenant setting affects every person and workspace in the organisation. A team changes one only for a reason, usually after agreeing it, and not to see what happens.
+
+</QA>
+
+<QA q="FreshMart's head of data is worried that a sales report could end up as a public web page. Which setting do you reach for?">
+
+**Publish to web**, in the export and sharing settings. Turn it off, or allow only a small group.
+
+</QA>
+
+<QA q="You turned certification on, but the Certified choice is not there a minute later. What do you do?">
+
+Wait. A tenant setting change can take up to 15 minutes to reach everyone. Then check you are a member of the group you named.
+
+</QA>
+
+<QA q="Why give certification to a security group and not to a person?">
+
+When people join or leave, you change the group's members and the setting stays as it is. The certification setting accepts security groups only.
+
+</QA>
+
+<QA q="Does putting a workspace in the FreshMart domain change who can open its data?">
+
+No. A domain helps people find and govern data. Access still comes from workspace roles, shares and the data rules you made earlier in this module.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip's operations lead asks: "What do our admin settings say about our parcel data?" You read the same pages for SwiftShip and **change nothing**. Tenant settings are shared by the whole organisation, so FreshMart's change already applies to SwiftShip.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: an open tab can hold a half-made change, and an open folder can catch your new file. This cleanup deletes nothing. Leave **Certification** enabled, because the next lesson needs it.
+
+1. In each Fabric tab that shows admin settings, press **F5** to reload the page.
+
+   You should now see: the settings as last saved, with no lit **Apply** button. If you skip this, a half-made change could be applied by a later click.
+2. Close every Fabric tab except one.
+
+   You should now see: a single Fabric tab. If you skip this, you may read the wrong tab and write down FreshMart's values.
+3. In that tab, select **Home**.
+
+   You should now see: the Fabric home page. If you skip this, you may start from an admin page and change a setting by mistake.
+4. In VS Code, close every editor tab (click its **x**).
+
+   You should now see: no open file tabs. If you skip this, you may type SwiftShip notes into FreshMart's file.
+5. Click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, your new file lands in the FreshMart folder.
+6. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Create `m13-security/admin-portal-notes.md` in it. Then, as the work user:
+
+- Read the same four tenant settings (public web publishing, outside apps and OneLake, service principals, sensitivity labels), and read **Certification** without touching it.
+- Read the capacity that the workspace `{{WORKSPACE}}` runs on.
+- Read the domains list and find SwiftShip's domain, if you made one.
+- Find the `{{WORKSPACE}}` row in the admin list of workspaces, and note its state.
+- Find where the audit logs link is.
+- Change nothing. Do not select **Apply** anywhere.
+- End the note with the one setting you would restrict first for a parcel company, and why.
+
+Done looks like: the note saved at that path, saying what you saw, that you changed nothing, and your first choice with a reason.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart steps are the route. The pages are the same; only the workspace and domain differ.
+- The workspaces list has a **Capacity name** column, which answers the capacity question.
+- Think about what SwiftShip holds: customer names and delivery addresses. Which switch would let them travel furthest?
+- If you changed something by accident and have not selected **Apply**, press **F5**.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub, and `check.py` checks your work:
+
+```powershell
+git add m13-security
+git commit -m "M13-L13: SwiftShip admin portal notes"
+git push
+python check.py M13-L13
+```
+
+`check.py` looks for the note file and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L13`.
+- [FAIL]: read the Next step line, create the file at that path, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [about tenant settings](https://learn.microsoft.com/en-us/fabric/admin/about-tenant-settings), [tenant settings index](https://learn.microsoft.com/en-us/fabric/admin/tenant-settings-index), [enable item certification](https://learn.microsoft.com/en-us/fabric/admin/endorsement-certification-enable), [the Govern section](https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-govern), [capacity settings](https://learn.microsoft.com/en-us/fabric/admin/capacity-settings), [domains](https://learn.microsoft.com/en-us/fabric/governance/domains), [manage workspaces](https://learn.microsoft.com/en-us/fabric/admin/portal-workspaces) and [audit logs](https://learn.microsoft.com/en-us/fabric/admin/service-admin-portal-audit-logs).
+
+- **Step 1, the notes file.** What: a table to fill as you go. Why: an admin keeps a record of what was set and why. Alternative: screenshots, which are hard to compare later.
+- **Step 2, Tenant settings.** What: the page of organisation-wide switches. Why: it is where most "why can't I do this?" questions are answered. Alternative: a script that asks Fabric for the same settings through its [API](/glossary/#api).
+- **Step 3, Publish to web.** What: whether a report can become public. Why: it is the widest way data can leave a company. Alternative: keep it on for one small group that publishes public charts.
+- **Step 4, OneLake and outside apps.** What: whether tools outside Fabric can read your files. Why: it widens who can reach data, beyond the Fabric website. Alternative: leave it on and rely on data permissions.
+- **Step 5, service principals.** What: whether programs can call Fabric. Why: automation such as deployment (M14) depends on it. Alternative: allow only a security group that holds your known programs.
+- **Step 6, sensitivity labels.** What: whether people can tag data as confidential. Why: it is the start of the labels you walk through in M13-L15. Alternative: describe sensitivity in item descriptions, which protects nothing.
+- **Step 7, Certification.** What: only the data owners group may certify. Why: a badge that anyone can give means nothing. Alternative: let domain admins set it for their own domain, using the checkbox you left unticked.
+- **Step 8, Capacity settings.** What: the computing power and who manages it. Why: capacity is what a company pays for. Alternative: the **Capacities** page under **Govern**.
+- **Step 9, audit logs link.** What: where the record of activity lives. Why: after an incident, this is the first question. Alternative: the Admin monitoring workspace, a ready-made workspace of usage reports for administrators.
+- **Step 10, Domains.** What: how workspaces are grouped by business area. Why: some settings, certification among them, can be handed to a domain. Alternative: workspace naming rules only.
+- **Step 11, Workspaces.** What: every workspace in one list. Why: an admin finds workspaces with no owner here (state **Orphaned**). Alternative: a script using the API.
+- **Step 12, commit.** What: the notes are saved in Git. Why: evidence you can show later. Alternative: none that keeps history as simply.
+
+### A setting is not a security rule
+
+Learn warns that tenant settings about the Power BI screens help with governance but are not a security measure. For example, turning off data export does not take away anyone's right to query a [semantic model](/glossary/#semantic-model). To protect data you use the permissions and rules from M13-L04 to M13-L12.
+
+Tenant settings can often be on for everyone, on for everyone except some groups, on for chosen groups only, or off. Some can be handed down to a capacity or domain admin.
+
+### How the exam asks about this
+
+DP-600 1.1.2 asks you to decide which admin portal settings to adjust for a need. Read the need, then pick the narrowest switch that meets it.
+
+<QA q="FreshMart wants only its data owners to mark a sales model as certified. Where do you set this, and for whom?">
+
+In the tenant settings, under export and sharing, **Certification**: enabled for a security group that holds the data owners.
+
+</QA>
+
+<QA q="SwiftShip's security lead says nobody may publish a report to the public internet. Which setting do you change?">
+
+**Publish to web**, set to disabled.
+
+</QA>
+
+<QA q="FreshMart turned off data export in the tenant settings. A reader with access to the model can still query it. Is the setting broken?">
+
+No. Learn says such settings are not a security measure. To stop the reader, remove or narrow their permission on the model.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings** route in your region, and the gear > **Admin portal** fallback
+- a search box on the tenant settings page
+- the section headings as shown, and each setting's current state
+- the labels **Apply to** and **Specific security groups** on the Certification setting, and the web address and tick boxes under it
+- that the sensitivity label setting is disabled or greyed out without a licence
+- the **Capacities**, **Workspaces** and **Domains** entries under **Govern**, and the **Quick access** card **Audit logs**
+- the confirmation message about the wait
+
+## Exam links
+
+This lesson covers DP-600 1.1.2, choosing which Fabric admin portal settings to adjust. It is a tour with one change, because these settings affect a whole organisation. The Microsoft Learn module [Administer Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/administer-fabric/) goes wider. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
