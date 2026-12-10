@@ -1,0 +1,509 @@
+---
+title: "CI/CD for FreshMart"
+description: Meet requirement R14, learn what CI and CD mean, see the path a change takes from your laptop to production, and write FreshMart's one-page environments note.
+sidebar:
+  order: 1
+lessonId: M14-L01
+module: M14
+useCase: both
+estMinutes: 22
+costNote: "Free. You write one file on your laptop, push it to GitHub and look at a list in the Azure portal. Nothing is created or changed in Azure or Fabric, and no database is woken."
+lastVerified: 2026-12-10
+whereAmI: requirements
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M13-L25]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will meet requirement R14, see how a change travels safely to the people who use the data, and write FreshMart's one-page environments note.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. You change nothing in Azure or Fabric today.
+:::
+
+**Why this matters:** one wrong edit to FreshMart's live database could break every store's morning report. Requirement [R14](/use-cases/freshmart/requirements/) says no change reaches those people until it has been built, tested and approved.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` (the project folder Git tracks) on your laptop, and VS Code
+- [portal.azure.com](https://portal.azure.com), signed in as your work user (the account you built FreshMart's Azure resources with)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+### What you are going to build
+
+Over this module you build the path below. Today you only plan it. Step through the picture.
+
+<Flow id="m14-l01-release-path" />
+
+Words in the picture:
+
+- A **[branch](/glossary/#branch)** is your own line of changes, away from `main`, the shared version.
+- A **[pull request](/glossary/#pull-request)** (PR) asks to merge your branch into `main`. **Merge** means join the two.
+- To **build** the database code is to check that all the `.sql` files fit together, as you did in M05.
+- To **[deploy](/glossary/#deploy)** is to send those changes to a real database.
+- An **[approval](/glossary/#approval)** is a named person clicking "yes, go ahead".
+- **GitHub Actions** (Actions) and **Azure Pipelines** (Pipelines, part of a Microsoft service called **Azure DevOps**) are two tools that run steps for you.
+- **Test** is a practice copy; **prod** (production) is the real one people use. A **release** sends a change to prod. The names continuous integration and continuous delivery are explained below.
+
+### Three environments
+
+An **[environment](/glossary/#environment)** is a separate copy of the platform for one job.
+
+| Environment | Job | If something breaks there |
+|---|---|---|
+| dev | where you build | only you notice |
+| test | where a change is checked | you notice before anyone is hurt |
+| prod (production) | the real one people use | every store notices |
+
+A change always moves dev, then test, then prod. Never straight to prod.
+
+### CI and CD in plain words
+
+- **[CI, continuous integration](/glossary/#continuous-integration-ci):** every time someone opens a pull request, a computer builds the code by itself. Broken code is caught before it joins `main`.
+- **[CD, continuous delivery](/glossary/#continuous-delivery-cd):** after the change joins `main`, a computer deploys it to the next environment, the same way every time. Production waits for an approval.
+
+A **[release](/glossary/#release)** is one chosen version of the code going to production.
+
+### Which tool does what
+
+FreshMart uses two tools that run steps for you:
+
+- **[GitHub Actions](/glossary/#github-actions)** is the part of GitHub that does this.
+- **[Azure Pipelines](/glossary/#azure-pipelines)** is the part of [Azure DevOps](/glossary/#azure-devops), Microsoft's online service for teams, that does this. This "[pipeline](/glossary/#pipeline)" is not the Fabric pipeline that copies data.
+
+Most teams pick one tool. You use both, so you learn both.
+
+<Compare id="m14-l01-actions-vs-devops" />
+
+Each tool signs in with its own **identity**: an account made for a program, not a person. Each account gets only the access its job needs, so the one that deploys to test cannot touch production. You create those two accounts later in this module.
+
+<CostNote>
+
+**Today is free, and nothing in M14 should bill you.** Two things to know early:
+
+- M14-L10 to M14-L13 need a [pay-as-you-go](/glossary/#pay-as-you-go) Azure subscription. On the Azure free trial you read them instead of doing them.
+- M14-L14 to M14-L19 need a live Fabric trial.
+
+</CostNote>
+
+### Write the environments note
+
+<Step id="read-r14" title="1. Read requirement R14">
+
+Open the [FreshMart requirements](/use-cases/freshmart/requirements/) page in a new tab and find the row **R14**. Read its "How we test it" column: those are the proofs you collect during this module.
+
+You should now see: a row that starts "No change reaches the people who use the data until it has been built, tested and approved".
+
+</Step>
+
+<Step id="open-repo" title="2. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="update-main" title="3. Bring your copy up to date">
+
+Choose **Terminal**, **New Terminal**, and run these two commands one at a time:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+What the two commands do:
+
+- `git switch main` moves you to the shared branch, so your new file starts from the latest agreed work.
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+<Troubleshoot>
+
+- `Your local changes to the following files would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that earlier lesson's commit step first.
+- A text editor opens during `git pull` asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="look-azure" title="4. See which databases exist today">
+
+In the Azure portal, type `{{RG}}` in the top search box and open that [resource group](/glossary/#resource-group) (the folder that holds your FreshMart Azure things). Look only; click nothing else.
+
+You should now see: a list of resources that includes your database `{{SQL_DB}}`, and no database called `{{SQL_DB_TEST}}` or `{{SQL_DB_PROD}}`.
+
+</Step>
+
+So only dev exists. You create the test and production databases in the next lesson. Looking at this list does not wake the database.
+
+<Troubleshoot>
+
+- The resource group is empty or missing: check the account and subscription at the top right. Sign in as your work user.
+- `{{RG}}` has no database: yours may have another name. Open **My Names** on this site and check the SQL database name.
+
+</Troubleshoot>
+
+<Step id="create-note" title="5. Create the note file">
+
+In the VS Code Explorer, select the **New File** icon, type `m14-cicd/environments.md` and press **Enter**.
+
+You should now see: an empty tab `environments.md`, inside a new folder `m14-cicd`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folder appears inside another folder: that folder was selected. Drag `m14-cicd` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-table" title="6. Write who deploys what">
+
+Paste this into the file. It is Markdown: `#` makes a heading and the `|` marks make a table. Each row is one environment, and "Identity" is the account that does the deploying.
+
+```markdown
+# FreshMart environments (M14-L01)
+
+Requirement R14: no change reaches the people who use the data until it has been built, tested and approved.
+
+| Environment | Azure SQL database | Who deploys the database | Identity | Fabric workspace | Who changes the workspace |
+|---|---|---|---|---|---|
+| dev | {{SQL_DB}} | me, by hand while building | my own sign-in | {{WORKSPACE}} | me |
+| test | {{SQL_DB_TEST}} | GitHub Actions, after every merge to main | {{DEPLOY_ID}} | {{WORKSPACE_TEST}} | nobody by hand; it gets a copy from dev |
+| prod | {{SQL_DB_PROD}} | Azure Pipelines, after a named person approves | {{RELEASE_ID}} | {{WORKSPACE_PROD}} | nobody by hand; it gets a copy from test after checks |
+
+Today only the dev database and the dev workspace exist.
+```
+
+You should now see: a heading "FreshMart environments (M14-L01)" and a table with the rows `dev`, `test` and `prod`.
+
+</Step>
+
+A **Fabric [workspace](/glossary/#workspace)** is the shared folder that holds your lakehouse and reports. Like the database, it gets a test copy and a production copy.
+
+<Step id="paste-path" title="7. Write the path a change takes">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## How a database change reaches production
+
+1. I make a branch and change the code.
+2. I open a pull request on GitHub.
+3. GitHub Actions builds the code (CI). A red result means: do not merge.
+4. I merge the pull request into main.
+5. GitHub Actions deploys to the test database and tests it (CD).
+6. I start the release in Azure Pipelines.
+7. A named person approves it.
+8. Azure Pipelines deploys to the production database.
+
+Nobody deploys to production by hand.
+```
+
+You should now see: a second heading, "How a database change reaches production", with a numbered list under it.
+
+</Step>
+
+<Step id="save-note" title="8. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `environments.md`.
+
+</Step>
+
+<Step id="preview-note" title="9. Preview the note">
+
+Press **Ctrl+Shift+V**, which shows Markdown the way a reader sees it.
+
+You should now see: a **Preview** tab with a table whose first column is "Environment".
+
+</Step>
+
+<Troubleshoot>
+
+- The table shows as lines of `|` marks: the line `|---|---|` or a closing `|` was lost. Paste the block again.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="10. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/environments.md
+git commit -m "M14-L01: FreshMart environments and release path"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+What the three commands do:
+
+- `git add` marks only this file for the next snapshot, so nothing else slips in.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with a message saying what it is.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+This note changes no database or report, so it can go straight to `main`. From M14-L03, changes to code go through pull requests.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 5, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a written plan of the three environments and the one path into production. Nothing is automated yet.
+
+## Stage 2 — Check yourself
+
+<QA q="In one sentence each, what do CI and CD do for FreshMart?">
+
+CI builds every pull request by itself, so broken SQL is caught before it joins `main`. CD deploys the merged change to the test database and tests it, and takes it to production only after an approval.
+
+</QA>
+
+<QA q="Why does FreshMart want a test database as well as dev and prod?">
+
+Test is a clean copy where a change is tried the same way it will be released. A mistake shows up there, where no store depends on it.
+
+</QA>
+
+<QA q="A colleague has a one-line fix and wants to run it straight on the production database. What does R14 say?">
+
+No. It goes through a pull request, is deployed to test and tested there, and reaches production only after a named person approves it. Small changes break things too.
+
+</QA>
+
+<QA q="Which tool deploys to the test database, and which one deploys to production?">
+
+GitHub Actions deploys to test after every merge. Azure Pipelines deploys to production after the approval.
+
+</QA>
+
+<QA q="The build on your pull request is red. What do you do?">
+
+Do not merge. Fix the code on your branch and push again; the build runs again.
+
+</QA>
+
+<QA q="Why does each tool get its own identity, not your own sign-in?">
+
+An automatic step runs when you are not there, and it should have only the access its job needs. With separate identities, the one for test cannot touch production.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you are in the right folder and starting from saved work. You delete nothing and nothing costs money. If you skip it, SwiftShip's note could land in FreshMart's repo, or old changes could get mixed into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+3. Run:
+
+   ```powershell
+   git switch main
+   ```
+
+   This moves you to the shared branch, where today's note belongs.
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+4. Run:
+
+   ```powershell
+   git pull
+   ```
+
+   This downloads anything on GitHub that your laptop does not have yet.
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work from an earlier lesson. Finish that lesson's How to submit first. A line for `m14-cicd/` alone is an earlier try at this one, so carry on.
+- A text editor opens during `git pull` asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) asks for the same thing FreshMart's R14 does: no change reaches the people who use the data until it has been built, tested and approved.
+
+First look in the Azure portal, in SwiftShip's resource group `{{RG}}`, and find out which database exists today. Change nothing.
+
+Then, in your SwiftShip repo `{{REPO}}`, create the file `m14-cicd/environments.md` in VS Code. It says:
+
+- the requirement, with its number
+- a table with one row each for dev, test and prod, giving: the Azure SQL database name, who deploys to it, the identity used, the Fabric workspace name, and who changes that workspace
+- which of those exist today
+- the numbered path a database change takes from your laptop to production, naming which tool does each automatic part and where the approval happens
+
+Use SwiftShip's names:
+
+| | dev | test | prod |
+|---|---|---|---|
+| Database | `{{SQL_DB}}` | `{{SQL_DB_TEST}}` | `{{SQL_DB_PROD}}` |
+| Identity | your own sign-in | `{{DEPLOY_ID}}` | `{{RELEASE_ID}}` |
+| Fabric workspace | `{{WORKSPACE}}` | `{{WORKSPACE_TEST}}` | `{{WORKSPACE_PROD}}` |
+
+Done looks like: the file is committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape is the same as your FreshMart note. The nouns and the names change.
+- For "who deploys", ask: is it a person, or a tool? Which one runs after a merge, and which one waits for a yes?
+- In the portal, search for the resource group name, then read the list. Only one SwiftShip database should be there.
+- Write the plan you are going to build. Most of it does not exist yet.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/environments.md
+   git commit -m "M14-L01: SwiftShip environments and release path"
+   git push
+   ```
+
+   - `git add` marks your note for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M14-L01
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L01` instead.
+
+   You should now see: a `[PASS]` line for `environments.md`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about the two tools were read on [GitHub: deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), [Azure Pipelines: approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals) and [Azure Pipelines: parallel jobs](https://learn.microsoft.com/en-us/azure/devops/pipelines/licensing/concurrent-jobs) (checked 2026-12-10).
+
+Unconfirmed on a real screen: how the Azure portal's resource group page lists a database (the name may show together with its server name).
+
+- **Step 1, read R14.** What: read the rule and its test. Why: everything in M14 exists to pass that test. Alternative: start with the tools, and risk building steps that prove nothing.
+- **Step 2, open the repo.** What: opened the project folder. Why: the plan belongs beside the code it describes. Alternative: a separate web page of team notes, which drifts away from the code.
+- **Step 3, update `main`.** What: switched to `main` and pulled. Why: you start from what everyone agreed on. Alternative: VS Code's **Source Control** view, with **Pull** in its menu.
+- **Step 4, look in the portal.** What: saw that only dev exists. Why: a plan should say what is real and what is still to build. Alternative: the command `az sql db list` in a terminal, which lists a server's databases.
+- **Steps 5 and 6, the table.** What: one row per environment, with who deploys and with which account. Why: if nobody wrote down who may change production, anyone might. Alternative: a diagram.
+- **Step 7, the path.** What: wrote the order of events. Why: when something is stuck later, you can point at the step. Alternative: the picture in [What you are going to build](#what-you-are-going-to-build).
+- **Steps 8 and 9, save and preview.** What: wrote the file to disk and read it back. Why: Git only sees saved text. Alternative: turn on **File**, **Auto Save**.
+- **Step 10, commit and push.** What: stored the plan on GitHub. Why: it survives your laptop and has a date. Alternative: **Source Control** in VS Code.
+
+### Why two tools
+
+- GitHub Actions can also deploy to production.
+- The catch: on the Free, Pro and Team plans, required reviewers (a deployment that waits for a person) work only on public repositories.
+- FreshMart's repository is private, so the approval lives in an Azure DevOps environment, as an approval check.
+
+The split also gives a safety net: the identity GitHub uses will have no access to the production database at all.
+
+### What R14 can and cannot force here
+
+R14's test says a pull request that breaks the build "can't be merged green". On a private repository on GitHub Free, GitHub shows the red mark but does not lock the **Merge** button. Not merging on red is your habit. M14-L09 shows the settings that would lock it on a paid plan.
+
+The approval is different: Azure Pipelines really does stop and wait.
+
+### Delivery or deployment?
+
+You may see "CD" expand to **continuous deployment** too. The usual difference: continuous deployment sends every good change to production by itself, while continuous delivery keeps it ready and lets a person decide. FreshMart uses delivery.
+
+### Where the Fabric half fits
+
+Reports and Fabric items also move dev, then test, then prod, with their own tools. M14-L14 plans that and adds to your note.
+
+### How the exam asks about this
+
+This lesson only introduces the path. The skills below are taught and counted in later lessons.
+
+<QA q="DP-800 2.3.9: FreshMart wants every production database release to wait for a named person's approval, and the code is in a private repository on GitHub Free. Where can the approval be set up in this course?">
+
+In Azure DevOps, as an approval check on the production environment used by Azure Pipelines. GitHub's required reviewers need a public repository or a plan above Team. M14-L12 builds it.
+
+</QA>
+
+<QA q="DP-800 2.3.6: A SwiftShip colleague suggests saving the database password in the file that describes the automatic deployment. What is wrong, and what is the better idea?">
+
+Anyone who can read the repository would have the password, and it stays in the history. The better idea is a pipeline identity that signs in with no stored password. M14-L05 builds it.
+
+</QA>
+
+<QA q="DP-600 1.3.3: FreshMart builds a report change in the dev workspace. In what order should it reach the store managers?">
+
+Dev, then test, where it is checked, then production, where managers see it. M14-L14 plans this and M14-L18 and M14-L19 do it.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no counted skill. The path it draws is taught in M14-L03 to M14-L19. See the [Exam Map](/exam-map/).
