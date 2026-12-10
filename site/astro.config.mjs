@@ -40,6 +40,7 @@ export default defineConfig({
 						{ label: 'M11 — Real-time: Eventstream, Eventhouse and KQL', items: [{ autogenerate: { directory: 'modules/m11-real-time' } }] },
 						{ label: 'M12 — Gen AI in Azure SQL', items: [{ autogenerate: { directory: 'modules/m12-gen-ai' } }] },
 						{ label: 'M13 — Security and governance', items: [{ autogenerate: { directory: 'modules/m13-security' } }] },
+						{ label: 'M14 — CI/CD', items: [{ autogenerate: { directory: 'modules/m14-cicd' } }] },
 					],
 				},
 				{

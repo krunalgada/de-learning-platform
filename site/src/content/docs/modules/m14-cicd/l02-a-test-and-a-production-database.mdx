@@ -1,0 +1,494 @@
+---
+title: "A test and a production database"
+description: "Add a test database and a production database to FreshMart's SQL server, both on the free offer, with a script you can run twice."
+sidebar:
+  order: 2
+lessonId: M14-L02
+module: M14
+useCase: both
+estMinutes: 20
+costNote: "Free. Both new databases use the Azure SQL free offer with auto-pause when the free amount is used up, so they stop instead of billing. A subscription allows 10 free databases, and you count yours before you create more. You end by checking that both show Paused."
+lastVerified: 2026-12-10
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M14-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add two empty databases to FreshMart's SQL server: one for **testing** changes and one for **production**.
+- Time: about 20 minutes, plus 2 to 5 minutes while Azure creates them. Cost: nothing, both use the free offer.
+- Your SwiftShip turn: about 12 more minutes. The Paused check (at least 15 minutes later) is on top.
+:::
+
+**Why this matters:** FreshMart's rule R14 says a change must be tested on a copy before it reaches the real data. Today there is only one database, so there is no copy to test on.
+
+## Stage 1 — Follow along (FreshMart)
+
+You will have three [environments](/glossary/#environment), which are separate copies of the platform, each for one job:
+
+| Environment | Database | What it is for | Who changes it |
+|---|---|---|---|
+| dev | `{{SQL_DB}}` (you have it) | where you build and try things | you |
+| test | `{{SQL_DB_TEST}}` (new) | where a change is checked before release | only GitHub Actions, GitHub's robot that runs your jobs (a later lesson) |
+| production | `{{SQL_DB_PROD}}` (new) | the real one that people use | only Azure Pipelines, Microsoft's release robot (a later lesson) |
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Today you only create the two new ones. They stay empty, and you put nothing in them by hand.
+
+<CostNote>
+
+**Free.** Each new database uses the [free tier](/glossary/#free-tier): 100,000 [vCore seconds](/glossary/#vcore-second) (units of computing time) a month. The script also chooses [auto-pause](/glossary/#auto-pause): if the free amount runs out, the database stops until next month instead of billing you. One subscription allows **10** free databases, so you count yours first.
+
+</CostNote>
+
+You need your FreshMart server `{{SQL_SERVER}}` from M05, and the Azure CLI from M01.
+
+<Step id="open-terminal" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom, with a line ending in your folder's name.
+
+</Step>
+
+<Step id="check-cli" title="2. Check who the Azure CLI is signed in as">
+
+Paste this and press **Enter**. The [Azure CLI](/glossary/#azure-cli) (`az`) controls Azure from the terminal, and this line prints the account it is using.
+
+```powershell
+az account show --query user.name --output tsv
+```
+
+You should now see: your **work user's** name.
+
+</Step>
+
+<Troubleshoot>
+
+- `Please run 'az login'`, or a different name: run `az login` (it opens a browser so you can sign in), choose the work user, then run step 2 again.
+- `az` is not recognized: close VS Code, open it again and open a new terminal.
+
+</Troubleshoot>
+
+<Step id="count-free" title="3. Count the free databases you already use">
+
+Paste these three lines and press **Enter**.
+
+```powershell
+az sql server list --query "[].[resourceGroup,name]" --output tsv |
+  ForEach-Object { $group, $server = $_ -split "`t"
+    az sql db list --resource-group $group --server $server --query "[?useFreeLimit].name" --output tsv }
+```
+
+The first line lists every SQL server in your [subscription](/glossary/#azure-subscription). For each one, the last line lists only the databases that use the free offer (`useFreeLimit`). It reads, and changes nothing.
+
+You should now see: one database name per line, including `{{SQL_DB}}`. **Count the lines. With 6 or fewer, carry on.** With 7 or more, stop here: there is not room for the four databases this module creates (two now, two in your SwiftShip turn).
+
+</Step>
+
+<Troubleshoot>
+
+- No names at all: check step 2 shows the work user. If it does, run `az account list --output table` (it lists your subscriptions; the one marked `True` is in use), then `az account set --subscription <subscription-id>` (it switches to the one that holds your databases).
+- 7 or more lines: in [portal.azure.com](https://portal.azure.com), open each name and decide whether you still need it. Do not delete anything this course uses. Ask for help if you are unsure.
+- Red text about permission on one server: that server is not yours to read. Check you are signed in as the work user.
+
+</Troubleshoot>
+
+<Step id="create-script" title="4. Create the script that makes the two databases">
+
+In the VS Code Explorer, click **New File**, type `m14-cicd/scripts/02-create-databases.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m14-cicd/scripts/02-create-databases.ps1"
+# 02-create-databases.ps1 - makes the test and production databases on your SQL server, both on the free offer.
+# Run it again any time: a database that exists is not made twice.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$TestDatabase,
+    [Parameter(Mandatory = $true)][string]$ProdDatabase
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+foreach ($database in @($TestDatabase, $ProdDatabase)) {
+    # Does the database exist already?
+    $found = az sql db show --resource-group $ResourceGroup --server $SqlServer --name $database --query name --output tsv 2>$null
+    if ($LASTEXITCODE -eq 0 -and $found) {
+        Write-Host "EXISTS  database $database"
+        continue
+    }
+    # use-free-limit: the free monthly allowance. AutoPause: when it is used up the database pauses, it never bills.
+    az sql db create --resource-group $ResourceGroup --server $SqlServer --name $database --edition GeneralPurpose --family Gen5 --capacity 2 --compute-model Serverless --use-free-limit true --free-limit-exhaustion-behavior AutoPause --output none
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAILED: the database $database was not made."
+        exit 1
+    }
+    Write-Host "CREATED database $database"
+}
+Write-Host "DONE: both databases are ready."
+exit 0
+```
+
+The [script](/glossary/#script) (a file of commands that run in order) does the same thing twice, once per database:
+
+| Line | What it does |
+|---|---|
+| `param(...)` | asks for four names when you run it, so no name is written inside the file |
+| `Get-Command az` | stops early if the Azure CLI is missing |
+| `az sql db show` | looks for the database. If it is there, the script says `EXISTS` and moves on |
+| `az sql db create` | otherwise creates it on your server |
+| `--edition GeneralPurpose --family Gen5 --capacity 2` | the size: the standard service level, on Microsoft's Gen5 hardware, with at most 2 vCores (processor cores) |
+| `--compute-model Serverless` | [serverless](/glossary/#serverless) compute (processing power), which switches itself off when idle |
+| `--use-free-limit true` | turns the free offer on. Without it the database costs money |
+| `--free-limit-exhaustion-behavior AutoPause` | pause, never bill, when the free amount is used up |
+
+You should now see: `02-create-databases.ps1` in the Explorer under `m14-cicd/scripts`, with no dot on its tab.
+
+</Step>
+
+<Step id="run-script" title="5. Run the script">
+
+In the terminal, paste this and press **Enter**. It runs your file and hands it the resource group, the server and the two new names.
+
+```powershell
+.\m14-cicd\scripts\02-create-databases.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -TestDatabase {{SQL_DB_TEST}} -ProdDatabase {{SQL_DB_PROD}}
+```
+
+You should now see: `CREATED database {{SQL_DB_TEST}}`, later `CREATED database {{SQL_DB_PROD}}`, then `DONE: both databases are ready.`
+
+</Step>
+
+Wait for the script to finish (2-5 minutes).
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run step 5 again.
+- `FAILED: the database ... was not made`: read the red `az` message above it. If it mentions `az login`, run `az login` with the work user. If it mentions the server was not found, check the names after the script. Then run step 5 again: a database that was already made is skipped.
+- A message about the free limit or the number of free databases: go back to step 3 and count. Do not remove `--use-free-limit true` to get past it, because that creates a database that bills.
+
+</Troubleshoot>
+
+<Step id="check-settings" title="6. Check both are free and will pause">
+
+Paste this and press **Enter**. It lists the free databases on your FreshMart server, with what each does when the free amount is used up.
+
+```powershell
+az sql db list --resource-group {{RG}} --server {{SQL_SERVER}} --query "[?useFreeLimit].{name:name, whenUsedUp:freeLimitExhaustionBehavior}" --output table
+```
+
+You should now see: a table with rows for `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`, each showing `AutoPause` (your dev database is listed too).
+
+</Step>
+
+<Troubleshoot>
+
+A new database is missing from the table: it is not on the free offer. In [portal.azure.com](https://portal.azure.com), open that database and click **Delete** (it is new and empty, so nothing is lost). Then run step 5 again.
+
+</Troubleshoot>
+
+<Step id="open-server" title="7. Open your server in the portal">
+
+Open [portal.azure.com](https://portal.azure.com) as the work user, type `{{SQL_SERVER}}` in the top search box, click the **SQL server** in the results, then click **SQL databases** in the left menu.
+
+You should now see: `{{SQL_DB}}`, `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+- A new one is missing: click **Refresh** above the list.
+- No **SQL databases** in the menu: you opened a database, not the server. Search again and pick the result of type **SQL server**.
+
+</Troubleshoot>
+
+<Step id="see-test" title="8. Look at the test database">
+
+In the list, click `{{SQL_DB_TEST}}`.
+
+You should now see: its **Overview** page with a **Free monthly vCore amount** line, which shows the free seconds left.
+
+</Step>
+
+<Step id="see-prod" title="9. Look at the production database">
+
+Type `{{SQL_DB_PROD}}` in the top search box and click it.
+
+You should now see: its **Overview** page with a **Free monthly vCore amount** line too.
+
+</Step>
+
+<Troubleshoot>
+
+No free amount line: scroll down the **Overview** page. If it is still missing, trust step 6: `AutoPause` in that table means the free offer is on.
+
+</Troubleshoot>
+
+**Look, do not touch.** Do not connect VS Code to the production database or run anything in it. From now on it changes only through an approved release.
+
+<Step id="commit" title="10. Commit and push the script">
+
+In the VS Code terminal, run these three commands one at a time.
+
+```powershell
+git add m14-cicd/scripts/02-create-databases.ps1
+git commit -m "M14-L02: script for the test and production databases"
+git push
+```
+
+- `git add` picks this one file for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The file holds no password or key, so it is safe in Git.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+- The last line names another branch: run `git switch main` (it moves you back to your main branch), then run the three commands again.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="11. Check the test database is Paused">
+
+In the Azure portal, open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-check-prod" title="12. Check the production database is Paused">
+
+In the Azure portal, open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**. Paused means no free seconds are being used.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection or portal query editor is using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Why does FreshMart want a test database as well as the dev one?">
+
+Dev is where you try things, so it holds half-finished work. Test gets only what has been merged, so it shows how a change behaves before the real data sees it.
+
+</QA>
+
+<QA q="Who may change the production database from now on?">
+
+Only the release pipeline in Azure Pipelines, after a named person approves it. Nobody publishes to it by hand.
+
+</QA>
+
+<QA q="Which two settings in the command stop these databases ever sending you a bill?">
+
+`--use-free-limit true` turns the free offer on. `--free-limit-exhaustion-behavior AutoPause` stops the database when the free amount is used up, instead of charging.
+
+</QA>
+
+<QA q="You run the script a second time. What happens?">
+
+It finds both databases, prints `EXISTS` for each, and creates nothing.
+
+</QA>
+
+<QA q="Why did you count your free databases before creating more?">
+
+One subscription allows only 10 free databases. This module needs four more across FreshMart and SwiftShip.
+
+</QA>
+
+<QA q="The new databases are on the same server as dev. Does a mistake in a test table change a production table?">
+
+No. Each database has its own tables. They share only the server, which means its firewall and its admin.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes. Creating the databases (2-5 minutes) is inside that. The Paused check, at least 15 minutes later, is extra.
+
+SwiftShip's rule R15 is the same as FreshMart's: no change reaches real data until it has been tested and approved. It needs its own test and production databases.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a folder or terminal left over from FreshMart can put your SwiftShip file in the wrong place. This cleanup deletes nothing.
+
+1. In VS Code, click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, that database stays awake and uses up its free seconds.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit the FreshMart copy of the script by mistake.
+
+3. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a terminal (**Terminal** > **New Terminal**). SwiftShip's resource group is `{{RG}}` and its server is `{{SQL_SERVER}}`.
+
+- Count the free databases in your subscription again. You need room for two more.
+- In the VS Code Explorer, create `m14-cicd/scripts/02-create-databases.ps1`. The script holds no company names, so copy it from the code box with that title in Stage 1 (copy button, top right), and save it.
+- Run it so that it creates `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` on SwiftShip's server.
+- Check that both use the free offer and show `AutoPause`.
+- Commit the file and push it.
+- After at least 15 minutes, check both databases show **Paused**.
+
+Done looks like: both SwiftShip databases listed on SwiftShip's server, both free with auto-pause, the script on GitHub, and both **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To count, paste this. With 8 or fewer lines you have room for two more.
+
+  ```powershell
+  az sql server list --query "[].[resourceGroup,name]" --output tsv |
+    ForEach-Object { $group, $server = $_ -split "`t"
+      az sql db list --resource-group $group --server $server --query "[?useFreeLimit].name" --output tsv }
+  ```
+
+- To create both, run:
+
+  ```powershell
+  .\m14-cicd\scripts\02-create-databases.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -TestDatabase {{SQL_DB_TEST}} -ProdDatabase {{SQL_DB_PROD}}
+  ```
+
+  It runs your file with SwiftShip's four names.
+- To check the settings, run:
+
+  ```powershell
+  az sql db list --resource-group {{RG}} --server {{SQL_SERVER}} --query "[?useFreeLimit].{name:name, whenUsedUp:freeLimitExhaustionBehavior}" --output table
+  ```
+
+  It lists the free databases on the server and what each does when the free amount is used up.
+- If running the file is refused, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only).
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` picks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files.
+
+```powershell
+git add m14-cicd/scripts/02-create-databases.ps1
+git commit -m "M14-L02: SwiftShip test and production databases"
+git push
+python check.py M14-L02
+```
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L02`.
+- `[FAIL]`: check the file has exactly the name and folder in the brief, then run the check again.
+
+</Troubleshoot>
+
+The check only sees files on your laptop, so tick these after looking at the Azure portal yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-10: [the Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) and [az sql db](https://learn.microsoft.com/en-us/cli/azure/sql/db).
+
+- **Step 1, folder and terminal.** What: you started in the FreshMart repository. Why: the script is saved and committed there. Alternative: any terminal, with the full path to the file.
+- **Step 2, check the account.** What: who the CLI is. Why: it creates things as whoever is signed in. Alternative: run the next command and read the error.
+- **Step 3, count.** What: you listed free databases across every server. Why: the limit of 10 is for the whole subscription, not for one server. Alternative: open each server's database list in the portal.
+- **Step 4, the script.** What: the two databases written down as commands. Why: you can read it, run it again and repeat it for SwiftShip. Alternative: the **Start free** form you used in M05, once per database.
+- **Step 5, run it.** What: Azure created both databases. Why: the later lessons need somewhere to deploy to. Alternative: type the two `az sql db create` commands yourself.
+- **Step 6, check the settings.** What: you asked Azure what it really made. Why: a database that can bill must be caught on day one. Alternative: each database's **Compute + storage** page.
+- **Steps 7 to 9, the portal.** What: you saw all three databases and their free amount. Why: you will come back here to check status. Alternative: `az sql db show`, which prints one database's settings.
+- **Step 10, commit and push.** What: the script is on GitHub. Why: how the environments were made is part of the project. Alternative: keep it on one laptop, where it can be lost.
+- **Steps 11 and 12, Paused.** What: both databases went to sleep. Why: a new database starts awake, and awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### Why separate databases
+
+A database change can go wrong in ways you only see when it runs: a script fails halfway, or a column change would throw data away. With separate copies, that happens in test, where nobody is waiting for the numbers.
+
+The order is always dev, then test, then production. Your new databases are empty on purpose: the pipelines will build the tables in them from the same project files, which proves the files are complete.
+
+<Compare id="m14-l02-where-test-lives" />
+
+### What the three share
+
+All three sit on one [logical server](/glossary/#logical-server), so they share its firewall rules and its Microsoft Entra admin (your work user). Each has its own tables, its own users inside the database and its own 100,000 free seconds a month.
+
+The free tier has no service-level agreement (a promise about uptime), so a real production system would use a paid database. FreshMart's "production" here practises the process, not the price.
+
+### The script is safe to run twice
+
+Before creating, the script asks whether the database exists. A script that can be run again without harm is easier to trust: after a half-finished run, you just run it once more. `2>$null` hides the "not found" error from that question, because not finding it is the normal first-time answer.
+
+### Not confirmed on a real tenant
+
+- the portal menu name **SQL databases** on the server page
+- the exact wording of the free amount line and of the message when a subscription has no free databases left
+- the column headings `az` prints in step 6
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on environments.
+
+<QA q="FreshMart's team tests schema changes directly in the production database late at night, when shops are closed. What is wrong with this, and what should they do?">
+
+A failed or destructive change still lands on the real data. They should keep a separate test database, deploy there first, run tests, and release the same build to production only after approval.
+
+</QA>
+
+<QA q="SwiftShip creates a new serverless database with the Azure CLI but leaves out `--use-free-limit true`. What is the result?">
+
+A billable serverless database. The free offer must be turned on when the database is created, and an existing database cannot be converted to it.
+
+</QA>
+
+## Exam links
+
+This lesson is tagged with no exam skill. See which lessons cover which skills on the [Exam Map](/exam-map/). Microsoft's [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier) page explains the limits used here.
