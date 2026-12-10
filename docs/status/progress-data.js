@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L18 done",
+  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L19 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-9 (L05-L18) written and reviewed; next lesson batch 10 (L19-L20). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; lessons L05-L19 written and reviewed; L20 (Always Encrypted) being written. Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 batch 10: M13-L19 Dynamic data masking written, reviewed PASS after one fix round, committed; DP-800 2.1.2 covered; 2 glossary entries" },
     { when: "2026-12-10", what: "Plan 14 batch 9 done: M13-L18 Row-level security in Azure SQL written, reviewed, committed; DP-800 2.1.3 covered; 3 glossary entries; SwiftShip row check query fixed (ruling P22). 1191 unit tests, build and link check pass" },
     { when: "2026-12-10", what: "Plan 14: M13-L17 Object permissions in Azure SQL written, reviewed, committed; DP-800 2.1.4 covered; 1 glossary entry" },
     { when: "2026-12-10", what: "Plan 14 batch 8: M13-L15 Sensitivity labels (walkthrough) and M13-L16 Entra users and roles in Azure SQL written, reviewed, committed; DP-600 1.2.3, DP-700 1.3.5, DP-800 2.1.5 and one Learn module covered; 7 glossary entries (ruling P21)" },
