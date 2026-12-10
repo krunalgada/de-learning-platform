@@ -1,0 +1,577 @@
+---
+title: "Build the project on every pull request"
+description: Write a GitHub Actions workflow that builds FreshMart's SQL database project on every pull request, download the dacpac it makes, and watch a deliberate typo turn the build red.
+sidebar:
+  order: 3
+lessonId: M14-L03
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. GitHub Free includes a monthly allowance of GitHub Actions run time for private repositories, and this lesson uses a few minutes of it. Nothing in Azure or Fabric is touched, and no database is woken."
+lastVerified: 2026-12-10
+whereAmI: git-repo
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "1.2.2" }
+prerequisites: [M14-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write one file that makes GitHub build FreshMart's database code on every [pull request](/glossary/#pull-request), then break the code on purpose and watch the build turn red.
+- Time: about 25 minutes, plus three waits of 2 to 5 minutes while GitHub runs. Cost: nothing.
+- Your SwiftShip turn: about 18 more minutes.
+:::
+
+**Why this matters:** FreshMart's rule R14 says no change reaches people until it has been built. Today "built" means someone remembered to run the build on their own laptop. From now on GitHub does it every time.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- your FreshMart folder `{{REPO}}`, already on GitHub (M02), with the [SQL database project](/glossary/#sql-database-project) in `m05-source-db` (M05)
+- [github.com](https://github.com) in your browser, signed in with your own GitHub account
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** [GitHub Actions](/glossary/#github-actions), the part of GitHub that runs steps for you, includes a monthly free allowance for private repositories. Each run today takes a few minutes of it. If you never added a payment method to GitHub, it stops running when the allowance is used up instead of billing you.
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="make-branch" title="2. Make a branch from the latest main">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+git switch -c feature/ci-build
+```
+
+- `git switch main` moves you to the shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+- `git switch -c feature/ci-build` creates a new branch and moves you onto it, so `main` stays untouched.
+
+You should now see: `Switched to a new branch 'feature/ci-build'`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes to the following files would be overwritten`: run `git status` (lists changed files), then for each one `git add <file>` (picks it), then `git commit -m "Save earlier work"` (saves them), and start this step again.
+- `a branch named 'feature/ci-build' already exists`: you started this lesson before. Run `git switch feature/ci-build` (it moves you onto it) and carry on.
+
+</Troubleshoot>
+
+### YAML in two minutes
+
+You are about to write a [workflow](/glossary/#workflow): a file that tells GitHub what to do, and when. It is written in [YAML](/glossary/#yaml), a plain-text way of writing settings. Three rules cover this file:
+
+| Rule | From the file you are about to paste | Meaning |
+|---|---|---|
+| `key: value` | `name: sql-ci` | the workflow's name is `sql-ci` |
+| Indent with spaces to put things **inside** | `jobs:` then, two spaces in, `build:` | `build` belongs to `jobs` |
+| A dash starts an item in a **list** | `- 'm05-source-db/**'` | one entry in a list of folders |
+
+A `#` starts a comment, which GitHub ignores. The number of spaces matters, so paste, do not retype.
+
+Four more words, used in the file:
+
+- A **[job](/glossary/#job)** is a group of work that runs on one computer. This file has one, called `build`.
+- A **[runner](/glossary/#runner)** is that computer. GitHub lends you a fresh, empty one for each job.
+- A **[workflow step](/glossary/#workflow-step)** is one thing the job does. Steps run in order.
+- An **[artifact](/glossary/#artifact)** is a file the run keeps, so you can fetch it after the runner is thrown away.
+
+<Step id="create-workflow" title="3. Create the workflow file">
+
+In the VS Code Explorer, click **New File**, type `.github/workflows/sql-ci.yml` (it starts with a dot), press **Enter**, paste this and press **Ctrl+S**.
+
+```yaml title=".github/workflows/sql-ci.yml"
+# sql-ci: builds the database project on every pull request that changes it, its tests or this file.
+# It signs in to nothing and changes nothing. A red build means: do not merge.
+name: sql-ci
+
+on:
+  pull_request:
+    paths:
+      - 'm05-source-db/**'
+      - 'm14-cicd/sql-tests/**'
+      - '.github/workflows/sql-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the database project
+        run: dotnet build m05-source-db/fm_source.sqlproj -c Release
+
+      - name: Keep the .dacpac
+        uses: actions/upload-artifact@v4
+        with:
+          name: dacpac
+          path: m05-source-db/bin/Release/fm_source.dacpac
+```
+
+You should now see: `sql-ci.yml` in the Explorer inside `.github/workflows`, with no round unsaved mark beside its name on the tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file is not inside `.github/workflows` (check the dot and the **s**): drag it there in the Explorer. GitHub only looks in that exact folder.
+
+</Troubleshoot>
+
+What each part does:
+
+| Part | What it does |
+|---|---|
+| `on: pull_request:` | **when**: a pull request is opened, or gets new commits |
+| `paths:` | only if it changes the database project, the tests folder (you add it next lesson) or this file. `**` means everything inside |
+| `permissions: contents: read` | the run may read your code, nothing else |
+| `runs-on: ubuntu-latest` | use a runner with Ubuntu, a free Linux operating system |
+| `uses:` | run a ready-made step. `checkout` copies your code onto the runner; `setup-dotnet` installs the [.NET SDK](/glossary/#net-sdk). `@v4` means version 4 of that step |
+| `with:` | settings for that ready-made step |
+| `run:` | type this command. `dotnet build` is the M05 build; `-c Release` builds the version meant for sharing |
+| `upload-artifact` | keep the [dacpac](/glossary/#dacpac), the one file that describes your database, under the name `dacpac` |
+
+<Step id="push-workflow" title="4. Commit the file and push the branch">
+
+Run these three commands one at a time.
+
+```powershell
+git add .github/workflows/sql-ci.yml
+git commit -m "M14-L03: build the database project on every pull request"
+git push -u origin feature/ci-build
+```
+
+- `git add` picks this one file for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push -u origin feature/ci-build` sends your branch to GitHub (`origin`). `-u` remembers the pairing, so next time `git push` is enough.
+
+You should now see: `1 file changed`, then lines including `[new branch]      feature/ci-build -> feature/ci-build`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run the commands again.
+- `refusing to allow ... to create or update workflow`: your saved GitHub sign-in is too old. Run `winget upgrade --id Git.Git` (it updates Git), open a new terminal, run `git credential-manager github logout <your-github-user>` (it forgets the old sign-in), then run the push again and sign in.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="5. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: a pull request page titled with your commit message, and near the bottom a box about checks.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click the **Pull requests** tab, then **New pull request**. Set **base** to `main` and **compare** to `feature/ci-build`.
+
+</Troubleshoot>
+
+A **run** is one go of your workflow. A **check** is its pass or fail result, shown on the pull request.
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="see-green" title="6. See the build go green">
+
+Scroll to the checks box near the bottom of the pull request.
+
+You should now see: a green tick beside a check named `sql-ci / build`. GitHub has built your database code on a computer that has never seen it before.
+
+</Step>
+
+<Troubleshoot>
+
+**A red cross on your first run?** That is normal. Click the check's name, open the step with the red cross, and read the first red line:
+
+- `Project file does not exist`: the name or folder after `dotnet build` does not match your repository. In the Explorer, check that `m05-source-db/fm_source.sqlproj` exists with exactly that spelling (capital letters count on the runner).
+- A message naming a `.sql` file: run `dotnet build m05-source-db/fm_source.sqlproj -c Release` on your laptop (it is the same build) and fix what it names.
+
+After a fix, save, then run `git add` with that file's path, `git commit -m "Fix the build"` and `git push`. A new run starts by itself.
+
+**No check at all?** Click the **Actions** tab at the top of the repository. A run marked **Invalid workflow file** means the spacing is wrong: select all in `sql-ci.yml`, paste the block again and press **Ctrl+S**. Then run `git add .github/workflows/sql-ci.yml` (picks the file), `git commit -m "Fix the workflow file"` (saves it) and `git push` (sends it).
+
+</Troubleshoot>
+
+<Step id="download-dacpac" title="7. Download the dacpac the run made">
+
+Click the **Actions** tab, click the newest run in the list, scroll to **Artifacts** and click **dacpac**.
+
+You should now see: a file named `dacpac` in your Downloads folder (it arrives as a zip, a compressed folder, with `fm_source.dacpac` inside).
+
+</Step>
+
+<Troubleshoot>
+
+No **Artifacts** section: the run failed or is still going. Wait for the green tick, then reload the page.
+
+</Troubleshoot>
+
+Now prove the check can say no. You will break one table on purpose.
+
+<Step id="add-typo" title="8. Put a typo in the stores table">
+
+In VS Code, open `m05-source-db/Tables/stores.sql`, change `NOT NULL` to `NOT NUL` on the line that starts with `city`, and press **Ctrl+S**.
+
+You should now see: that line ending `NOT NUL,`, and no round unsaved mark on the tab.
+
+</Step>
+
+<Step id="push-typo" title="9. Send the typo to your pull request">
+
+Run these three commands one at a time.
+
+```powershell
+git add m05-source-db/Tables/stores.sql
+git commit -m "M14-L03: break the build on purpose"
+git push
+```
+
+They pick the changed file, save it as a snapshot and send it to GitHub. The pull request picks up the new commit by itself. `main` still has the good file.
+
+You should now see: `1 file changed`, then a line ending `feature/ci-build -> feature/ci-build`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: the file was not saved. Press **Ctrl+S** in `stores.sql` and run the commands again.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-red" title="10. Read why it went red">
+
+On your pull request page, click the failed `sql-ci / build` check, then open the step **Build the database project**.
+
+You should now see: a red line naming `stores.sql`, with `Incorrect syntax near 'NUL'`. The numbers in brackets after the file name are the line and column.
+
+</Step>
+
+<Troubleshoot>
+
+- Many other errors too: other tables point at `stores`, so one broken table breaks them as well. Find the line with `stores.sql` and `Incorrect syntax`: that is the cause. Do not edit anything; step 11 undoes it.
+- Still green: you may be looking at the old run. Reload the page and check that the newest commit is your "break the build" one.
+
+</Troubleshoot>
+
+**Do not merge a red pull request.** On a private repository with GitHub Free, the merge button still works, so this is your rule to keep.
+
+<Step id="undo-typo" title="11. Undo the typo and push">
+
+Run these two commands one at a time.
+
+```powershell
+git revert HEAD --no-edit
+git push
+```
+
+- `git revert HEAD` makes a new commit that undoes your latest commit (`HEAD`), here the typo. History keeps both.
+- `--no-edit` accepts the ready-made message, so no editor opens.
+- `git push` sends the fix to the pull request.
+
+You should now see: a line containing `Revert "M14-L03: break the build on purpose"`, then the push.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes ... would be overwritten by revert`: you edited `stores.sql` again after step 9. Run `git status` to see it. If the only change is your attempt to fix the typo, run `git restore m05-source-db/Tables/stores.sql` (it throws away that uncommitted edit), then repeat this step.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="merge-pr" title="12. Merge the green pull request">
+
+On the pull request page, check the tick is green again, click **Merge pull request**, then **Confirm merge**.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+<Troubleshoot>
+
+The check is still running: wait for it. Still red: open it as in step 10. If it names `stores.sql`, make sure the `city` line ends `NOT NULL,` and press **Ctrl+S**. Then run `git add m05-source-db/Tables/stores.sql` (picks the file), `git commit -m "Fix the typo"` (saves it) and `git push` (sends it). If Git says `nothing to commit`, just run `git push`.
+
+</Troubleshoot>
+
+<Step id="update-main" title="13. Bring the merge to your laptop">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+The first moves you back to `main`. The second downloads the merge you made on GitHub.
+
+You should now see: a list of changes that includes `.github/workflows/sql-ci.yml`.
+
+</Step>
+
+What you have now: every pull request that touches the database is built by GitHub before anyone merges it.
+
+## Stage 2 — Check yourself
+
+<QA q="What starts the `sql-ci` workflow?">
+
+A pull request, opened or given new commits, that changes something in `m05-source-db`, `m14-cicd/sql-tests` or the workflow file itself.
+
+</QA>
+
+<QA q="Your build works on your laptop. Why build it again on a runner?">
+
+The runner is a fresh computer with only what is in Git. A file you forgot to commit works on your laptop and fails there. It also builds every time, whether or not you remembered.
+
+</QA>
+
+<QA q="What is the difference between a job and a workflow step?">
+
+A job is a group of work that runs on one runner. A step is one thing inside it, such as getting the code or running the build.
+
+</QA>
+
+<QA q="Why does the workflow keep the dacpac as an artifact?">
+
+The runner is thrown away after the job. Uploading the file keeps the result of the build, so a person or a later job can fetch it.
+
+</QA>
+
+<QA q="The run on your pull request is red. Has anything happened to a database?">
+
+No. This workflow signs in to nothing and changes nothing. It only builds. Do not merge; fix the code on the branch and push again.
+
+</QA>
+
+<QA q="A pull request changes only a note in the `notes` folder. Does `sql-ci` run?">
+
+No. `notes` is not in the `paths` list, so there is no database change to build.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes. The waits for GitHub's runs are extra.
+
+SwiftShip's rule R15 asks the same: nothing is merged before it has been built.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: anything left open from FreshMart can put your SwiftShip work in the wrong repository. This cleanup deletes nothing.
+
+1. In the VS Code terminal, run `git status` (it only reports; it changes nothing).
+
+   You should now see: `On branch main` and `nothing to commit, working tree clean`. (Files listed instead? Run `git add <file>` for each (picks it), then `git commit -m "Save FreshMart work"` (saves it), and run `git status` again. On another branch? Run `git switch main`, which moves you back.) If you skip this, you may leave your FreshMart typo or an unsaved change behind without knowing.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's `sql-ci.yml` by mistake.
+
+3. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a terminal (**Terminal** > **New Terminal**). Start a branch `feature/ci-build` from an up-to-date `main`.
+
+In VS Code, create the file `.github/workflows/sql-ci.yml` in that folder. It must:
+
+- be named `sql-ci`
+- run on a pull request that changes `m05-source-db`, `m14-cicd/sql-tests` or the workflow file itself
+- be allowed only to read the code
+- have one job, `build`, on an Ubuntu runner
+- build SwiftShip's project `m05-source-db/ss_source.sqlproj` in Release
+- keep the dacpac that the build makes as an artifact named `dacpac`
+
+Then, on GitHub:
+
+- Push the branch and open a pull request into `main`.
+- Wait for the green check and download the artifact.
+- Break one SwiftShip table file on purpose with a typo, commit and push it, and read the red run.
+- Undo the typo, wait for green, and merge.
+
+Finish on your laptop with `main` up to date.
+
+Done looks like: a merged pull request on SwiftShip's repository with a green `build` check, and `.github/workflows/sql-ci.yml` in your `main`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape is the same as the workflow in Stage 1. Think about which lines name FreshMart's project, and what SwiftShip's build calls its output.
+- Make the branch with `git switch main`, `git pull`, then `git switch -c feature/ci-build`. The last one creates the branch and moves you onto it.
+- Send it with these three commands: pick the file, save a snapshot, push the branch.
+
+  ```powershell
+  git add .github/workflows/sql-ci.yml
+  git commit -m "M14-L03: build the SwiftShip database project on every pull request"
+  git push -u origin feature/ci-build
+  ```
+
+- For the typo, open any table file in `m05-source-db/Tables` and misspell `NOT NULL`. Note which file, because you pick it with `git add` before you commit.
+- To undo your latest commit, run `git revert HEAD --no-edit` (a new commit that reverses it), then `git push`.
+- After merging, run `git switch main` and `git pull`.
+- `Project file does not exist` in the log means the name after `dotnet build` is wrong.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run:
+
+```powershell
+python check.py M14-L03
+```
+
+It reads your workflow file and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L03`.
+- `[FAIL]` saying the file is missing: run `git switch main` and `git pull`, then check again.
+- `[FAIL]` naming a pattern: compare that part of your file with the brief.
+
+</Troubleshoot>
+
+The check cannot see GitHub's runs, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-10: [GitHub's workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [events that start workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [downloading artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) and Microsoft's [SQL projects automation](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-projects-automation). The local build and the typo's error text were tried on a copy of the course's FreshMart project; nothing was run on GitHub.
+
+- **Step 1, folder and terminal.** What: you started in the FreshMart repository. Why: Git commands act on the folder the terminal is in. Alternative: right-click the folder and choose **Open in Terminal**.
+- **Step 2, branch.** What: a new branch from the latest `main`. Why: a pull request compares a branch with `main`. Alternative: create the branch from the branch name at the bottom left of VS Code.
+- **Step 3, the workflow.** What: you wrote down when to build and how. Why: the instructions live in Git beside the code, so they are reviewed like code. Alternative: GitHub's **Actions** tab offers starter templates to edit.
+- **Step 4, commit and push.** What: the branch went to GitHub. Why: GitHub can only run what it has. Alternative: VS Code's **Source Control** view.
+- **Step 5, the pull request.** What: opening it started the run. Why: this is the moment before code joins `main`, so it is the moment to check it. The workflow file is new in this very pull request, and its own path is in the `paths` list. Alternative: run on every push, which also builds half-finished work.
+- **Step 6, green.** What: the build passed on a clean computer. Why: it shows that everything the build needs is in Git. Alternative: trust "it works on my laptop".
+- **Step 7, the artifact.** What: you fetched the file the run built. Why: later lessons deploy a dacpac made by a run, not one from somebody's laptop. Alternative: build it again wherever you need it, and risk two different results.
+- **Steps 8 and 9, the typo.** What: you gave the check something to catch. Why: a check you have never seen fail might not be checking anything. Alternative: wait for a real mistake.
+- **Step 10, the log.** What: you read the file, line and message. Why: that is all you need to fix it. Alternative: the same build on your laptop prints the same message.
+- **Step 11, revert.** What: a new commit reversed the typo. Why: it is safe on a branch you have already pushed, because it removes no history. Alternative: fix the line by hand, then commit.
+- **Step 12, merge.** What: the workflow joined `main`. Why: from now on every database pull request gets it. Alternative: **Squash and merge**, which turns your three commits into one.
+- **Step 13, pull.** What: your laptop caught up. Why: the merge happened on GitHub. Alternative: **Sync Changes** in VS Code.
+
+### What happens in one run
+
+<Flow id="m14-l03-build-run" />
+
+On a pull request, the runner builds your branch **as it would look after merging** into `main`. If the two clash (a merge conflict), no run starts until you resolve it.
+
+### A database project is the thing being built
+
+A database project holds one `.sql` file per object (table, view, procedure) plus the `.sqlproj` file. They describe how the database **should** look. The build packs them all into one dacpac, so they deploy together as one unit.
+
+The build checks that the pieces agree with each other. That is why your one typo caused errors in other files: they point at a table that no longer made sense. It is also why no database or password was needed.
+
+The same idea exists in Fabric: a warehouse can be developed as a SQL database project in VS Code, with its own target platform (the kind of database the build checks against). Microsoft labels that **Preview** ([develop warehouse projects](https://learn.microsoft.com/en-us/fabric/data-warehouse/develop-warehouse-project)). The generally available (finished, fully supported) route for warehouse scripts in this course is what you did in M09: files in Git, run in number order.
+
+### Where could the build run?
+
+<Compare id="m14-l03-where-to-build" />
+
+### What a build cannot catch
+
+A green build means the SQL is valid and the objects fit together. It does not mean a procedure returns the right number, or that a change is safe for the rows already in a table. Tests do the first (next lesson); deployment settings guard the second.
+
+### Why `permissions: contents: read`
+
+Each run gets a temporary GitHub key of its own. This line limits that key to reading your code. A workflow should hold only the power its job needs.
+
+### Why the red check does not block the button
+
+A rule that locks **Merge** until a check passes is not enforced on a private repository with GitHub Free. M14-L10 shows where the setting lives.
+
+### Not confirmed on a real screen
+
+- the wording of the checks box, the check name `sql-ci / build` as GitHub displays it, and that clicking the name opens the log
+- the label **Invalid workflow file**, and the message GitHub shows when a sign-in may not push workflow files
+- the downloaded artifact arriving as a zip
+- the exact log lines on the runner (the error text comes from the same build run on Windows)
+
+### How the exam asks about this
+
+Original practice questions for DP-700 skill 1.2.2, implement database projects.
+
+<QA q="FreshMart wants every proposed change to its database code to be checked before merge, without connecting to any database. What should the automatic step do? (DP-700 skill 1.2.2)">
+
+Build the database project (`dotnet build`) on each pull request. The build validates the objects against each other and the target platform and produces a dacpac, with no database connection.
+
+</QA>
+
+<QA q="A SwiftShip developer adds a view that uses a column nobody has added to the table. Both files are in the database project. When is this found? (DP-700 skill 1.2.2)">
+
+At build time. The view has a reference that cannot be resolved, so the build fails and names the file and line, before anything is deployed.
+
+</QA>
+
+<QA q="FreshMart wants to be sure that the file deployed later is exactly the one that was built and checked. What does the run need to do with the build output? (DP-700 skill 1.2.2)">
+
+Keep the dacpac as an artifact, and have the later deployment fetch and use that file instead of building again somewhere else.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.2 (implement database projects): a project in Git, built automatically into a dacpac. See the [Exam Map](/exam-map/). Microsoft's [SQL projects automation](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-projects-automation) page explains building in a pipeline.
