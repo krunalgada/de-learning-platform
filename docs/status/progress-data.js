@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-10 — Plan 15 run: Tasks 1–2 done",
+  updated: "2026-12-10 — Plan 15 run: Tasks 1–3 done (all code); lessons next",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Running Plan 15 (M14 CI/CD) on feat/m14-cicd: Tasks 1–2 of 14 done; Task 3 (rubrics, SwiftShip answers, samples) in progress",
+  now: "Running Plan 15 (M14 CI/CD) on feat/m14-cicd: Tasks 1–3 of 14 done (all the tested code); writing lessons, batch 1 of 10 (M14-L01, L02)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -95,7 +95,7 @@ window.PROGRESS = {
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 expected numbers for every M08 check (m08-expected.json)", "implementer (Sonnet 5.5)"],
       ["T2 notebook cells are tested code; reference notebooks; M07-L03 fix", "implementer (Sonnet 5.5)"],
-      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
       ["T4–T9 fifteen lessons in batches of two (L02, L07, L09, L14 split, rulings P7, P9, P11, P13)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T10 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
@@ -103,7 +103,7 @@ window.PROGRESS = {
       ["Write the plan (done, plan session)", "Opus 5.5 (high)"],
       ["T1 source reference data, December changes, m09-expected.json", "implementer (Sonnet 5.5)"],
       ["T2 warehouse T-SQL is tested code (lint test), {{WAREHOUSE}} token, source projects", "implementer (Sonnet 5.5)"],
-      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
       ["T4–T12 seventeen lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T13 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
@@ -127,7 +127,7 @@ window.PROGRESS = {
       ["Write the plan (done, plan session; rulings G1–G14)", "Opus 5.5 (high)"],
       ["T1 review inboxes, catalogue pages, answer keys, m12-expected.json, R10/R11", "implementer (Sonnet 5.5)"],
       ["T2 M12 T-SQL, PowerShell and DAB config are tested code; gen-ai lint; check.py json_has + new sql kinds; AOAI token", "implementer (Sonnet 5.5)"],
-      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
       ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
@@ -135,7 +135,7 @@ window.PROGRESS = {
       ["Write the plan (done, plan session; rulings SG1–SG15)", "Opus 5.5 (high)"],
       ["T1 customer contacts data, m13-expected.json, R12/R13", "implementer (Sonnet 5.5)"],
       ["T2 security T-SQL, warehouse scripts 13–16, role DAX, PowerShell, DAB config are tested code; security lint; check.py roles, masks, key kinds; tokens", "implementer (Sonnet 5.5)"],
-      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
       ["T4–T16 twenty-five lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T17 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
@@ -143,7 +143,7 @@ window.PROGRESS = {
       ["Write the plan (done, plan session; rulings CD1–CD18)", "Opus 5.5 (high)"],
       ["T1 m14-expected.json, R14/R15 (done)", "implementer (Sonnet 5.5)"],
       ["T2 workflows, release pipeline, SQL tests, scripts and project changes are tested code; CI/CD lint; tokens (done)", "implementer (Sonnet 5.5)"],
-      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
       ["T4–T13 twenty lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
@@ -203,7 +203,7 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 20 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–2 of 14 done", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Plan 15: M14 CI/CD — 20 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–3 of 14 done", gate: "Run session (Sonnet)", status: "active" },
     { item: "Real run Part K: M14-L01–L20 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 15 Task 3 done: 20 M14 rubrics, SwiftShip answers and sample repos (reviewed)" },
     { when: "2026-12-10", what: "Plan 15 Task 2 done: workflows, release pipeline, SQL tests and scripts are tested code; review caught a drift check that passed when its report was unreadable (fixed)" },
     { when: "2026-12-10", what: "Plan 15 Task 1 done: M14 expected numbers, requirements R14/R15, store/depot targets in the data dictionaries (reviewed)" },
     { when: "2026-12-10", what: "Plan 15 written (plan session, Opus): M14 = 20 lessons, 11 exam skills + 3 Learn modules; GitHub Actions for CI and test, Azure DevOps for the production release with an approval, Fabric Git integration and a deployment pipeline; branch feat/m14-cicd" },
