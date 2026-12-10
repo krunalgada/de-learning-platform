@@ -431,3 +431,9 @@ later on GitHub as a *pull request*.
 - `git merge --ff-only origin/feat/m14-cicd` moved this session's branch forward to the plan branch, so it has the Plan 15 document. "ff-only" means: only slide forward, never invent a merge.
 - After each task: `git add` chooses the files, `git commit` saves them as a snapshot, and `git push origin HEAD:feat/m14-cicd` sends the snapshots to the plan branch on GitHub. `main` is not touched.
 - Tasks 1–3 done: each time `git add` + `git commit` saved the work and `git push origin HEAD:feat/m14-cicd` sent it to the plan branch. `main` is not touched. The next session starts from that branch.
+
+## 2026-12-10 — Plan 15 run session 2 (M14 lessons)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `1579fed`), so it has Tasks 1–3. "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
