@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L22 done",
+  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L24 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-11 (L05-L22) written and reviewed; next lesson batch 12 (L23-L24). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-12 (L05-L24) written and reviewed; next batch 13 (L25, then navigation, final checks, branch review and pull request). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 batch 12 done: M13-L23 API roles and the MCP endpoint and M13-L24 Entra sign-in for the API written, reviewed PASS, committed; DP-800 2.1.8 and one Learn module covered; 11 glossary entries; two API sign-in bugs fixed in the reference code (ruling P25). 1203 unit tests, build and link check pass" },
     { when: "2026-12-10", what: "Plan 14 batch 11 done: M13-L21 Column encryption with database keys and M13-L22 Auditing written, reviewed PASS after one fix round each, committed; DP-800 2.1.6 covered; 4 glossary entries; audit read query and turn-on script fixed (ruling P24). 1198 unit tests, build and link check pass" },
     { when: "2026-12-10", what: "Plan 14 batch 10 done: M13-L20 Always Encrypted written, reviewed, committed; DP-800 2.1.1 covered; 10 glossary entries; encryption script now stops on errors (ruling P23)" },
     { when: "2026-12-10", what: "Plan 14 batch 10: M13-L19 Dynamic data masking written, reviewed PASS after one fix round, committed; DP-800 2.1.2 covered; 2 glossary entries" },
