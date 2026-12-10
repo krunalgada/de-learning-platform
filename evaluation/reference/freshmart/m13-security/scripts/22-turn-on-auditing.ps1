@@ -53,4 +53,8 @@ Remove-Item -Path $bodyFile -ErrorAction SilentlyContinue
 if ($status -ne 0) { Write-Host "FAILED: auditing was not turned on."; exit 1 }
 
 $state = az sql server audit-policy show --resource-group $ResourceGroup --name $SqlServer --query state --output tsv
+if ($state -ne "Enabled") {
+    Write-Host "FAILED: auditing says $state. Wait 2 minutes, so the new role can start working, then run this again."
+    exit 1
+}
 Write-Host "DONE: auditing is $state. The first log file can take a few minutes to appear."
