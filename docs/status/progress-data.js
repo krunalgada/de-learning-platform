@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-10 — Plan 14 all 25 M13 lessons written",
-  phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run on feat/m13-security: all 25 M13 lessons written and reviewed; now finishing (navigation, whole-branch review, pull request). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–J) and one lesson sign-off",
+  updated: "2026-12-10 — Plan 14 finished; pull request ready for your merge",
+  phase: "v0 — Plans 1–13 merged; Plan 14 (M13) built, pull request open (169 lessons, 134/179 exam skills); real Azure run (Parts A–J) and one lesson sign-off pending",
+  now: "Plan 14 is built and verified on feat/m13-security. Waiting on you: merge its pull request, rulings SG1–SG15 and P1–P26, the real run (Parts A–J) and one lesson sign-off. Next build: Plan 15 (M14) plan session (Opus, high)",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
-    { label: "Lessons written (M00–M12)", value: 144, of: 144 },
-    { label: "Lessons run for real", value: 1, of: 144 },
+    { label: "Lessons written (M00–M13)", value: 169, of: 169 },
+    { label: "Lessons run for real", value: 1, of: 169 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 115, of: 179 },
-    { label: "Course modules with lessons", value: 13, of: 17 },
+    { label: "Exam skills taught so far", value: 134, of: 179 },
+    { label: "Course modules with lessons", value: 14, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -131,7 +131,7 @@ window.PROGRESS = {
       ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 14", name: "M13 Security and governance: workspace roles, sharing, warehouse and OneLake security, model RLS/OLS, endorsement, labels (walkthrough), Azure SQL security, auditing, API sign-in (25 lessons planned; 19 exam skills, 6 Learn modules)", status: "next", merge: "—", tasks: [
+    { id: "Plan 14", name: "M13 Security and governance: workspace roles, sharing, warehouse and OneLake security, model RLS/OLS, endorsement, labels (walkthrough), Azure SQL security, auditing, API sign-in (25 lessons; 19 exam skills, 6 Learn modules)", status: "waiting", merge: "—", tasks: [
       ["Write the plan (done, plan session; rulings SG1–SG15)", "Opus 5.5 (high)"],
       ["T1 customer contacts data, m13-expected.json, R12/R13", "implementer (Sonnet 5.5)"],
       ["T2 security T-SQL, warehouse scripts 13–16, role DAX, PowerShell, DAB config are tested code; security lint; check.py roles, masks, key kinds; tokens", "implementer (Sonnet 5.5)"],
@@ -194,7 +194,7 @@ window.PROGRESS = {
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
-    { item: "Plan 14: M13 security and governance — 25 lessons; plan in docs/superpowers/plans/2026-12-09-plan-14-m13-security.md, branch feat/m13-security", kind: "Plan written", gate: "Run session (Sonnet)", status: "next" },
+    { item: "Plan 14: M13 security and governance — 25 lessons built and verified; merge the pull request from feat/m13-security", kind: "Pull request open", gate: "Your merge", status: "waiting" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
     { item: "M14–M16 CI/CD, monitoring, AI-assisted dev (M13 written as Plan 14)", kind: "Plan not written", gate: "—", status: "planned" },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 finished: whole-branch review (Opus) and one fix wave (turning auditing off now also removes the server’s storage write role); full verify passes; handoff note with the Part J watch list; pull request opened" },
     { when: "2026-12-10", what: "Plan 14: M13-L25 Network security (walkthrough) and module review written, reviewed PASS, committed; 5 glossary entries. All 25 M13 lessons are written" },
     { when: "2026-12-10", what: "Plan 14 batch 12 done: M13-L23 API roles and the MCP endpoint and M13-L24 Entra sign-in for the API written, reviewed PASS, committed; DP-800 2.1.8 and one Learn module covered; 11 glossary entries; two API sign-in bugs fixed in the reference code (ruling P25). 1203 unit tests, build and link check pass" },
     { when: "2026-12-10", what: "Plan 14 batch 11 done: M13-L21 Column encryption with database keys and M13-L22 Auditing written, reviewed PASS after one fix round each, committed; DP-800 2.1.6 covered; 4 glossary entries; audit read query and turn-on script fixed (ruling P24). 1198 unit tests, build and link check pass" },

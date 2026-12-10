@@ -411,3 +411,10 @@ later on GitHub as a *pull request*.
 - Batch 10: `git reset --hard origin/feat/m13-security` started this session's empty branch at the plan branch (safe here because the branch had no work of its own). `git add` chose the L19 and L20 files, glossary, coverage and notes; `git commit` saved L19 and L20 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
 - Batch 11: `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L21 and L22 files, glossary, coverage and notes; `git commit` saved L21 and L22 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
 - Batch 12: `git fetch` downloaded the latest work and `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L23 and L24 files, glossary, coverage and notes; `git commit` saved L23 and L24 as separate commits; `git push origin HEAD:feat/m13-security` sends them to the plan branch. `main` is not touched.
+
+## 2026-12-10 — Plan 14, finishing (M13-L25, review, pull request)
+
+- `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch.
+- `git add` + `git commit`: one for lesson L25, one for the start page and its test, one for the review fixes, one for the records.
+- `git push origin HEAD:feat/m13-security` sends them to the plan branch on GitHub. `main` is not touched.
+- `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.

@@ -60,12 +60,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
   fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
   See `docs/handoff/2026-12-09-after-plan-13.md`.
-- **Plan 14 (written, branch `feat/m13-security`):** M13 Security and governance ×25
-  (19 skills, 6 Learn modules → 134 of 179). Rulings SG1–SG15 are in
+- **Plan 14 (built, pull request open from `feat/m13-security`):** M13 Security
+  and governance ×25, with an Opus whole-branch review plus one fix wave. 134 of
+  179 skills covered, 169 lessons. Rulings SG1–SG15 and P1–P26 are in
   `docs/superpowers/plans/2026-12-09-plan-14-m13-security.md`: one shared test
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
-  (SG3, SG13). Real-run Part J is M13-L01–L25.
-- **Next:** a Plan 14 run session (Sonnet, medium).
+  (SG3, SG13). Real-run Part J is M13-L01–L25. See
+  `docs/handoff/2026-12-10-after-plan-14.md`.
+- **Next:** the owner merges the Plan 14 pull request, then a Plan 15 (M14)
+  plan session (Opus, high).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -294,6 +297,14 @@ Writers must get these right the first time; `lesson-author` and
   - No passwords or secrets anywhere: no SQL logins, no `PASSWORD`, no app client secret, no storage key (auditing uses the server's managed identity), no exported certificate. Placeholders such as `<your-work-user>`, `<your-test-user>`, `<appId>` and `<tenant-id>` stay literal.
   - Warehouse security scripts continue `m09-warehouse/` from `13-`; Azure SQL, PowerShell and DAB steps live in `m13-security/`; role DAX in `m10-semantic-model/security/`; the DAB config stays `m12-gen-ai/dab/dab-config.json` (M12's final version is the stage `stages/M12-L20/`).
   - After M10-L24 the XMLA endpoint is Read Only: a lesson that edits the model sets it to Read Write first and back to Read Only last (SG8).
+- **What M13 leaves behind (Plan 14; M14 onward must respect it):**
+  - Publishing the M05 SQL project fails while the schema-bound `sec.fn_store_filter` (SwiftShip: `sec.fn_depot_filter`) exists. Follow the recovery in M13-L18: block the readers, drop the policy and function, publish, rerun `18-row-security.sql`, grant again.
+  - Any `ALTER` on warehouse `dim.store` needs `sec.region_policy` dropped first, then `16-row-security.sql` rerun.
+  - The lakehouse SQL analytics endpoint is in user's identity access mode (M13-L09).
+  - `customer_contacts.sql` can't be rerun after M13-L20/L21.
+  - The data API needs a Microsoft Entra token (M13-L24).
+  - Members of the model role `Store manager` live in the service: after reopening and publishing the PBIP, check the group is still listed.
+  - The XMLA endpoint is Read Only again after M13-L11.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.
