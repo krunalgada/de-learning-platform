@@ -53,7 +53,7 @@ function fakeTool(bin: string, name: string, script: string) {
 }
 
 describe('reference PowerShell scripts', () => {
-  it('there are the M06, M12 and M13 scripts of each company, and the five FreshMart M14 scripts', () => {
+  it('there are the M06, M12, M13 and M14 scripts of each company', () => {
     expect(scripts.map((f) => f.split('\\').join('/').split('/evaluation/reference/')[1]).sort()).toEqual([
       'freshmart/m06-landing-zone/land-files.ps1',
       'freshmart/m12-gen-ai/scripts/07-create-openai.ps1',
@@ -81,7 +81,21 @@ describe('reference PowerShell scripts', () => {
       'swiftship/m13-security/scripts/22-turn-on-auditing.ps1',
       'swiftship/m13-security/scripts/23-mcp-tools.ps1',
       'swiftship/m13-security/scripts/24-register-api.ps1',
+      'swiftship/m14-cicd/scripts/02-create-databases.ps1',
+      'swiftship/m14-cicd/scripts/05-create-deploy-identity.ps1',
+      'swiftship/m14-cicd/scripts/11-create-release-identity.ps1',
+      'swiftship/m14-cicd/scripts/drift-check.ps1',
+      'swiftship/m14-cicd/scripts/print-sid.ps1',
+      'swiftship/m14-cicd/scripts/run-sql-tests.ps1',
     ]);
+  });
+
+  // Every M14 script takes its names as parameters, so the behaviour tests below (FreshMart) cover both copies.
+  it('the SwiftShip M14 scripts are the FreshMart ones, unchanged', () => {
+    const m14 = (company: string) => join(REF, company, 'm14-cicd', 'scripts');
+    const names = readdirSync(m14('freshmart')).sort();
+    expect(readdirSync(m14('swiftship')).sort()).toEqual(names);
+    for (const n of names) expect(readFileSync(join(m14('swiftship'), n), 'utf8'), n).toBe(readFileSync(join(m14('freshmart'), n), 'utf8'));
   });
 
   it('M12 scripts never read a key', () => {

@@ -1,4 +1,4 @@
-// Builds two sample learner repos (one good, one broken) with real Git history.
+// Builds sample learner repos (a good one, a broken one, and the good one without sql-cd.yml) with real Git history.
 // Used by tests and by humans: node evaluation/samples/build-samples.mjs <outDir>
 import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -96,6 +96,29 @@ const REFERENCE_SEC = join(HERE, '..', 'reference', 'swiftship', 'm13-security')
 const M13 = 'm13-security/';
 const m13Files = (skip = []) =>
   Object.fromEntries(walkFiles(REFERENCE_SEC).filter((f) => !skip.includes(f)).map((f) => [M13 + f, readFileSync(join(REFERENCE_SEC, f), 'utf8')]));
+
+// ... and so are the M14 CI/CD files. They live at their real paths: .github/, azure-pipelines/, m14-cicd/ and
+// fabric/ (what Fabric's Git integration writes). The model's TMDL has one source only, the M10 reference, so the
+// fabric/ copy of it is made here. The three new project objects arrive on the L07 feature branch.
+const REFERENCE_SS = join(HERE, '..', 'reference', 'swiftship');
+const SQL_CD = '.github/workflows/sql-cd.yml';
+const M14_FOLDERS = ['.github', 'azure-pipelines', 'm14-cicd', 'fabric'];
+const M14_PROJECT_FILES = ['Tables/depot_targets.sql', 'Procedures/usp_set_depot_target.sql', 'Indexes/ix_shipments_booked_ts.sql'];
+// What the learner makes on the branch feature/depot-targets (L07), besides the table and the procedure.
+const M14_BRANCH_FILES = [
+  'm14-cicd/sql-tests/unit/04-set-depot-target.sql',
+  'm14-cicd/sql-tests/unit/05-set-depot-target-bad-month.sql',
+];
+const ssFile = (rel) => readFileSync(join(REFERENCE_SS, rel), 'utf8');
+const m14Files = (skip = []) => {
+  const files = Object.fromEntries(
+    M14_FOLDERS.flatMap((folder) => walkFiles(join(REFERENCE_SS, folder), folder + '/')).map((f) => [f, ssFile(f)]),
+  );
+  const model = 'sm_parcels.SemanticModel/definition';
+  for (const f of walkFiles(join(REFERENCE_SM, model))) files[`fabric/${model}/${f}`] = readFileSync(join(REFERENCE_SM, model, f), 'utf8');
+  for (const f of skip) delete files[f];
+  return files;
+};
 
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
@@ -201,7 +224,7 @@ function newRepo(dir) {
 const M03 = 'm03-requirements/';
 const M04 = 'm04-azure-foundations/';
 
-function buildGood(dir) {
+function buildGood(dir, { skip = [] } = {}) {
   newRepo(dir);
   commit(dir, 'Start the SwiftShip repo with a README and .gitignore', {
     'README.md': README('just started'),
@@ -220,7 +243,7 @@ function buildGood(dir) {
   commit(dir, 'M04: log the cleanup practice', { [M04 + 'cleanup-log.md']: CLEANUP_LOG });
   commit(dir, 'M04: choose a gateway for each source', { [M04 + 'gateway-choices.md']: GATEWAY_CHOICES });
   // M05: the SQL project is a copy of the reference answer; the written answers are short.
-  copyDb(join(dir, 'm05-source-db'));
+  copyDb(join(dir, 'm05-source-db'), M14_PROJECT_FILES);
   commit(dir, 'M05: add the SwiftShip SQL project', {
     'm05-source-db/special-tables.md': '# Special tables\n\nShipment status history fits a temporal table. It is explained here, not built.\n',
   });
@@ -244,6 +267,17 @@ function buildGood(dir) {
   // M13: the security notes, scripts and SQL are copies of the reference answer. (The M09 scripts 13-16, the model
   // role and the API config come with the M09, M10 and M12 copies above.)
   commit(dir, 'M13: add the SwiftShip security notes, scripts and SQL', m13Files());
+  // M14: the CI/CD files are copies of the reference answer. The L07 change is made on its own branch and merged.
+  const cicd = m14Files(skip);
+  const take = (names) => Object.fromEntries(names.map((f) => [f, cicd[f]]));
+  commit(dir, 'M14: add the SwiftShip pipelines, tests, scripts and notes', take(Object.keys(cicd).filter((f) => !M14_BRANCH_FILES.includes(f))));
+  git(dir, ['checkout', '-b', 'feature/depot-targets']);
+  commit(dir, 'M14: add depot targets so each depot has a monthly goal', {
+    ...Object.fromEntries(M14_PROJECT_FILES.map((f) => ['m05-source-db/' + f, ssFile('m05-source-db/' + f)])),
+    ...take(M14_BRANCH_FILES),
+  });
+  git(dir, ['checkout', 'main']);
+  git(dir, ['merge', '--no-ff', 'feature/depot-targets', '-m', "Merge branch 'feature/depot-targets'"]);
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -272,7 +306,7 @@ function buildBroken(dir) {
   // M04: only the naming plan (cleanup-log.md and gateway-choices.md are missing).
   // M05: no project file, no post-deployment script and no fn_route_shipments.sql, no special-tables.md.
   // These ride in the third commit so the repo still has only 3 commits (the min-commits mistake).
-  copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql']);
+  copyDb(join(dir, 'm05-source-db'), ['ss_source.sqlproj', 'Functions/fn_route_shipments.sql', 'Scripts/PostDeployment.sql', ...M14_PROJECT_FILES]);
   // M06: the landing plan is there, land-files.ps1 is missing (so M06-L03 fails).
   // M07: every note and pipeline file is there except pl_sql_full_to_bronze.md (so M07-L07 fails).
   // M08: every notebook and note is there except nb_gold_daily_routes.ipynb (so M08-L12 fails).
@@ -301,9 +335,13 @@ export async function buildSamples(outDir) {
   mkdirSync(out, { recursive: true });
   const good = join(out, 'good');
   const broken = join(out, 'broken');
+  const brokenM14 = join(out, 'broken-m14');
   buildGood(good);
   buildBroken(broken);
-  return { good, broken };
+  // M14's broken repo is the good one without sql-cd.yml, so only M14-L06 fails. It cannot be `broken`: the L07
+  // check needs a merged feature branch, and `broken` must have none (the M02 planted mistakes).
+  buildGood(brokenM14, { skip: [SQL_CD] });
+  return { good, broken, brokenM14 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -312,5 +350,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error('Usage: node build-samples.mjs <outDir>');
     process.exit(2);
   }
-  buildSamples(target).then((r) => console.log(`good:   ${r.good}\nbroken: ${r.broken}`));
+  buildSamples(target).then((r) => console.log(`good:       ${r.good}\nbroken:     ${r.broken}\nbroken-m14: ${r.brokenM14}`));
 }

@@ -1,6 +1,6 @@
 # Sample learner repos
 
-`build-samples.mjs` builds two throw-away learner repos with real Git history, so we can test `check.py` without a real learner.
+`build-samples.mjs` builds three throw-away learner repos with real Git history, so we can test `check.py` without a real learner.
 
 ```
 node evaluation/samples/build-samples.mjs <some-empty-folder>
@@ -27,6 +27,10 @@ It creates `good/` (every M02 to M05 check passes; its `m05-source-db/` is a cop
 | `m11-real-time/kql/05-late-shipments.kql` is missing (every other M11 file is there) | `view-and-function-defined` (the only M11 failure) | M11-L07 |
 
 M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azure-cli-installed`, `git-name-set`, `git-email-set`, `azure-signed-in`) depend on the tools installed on the machine, so the sample repos and the tests never run them.
+
+## `broken-m14/`
+
+A copy of `good/` without `.github/workflows/sql-cd.yml`, so `python check.py M14` fails only `cd-workflow-deploys-safely` (M14-L06). It is separate from `broken/` because the M14-L07 check needs a merged feature branch, and `broken/` must have no merge at all.
 
 ## What the Git checks look for (plain English)
 

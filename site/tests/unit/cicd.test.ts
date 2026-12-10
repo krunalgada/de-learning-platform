@@ -22,9 +22,9 @@ interface Company {
   targets: { table: string; parent: string; procedure: string; columns: RegExp[]; key: [string, string] };
   index: { name: string; file: string };
   protectedTables: string[]; // M14 never alters these (CD8), except for the L08 index
+  lessonStages: boolean; // only FreshMart code is quoted by lessons, so only it has stage snapshots
 }
 
-// Task 3 adds SwiftShip here.
 const COMPANIES: Company[] = [
   {
     name: 'freshmart',
@@ -47,6 +47,30 @@ const COMPANIES: Company[] = [
     },
     index: { name: 'ix_orders_order_ts', file: 'ix_orders_order_ts.sql' },
     protectedTables: ['stores', 'orders'],
+    lessonStages: true,
+  },
+  {
+    name: 'swiftship',
+    project: 'ss_source.sqlproj',
+    unitTests: [
+      '01-fn-parcel-volume.sql',
+      '02-book-shipment.sql',
+      '03-book-shipment-unknown-route.sql',
+      '04-set-depot-target.sql',
+      '05-set-depot-target-bad-month.sql',
+    ],
+    integrationTests: ['01-reference-data.sql', '02-objects-exist.sql'],
+    counts: ['depots', 'routes'],
+    targets: {
+      table: 'depot_targets',
+      parent: 'depots',
+      procedure: 'usp_set_depot_target',
+      columns: [/\bdepot_id\s+int\s+NOT\s+NULL/i, /\btarget_month\s+date\s+NOT\s+NULL/i, /\bparcels_target\s+int\s+NOT\s+NULL/i],
+      key: ['depot_id', 'target_month'],
+    },
+    index: { name: 'ix_shipments_booked_ts', file: 'ix_shipments_booked_ts.sql' },
+    protectedTables: ['depots', 'shipments'],
+    lessonStages: false,
   },
 ];
 
@@ -385,7 +409,7 @@ for (const c of COMPANIES) {
       expect(listedObjects(file(`m14-cicd/sql-tests/integration/${c.integrationTests[1]}`))).toEqual(projectObjects(join(dir, 'm05-source-db')));
     });
 
-    it('before L07 the objects test lists the project without the two new objects', () => {
+    it.runIf(c.lessonStages)('before L07 the objects test lists the project without the two new objects', () => {
       const stage = join(REF, c.name, 'stages', 'M14-L04', 'm14-cicd', 'sql-tests', 'integration', c.integrationTests[1]);
       const added = [c.targets.table, c.targets.procedure];
       expect(listedObjects(read(stage))).toEqual(projectObjects(join(dir, 'm05-source-db')).filter((n) => !added.includes(n)));
@@ -428,6 +452,24 @@ for (const c of COMPANIES) {
     });
   });
 }
+
+describe('swiftship: unit tests use the inputs in m14-expected.json', () => {
+  const expected = JSON.parse(read(join(ROOT, 'site', 'public', 'datasets', 'm14-expected.json'))).swiftship;
+  const unit = (f: string) => read(join(REF, 'swiftship', 'm14-cicd', 'sql-tests', 'unit', f));
+
+  it('the booking test books the expected shipment, adding the customer only when missing', () => {
+    const sql = unit('02-book-shipment.sql');
+    const b = expected.book_shipment;
+    expect(sql).toContain(`@customer_id = ${b.customer_id}, @route_id = ${b.route_id}, @promised_date = '${b.promised_date}'`);
+    expect(sql).toContain(`@weight_kg = ${b.weight_kg.toFixed(1)}, @length_cm = ${b.length_cm}, @width_cm = ${b.width_cm}, @height_cm = ${b.height_cm}`);
+    expect(sql).toMatch(new RegExp(`IF NOT EXISTS \\(SELECT 1 FROM dbo\\.customers WHERE customer_id = ${b.customer_id}\\)\\s+INSERT INTO dbo\\.customers`));
+  });
+
+  it('the target tests set the expected depot, month and number', () => {
+    const t = expected.target;
+    expect(unit('04-set-depot-target.sql')).toContain(`@depot_id = ${t.depot_id}, @target_month = '${t.target_month}', @parcels_target = ${t.parcels_target};`);
+  });
+});
 
 // ------------------------------------------------------------ fixtures: each rule fails when it should
 

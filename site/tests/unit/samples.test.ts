@@ -15,6 +15,7 @@ const rubrics = JSON.parse(readFileSync(join(TEMPLATE, 'checks', 'rubrics.json')
 let out: string;
 let good: string;
 let broken: string;
+let brokenM14: string;
 
 function py(args: string[], cwd: string) {
   for (const exe of ['python', 'python3']) {
@@ -37,7 +38,7 @@ const LESSON_OF: Record<string, string> = {
 
 beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
-  ({ good, broken } = await buildSamples(out));
+  ({ good, broken, brokenM14 } = await buildSamples(out));
 }, 600_000); // the builder makes dozens of git commits; slow on a busy Windows disk
 // retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
 afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
@@ -480,6 +481,66 @@ describe('M13 rubrics and samples', () => {
     expect(r.out).toContain('[PASS] ' + label('M13-L25', 'network-notes-exist'));
     expect(failLine(r.out, 'M13-L18', 'depot-policy-defined'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L18 is the only M13 failure
+  }, 60_000);
+});
+
+describe('M14 rubrics and samples', () => {
+  const ids = Array.from({ length: 20 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
+  const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
+  const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
+
+  it('all twenty M14 lessons have a rubric with checks and a self-check', () => {
+    for (const id of ids) {
+      expect(rubrics[id], id).toBeDefined();
+      expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
+      expect(rubrics[id].selfCheck.length, id).toBeGreaterThan(0);
+      for (const c of rubrics[id].checks) expect(c.section, id).toMatch(new RegExp('^' + id));
+    }
+  });
+  it('the planned check types', () => {
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    const special: Record<string, string[]> = {
+      'M14-L03': ['text_has'],
+      'M14-L04': ['file_exists', 'file_exists', 'file_exists'],
+      'M14-L05': ['file_exists', 'file_exists'],
+      'M14-L06': ['text_has'],
+      'M14-L07': ['sql_defines', 'file_exists', 'git_branch_merged'],
+      'M14-L08': ['sql_defines', 'file_exists'],
+      'M14-L09': ['text_has', 'file_exists'],
+      'M14-L11': ['file_exists', 'file_exists'],
+      'M14-L12': ['text_has'],
+      'M14-L13': ['text_has'],
+      'M14-L14': ['text_has'],
+      'M14-L16': ['file_exists', 'file_exists'],
+      'M14-L17': ['tmdl_defines', 'file_exists'],
+    };
+    for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
+  });
+  it('the good sample passes every M14 check', () => {
+    const r = py(['M14'], good);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+  }, 60_000);
+  it('the good sample M14 files are the reference answer, and its fabric/ model is the M10 reference model', () => {
+    const walk = (d: string, pre = ''): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
+    for (const folder of ['.github', 'azure-pipelines', 'm14-cicd', 'fabric']) {
+      const names = walk(join(swiftship, folder));
+      expect(names.length, folder).toBeGreaterThan(0);
+      for (const f of names) expect(readFileSync(join(good, folder, f), 'utf8'), f).toBe(readFileSync(join(swiftship, folder, f), 'utf8'));
+    }
+    const table = join('sm_parcels.SemanticModel', 'definition', 'tables', 'Parcels.tmdl');
+    expect(readFileSync(join(good, 'fabric', table), 'utf8')).toBe(readFileSync(join(swiftship, 'm10-semantic-model', table), 'utf8'));
+    expect(g(good, ['ls-files', '.github']).stdout).toContain('.github/workflows/sql-cd.yml');
+  });
+  it('the broken sample fails only the missing deploy workflow', () => {
+    expect(existsSync(join(brokenM14, '.github', 'workflows', 'sql-ci.yml'))).toBe(true);
+    expect(existsSync(join(brokenM14, '.github', 'workflows', 'sql-cd.yml'))).toBe(false);
+    const r = py(['M14'], brokenM14);
+    expect(r.code).toBe(1);
+    expect(failLine(r.out, 'M14-L06', 'cd-workflow-deploys-safely'), r.out).toBe(true);
+    expect(fails(r.out).length, r.out).toBe(1); // L06 is the only M14 failure
   }, 60_000);
 });
 

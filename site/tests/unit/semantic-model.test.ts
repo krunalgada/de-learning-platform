@@ -542,20 +542,23 @@ for (const c of COMPANIES) {
   });
 }
 
-describe('freshmart: the measure M14-L17 adds through a pull request (CD15)', () => {
-  const dir = join(REF, 'freshmart');
+describe.each([
+  { company: 'freshmart', file: 'average-basket.dax', name: 'Average basket', expression: 'DIVIDE([Sales amount], [Order count])', model: 'sm_sales', table: 'Sales', format: '£#,0.00' },
+  { company: 'swiftship', file: 'parcels-per-shipment.dax', name: 'Parcels per shipment', expression: 'DIVIDE([Parcel count], [Shipment count])', model: 'sm_parcels', table: 'Parcels', format: '#,0.00' },
+])('$company: the measure M14-L17 adds through a pull request (CD15)', (c) => {
+  const dir = join(REF, c.company);
 
-  it('average-basket.dax equals the model, which has a description and the course format string', () => {
-    const parsed = oneMeasure(read(join(dir, 'm14-cicd', 'fabric', 'average-basket.dax')));
+  it(`${c.file} equals the model, which has a description and the course format string`, () => {
+    const parsed = oneMeasure(read(join(dir, 'm14-cicd', 'fabric', c.file)));
     expect(parsed, 'one "Name = expression"').toBeDefined();
-    expect(parsed!.name).toBe('Average basket');
-    expect(squash(parsed!.expression)).toBe(squash('DIVIDE([Sales amount], [Order count])'));
-    const model = readModel(join(dir, 'm10-semantic-model', 'sm_sales.SemanticModel'));
+    expect(parsed!.name).toBe(c.name);
+    expect(squash(parsed!.expression)).toBe(squash(c.expression));
+    const model = readModel(join(dir, 'm10-semantic-model', `${c.model}.SemanticModel`));
     const home = model.tables.find((t) => t.measures.some((m) => m.name === parsed!.name));
-    expect(home?.name).toBe('Sales');
+    expect(home?.name).toBe(c.table);
     const measure = home!.measures.find((m) => m.name === parsed!.name)!;
     expect(squash(measure.expression)).toBe(squash(parsed!.expression));
-    expect(measure.formatString).toBe('£#,0.00');
+    expect(measure.formatString).toBe(c.format);
     expect(measure.described).toBe(true);
     expect(referenceProblems(parsed!.expression, model, home!.name)).toEqual([]);
   });
