@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-10 — Plan 15 run: Tasks 1–3 done (all code); lessons next",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Running Plan 15 (M14 CI/CD) on feat/m14-cicd: Tasks 1–3 of 14 done (all the tested code); writing lessons, batch 1 of 10 (M14-L01, L02)",
+  now: "Running Plan 15 (M14 CI/CD) on feat/m14-cicd: Tasks 1–3 of 14 done (all the tested code); next session writes the lessons, starting with batch 1 of 10 (M14-L01, L02)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },

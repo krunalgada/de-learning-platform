@@ -430,3 +430,4 @@ later on GitHub as a *pull request*.
 - `git fetch` downloaded the latest work from GitHub without changing any file here.
 - `git merge --ff-only origin/feat/m14-cicd` moved this session's branch forward to the plan branch, so it has the Plan 15 document. "ff-only" means: only slide forward, never invent a merge.
 - After each task: `git add` chooses the files, `git commit` saves them as a snapshot, and `git push origin HEAD:feat/m14-cicd` sends the snapshots to the plan branch on GitHub. `main` is not touched.
+- Tasks 1–3 done: each time `git add` + `git commit` saved the work and `git push origin HEAD:feat/m14-cicd` sent it to the plan branch. `main` is not touched. The next session starts from that branch.
