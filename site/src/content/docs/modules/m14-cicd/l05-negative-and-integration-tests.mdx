@@ -1,0 +1,584 @@
+---
+title: "Negative tests and integration tests"
+description: Write a test that passes only when bad input is refused, make it fail on purpose, then write two read-only tests that check a deployed FreshMart database is complete.
+sidebar:
+  order: 5
+lessonId: M14-L05
+module: M14
+useCase: both
+estMinutes: 20
+costNote: "Free. The tests run on your free dev database, which wakes up and uses a few free seconds. You end by disconnecting and checking it shows Paused."
+lastVerified: 2026-12-10
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: test
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.1" }
+prerequisites: [M14-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will write a test that checks FreshMart refuses bad input, make it **fail on purpose**, then write two tests that check the whole database is in place.
+- Time: about 20 minutes. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 18 more minutes.
+:::
+
+**Why this matters:** FreshMart's rule R14 says every change is tested before it reaches the stores. Your tests so far only try good input, and none of them notices a missing table.
+
+## Stage 1 — Follow along (FreshMart)
+
+You add two kinds of test to the ones from M14-L04:
+
+- A [negative test](/glossary/#negative-test) gives bad input and passes only when it is refused.
+- An [integration test](/glossary/#integration-test) checks that the whole database is in place after a deployment.
+
+You need your FreshMart folder `{{REPO}}`, your dev database `{{SQL_DB}}` on `{{SQL_SERVER}}`, and the MSSQL extension in VS Code. Run everything as your **work user**.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** Your first connection wakes the dev database, which can take about a minute and uses a few free [vCore seconds](/glossary/#vcore-second) (units of computing time). You disconnect at the end so it can pause again.
+
+</CostNote>
+
+<Step id="open-repo" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...** and pick your `{{REPO}}` folder.
+
+You should now see: the folder name at the top of the Explorer, with `m14-cicd` inside.
+
+</Step>
+
+<Step id="update-main" title="2. Get your latest work">
+
+Click **Terminal** > **New Terminal** and run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+`git switch main` moves you to your main branch. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: run `git status` (it lists the files you changed but have not saved in Git). Commit them first, as you did in M02, then run `git pull` again.
+
+</Troubleshoot>
+
+<Step id="connect-dev" title="3. Connect to your dev database">
+
+Click the **MSSQL** icon in the left bar, right-click your `{{SQL_SERVER}}` connection for `{{SQL_DB}}` and click **Connect**.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails or times out: the database is waking up. Wait a minute and click **Connect** again.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address, as in [M05-L03](/modules/m05-source-db/l03-connect-and-pause/).
+- No saved connection: click **Add Connection** and fill it in as in [M05-L03](/modules/m05-source-db/l03-connect-and-pause/), with **Database** set to `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="count-before" title="4. Count the orders before testing">
+
+Press **Ctrl+N** for a new query, paste this and press **Ctrl+Shift+E** to run it. **Write the number down.**
+
+```sql
+SELECT DB_NAME() AS database_name, COUNT(*) AS orders FROM dbo.orders;
+```
+
+`DB_NAME()` shows which database you are in. `COUNT(*)` counts the orders.
+
+You should now see: one row, with `{{SQL_DB}}` under **database_name** and your order count under **orders**.
+
+</Step>
+
+<Troubleshoot>
+
+- **database_name** is not `{{SQL_DB}}`: right-click your connection, click **Disconnect**, and connect to the dev database. Never run these tests on production.
+- **Ctrl+N** opened a plain file: right-click the connection and click **New Query**.
+
+</Troubleshoot>
+
+Good code also says **no** to bad input. Your order procedure raises error number 50001 for a product it cannot sell.
+
+<Step id="create-unit-3" title="5. Create the negative test">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/unit/03-place-order-unknown-product.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/unit/03-place-order-unknown-product.sql"
+-- Negative test: dbo.usp_place_order must refuse a product that does not exist (error 50001).
+-- This test passes only when that error happens.
+SET NOCOUNT ON;
+
+DECLARE @order_id int;
+DECLARE @passed bit = 0;
+
+BEGIN TRAN; -- if the procedure wrongly saves the order, the ROLLBACK below removes it
+
+BEGIN TRY
+    EXEC dbo.usp_place_order @store_id = 26, @customer_id = NULL, @payment_method = N'card',
+        @product_id = -1, @quantity = 2, @order_id = @order_id OUTPUT;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() = 50001
+        SET @passed = 1;
+    ELSE
+        PRINT ERROR_MESSAGE(); -- a different error: show it, the test fails below
+END CATCH;
+
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+IF @passed = 0
+    THROW 50101, N'usp_place_order: expected error 50001 for a product that does not exist.', 1;
+
+PRINT N'PASS: usp_place_order refuses an unknown product';
+```
+
+| Line | What it does |
+|---|---|
+| `DECLARE @passed bit = 0` | a yes/no note, starting at no |
+| `@product_id = -1` | a product that cannot exist |
+| `BEGIN TRY` ... `BEGIN CATCH` | try this. If it raises an error, jump to the catch part |
+| `ERROR_NUMBER() = 50001` | was it the error your procedure raises for a bad product? |
+| `IF @@TRANCOUNT > 0 ROLLBACK` | if a transaction is still open, undo it |
+| `THROW 50101` | the expected error did not come, so the test fails |
+
+You should now see: the file in a tab, with no dot on it.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then right-click the empty space below the file list and create it again.
+
+</Troubleshoot>
+
+<Step id="run-unit-3" title="6. Run it">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: `PASS: usp_place_order refuses an unknown product` in the **Messages** area below the editor.
+
+</Step>
+
+<Troubleshoot>
+
+- VS Code asks for a connection: pick your `{{SQL_DB}}` one. The same applies to every test file below.
+- Nothing printed, or only part ran: a transaction may be left open. Type `IF @@TRANCOUNT > 0 ROLLBACK;` at the bottom in the same tab as the test (select only that line, then press **Ctrl+Shift+E**). It undoes the open transaction. Delete the line, then run the whole file with nothing selected.
+
+</Troubleshoot>
+
+A test you have never seen fail might not be able to fail. So break it.
+
+<Step id="break-test" title="7. Make it fail on purpose">
+
+1. In the line `IF ERROR_NUMBER() = 50001`, change `50001` to `59999`.
+2. Press **Ctrl+Shift+E**.
+
+You should now see: `Product not found or no longer sold.`, then a red error: `usp_place_order: expected error 50001 for a product that does not exist.` The procedure did its job. The test was waiting for the wrong number.
+
+</Step>
+
+<Troubleshoot>
+
+It still says `PASS`: you changed a number in a comment or in the `THROW` line. Change the one right after `ERROR_NUMBER() =`.
+
+</Troubleshoot>
+
+<Step id="fix-test" title="8. Put it back">
+
+1. Press **Ctrl+Z** until the line says `50001` again, then press **Ctrl+S**.
+2. Press **Ctrl+Shift+E**.
+
+You should now see: `PASS: usp_place_order refuses an unknown product` again.
+
+</Step>
+
+<Step id="count-after" title="9. Count the orders again">
+
+Click your first query tab (the count) and press **Ctrl+Shift+E**.
+
+You should now see: **the same number** you wrote down in step 4. The refused order left nothing behind.
+
+</Step>
+
+<Troubleshoot>
+
+The number is higher: if you or an app added orders meanwhile, that explains it. If not, check the negative test still has its `ROLLBACK` line.
+
+</Troubleshoot>
+
+FreshMart's integration tests only **read**, so they are safe to run anywhere, even in production.
+
+<Step id="create-int-1" title="10. Create the reference data test">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/integration/01-reference-data.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/integration/01-reference-data.sql"
+-- Integration test: after a deployment the reference data is all there.
+-- It only reads, so it is safe in production.
+SET NOCOUNT ON;
+
+IF (SELECT COUNT(*) FROM dbo.stores) <> 40
+    THROW 50102, N'Expected 40 stores. Did the post-deployment script run?', 1;
+
+IF (SELECT COUNT(*) FROM dbo.products) <> 120
+    THROW 50102, N'Expected 120 products. Did the post-deployment script run?', 1;
+
+PRINT N'PASS: reference data';
+```
+
+[Reference data](/glossary/#reference-data) is the fixed lists your project loads itself: 40 stores and 120 products. A **post-deployment script** (SQL that runs after the tables are created) loads them. If that load is skipped, this test says so.
+
+You should now see: the file under a new `integration` folder.
+
+</Step>
+
+<Step id="run-int-1" title="11. Run it">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: `PASS: reference data`.
+
+</Step>
+
+<Troubleshoot>
+
+`Expected 40 stores` or `Expected 120 products`: check step 4 showed your dev database. If it did, you added or removed a row yourself while practising. Leave your data alone: the test is right to notice, and the test database gets a clean copy in M14-L07.
+
+</Troubleshoot>
+
+<Step id="create-int-2" title="12. Create the objects test">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/integration/02-objects-exist.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/integration/02-objects-exist.sql"
+-- Integration test: every table, view, function and procedure of the project exists.
+-- It only reads, so it is safe in production. Add a line here when you add an object to the project.
+SET NOCOUNT ON;
+
+DECLARE @missing nvarchar(2000);
+
+SELECT @missing = STRING_AGG(expected.name, N', ')
+FROM (VALUES
+    -- tables
+    (N'customers'),
+    (N'order_lines'),
+    (N'orders'),
+    (N'price_change_log'),
+    (N'product_categories'),
+    (N'product_range_members'),
+    (N'product_ranges'),
+    (N'products'),
+    (N'stores'),
+    -- views
+    (N'v_category_paths'),
+    (N'v_daily_store_sales'),
+    -- functions
+    (N'fn_line_total'),
+    (N'fn_store_orders'),
+    -- procedures
+    (N'usp_place_order'),
+    (N'usp_top_customers_by_region')
+) AS expected (name)
+WHERE NOT EXISTS (SELECT 1 FROM sys.objects AS o
+                  WHERE o.schema_id = SCHEMA_ID(N'dbo') AND o.name = expected.name);
+
+IF @missing IS NOT NULL
+BEGIN
+    DECLARE @message nvarchar(2048) = N'Missing objects: ' + @missing;
+    THROW 50102, @message, 1;
+END;
+
+PRINT N'PASS: all objects exist';
+```
+
+| Part | What it does |
+|---|---|
+| the `VALUES` list | every name your project should create |
+| `sys.objects` | the database's own list of what it holds |
+| `NOT EXISTS` | keeps only the names the database does not have |
+| `STRING_AGG` | joins those names into one line for the error message |
+
+You should now see: the file next to `01-reference-data.sql`.
+
+</Step>
+
+<Step id="run-int-2" title="13. Run it">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: `PASS: all objects exist`.
+
+</Step>
+
+<Troubleshoot>
+
+`Missing objects: ...`: check step 4 showed your dev database. If it did, you skipped publishing those objects in an earlier lesson. Write the names down and carry on. Do not publish to dev now: the test database gets every object from the project in M14-L07.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="14. Close every tab">
+
+Right-click any tab and click **Close All**. If asked to save the count query, click **Don't Save**.
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="15. Disconnect">
+
+Click the **MSSQL** icon, right-click your connection and click **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+<Step id="commit" title="16. Commit and push the tests">
+
+In the terminal, run these three commands one at a time.
+
+```powershell
+git add m14-cicd/sql-tests
+git commit -m "M14-L05: negative test and integration tests"
+git push
+```
+
+- `git add` picks the new files in your tests folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+You should now see: a list of new files, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: a file was not saved, or sits in another folder. Check the paths in the Explorer.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="17. Check the dev database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code tab or connection is still using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="When does a negative test pass?">
+
+Only when the expected error happens. If the bad input is accepted, or a different error comes back, it fails.
+
+</QA>
+
+<QA q="Which of your tests may run against production, and why only those?">
+
+The integration tests, because they only read. Unit tests call procedures that write rows, so they stay in dev and test.
+
+</QA>
+
+<QA q="Why did you change 50001 to 59999 for a moment?">
+
+To see the test fail. A test that can never fail would pass even when the code is broken.
+
+</QA>
+
+<QA q="Which view lists the objects a database holds?">
+
+`sys.objects`. The objects test compares its list of expected names with it.
+
+</QA>
+
+<QA q="What does it mean if the reference data test fails after a deployment?">
+
+The rows were not loaded, or were changed.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes. The Paused check, at least 15 minutes later, is extra.
+
+SwiftShip needs the same safety net: a booking on a bad route must be refused, and a deployment must leave nothing out. Its dev database is `{{SQL_DB}}` on `{{SQL_SERVER}}`.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can run a SwiftShip test on the wrong database. This cleanup deletes nothing.
+
+1. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may run or edit a FreshMart test by mistake.
+
+2. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, FreshMart's database stays awake and uses up its free seconds.
+
+3. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a Git command may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code, bring `main` up to date, and connect to SwiftShip's dev database. Check `DB_NAME()` and count the rows in `dbo.shipments` before you test.
+
+Create these three files in VS Code, inside `{{REPO}}`, with exactly these names:
+
+| File | What it must do |
+|---|---|
+| `m14-cicd/sql-tests/unit/03-book-shipment-unknown-route.sql` | negative test: pass only if booking on route `-1` raises the procedure's own error number |
+| `m14-cicd/sql-tests/integration/01-reference-data.sql` | fail unless there are 12 depots and 30 routes |
+| `m14-cicd/sql-tests/integration/02-objects-exist.sql` | fail, naming them, if any table, view, function or procedure of your project is missing |
+
+Both integration tests must only read, so they are safe in production.
+
+For the booking use: customer 1, route `-1`, promised date 2027-01-05, weight 4.0 kg, size 30 x 20 x 10 cm.
+
+Then:
+
+- Run all three files. Each should print a `PASS:` line.
+- Make the negative test fail on purpose, read the message, and put it back.
+- Check `dbo.shipments` still has the same number of rows.
+- Close your tabs, disconnect, commit and push.
+- After at least 15 minutes, check the SwiftShip database shows **Paused**.
+
+Done looks like: three `PASS:` lines, one failure you caused and fixed, the same shipment count, three new files on GitHub, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the FreshMart test with the same job (the code boxes in Stage 1). Change the names and the checks.
+- The procedure's parameters and its error number are in `m05-source-db/Procedures/usp_book_shipment.sql`.
+- For the objects list, open each folder under `m05-source-db`: `Tables`, `Views`, `Functions`, `Procedures`.
+- If a run stopped halfway, run `IF @@TRANCOUNT > 0 ROLLBACK;` in the same tab as the test. It undoes any transaction left open.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` picks your new test files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files.
+
+```powershell
+git add m14-cicd/sql-tests
+git commit -m "M14-L05: SwiftShip negative and integration tests"
+git push
+python check.py M14-L05
+```
+
+You should now see: lines starting `[PASS]` and a last line `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L05`.
+- `[FAIL]`: compare the file name and folder with the table in the brief, then run the check again.
+
+</Troubleshoot>
+
+The check only sees that files exist, so tick this after running the tests yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-10: [Design and implement a testing strategy](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/07-design-implement-testing-strategy) and [Connect with the MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-database-connections).
+
+- **Steps 1 and 2, folder and pull.** What: you started from the latest `main`. Why: the push at the end is refused if your copy is behind. Alternative: the **Sync Changes** button in VS Code's Source Control view.
+- **Step 3, connect.** What: a session on dev. Why: tests run against a real database. Alternative: a SQL Server on your own laptop.
+- **Step 4, count.** What: a before number. Why: it is your proof that testing changed nothing. Alternative: look for the newest order before and after.
+- **Steps 5 and 6, the negative test.** What: you proved bad input is refused. Why: a missing check lets bad rows in without any error. Alternative: a database [constraint](/glossary/#constraint), which also refuses bad rows and can have its own test.
+- **Steps 7 and 8, break and fix.** What: you saw the failure message. Why: now you know what red looks like. Alternative: write the test before the code, so it fails first by itself.
+- **Step 9, count again.** What: the same number. Why: nothing was saved. Alternative: `SELECT @@TRANCOUNT;` (how many transactions are open), run in the test's own tab.
+- **Steps 10 and 11, reference data.** What: a check on the rows a deployment loads. Why: tables with no stores in them are useless. Alternative: compare a checksum (a single number worked out from all the rows).
+- **Steps 12 and 13, objects.** What: a check that nothing was left out. Why: a half-finished deployment is caught at once. Alternative: Schema Compare (a VS Code view that lists the differences between a project and a database), which needs a person to read it.
+- **Steps 14 and 15, close and disconnect.** What: every session ended. Why: open connections stop the database pausing. Alternative: close VS Code completely.
+- **Step 16, commit and push.** What: the tests live next to the code they test. Why: the pipeline in M14-L07 runs them from GitHub. Alternative: keep them on your laptop, where no pipeline can reach them.
+- **Step 17, Paused.** What: dev went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### Why the negative test checks for an open transaction
+
+Your procedure rolls back by itself when it fails, and that undoes the test's transaction too. So the test asks `@@TRANCOUNT` (how many transactions are open) before it rolls back. Rolling back when nothing is open would raise a new error.
+
+### Why the integration tests are separate
+
+They live in their own folder because they follow a different rule: they only read. A pipeline can then run the whole `integration` folder against production without any risk of writing there.
+
+When the project gains a new object, the list in the objects test must gain it too. You do that in M14-L08.
+
+### Negative tests in Visual Studio (read only)
+
+Microsoft's own tool, **SQL Server Data Tools** (SSDT), runs database tests from Visual Studio, which this course does not install. Each test is wrapped in C# (a programming language).
+
+For a negative test, you add the `ExpectedSqlException` attribute (a label above the test's C# code) saying which error should happen. The test passes only when a matching error is raised. That does the job of your `TRY` and `CATCH`.
+
+### Not confirmed on a real laptop
+
+- the **Messages** area where `PASS:` lines appear, and **Ctrl+Shift+E** running a `.sql` file or only the selected line
+- how VS Code picks the connection for a newly opened `.sql` file
+- the **Close All** menu label
+- the exact layout of the red error text in step 7
+- the SSDT behaviour above, which comes from Microsoft Learn
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skill 2.3.1 (plan unit and integration tests).
+
+<QA q="FreshMart's stored procedure must reject a negative quantity. In SSDT, how do you make a unit test pass only when the error is raised? (DP-800 2.3.1)">
+
+Make it a negative test: add the `ExpectedSqlException` attribute above the test's C# code, matching the error you expect. If the procedure succeeds, the test fails.
+
+</QA>
+
+<QA q="FreshMart wants to test that an order flows from the order procedure into the daily sales view after a deployment. Where should this run, and what kind of test is it? (DP-800 2.3.1)">
+
+It is an integration test, because it checks several objects working together. It writes data, so it belongs in a dedicated test database and never in production. FreshMart's own integration tests only read, which is why those can also run in production.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.1, planning unit and integration tests for database code; M14-L04 covers the other part. See it on the [Exam Map](/exam-map/). Microsoft's [Design and implement a testing strategy](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/07-design-implement-testing-strategy) unit covers the same skill.
