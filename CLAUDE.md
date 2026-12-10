@@ -310,6 +310,19 @@ Writers must get these right the first time; `lesson-author` and
   - The data API needs a Microsoft Entra token (M13-L24).
   - Members of the model role `Store manager` live in the service: after reopening and publishing the PBIP, check the group is still listed.
   - The XMLA endpoint is Read Only again after M13-L11.
+- **CI/CD lessons (Plan 15):**
+  - Three databases (CD2): dev `{{SQL_DB}}` is never published to by M14; test `{{SQL_DB_TEST}}` is deployed only by GitHub Actions (`sql-cd.yml`); production `{{SQL_DB_PROD}}` only by Azure Pipelines (`release.yml`, run by hand, `prod` approval) (CD3).
+  - One managed identity per environment with federated credentials, no secrets anywhere (CD4): `{{DEPLOY_ID}}` has a user in test only; `{{RELEASE_ID}}` is `db_owner` in prod and read-only in test.
+  - Every publish has `/p:BlockOnPossibleDataLoss=true`; `DropObjectsNotInSource` appears only in `drift-check.ps1`, which only reports. Only the read-only tests (`m14-cicd/sql-tests/integration/`) run in production.
+  - Unit tests work inside `BEGIN TRAN` … `ROLLBACK`, throw 50100 (50101 for a negative test) and read prices, never assume them.
+  - Fabric: never branch out hands-on; from M14-L15 `fabric/` is the model's home; deployments are selective (never the real-time items, the mirrored database or `sm_sales_large`).
+  - Workflows, `release.yml`, `CODEOWNERS`, the PR template (`text` fences), SQL tests and scripts are tested code (`cicd.test.ts`, `lesson-code-sync.test.ts`).
+- **What M14 leaves behind (Plan 15; M15 onward must respect it):**
+  - `fabric/` is the home of workspace items; later model edits go branch, pull request, then **Update all** in the dev workspace.
+  - The test and production databases exist and are deployed only by the pipelines.
+  - The `vl_sources` active value set is chosen per workspace.
+  - The GitHub token Fabric uses expires after 30 days.
+  - `sql-cd.yml` runs on every merge that touches `m05-source-db/`, so a later module that changes the project gets a test deployment for free.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.
