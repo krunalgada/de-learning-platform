@@ -1,0 +1,451 @@
+---
+title: Sensitivity labels (walkthrough)
+description: See how a Confidential label would travel from Microsoft Purview to FreshMart's data, reports and exported files, look at the real Fabric settings, and write down which label each item would get. Read-only, because labels need a paid licence.
+sidebar:
+  order: 15
+lessonId: M13-L15
+module: M13
+useCase: both
+estMinutes: 20
+costNote: "Free. This is a read-only walkthrough: you change no setting and buy nothing. Using labels for real needs paid licences. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-600, skill: "1.2.3" }
+  - { exam: DP-700, skill: "1.3.5" }
+prerequisites: [M13-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will follow a **Confidential** label from the place it is made to an exported Excel file, look at the real Fabric settings, and plan FreshMart's labels.
+- This is a **walkthrough**: labels need paid licences your tenant does not have, so you change nothing.
+- Time: about 20 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** a North store manager can export a FreshMart sales report to Excel and email it anywhere. Your permissions stay behind in Fabric. A label travels with the file.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You read screens and write one note. Do not buy a licence or start a new trial for it.
+
+</CostNote>
+
+New words first.
+
+- A **[sensitivity label](/glossary/#sensitivity-label)** is a tag such as "Confidential" that you put on data to say how carefully to treat it. The tag stays with the data when it moves.
+- **[Microsoft Purview](/glossary/#microsoft-purview)** is a separate Microsoft website where a company creates its labels.
+- A **[label policy](/glossary/#label-policy)** is the rule that says which people get which labels. Handing labels out this way is called **publishing** them.
+- To **encrypt** a file is to scramble it so that only allowed people can open it. A label can be set up to do this.
+- A **licence** is the permission Microsoft sells (or gives) a person to use a product.
+
+**What you would need to do this for real:**
+
+| You need | In plain words | In your tenant? |
+|---|---|---|
+| **Azure Information Protection P1 or P2**, or a Microsoft 365 plan (Microsoft's paid office bundle) that includes it | the paid licence for labels | No |
+| **Power BI Pro** or **Premium Per User (PPU)** | paid Power BI licences for one person, needed to put a label on an item | Maybe, through your trial. It is not enough without the other two. |
+| Labels **created and published in Microsoft Purview** | somebody has to make the labels first | No |
+
+A tenant made from an Azure free account, like yours, has no label licence and no labels. So you watch how it works, then see the real switch that would turn it on.
+
+If your tenant belongs to a company that already uses labels, you may see more than this lesson describes. Look, and still change nothing.
+
+You need M13-L14 done, and your [work user](/glossary/#work-or-school-account), which is the Fabric Administrator. Everything happens in your normal browser window. The test user changes nothing and tests nothing today.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+:::caution
+Do not select **Apply** or **Save** on any Fabric screen in this lesson. If you move a switch by mistake, reload the page to throw the change away.
+:::
+
+Here is what you are about to see. Select **Next** until the last frame.
+
+<Flow id="m13-l15-labels" />
+
+Two ideas from that picture have names.
+
+- When an item built from labelled data gets the same label, that is **inheritance**. **[Downstream inheritance](/glossary/#downstream-inheritance)** is the label flowing on to items that already exist further along, such as a report on a model.
+- To **export** is to take data out of Fabric into a file. Excel, PDF and PowerPoint exports keep the label. A CSV export (a plain text table) does not.
+
+<Step id="create-notes" title="1. Create the notes file">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/labels-notes.md`, press **Enter**, paste this and press **Ctrl+S**:
+
+```text
+# Sensitivity labels (M13-L15, walkthrough)
+
+Account used: the work user.
+
+## What I saw in my tenant
+
+- My licence in the account panel:
+- Setting "Allow users to apply sensitivity labels for content":
+- Setting "Automatically apply sensitivity labels to downstream content":
+- Label choice on sm_sales:
+- Label choice on the lakehouse:
+
+## The label each FreshMart item would get
+
+| Item | Label | Why |
+|---|---|---|
+| The lakehouse | | |
+| The warehouse | | |
+| sm_sales | | |
+| rep_sales | | |
+```
+
+You should now see: the file in the `m13-security` folder, with empty spaces to fill in as you go.
+
+</Step>
+
+<Step id="check-licence" title="2. Look at your own licence">
+
+In your normal window, go to `https://app.fabric.microsoft.com` as the work user, and click your account picture at the top right. Write what it says about your licence in your notes.
+
+You should now see: a panel with your name and a line about your licence or a **Trial status**. Nothing in it mentions Information Protection.
+
+</Step>
+
+<Troubleshoot>
+
+- The panel shows a different name: sign out and sign in as the work user.
+- No licence line at all: write `not shown` and go on.
+
+</Troubleshoot>
+
+Now the real switch. It is a [tenant setting](/glossary/#tenant-setting), the same kind you toured in M13-L13.
+
+<Step id="open-tenant-settings" title="3. Open Tenant settings">
+
+Click on an empty part of the page to close the panel, then select **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings**.
+
+You should now see: a long page of settings in named sections, such as **Export and sharing settings**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Govern** or no **Configurations**: select the gear icon at the top right, then **Admin portal**, then **Tenant settings**. It is the same page.
+- Only help links: this window is not signed in as the work user.
+
+</Troubleshoot>
+
+<Step id="read-allow-labels" title="4. Read the setting that allows labels">
+
+Find the section **Information protection** and expand **Allow users to apply sensitivity labels for content**. Read it, do not change it, and write what the switch shows in your notes.
+
+You should now see: the setting's description, with its switch **Disabled** or greyed out.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find it: type **sensitivity** in the search box if the page has one. If it is still missing, write `not shown`.
+- It shows **Enabled**: your organisation uses labels, or someone turned it on. Write `enabled` and leave it alone.
+
+</Troubleshoot>
+
+If a licensed company turned this on, it would choose who may apply labels: everyone, or only named [security groups](/glossary/#security-group). Labels must already exist in Purview.
+
+<Step id="read-downstream" title="5. Read the downstream setting">
+
+In the same section, expand **Automatically apply sensitivity labels to downstream content**. Write what you see in your notes.
+
+You should now see: a description about labels being passed on to downstream content, with a switch you leave as it is.
+
+</Step>
+
+<Troubleshoot>
+
+- The setting is not listed: it may stay hidden until labels are allowed. Write `not shown`.
+
+</Troubleshoot>
+
+<Step id="look-at-model" title="6. Look for a label choice on the sales model">
+
+Open `{{WORKSPACE}}`, select the **...** on the row `sm_sales` of type **Semantic model**, then **Settings**. Look for a section about the **sensitivity label**, and write what you find in your notes.
+
+You should now see: the settings of `sm_sales`, with no sensitivity label section, or one that is greyed out or has no labels to choose. All three are the expected result.
+
+</Step>
+
+<Troubleshoot>
+
+- The list of labels has names in it: your organisation has published labels. Close the page without choosing one.
+- No **Settings** in the menu: you picked a different row.
+
+</Troubleshoot>
+
+With a licence, this is where you would pick **Confidential** for the [semantic model](/glossary/#semantic-model) and select the save button.
+
+<Step id="look-at-lakehouse" title="7. Look for a label choice on the lakehouse">
+
+Go back to `{{WORKSPACE}}`, select the **...** on the row `{{LAKEHOUSE}}` of type **Lakehouse**, then **Settings**. Look for the same section, and write what you find in your notes.
+
+You should now see: the lakehouse settings, again with no label you can choose.
+
+</Step>
+
+<Troubleshoot>
+
+- Several rows share the name: use the row of type **Lakehouse**, not the SQL analytics endpoint.
+
+</Troubleshoot>
+
+You can still do the part that matters most at work: deciding which label each item should have. Read the comparison, then plan.
+
+<Compare id="m13-l15-which-label" />
+
+<Step id="plan-labels" title="8. Write FreshMart's label plan">
+
+In VS Code, replace the table at the bottom of `labels-notes.md` with this one, then press **Ctrl+S**:
+
+```text
+| Item | Label | Why |
+|---|---|---|
+| The lakehouse | Confidential | holds sales, customer names and supplier price lists |
+| The warehouse | Confidential | holds product costs and customer names |
+| sm_sales | Confidential | holds sales and costs for every region |
+| rep_sales | Confidential | inherited from sm_sales |
+```
+
+You should now see: your notes with every line of the first list answered and a four-row table, and no dot beside the file's tab.
+
+</Step>
+
+<Step id="commit" title="9. Commit and push the notes">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security/labels-notes.md
+git commit -m "M13-L15: sensitivity label notes"
+git push
+```
+
+- `git add` marks only this new file for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not press **Ctrl+S** in step 8. Save and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, which brings down the newer commits from GitHub and merges them. Then run `git push` again.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Why is this lesson a walkthrough and not hands-on?">
+
+Labels need an Azure Information Protection P1 or P2 licence (or a plan that includes it), a Power BI Pro or PPU licence for the person applying them, and labels published in Microsoft Purview. A tenant from an Azure free account has no label licence and no labels.
+
+</QA>
+
+<QA q="Which account looked at the settings, and why would that account's view prove nothing about what a store manager can do?">
+
+The work user, in the normal window. It is an administrator and can edit every item, so what it sees says nothing about a manager. To prove a rule about a manager you test as the test user in the private window. Today no rule was made, so there was nothing to test.
+
+</QA>
+
+<QA q="In what order must these happen: apply the label to sm_sales, publish the label, allow labels in Fabric, create the label?">
+
+Create the label, publish it, allow labels in Fabric, then apply it to `sm_sales`.
+
+</QA>
+
+<QA q="sm_sales is labelled Confidential. Can a manager with no permission on it now open it? Can a manager with permission be kept out by the label alone?">
+
+No to the first: a label gives no access. No to the second too: in the Power BI service the label does not change who can open the model; permissions decide that. Its encryption works on files that leave, such as an Excel export.
+
+</QA>
+
+<QA q="A FreshMart analyst builds a new report on the labelled model. What label does it get?">
+
+Confidential. A new report inherits the label of the model it is built on.
+
+</QA>
+
+<QA q="A manager exports the numbers to a CSV file. Is the file protected by the label?">
+
+No. CSV is not a supported export path, so the file gets no label and no encryption. Excel, PDF and PowerPoint exports can keep them.
+
+</QA>
+
+<QA q="How is a sensitivity label different from the Certified badge from M13-L14?">
+
+Certified says the item can be trusted to be right. A sensitivity label says how carefully the data must be handled.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip's operations lead asks: "If we bought the licences, which of our parcel items would get which label, and why?" You write that plan. You change nothing in Fabric.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: an open settings page can hold a half-made change, and an open folder can catch your new file. This cleanup deletes nothing. FreshMart's notes stay.
+
+1. In each Fabric tab that shows settings, press **F5** to reload the page.
+
+   You should now see: the settings as last saved. If you skip this, a half-made change could be applied by a later click.
+2. Close every Fabric tab except one.
+
+   You should now see: a single Fabric tab. If you skip this, you may read a FreshMart page and think it is SwiftShip's.
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, your new file lands in the FreshMart folder.
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Create `m13-security/labels-notes.md` in it with **File** > **New File...**. Then write, in your own words:
+
+- What the label setting in your tenant showed, and which account looked. It is one setting for the whole tenant, so you may use what you saw earlier.
+- A label for each of these items in the workspace `{{WORKSPACE}}`: `{{LAKEHOUSE}}`, `{{WAREHOUSE}}`, the model `sm_parcels` and the report `rep_parcels`.
+- One reason per item, naming the SwiftShip data that makes it sensitive.
+- Which items would receive their label by inheritance.
+- What would happen to the label if a depot manager exported the report to Excel, and to CSV.
+
+Done looks like: the note saved at that path, with four items, a label and a reason for each, and your two export answers.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Ask of each item: who would be hurt if this left SwiftShip? Customers, drivers or the company?
+- Look at what the items hold. The [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/) lists the columns.
+- Inheritance flows from data towards the things built on it, not backwards.
+- The two export answers are in the last frame of the animation in Stage 1.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m13-security/labels-notes.md
+git commit -m "M13-L15: SwiftShip label plan"
+git push
+python check.py M13-L15
+```
+
+`python check.py M13-L15` runs the course checker for this lesson. It looks for the note file and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L15`.
+- [FAIL]: read the Next step line, create the file at that path, and run the check again.
+
+</Troubleshoot>
+
+The check only looks for the file, so check what you wrote yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [enable sensitivity labels](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-security-enable-data-sensitivity-labels), [apply labels to Fabric items](https://learn.microsoft.com/en-us/fabric/fundamentals/apply-sensitivity-labels), [information protection in Fabric](https://learn.microsoft.com/en-us/fabric/governance/information-protection), [labels in Power BI](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-security-sensitivity-label-overview), [downstream inheritance](https://learn.microsoft.com/en-us/fabric/governance/service-security-sensitivity-label-downstream-inheritance) and [create and publish labels](https://learn.microsoft.com/en-us/purview/create-sensitivity-labels).
+
+- **Step 1, the notes file.** What: a place for what you saw. Why: a walkthrough leaves nothing behind in Fabric, so the note is your evidence. Alternative: screenshots, which are harder to search.
+- **Step 2, your licence.** What: you checked what your account holds. Why: most "where is the label button?" questions are licence questions. Alternative: an administrator can read each user's licences in the Microsoft 365 admin centre.
+- **Step 3, Tenant settings.** What: the organisation-wide switches. Why: labels are off for everyone until an administrator allows them. Alternative: the gear menu route.
+- **Step 4, allow labels.** What: the switch that lets people apply labels. Why: without it no item can be labelled in Fabric. Alternative, with licences: enable it for one security group first, as a trial run.
+- **Step 5, downstream.** What: the switch for passing labels on automatically. Why: nobody remembers to label every report by hand. Alternative: leave it to the person labelling, who gets a tick box asking whether to pass the label on.
+- **Steps 6 and 7, the two items.** What: where a label is chosen, on a model and on a lakehouse. Why: the exam names both. Alternative: with licences, the sensitivity indicator in the item's header opens the same choice.
+- **Step 8, the plan.** What: a label and a reason per item. Why: deciding is the hard part, and it needs no licence. Alternative: a **default label policy**, which gives unlabelled items a label automatically, with some limits for items that are not Power BI items.
+- **Step 9, commit.** What: the decision is kept in Git. Why: you can show later what was agreed. Alternative: the item's description, which protects nothing either.
+
+### What a label does, and what it does not
+
+| Control | Answers | Where you did it |
+|---|---|---|
+| Permissions and security rules | Who can read this, and which parts? | M13-L04 to M13-L12 |
+| Endorsement | Can I trust that this is right? | M13-L14 |
+| Sensitivity label | How carefully must this be handled, even after it leaves? | this lesson |
+
+In the Power BI service, a label does not change who can open anything. Its encryption is applied when data leaves by a supported path: export to Excel, PDF or PowerPoint, downloading a Power BI Desktop file, and Excel connected live to the model. A label on a Power BI Desktop file can also stop people opening that file.
+
+There is one exception inside Fabric: **protection policies** in Purview can restrict who gets into a labelled item. Microsoft marks them **Preview**, meaning still being tested. The generally available way to control access is the permissions you already built.
+
+### How inheritance really behaves
+
+- It flows from a Fabric item (such as a lakehouse) to what is built on it, including Power BI items, and from a model to its reports.
+- It does not flow from a Power BI item back to a Fabric item. Labelling `sm_sales` would not label the lakehouse.
+- It never overwrites a label somebody set by hand, and never swaps a label for a weaker one.
+
+### If you have the licences
+
+The order is the one in the animation. In the Purview portal you create the label, then publish it in a label policy, and wait up to 24 hours. Then a Fabric administrator enables the tenant setting, and someone with edit rights on the item picks the label. A hands-on version for licensed learners is planned.
+
+### How the exam asks about this
+
+DP-600 1.2.3 asks you to apply and manage sensitivity labels on semantic models and lakehouses. DP-700 1.3.5 asks you to classify Fabric items with them. Questions often ask what is missing when a label cannot be applied, or what a label protects.
+
+<QA q="A FreshMart analyst can edit sm_sales and sees no way to apply a label. The tenant setting is on. Name two things to check. (DP-600 1.2.3)">
+
+That the analyst has the licences (Information Protection, plus Power BI Pro or PPU), and that the label has been published to them in a Purview label policy. Also that the tenant setting includes them if it is limited to certain groups.
+
+</QA>
+
+<QA q="SwiftShip labels its parcel lakehouse Confidential. It wants the models and reports built on it to be labelled too, without anyone remembering to do it. What does it rely on? (DP-700 1.3.5)">
+
+Downstream inheritance, with the tenant setting that applies labels to downstream content automatically. Labels already set by hand are left as they are.
+
+</QA>
+
+<QA q="FreshMart labels a report Highly Confidential, with encryption. A store employee who can view the report is not allowed by the label. Can they view it in the Power BI service? (DP-600 1.2.3)">
+
+Yes, if they have permission and no Preview protection policy blocks them. In the service, permissions control access. The label's encryption protects exported files, so to keep this person out, remove their permission.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- what the account panel shows about licences for the work user
+- the **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings** route in your region, and the gear > **Admin portal** fallback
+- whether the two settings in steps 4 and 5 appear, and are disabled or greyed out, in a tenant with no licence
+- what the settings pages of a semantic model and a lakehouse show for sensitivity labels without a licence, and how you save a label when one can be chosen
+
+## Exam links
+
+This lesson covers DP-600 1.2.3 and DP-700 1.3.5, sensitivity labels, as a read-only walkthrough because of the licence. The Microsoft Learn module [Govern analytics data in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/fabric-govern-analytics-data/) goes wider. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
