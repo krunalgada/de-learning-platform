@@ -32,8 +32,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # The report is XML: <Operation Name="Create|Alter|Drop|..."> holding one <Item> per object.
+# No readable report means we know nothing about the database, so that is a failure, never CLEAN.
 $report = New-Object System.Xml.XmlDocument
-$report.Load((Resolve-Path $ReportPath).Path)
+try { $report.Load((Resolve-Path $ReportPath -ErrorAction Stop).Path) }
+catch { Write-Host "FAILED: could not read the report from SqlPackage."; exit 1 }
+if ($report.DocumentElement.LocalName -ne "DeploymentReport") {
+    Write-Host "FAILED: that is not a SqlPackage deploy report."; exit 1
+}
 $total = 0
 $drops = 0
 foreach ($operation in $report.GetElementsByTagName("Operation")) {

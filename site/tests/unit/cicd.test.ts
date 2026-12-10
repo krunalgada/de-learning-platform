@@ -75,6 +75,9 @@ function mappings(node: unknown): Record<string, any>[] {
 
 // ------------------------------------------------------------ workflows
 
+/** drift-check.ps1's -DropsOnly switch, also when PowerShell would accept it shortened. */
+const DROPS_ONLY = /\s-Drop\w*/i;
+
 const ALLOWED_USES = ['actions/checkout@v4', 'actions/setup-dotnet@v4', 'actions/upload-artifact@v4', 'actions/download-artifact@v4', 'azure/login@v2'];
 const ALLOWED_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID'];
 
@@ -86,7 +89,7 @@ function yamlProblems(text: string, refDir: string): string[] {
     if (typeof m.uses === 'string' && !ALLOWED_USES.includes(m.uses)) problems.push(`action not on the allow-list: ${m.uses}`);
   }
   for (const m of text.matchAll(/\bsecrets\.(\w+)/g)) if (!ALLOWED_SECRETS.includes(m[1])) problems.push(`unknown secret ${m[1]}`);
-  const banned = text.match(/creds:|client-secret|password/i);
+  const banned = text.match(/creds:|client-secret|password|create-for-rbac|get-access-token/i);
   if (banned) problems.push(`banned word: ${banned[0]}`);
   for (const script of scriptsIn(doc)) {
     for (const m of script.matchAll(/dotnet\s+build\s+(\S+)/g)) {
@@ -118,6 +121,8 @@ function cdProblems(text: string): string[] {
   }
   const elsewhere = [doc.permissions, ...Object.entries(doc.jobs ?? {}).filter(([name]) => name !== 'deploy-test').map(([, job]: [string, any]) => job.permissions)];
   if (elsewhere.some((p) => p && (typeof p === 'string' || 'id-token' in p))) problems.push('only deploy-test may ask for an id-token');
+  if (mappings(doc).some((m) => 'continue-on-error' in m || 'if' in m)) problems.push('no continue-on-error or if: a failed step must stop the deployment');
+  if (scriptsIn(doc).some((s) => DROPS_ONLY.test(s))) problems.push('no -DropsOnly: test must match the project exactly');
   return problems;
 }
 
@@ -138,8 +143,11 @@ function releaseProblems(text: string): string[] {
   if (deployments.length !== 1 || prod?.jobs?.length !== 1) problems.push('Prod must be one deployment job with environment prod');
   // A condition such as always() or failed() would let a stage run after a check failed.
   if (mappings(doc).some((m) => 'condition' in m)) problems.push('no condition: it could skip a failed check or the approval');
+  if (mappings(doc).some((m) => 'continueOnError' in m)) problems.push('no continueOnError: a failed check must stop the release');
+  const verify = stages.find((s) => s.stage === 'VerifyTest');
+  if (scriptsIn(verify).some((s) => DROPS_ONLY.test(s))) problems.push('no -DropsOnly in VerifyTest: test must match the project exactly');
   for (const stage of stages) {
-    if (stage.stage !== 'Prod' && scriptsIn(stage).some((s) => /\/Action:Publish/i.test(s))) problems.push(`stage ${stage.stage} publishes: only Prod may`);
+    if (stage.stage !== 'Prod' && scriptsIn(stage).some((s) => /\/(Action|a):Publish\b/i.test(s))) problems.push(`stage ${stage.stage} publishes: only Prod may`);
   }
   for (const m of mappings(doc)) {
     if (m.task === 'AzureCLI@2' && m.inputs?.azureSubscription !== 'sc-sql-prod') problems.push('every AzureCLI@2 task must use azureSubscription: sc-sql-prod');
@@ -220,7 +228,7 @@ function integrationTestProblems(name: string, sql: string): string[] {
   const problems: string[] = [];
   if (!TEST_NAME.test(name)) problems.push('file name must be NN-name.sql');
   const c = code(sql, false);
-  const write = c.match(/\b(INSERT|UPDATE|DELETE|MERGE|EXEC|EXECUTE|CREATE|ALTER|DROP|COMMIT|TRUNCATE|GRANT)\b/i);
+  const write = c.match(/\b(INSERT|UPDATE|DELETE|MERGE|EXEC|EXECUTE|CREATE|ALTER|DROP|COMMIT|TRUNCATE|GRANT|INTO)\b/i);
   if (write) problems.push(`integration tests only read: ${write[0].toUpperCase()}`);
   if (!/\bTHROW\s+501\d\d\b/i.test(c)) problems.push('no THROW 501 failure path');
   return problems;
@@ -228,8 +236,17 @@ function integrationTestProblems(name: string, sql: string): string[] {
 
 /** A role script runs in one database only: its first statement stops it anywhere else. */
 function guardProblems(sql: string, token: string): string[] {
-  const first = code(sql).trim();
-  return first.startsWith(`IF DB_NAME() <> N'{{${token}}}' THROW`) ? [] : [`must start with IF DB_NAME() <> N'{{${token}}}' THROW`];
+  const c = code(sql, false);
+  const problems: string[] = [];
+  if (!code(sql).trim().startsWith(`IF DB_NAME() <> N'{{${token}}}' THROW`)) problems.push(`must start with IF DB_NAME() <> N'{{${token}}}' THROW`);
+  // THROW ends only its own batch: after a GO the rest would run in the wrong database.
+  if (/^\s*GO\b/im.test(c)) problems.push('no GO: the guard only protects its own batch');
+  return problems;
+}
+
+/** GitHub's side of the course never names the production database. */
+function prodNameProblems(name: string, text: string): string[] {
+  return text.includes('{{SQL_DB_PROD}}') ? [`${name} names the production database`] : [];
 }
 
 function readOnlyGrantProblems(sql: string): string[] {
@@ -275,7 +292,7 @@ for (const c of COMPANIES) {
       const text = file('.github/workflows/sql-ci.yml');
       expect([...yamlProblems(text, dir), ...ciProblems(text)]).toEqual([]);
       const doc = parse(text);
-      expect(doc.on.pull_request.paths).toEqual(['m05-source-db/**', 'm14-cicd/sql-tests/**']);
+      expect(doc.on.pull_request.paths).toEqual(['m05-source-db/**', 'm14-cicd/sql-tests/**', '.github/workflows/sql-ci.yml']);
       expect(Object.keys(doc.jobs)).toEqual(['build']);
       expect(scriptsIn(doc).join('\n')).toContain(`dotnet build m05-source-db/${c.project} -c Release`);
       expect(text).toContain('name: dacpac');
@@ -285,7 +302,7 @@ for (const c of COMPANIES) {
       const text = file('.github/workflows/sql-cd.yml');
       expect([...yamlProblems(text, dir), ...cdProblems(text)]).toEqual([]);
       const doc = parse(text);
-      expect(doc.on.push.paths).toEqual(['m05-source-db/**', 'm14-cicd/sql-tests/**']);
+      expect(doc.on.push.paths).toEqual(['m05-source-db/**', 'm14-cicd/sql-tests/**', '.github/workflows/sql-cd.yml']);
       expect(Object.keys(doc.jobs)).toEqual(['build', 'deploy-test']);
       const login = doc.jobs['deploy-test'].steps.find((s: any) => s.uses === 'azure/login@v2');
       expect(login.with).toEqual({
@@ -331,7 +348,7 @@ for (const c of COMPANIES) {
     it('nothing GitHub runs can name the production database', () => {
       const github = [join(dir, '.github', 'workflows', 'sql-ci.yml'), join(dir, '.github', 'workflows', 'sql-cd.yml'), ...walk(join(dir, 'm14-cicd')).filter((f) => basename(f).startsWith('05-'))];
       expect(github.length).toBeGreaterThanOrEqual(4);
-      for (const f of github) expect(read(f), basename(f)).not.toContain('{{SQL_DB_PROD}}');
+      expect(github.flatMap((f) => prodNameProblems(basename(f), read(f)))).toEqual([]);
     });
 
     it('each role script stops in the wrong database, and the release identity only reads in test', () => {
@@ -459,6 +476,8 @@ describe('workflow rules (fixtures)', () => {
     ['a client secret in creds', CD.replace('client-id:', 'creds:'), 'banned word'],
     ['another secret', CD.replace('AZURE_CLIENT_ID', 'AZURE_CREDENTIALS'), 'unknown secret'],
     ['a password', CI + '      - run: echo "Password=x"\n', 'banned word'],
+    ['a new client secret', CI + '      - run: az ad sp create-for-rbac\n', 'banned word'],
+    ['a fetched access token', CI + '      - run: az account get-access-token\n', 'banned word'],
     ['a missing project', CI.replace('fm_source', 'nope'), 'not in the reference'],
   ])('rejects %s', (_n, text, message) => {
     expect(yamlProblems(text, FM_DIR).join()).toContain(message);
@@ -476,6 +495,9 @@ describe('workflow rules (fixtures)', () => {
     ['a deploy without the build', CD.replace('needs: build', 'needs: []'), 'must need build'],
     ['an extra permission', CD.replace('      id-token: write\n', '      id-token: write\n      actions: write\n'), 'exactly'],
     ['an id-token for every job', CD.replace('permissions:\n  contents: read', 'permissions:\n  id-token: write'), 'only deploy-test'],
+    ['a step that may fail', CD + '        continue-on-error: true\n', 'continue-on-error'],
+    ['a job that runs anyway', CD.replace('    needs: build\n', '    needs: build\n    if: always()\n'), 'continue-on-error or if'],
+    ['a drift check that lets changes pass', CD + '      - run: ./drift-check.ps1 -Database x -DropsOnly\n', '-DropsOnly'],
   ])('sql-cd rejects %s', (_n, text, message) => {
     expect(cdProblems(text).join()).toContain(message);
   });
@@ -522,6 +544,9 @@ describe('release pipeline rules (fixtures)', () => {
     ['a publish outside Prod', RELEASE.replace('      - job: check\n', '      - job: check\n        steps:\n          - script: sqlpackage /Action:Publish\n'), 'only Prod may'],
     ['another service connection', RELEASE.replace('sc-sql-prod', 'sc-other'), 'sc-sql-prod'],
     ['unit tests in the release', RELEASE.replace('sql-tests/integration', 'sql-tests/unit'), 'only integration/'],
+    ['a check that may fail', RELEASE.replace('          - task: AzureCLI@2\n', '          - task: AzureCLI@2\n            continueOnError: true\n'), 'continueOnError'],
+    ['a test check that only looks for drops', RELEASE.replace('          - task: AzureCLI@2\n', '          - script: ./drift-check.ps1 -Database x -DropsOnly\n          - task: AzureCLI@2\n'), '-DropsOnly in VerifyTest'],
+    ['a short publish switch outside Prod', RELEASE.replace('      - job: check\n', '      - job: check\n        steps:\n          - script: sqlpackage /a:Publish\n'), 'only Prod may'],
   ])('rejects %s', (_n, text, message) => {
     expect(releaseProblems(text).join()).toContain(message);
   });
@@ -590,7 +615,7 @@ describe('SQL test rules (fixtures)', () => {
   ])('rejects %s', (_n, name, sql, message) => {
     expect(unitTestProblems(name, sql).join()).toContain(message);
   });
-  it.each(['INSERT INTO dbo.stores VALUES (1)', 'update dbo.stores set city = city', 'DELETE FROM dbo.stores', 'EXEC dbo.usp_x', 'CREATE TABLE x (a int)', 'DROP VIEW v', 'COMMIT'])(
+  it.each(['SELECT * INTO dbo.stores_copy FROM dbo.stores', 'INSERT INTO dbo.stores VALUES (1)', 'update dbo.stores set city = city', 'DELETE FROM dbo.stores', 'EXEC dbo.usp_x', 'CREATE TABLE x (a int)', 'DROP VIEW v', 'COMMIT'])(
     'an integration test may not %s',
     (bad) => {
       expect(integrationTestProblems('01-x.sql', `${bad};\nTHROW 50102, N'x', 1;`).join()).toContain('only read');
@@ -609,6 +634,11 @@ describe('role script and table rules (fixtures)', () => {
     expect(guardProblems(guard, 'SQL_DB_TEST')).toEqual([]);
     expect(guardProblems(guard, 'SQL_DB_PROD')).toHaveLength(1);
     expect(guardProblems('SELECT 1;\n' + guard, 'SQL_DB_TEST')).toHaveLength(1);
+    expect(guardProblems(guard + 'GO\nALTER ROLE db_owner ADD MEMBER [x];\n', 'SQL_DB_TEST').join()).toContain('no GO');
+  });
+  it('a GitHub file that names production is caught', () => {
+    expect(prodNameProblems('sql-cd.yml', 'Initial Catalog={{SQL_DB_PROD}};')).toEqual(['sql-cd.yml names the production database']);
+    expect(prodNameProblems('sql-cd.yml', 'Initial Catalog={{SQL_DB_TEST}};')).toEqual([]);
   });
   it('read-only grants pass; anything more fails', () => {
     expect(readOnlyGrantProblems(grants)).toEqual([]);

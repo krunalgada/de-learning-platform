@@ -33,6 +33,16 @@ const describePs = SHELLS.length ? describe.each(SHELL_ROWS) : describe.skip.eac
 
 const scripts = walk(REF).filter((f) => f.endsWith('.ps1'));
 
+/** Plan 15 Review Focus: no client secret or password, and an access token is masked before it can be logged. */
+function scriptSecretProblems(text: string): string[] {
+  const code = text.split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
+  const problems: string[] = [];
+  const hit = code.match(/create-for-rbac|--password|client-secret|-AccountKey/i);
+  if (hit) problems.push(`makes or takes a secret: ${hit[0]}`);
+  if (/get-access-token/i.test(code) && !/add-mask|issecret=true/i.test(code)) problems.push('fetches an access token without masking it');
+  return problems;
+}
+
 /** Puts a command called `name` in `bin` that runs the Node script beside it. */
 function fakeTool(bin: string, name: string, script: string) {
   if (isWin) writeFileSync(join(bin, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${script}" %*\r\n`);
@@ -88,11 +98,15 @@ describe('reference PowerShell scripts', () => {
   });
 
   it('no script makes a client secret, and a fetched access token is always masked (Plan 15 Review Focus)', () => {
-    for (const f of scripts) {
-      const code = readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
-      expect({ f, hit: code.match(/create-for-rbac|--password|client-secret|-AccountKey/i)?.[0] }).toEqual({ f, hit: undefined });
-      if (/get-access-token/i.test(code)) expect(code, f).toMatch(/add-mask|issecret=true/i);
-    }
+    for (const f of scripts) expect(scriptSecretProblems(readFileSync(f, 'utf8')), f).toEqual([]);
+  });
+
+  it('that rule catches a client secret and an unmasked token (fixture)', () => {
+    expect(scriptSecretProblems('az ad sp create-for-rbac --name x')).toEqual(['makes or takes a secret: create-for-rbac']);
+    const fetch = '$token = az account get-access-token --query accessToken --output tsv';
+    expect(scriptSecretProblems(fetch)).toEqual(['fetches an access token without masking it']);
+    expect(scriptSecretProblems(fetch + '\nWrite-Host "::add-mask::$token"')).toEqual([]);
+    expect(scriptSecretProblems('# create-for-rbac is not used')).toEqual([]);
   });
 
   it('scripts avoid PowerShell 7-only syntax and secrets', () => {
@@ -659,7 +673,7 @@ const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_DIR + '/calls.txt', args.join(' ') + '\n');
 if (process.env.FAKE_EXIT) process.exit(Number(process.env.FAKE_EXIT));
 const out = args.find((a) => a.startsWith('/OutputPath:'));
-if (out) fs.copyFileSync(process.env.FAKE_REPORT, out.slice('/OutputPath:'.length));
+if (out && !process.env.FAKE_NO_REPORT) fs.copyFileSync(process.env.FAKE_REPORT, out.slice('/OutputPath:'.length));
 `;
 /** Fake sqlcmd: logs its arguments; fails with FAKE_EXIT for the test file named by FAKE_FAIL_FILE. */
 const FAKE_SQLCMD = String.raw`
@@ -717,6 +731,15 @@ describePs('drift-check.ps1 and run-sql-tests.ps1 against fakes, under %s', (_na
     expect(waiting.status, waiting.out).toBe(0);
     expect(waiting.out).toContain('[dbo].[store_targets]');
     expect(drift('deploy-report-drop.xml', ['-DropsOnly']).status).toBe(1);
+  });
+  it.each([
+    ['SqlPackage writes no report', 'deploy-report-empty.xml', { FAKE_NO_REPORT: '1' }],
+    ['the file is not a deploy report', 'not-a-report.xml', {}],
+  ])('fails closed when %s', { timeout: 60_000 }, (_n, report, extra: Record<string, string>) => {
+    const r = drift(report, [], extra);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain('FAILED');
+    expect(r.out).not.toContain('CLEAN');
   });
   it('fails when SqlPackage fails, without saying CLEAN', { timeout: 60_000 }, () => {
     const r = drift('deploy-report-empty.xml', [], { FAKE_EXIT: '1' });
