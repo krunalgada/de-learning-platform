@@ -405,3 +405,4 @@ later on GitHub as a *pull request*.
 
 - Batch 6: `git add` chose the L11 and L12 lessons, compare, flow, glossary, coverage and progress files; `git commit` saved L11 and L12 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch on GitHub. `main` is not touched.
 - Next-session card fix: `git fetch` checked nobody else had pushed; `git add` chose the new hook, its test and the rule wording; `git commit` saved them with the reason written in the message; `git push origin HEAD:feat/m13-security` sent it to the plan branch, so it reaches `main` with the M13 pull request.
+- Batch 7: `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L13 and L14 files, glossary, coverage and notes; `git commit` saved L13 and L14 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.

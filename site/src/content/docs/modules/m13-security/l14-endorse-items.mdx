@@ -1,0 +1,422 @@
+---
+title: "Endorse items: promoted and certified"
+description: Put a Promoted badge on FreshMart's warehouse and lakehouse and a Certified badge on the sales model, then find the badges in the OneLake catalog as the test user.
+sidebar:
+  order: 14
+lessonId: M13-L14
+module: M13
+useCase: both
+estMinutes: 20
+costNote: "Free. A badge is a label on an item: it costs nothing and nothing keeps running. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.6" }
+prerequisites: [M13-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will put a **Promoted** badge on the warehouse and the lakehouse, and a **Certified** badge on the sales model. Then you look for the badges as the test user.
+- Why: a workspace fills up with look-alike items. A badge tells a manager which one to trust.
+- Time: about 20 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** a North store manager searching for "sales" should not have to guess which model holds the official numbers. FreshMart marks it, so the manager can see it at a glance.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You change a label on three items. Nothing is scheduled and nothing keeps running.
+
+</CostNote>
+
+You need M13-L13 done, because it switched certification on for `{{DATA_OWNERS_GROUP}}`. You also need the shares from M13-L05 (warehouse and lakehouse) and M13-L12 (the sales report), and the test user's private window from M13-L03.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first.
+
+- **[Endorsement](/glossary/#endorsement)** means marking an item as one that others can trust. The mark shows as a **badge**, a small label beside the item's name.
+- **[Promoted](/glossary/#promoted-badge)** says "the people who work on this think it is ready to use". Anyone who can edit the item can add it.
+- **[Certified](/glossary/#certified-badge)** says "a named reviewer checked this against the company's standard". Only the people the Fabric administrator chose can add it. At FreshMart that is the [security group](/glossary/#security-group) `{{DATA_OWNERS_GROUP}}`, and the work user is in it.
+- **[Master data](/glossary/#master-data-badge)** says "this is the one true source for this kind of data". You will not apply it today.
+
+A badge **gives nobody access**. It only helps people who can already find the item choose well.
+
+<Compare id="m13-l14-endorsement" />
+
+**Two windows, as always.** Every change below is made as the work user in your normal window. The only test is made in the private window as the test user. Never change a setting as the test user.
+
+<Step id="open-warehouse-settings" title="1. Open the warehouse's endorsement settings">
+
+In your normal window, go to `https://app.fabric.microsoft.com`, signed in as the work user. Open `{{WORKSPACE}}`, select the **...** on the row `{{WAREHOUSE}}`, then **Settings**, then select **Endorsement**.
+
+You should now see: the endorsement choices, including **Promoted** and **Certified**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Settings** in the menu: you picked a different row. Use the row of type **Warehouse**.
+- No **Endorsement** in the settings: look down the list of sections on the left of the settings window, and expand any section whose name starts with "Endorsement".
+- The choices are all greyed out: you are not the work user. Check the account picture at the top right.
+
+</Troubleshoot>
+
+<Step id="promote-warehouse" title="2. Promote the warehouse">
+
+Choose **Promoted**, then select **Apply**. Close the settings window.
+
+You should now see: the item list again, with a **Promoted** badge on the `{{WAREHOUSE}}` row.
+
+</Step>
+
+<Troubleshoot>
+
+- No badge on the row: refresh the browser page (**F5**). If there is an **Endorsement** column, look there.
+- **Apply** is greyed out: **Promoted** was already chosen. Close the window and carry on.
+
+</Troubleshoot>
+
+You could add this badge because you can edit the warehouse. That is called **write permission**, and promoting needs nothing more.
+
+<Step id="promote-lakehouse" title="3. Promote the lakehouse">
+
+On the row `{{LAKEHOUSE}}`, select the **...**, then **Settings**, then **Endorsement**. Choose **Promoted**, select **Apply**, and close the window.
+
+You should now see: a **Promoted** badge on the `{{LAKEHOUSE}}` row.
+
+</Step>
+
+<Troubleshoot>
+
+- Several rows start with the lakehouse name: use the row of type **Lakehouse**, not the SQL analytics endpoint.
+
+</Troubleshoot>
+
+<Step id="open-model-settings" title="4. Open the model's endorsement settings">
+
+On the row `sm_sales` of type **Semantic model**, select the **...**, then **Settings**, then expand **Endorsement and discovery**.
+
+You should now see: the choices, with **Promoted** and **Certified** among them.
+
+</Step>
+
+<Troubleshoot>
+
+- The section is called just **Endorsement**: that is the same place.
+- The settings open in a pane on the right (a **Preview** feature, still being tested by Microsoft) instead of a full page: look for the **Endorsement** section in the pane.
+
+</Troubleshoot>
+
+<Step id="certify-model" title="5. Certify the sales model">
+
+Choose **Certified**. If there is a **Make discoverable** box, leave it unticked. Select **Apply**.
+
+You should now see: a short message that the settings were saved, with **Certified** still chosen.
+
+</Step>
+
+<Troubleshoot>
+
+- **Certified** is greyed out: the setting from M13-L13 has not reached you yet. It can take **up to 15 minutes**. Wait, sign out of Fabric, sign in again as the work user, and repeat steps 4 and 5. Nothing is lost.
+- Still greyed out after that: check you are in the certifier group. In a VS Code terminal, run the command below. It lists the members of `{{DATA_OWNERS_GROUP}}`, and the work user must be one of them.
+
+  ```powershell
+  az ad group member list --group {{DATA_OWNERS_GROUP}} --query "[].userPrincipalName" --output tsv
+  ```
+
+- `az` says you need to sign in: run `az login`, which signs the Azure command tool in. Pick the work user.
+- The work user is listed and the choice is still greyed out: in your normal window, select **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings**, then under **Export and sharing settings** expand **Certification**. It must be **Enabled** for `{{DATA_OWNERS_GROUP}}`. If you change it, select **Apply** and wait up to 15 minutes.
+
+</Troubleshoot>
+
+**Why "discoverable" stays off.** A discoverable model is listed even for people with no access to it, so they can ask for access. FreshMart's managers already have what they need.
+
+<Step id="work-user-catalog" title="6. Find the badges in the OneLake catalog">
+
+Still in your normal window, click **OneLake** in the left menu to open the [OneLake catalog](/glossary/#onelake-catalog), then choose the **Endorsed items** filter.
+
+You should now see: `sm_sales` with **Certified**, and `{{WAREHOUSE}}` and `{{LAKEHOUSE}}` with **Promoted**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Endorsed items** filter: look at the **Endorsement** column in the full list instead.
+- An item is missing: set the workspace filter to **All workspaces**, and wait a minute. Then refresh the page.
+
+</Troubleshoot>
+
+This view proves only that the badges are saved. It says nothing about what a manager sees.
+
+<Step id="test-user-sign-in" title="7. Open Fabric as the test user">
+
+In the private window, go to `https://app.fabric.microsoft.com` and sign in as the test user with the password from your password manager.
+
+You should now see: the Fabric home page, with the test user's name when you click the account picture.
+
+</Step>
+
+<Troubleshoot>
+
+- The account picture shows the work user: close the private window, open a new one, and sign in as the test user.
+- Sign-in asks you to approve the authenticator: do as you did in M13-L03.
+
+</Troubleshoot>
+
+<Step id="test-user-catalog" title="8. See the certified badge as the test user">
+
+Still in the private window, click **OneLake** in the left menu, then find `sm_sales` in the list and look at its **Endorsement** column.
+
+You should now see: `sm_sales` with a **Certified** badge, beside `{{WAREHOUSE}}` and `{{LAKEHOUSE}}` with **Promoted**.
+
+</Step>
+
+<Troubleshoot>
+
+The catalog shows only what this person has access to (plus anything marked discoverable). The test user has no workspace role, so everything it sees came from a share.
+
+- `sm_sales` is missing but the warehouse and lakehouse are there: the test user reaches the model only through the report share. In your normal window, select the **...** on `sm_sales`, then **Manage permissions**, and check `{{MANAGERS_GROUP}}` has **Read**. If it does not, go back to `{{WORKSPACE}}`, point at the row `rep_sales`, click **Share**, type `{{MANAGERS_GROUP}}` and click the group, untick **Allow recipients to share this report**, **Allow recipients to build content with the data associated with this report** and **Send an email notification**, then select **Grant access**.
+- The permission is there and the model still is not listed: this behaviour is on the unconfirmed list in Stage 4. Write down that you saw **Promoted** on the other two items instead, and carry on.
+- No badges at all: refresh the page, then wait two minutes and look again.
+- The list is empty: sign out and sign in again as the test user. A share can take a while to arrive.
+- The list shows many other items: this is the work user's window.
+
+</Troubleshoot>
+
+<Step id="write-note" title="9. Write down what you endorsed">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/endorsement.md`, press **Enter**, then paste this and press **Ctrl+S**. Change the words if what you saw was different.
+
+```text
+# Endorsement (M13-L14)
+
+| Item | Badge | Who could add it |
+|---|---|---|
+| The warehouse | Promoted | anyone who can edit it |
+| The lakehouse | Promoted | anyone who can edit it |
+| sm_sales | Certified | only the data owners group |
+
+As the test user, in the OneLake catalog, I saw the Certified badge on sm_sales.
+A badge gives no access. It only shows which item to trust.
+```
+
+You should now see: the file saved in `m13-security`, with no dot beside its tab.
+
+</Step>
+
+<Step id="commit" title="10. Commit and push the note">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security/endorsement.md
+git commit -m "M13-L14: endorsement note"
+git push
+```
+
+- `git add` marks only this new file for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not press **Ctrl+S** in step 9. Save and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, which brings down the newer commits from GitHub and merges them. Then run `git push` again.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Which account added the badges, which account tested, and why does the work user's view prove nothing?">
+
+The work user added them, in the normal window. The test user looked, in the private window. The work user is a workspace Admin and sees every item anyway, so its view cannot show what a manager sees.
+
+</QA>
+
+<QA q="Who can promote an item, and who can certify it?">
+
+Anyone with write permission on the item can promote it. To certify, a person needs write permission and must also be one of the reviewers the Fabric administrator chose, here a member of the data owners group.
+
+</QA>
+
+<QA q="The sales model is certified. Can a person with no share now read it?">
+
+No. A badge gives no access. It only helps people choose among items they can already find.
+
+</QA>
+
+<QA q="The Certified choice is greyed out for the work user. What are the two likely causes?">
+
+The administrator setting has not taken effect yet (up to 15 minutes), or the signed-in account is not in the group that is allowed to certify.
+
+</QA>
+
+<QA q="Why did FreshMart promote the warehouse but certify the sales model?">
+
+The data team can say its own warehouse is ready to use. Managers make decisions from the sales model's numbers, so that one gets the stronger badge, given by a named reviewer.
+
+</QA>
+
+<QA q="What would the Master data badge say that Certified does not?">
+
+That the item is the one true source for a kind of data, such as FreshMart's product list. It can only go on items that hold data.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip's depot managers also find several parcel items and need to know which to trust. You mark SwiftShip's items with the same test user and the same groups.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you badge the wrong item or test as the wrong person. This cleanup deletes nothing. FreshMart's badges and note stay.
+
+1. Close the private window.
+
+   You should now see: only your normal window. If you skip this, you may read an old FreshMart page and think it is SwiftShip's.
+2. In your normal window, close every Fabric tab except one.
+
+   You should now see: a single Fabric tab. If you skip this, you may change a FreshMart item's settings.
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, your new note lands in the FreshMart folder.
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Then:
+
+- As the work user, in the workspace `{{WORKSPACE}}`, promote `{{WAREHOUSE}}` and `{{LAKEHOUSE}}`.
+- As the work user, certify the model `sm_parcels`. Leave it not discoverable.
+- Open a new private window (**Ctrl+Shift+N** in Edge or Chrome), go to `https://app.fabric.microsoft.com` and sign in as the test user. Then click **OneLake** in the left menu and look for the badges.
+- Create `m13-security/endorsement.md` in this folder, using **File** > **New File...** in VS Code. In your own words, write which items got which badge, who is allowed to give each badge, and what the test user saw.
+
+Done looks like: three SwiftShip items carry badges, the test user has looked, and the note is saved at that path.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The place is the same for all three: the item's **...** menu, then **Settings**, then the endorsement section.
+- A greyed-out choice for certification is about who you are, or about the wait from M13-L13.
+- If the test user cannot see the model, check how the managers group got access to it in your M13-L12 turn.
+- A short list or a small table is enough for the note.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m13-security/endorsement.md
+git commit -m "M13-L14: SwiftShip endorsement"
+git push
+python check.py M13-L14
+```
+
+`python check.py M13-L14` runs the course checker for this lesson. It looks for the note file and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L14`.
+- [FAIL]: read the Next step line, create the file at that path, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [endorse Fabric and Power BI items](https://learn.microsoft.com/en-us/fabric/fundamentals/endorsement-promote-certify), [endorsement overview](https://learn.microsoft.com/en-us/fabric/governance/endorsement-overview), [enable item certification](https://learn.microsoft.com/en-us/fabric/admin/endorsement-certification-enable), [OneLake catalog explore tab](https://learn.microsoft.com/en-us/fabric/governance/onelake-catalog-explore) and [semantic model discoverability](https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-discovery).
+
+- **Step 1, the warehouse's settings.** What: you found where a badge lives, in the item's own settings. Why: endorsement is set one item at a time. Alternative: the **...** menu of the item in the OneLake catalog can also open its settings.
+- **Step 2, promote the warehouse.** What: you said the warehouse is ready to use. Why: any editor may say so, with no reviewer. Alternative: ask a reviewer to certify it instead.
+- **Step 3, promote the lakehouse.** What: the same badge on the second data item. Why: each item has its own badge, so promoting the warehouse says nothing about the lakehouse. Alternative: leave it with no badge if it holds raw data nobody should reuse.
+- **Step 4, the model's settings.** What: the same place for the semantic model, which also holds the discovery choice. Why: the model is what reports are built on. Alternative: the settings side pane (**Preview**, meaning Microsoft is still testing it). The generally available way is the settings page you used.
+- **Step 5, certify.** What: a named reviewer vouched for the model. Why: managers act on its numbers. Alternative: **Master data**, if FreshMart treated it as the one source for its data and the administrator had switched that badge on.
+- **Step 6, the work user's catalog.** What: you checked the badges saved. Why: a quick check before testing. Alternative: read the workspace's item list.
+- **Steps 7 and 8, the test user.** What: you looked as a real reader. Why: the catalog is different for each person. Alternative: ask a colleague with only a share to look.
+- **Steps 9 and 10, note and commit.** What: the decision is written down and pushed. Why: who certified what is worth keeping outside the portal. Alternative: record it in the item's description.
+
+### What a badge is, and is not
+
+A badge is information about trust. It is not a security control. The shares, SQL rules and model roles from earlier lessons decide who reads what. Removing a badge takes nothing away from anyone.
+
+Learn says certification should follow a real review, against standards your organisation writes down. The administrator can put a link to those standards in the Certification setting. Certification can also be handed to domain administrators, so each business area names its own reviewers.
+
+In a company, certify the item in the production workspace, the one readers actually use. M14 covers moving items from development to test to production.
+
+### How the exam asks about this
+
+DP-700 1.3.6 asks you to mark items as trusted or promoted so others can reuse them. Questions often describe who needs to do it and ask which badge, or why a choice is greyed out.
+
+<QA q="A SwiftShip analyst with the Contributor role wants to show her parcel lakehouse is ready for others. She is not a reviewer. What can she do? (DP-700 1.3.6)">
+
+Promote it. She has write permission, which is all promotion needs. For certification she must ask an authorised reviewer.
+
+</QA>
+
+<QA q="A FreshMart administrator wants only two people to be able to certify items. What do they set up? (DP-700 1.3.6)">
+
+A security group holding the two people, then the Certification tenant setting enabled for that group. The setting takes security groups, not named users.
+
+</QA>
+
+<QA q="FreshMart wants everyone to find the official product list and know it is the single source of truth. Which badge fits? (DP-700 1.3.6)">
+
+Master data. It says the item is the core source for that data. An administrator must switch it on and name who can apply it.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact path to the endorsement section for a warehouse and a lakehouse (**...**, **Settings**, **Endorsement**), and the name **Endorsement and discovery** on the model's settings page
+- that the badge shows on the workspace item row as soon as you select **Apply**, and the wording of the saved message
+- the left menu label **OneLake** and the **Endorsed items** filter on a Fabric (Free) licence
+- that the test user sees `sm_sales` in the OneLake catalog when its Read permission came only from the share of the report
+- that the certification setting reaches the work user within 15 minutes (the wait is the usual one for tenant settings)
+
+## Exam links
+
+This lesson covers DP-700 1.3.6, endorsing items. To see which lessons cover which skills, open the [Exam Map](/exam-map/).
