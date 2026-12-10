@@ -1,0 +1,38 @@
+title: How should FreshMart show a manager only their own region's orders?
+options:
+  - id: rls
+    name: Row-level security
+    summary: A rule inside the database, attached to dbo.orders. Every query on the table gets it, whatever tool sends it.
+    goodFor:
+      - Managers who query dbo.orders directly from any tool
+      - One table that serves every region
+    watchOut:
+      - It covers only the tables you attach it to, so dbo.order_lines needs its own rule
+      - The rule applies to the admin too, so it must let the admin through
+  - id: view
+    name: A view with a WHERE
+    summary: A saved query that returns only North's orders. Managers get the view and not the table.
+    goodFor:
+      - A fixed report for one region
+    watchOut:
+      - Each region needs its own view, or the view needs the same who-sees-what logic
+      - It protects nothing if the role can also read the table
+  - id: app
+    name: Filter in the app
+    summary: The program adds the region to its own query before sending it to the database.
+    goodFor:
+      - Choosing what a screen shows first
+    watchOut:
+      - Anyone who connects with another tool sees every region
+      - Every program has to remember the rule
+picker:
+  questions:
+    - id: how
+      text: How will the managers reach the orders?
+      answers:
+        - text: With their own sign-in, from whatever tool they like
+          points: { rls: 4 }
+        - text: Only through one fixed list that never changes
+          points: { view: 4 }
+        - text: The list is public to all staff, and the screen just starts on their region
+          points: { app: 4 }
