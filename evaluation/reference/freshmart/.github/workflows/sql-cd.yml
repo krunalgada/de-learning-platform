@@ -1,0 +1,87 @@
+# sql-cd: after every merge to main, builds the database project, deploys it to the TEST database
+# and runs the database tests there. It cannot reach production: its identity has no user there.
+name: sql-cd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'm05-source-db/**'
+      - 'm14-cicd/sql-tests/**'
+
+permissions:
+  contents: read
+
+# One deployment at a time: a second merge waits for the first to finish.
+concurrency:
+  group: sql-cd
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the database project
+        run: dotnet build m05-source-db/fm_source.sqlproj -c Release
+
+      - name: Keep the .dacpac
+        uses: actions/upload-artifact@v4
+        with:
+          name: dacpac
+          path: m05-source-db/bin/Release/fm_source.dacpac
+
+  deploy-test:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # lets this job ask GitHub for a short-lived token that Azure trusts
+      contents: read
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Fetch the .dacpac from the build job
+        uses: actions/download-artifact@v4
+        with:
+          name: dacpac
+          path: dacpac
+
+      - name: Sign in to Azure (no secret, only three ids)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
+
+      - name: Install SqlPackage
+        run: dotnet tool install -g microsoft.sqlpackage
+
+      - name: Publish to the test database
+        run: >
+          sqlpackage /Action:Publish
+          /SourceFile:dacpac/fm_source.dacpac
+          "/TargetConnectionString:Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Initial Catalog={{SQL_DB_TEST}};Authentication=Active Directory Default;Encrypt=True;"
+          /TargetTimeout:90
+          /p:BlockOnPossibleDataLoss=true
+
+      - name: Install sqlcmd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlcmd
+
+      - name: Run the unit tests in the test database
+        shell: pwsh
+        run: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "{{SQL_SERVER}}" -Database "{{SQL_DB_TEST}}" -Folder m14-cicd/sql-tests/unit
+
+      - name: Run the integration tests in the test database
+        shell: pwsh
+        run: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "{{SQL_SERVER}}" -Database "{{SQL_DB_TEST}}" -Folder m14-cicd/sql-tests/integration

@@ -905,6 +905,20 @@ def check_json_has(check, repo, names):
     return True, rel + " has everything listed"
 
 
+# ---------------------------------------------------------------- plain text
+def check_text_has(check, repo, names):
+    """`patterns` are regular expressions; each must match somewhere in the file. Case is ignored and ^ and $
+    match at every line. A {{TOKEN}} in a pattern stands for the learner's name, taken as plain text."""
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    escaped = {k: re.escape(v) for k, v in names.items()}
+    missing = [fill(p, names) for p in check["patterns"] if not re.search(fill(p, escaped), text, re.I | re.M)]
+    if missing:
+        return False, "%s: nothing matches: %s" % (rel, "; ".join(missing))
+    return True, rel + " has everything listed"
+
+
 # ---------------------------------------------------------------- git
 NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
@@ -1082,6 +1096,7 @@ CHECKS = {
     "tmdl_defines": check_tmdl_defines,
     "kql_defines": check_kql_defines,
     "json_has": check_json_has,
+    "text_has": check_text_has,
     "git_ignored": check_git_ignored,
     "git_min_commits": check_git_min_commits,
     "git_branch_merged": check_git_branch_merged,

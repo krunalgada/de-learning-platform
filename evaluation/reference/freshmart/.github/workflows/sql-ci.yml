@@ -1,0 +1,33 @@
+# sql-ci: builds the database project on every pull request that changes it or its tests.
+# It signs in to nothing and changes nothing. A red build means: do not merge.
+name: sql-ci
+
+on:
+  pull_request:
+    paths:
+      - 'm05-source-db/**'
+      - 'm14-cicd/sql-tests/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the database project
+        run: dotnet build m05-source-db/fm_source.sqlproj -c Release
+
+      - name: Keep the .dacpac
+        uses: actions/upload-artifact@v4
+        with:
+          name: dacpac
+          path: m05-source-db/bin/Release/fm_source.dacpac

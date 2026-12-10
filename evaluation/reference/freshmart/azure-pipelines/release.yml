@@ -1,0 +1,136 @@
+# release: the only way a database change reaches production.
+# You start it by hand, after sql-cd is green. It builds, checks that test already runs exactly this
+# code, looks at production, and then waits for a person to approve before it publishes.
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+# Names, not secrets.
+variables:
+  sqlServer: '{{SQL_SERVER}}'
+  testDatabase: '{{SQL_DB_TEST}}'
+  prodDatabase: '{{SQL_DB_PROD}}'
+
+stages:
+  - stage: Build
+    jobs:
+      - job: build
+        steps:
+          - script: dotnet build m05-source-db/fm_source.sqlproj -c Release
+            displayName: Build the database project
+          - publish: m05-source-db/bin/Release/fm_source.dacpac
+            artifact: dacpac
+            displayName: Keep the .dacpac
+
+  # Test must already match this code, so the tests GitHub ran there were tests of this release.
+  - stage: VerifyTest
+    dependsOn: Build
+    jobs:
+      - job: verify
+        steps:
+          - checkout: self
+          - download: current
+            artifact: dacpac
+          - bash: |
+              dotnet tool install -g microsoft.sqlpackage
+              echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+            displayName: Install SqlPackage
+          - bash: |
+              sudo apt-get update
+              sudo apt-get install -y sqlcmd
+            displayName: Install sqlcmd
+          - task: AzureCLI@2
+            displayName: Test runs exactly this code
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/drift-check.ps1 -Dacpac "$(Pipeline.Workspace)/dacpac/fm_source.dacpac" -Server "$(sqlServer)" -Database "$(testDatabase)"
+          - task: AzureCLI@2
+            displayName: Integration tests in test
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "$(sqlServer)" -Database "$(testDatabase)" -Folder m14-cicd/sql-tests/integration
+
+  # Nobody changed production by hand, and the approver gets a list of what will change.
+  - stage: CheckProd
+    dependsOn: VerifyTest
+    jobs:
+      - job: check
+        steps:
+          - checkout: self
+          - download: current
+            artifact: dacpac
+          - bash: |
+              dotnet tool install -g microsoft.sqlpackage
+              echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+            displayName: Install SqlPackage
+          - task: AzureCLI@2
+            displayName: Nothing was added to production by hand
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/drift-check.ps1 -Dacpac "$(Pipeline.Workspace)/dacpac/fm_source.dacpac" -Server "$(sqlServer)" -Database "$(prodDatabase)" -DropsOnly
+          - task: AzureCLI@2
+            displayName: List what this release will change
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: >
+                sqlpackage /Action:DeployReport
+                "/SourceFile:$(Pipeline.Workspace)/dacpac/fm_source.dacpac"
+                "/TargetConnectionString:Server=tcp:$(sqlServer).database.windows.net,1433;Initial Catalog=$(prodDatabase);Authentication=Active Directory Default;Encrypt=True;"
+                "/OutputPath:$(Build.ArtifactStagingDirectory)/prod-deploy-report.xml"
+                /TargetTimeout:90
+          - publish: $(Build.ArtifactStagingDirectory)/prod-deploy-report.xml
+            artifact: prod-deploy-report
+            displayName: Keep the report for the approver
+
+  # A deployment job in the environment "prod": it waits here until the approval is given.
+  - stage: Prod
+    dependsOn:
+      - VerifyTest
+      - CheckProd
+    jobs:
+      - deployment: publish
+        environment: prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: dacpac
+                - bash: |
+                    dotnet tool install -g microsoft.sqlpackage
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install SqlPackage
+                - bash: |
+                    sudo apt-get update
+                    sudo apt-get install -y sqlcmd
+                  displayName: Install sqlcmd
+                - task: AzureCLI@2
+                  displayName: Publish to production
+                  inputs:
+                    azureSubscription: sc-sql-prod
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: >
+                      sqlpackage /Action:Publish
+                      "/SourceFile:$(Pipeline.Workspace)/dacpac/fm_source.dacpac"
+                      "/TargetConnectionString:Server=tcp:$(sqlServer).database.windows.net,1433;Initial Catalog=$(prodDatabase);Authentication=Active Directory Default;Encrypt=True;"
+                      /TargetTimeout:90
+                      /p:BlockOnPossibleDataLoss=true
+                - task: AzureCLI@2
+                  displayName: Integration tests in production (they only read)
+                  inputs:
+                    azureSubscription: sc-sql-prod
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "$(sqlServer)" -Database "$(prodDatabase)" -Folder m14-cicd/sql-tests/integration

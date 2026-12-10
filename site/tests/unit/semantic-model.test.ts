@@ -541,3 +541,22 @@ for (const c of COMPANIES) {
     });
   });
 }
+
+describe('freshmart: the measure M14-L17 adds through a pull request (CD15)', () => {
+  const dir = join(REF, 'freshmart');
+
+  it('average-basket.dax equals the model, which has a description and the course format string', () => {
+    const parsed = oneMeasure(read(join(dir, 'm14-cicd', 'fabric', 'average-basket.dax')));
+    expect(parsed, 'one "Name = expression"').toBeDefined();
+    expect(parsed!.name).toBe('Average basket');
+    expect(squash(parsed!.expression)).toBe(squash('DIVIDE([Sales amount], [Order count])'));
+    const model = readModel(join(dir, 'm10-semantic-model', 'sm_sales.SemanticModel'));
+    const home = model.tables.find((t) => t.measures.some((m) => m.name === parsed!.name));
+    expect(home?.name).toBe('Sales');
+    const measure = home!.measures.find((m) => m.name === parsed!.name)!;
+    expect(squash(measure.expression)).toBe(squash(parsed!.expression));
+    expect(measure.formatString).toBe('£#,0.00');
+    expect(measure.described).toBe(true);
+    expect(referenceProblems(parsed!.expression, model, home!.name)).toEqual([]);
+  });
+});

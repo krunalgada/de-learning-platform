@@ -139,6 +139,14 @@ learner's values from **My Names**.
 | `{{MANAGERS_GROUP}}` | security group for managers; every M13 grant goes to it, never to the user | `sg-managers-{{ENV}}` |
 | `{{DATA_OWNERS_GROUP}}` | security group for data owners (the certifiers) | `sg-data-owners-{{ENV}}` |
 | `{{API_APP}}` | Microsoft Entra app registration for the data API (M13-L24) | `api-{{PROJECT}}-{{ENV}}` |
+| `{{SQL_DB_TEST}}` | test SQL database, deployed only by GitHub Actions (M14-L02) | `sqldb-{{PROJECT}}-test` |
+| `{{SQL_DB_PROD}}` | production SQL database, deployed only by Azure Pipelines (M14-L02) | `sqldb-{{PROJECT}}-prod` |
+| `{{WORKSPACE_TEST}}` | test Fabric workspace (M14-L14) | `ws-{{PROJECT}}-test` |
+| `{{WORKSPACE_PROD}}` | production Fabric workspace (M14-L14) | `ws-{{PROJECT}}-prod` |
+| `{{DEPLOY_ID}}` | managed identity GitHub uses to deploy to test (M14-L05) | `id-{{PROJECT}}-deploy-test` |
+| `{{RELEASE_ID}}` | managed identity Azure DevOps uses to release to production (M14-L11) | `id-{{PROJECT}}-release-prod` |
+| `{{DEVOPS_ORG}}` | Azure DevOps organization, shared by both companies (M14-L10) | `{{LEARNER}}-learning` |
+| `{{DEVOPS_PROJECT}}` | Azure DevOps project (M14-L10) | `{{PROJECT}}-release` |
 
 **How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).
 In prose, always put it in inline code: `` `{{RG}}` ``. Lessons are MDX,

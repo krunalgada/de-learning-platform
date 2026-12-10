@@ -83,7 +83,7 @@ function orphanProblems(
   langs: string[] = ['sql'],
   stageSub = '',
 ): string[] {
-  const EXTENSIONS: Record<string, string[]> = { powershell: ['.ps1'], kql: ['.kql'], python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'] };
+  const EXTENSIONS: Record<string, string[]> = { powershell: ['.ps1'], kql: ['.kql'], python: ['.py'], powerquery: ['.pq'], json: ['.json', '.pbids'], yaml: ['.yml', '.yaml'], text: ['.md', 'CODEOWNERS'] };
   const exts = langs.flatMap((l) => EXTENSIONS[l] ?? ['.' + l]);
   const quoted = new Map<string, Set<string>>(); // lessonId -> quoted paths
   for (const f of mdxFiles) {
@@ -573,3 +573,86 @@ describe('M13 lessons quote the FreshMart security files exactly', () => {
   });
 });
 
+
+// M14 files live at their real paths in the learner repo, so a block's title is the whole path. CODEOWNERS and
+// the pull request template are `text` blocks (Plan 15 ruling P2). m05-source-db/ stage files have no module
+// sub-folder (stages/<id>/Tables/...); the other three keep their folder name (stages/<id>/m14-cicd/...).
+const M14_LANGS = ['yaml', 'powershell', 'sql', 'dax', 'text', 'markdown'];
+const M14_FOLDERS = ['.github', 'azure-pipelines', 'm14-cicd', 'm05-source-db'];
+const m14Problems = (files: string[], ref: string, stages: string) => {
+  const all = M14_FOLDERS.flatMap((folder) =>
+    M14_LANGS.map((lang) => syncProblems(files, join(ref, folder), stages, lang, folder, folder === 'm05-source-db' ? '' : folder)),
+  );
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+
+describe('M14 blocks under .github/, azure-pipelines/, m14-cicd/ and m05-source-db/ (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m14-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  const put = (root: string, path: string, body: string) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), body);
+  };
+  put(ref, '.github/workflows/sql-ci.yml', 'name: sql-ci\n');
+  put(ref, '.github/CODEOWNERS', '/.github/ @<your-github-user>\n');
+  put(ref, 'azure-pipelines/release.yml', 'trigger: none\n');
+  put(ref, 'm14-cicd/fabric/average-basket.dax', 'Average basket = 1\n');
+  put(ref, 'm14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 2;\n');
+  put(ref, 'm05-source-db/Tables/store_targets.sql', 'CREATE TABLE dbo.store_targets (a int);\n');
+  put(stages, 'M14-L04/m14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 1;\n');
+  const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="' + path + '"', body, '```', ''].join('\n');
+  const lesson = (name: string, id: string, ...blocks: string[]) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n${blocks.join('\n')}`);
+    return p;
+  };
+
+  it('passes equal blocks of every language and folder', () => {
+    const f = lesson(
+      'good.mdx',
+      'M14-L07',
+      fence('yaml', '.github/workflows/sql-ci.yml', 'name: sql-ci'),
+      fence('text', '.github/CODEOWNERS', '/.github/ @<your-github-user>'),
+      fence('yaml', 'azure-pipelines/release.yml', 'trigger: none'),
+      fence('dax', 'm14-cicd/fabric/average-basket.dax', 'Average basket = 1'),
+      fence('sql', 'm14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 2;'),
+      fence('sql', 'm05-source-db/Tables/store_targets.sql', 'CREATE TABLE dbo.store_targets (a int);'),
+    );
+    expect(m14Problems([f], ref, stages)).toEqual({ problems: [], checked: 6 });
+  });
+  it('fails a block that differs and one with no reference file', () => {
+    const f = lesson('bad.mdx', 'M14-L09', fence('text', '.github/CODEOWNERS', '* @someone'), fence('yaml', '.github/workflows/nope.yml', 'x'));
+    const p = m14Problems([f], ref, stages).problems.join(' ');
+    expect(p).toContain('block differs from CODEOWNERS');
+    expect(p).toContain('no reference file workflows/nope.yml');
+  });
+  it('uses the stage file for its lesson, and names an unquoted stage file', () => {
+    const path = 'm14-cicd/sql-tests/integration/02-objects-exist.sql';
+    const f = lesson('stage.mdx', 'M14-L04', fence('sql', path, 'SELECT 1;'));
+    expect(m14Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(orphanProblems([f], stages, 'm14-cicd', M14_LANGS, 'm14-cicd')).toEqual([]);
+    const other = lesson('orphan.mdx', 'M14-L04', fence('yaml', '.github/workflows/sql-ci.yml', 'name: sql-ci'));
+    expect(orphanProblems([other], stages, 'm14-cicd', M14_LANGS, 'm14-cicd')[0]).toContain('02-objects-exist.sql');
+  });
+});
+
+describe('M14 lessons quote the FreshMart CI/CD files exactly', () => {
+  const FM = join(ROOT, 'evaluation', 'reference', 'freshmart');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m14-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference folders exist', () => {
+    for (const folder of M14_FOLDERS) expect(existsSync(join(FM, folder)), folder).toBe(true);
+  });
+  it('every titled block matches its reference file (zero blocks passes)', () => {
+    expect(m14Problems(mdx(), FM, STAGES).problems).toEqual([]);
+  });
+  it('every M14 stage file is quoted by a block in its own lesson', () => {
+    for (const folder of ['.github', 'azure-pipelines', 'm14-cicd']) {
+      expect(orphanProblems(mdx(), STAGES, folder, M14_LANGS, folder)).toEqual([]);
+    }
+  });
+});

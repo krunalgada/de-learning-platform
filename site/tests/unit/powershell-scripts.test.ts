@@ -33,8 +33,17 @@ const describePs = SHELLS.length ? describe.each(SHELL_ROWS) : describe.skip.eac
 
 const scripts = walk(REF).filter((f) => f.endsWith('.ps1'));
 
+/** Puts a command called `name` in `bin` that runs the Node script beside it. */
+function fakeTool(bin: string, name: string, script: string) {
+  if (isWin) writeFileSync(join(bin, `${name}.cmd`), `@echo off\r\n"${process.execPath}" "%~dp0${script}" %*\r\n`);
+  else {
+    writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/${script}" "$@"\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+}
+
 describe('reference PowerShell scripts', () => {
-  it('there are the two M06 landing scripts, the three M12 scripts and the six M13 scripts of each company', () => {
+  it('there are the M06, M12 and M13 scripts of each company, and the five FreshMart M14 scripts', () => {
     expect(scripts.map((f) => f.split('\\').join('/').split('/evaluation/reference/')[1]).sort()).toEqual([
       'freshmart/m06-landing-zone/land-files.ps1',
       'freshmart/m12-gen-ai/scripts/07-create-openai.ps1',
@@ -46,6 +55,12 @@ describe('reference PowerShell scripts', () => {
       'freshmart/m13-security/scripts/22-turn-on-auditing.ps1',
       'freshmart/m13-security/scripts/23-mcp-tools.ps1',
       'freshmart/m13-security/scripts/24-register-api.ps1',
+      'freshmart/m14-cicd/scripts/02-create-databases.ps1',
+      'freshmart/m14-cicd/scripts/05-create-deploy-identity.ps1',
+      'freshmart/m14-cicd/scripts/11-create-release-identity.ps1',
+      'freshmart/m14-cicd/scripts/drift-check.ps1',
+      'freshmart/m14-cicd/scripts/print-sid.ps1',
+      'freshmart/m14-cicd/scripts/run-sql-tests.ps1',
       'swiftship/m06-landing-zone/land-files.ps1',
       'swiftship/m12-gen-ai/scripts/07-create-openai.ps1',
       'swiftship/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
@@ -72,6 +87,14 @@ describe('reference PowerShell scripts', () => {
     }
   });
 
+  it('no script makes a client secret, and a fetched access token is always masked (Plan 15 Review Focus)', () => {
+    for (const f of scripts) {
+      const code = readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
+      expect({ f, hit: code.match(/create-for-rbac|--password|client-secret|-AccountKey/i)?.[0] }).toEqual({ f, hit: undefined });
+      if (/get-access-token/i.test(code)) expect(code, f).toMatch(/add-mask|issecret=true/i);
+    }
+  });
+
   it('scripts avoid PowerShell 7-only syntax and secrets', () => {
     for (const f of scripts) {
       const code = readFileSync(f, 'utf8').split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n');
@@ -88,11 +111,10 @@ describe('reference PowerShell scripts', () => {
 describePs('reference PowerShell scripts under %s', (_name, shell) => {
   // PowerShell starts slowly when the whole suite runs at once, so these tests get a long time limit.
   it('every script parses with zero errors', { timeout: 60_000 }, () => {
-    for (const f of scripts) {
-      const cmd = "$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:PS_FILE, [ref]$t, [ref]$e); $e | ForEach-Object { $_.Message }; if ($e.Count -gt 0) { exit 1 }";
-      const r = spawnSync(shell, ['-NoProfile', '-Command', cmd], { encoding: 'utf8', env: { ...process.env, PS_FILE: f } });
-      expect({ f, out: r.stdout, status: r.status }).toEqual({ f, out: '', status: 0 });
-    }
+    // One PowerShell for all the files: starting one per file no longer fits the time limit.
+    const cmd = "$bad = 0; foreach ($f in $env:PS_FILES.Split('|')) { $e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e); foreach ($x in $e) { \"${f}: $($x.Message)\"; $bad = 1 } }; \"parsed $($env:PS_FILES.Split('|').Count)\"; exit $bad";
+    const r = spawnSync(shell, ['-NoProfile', '-Command', cmd], { encoding: 'utf8', env: { ...process.env, PS_FILES: scripts.join('|') } });
+    expect({ out: r.stdout.trim(), status: r.status }).toEqual({ out: `parsed ${scripts.length}`, status: 0 });
   });
 });
 
@@ -326,6 +348,18 @@ if (line.startsWith('ad group show')) {
 } else if (line.startsWith('rest --method PUT')) { const b = body(); state.audit = b.properties.state; save();
 } else if (line.startsWith('account show')) { out(line.includes('tenantId') ? 'tenant-3333' : 'sub-4444');
 } else if (line.startsWith('sql server show')) { out('principal-5555');
+} else if (line.startsWith('sql db show')) {
+  if (!(state.dbs ??= []).includes(arg('--name'))) { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); }
+  out(arg('--name'));
+} else if (line.startsWith('sql db create')) { (state.dbs ??= []).push(arg('--name')); save();
+} else if (line.startsWith('identity federated-credential show')) {
+  if (!state.federated) { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); }
+  out(state.federated);
+} else if (line.startsWith('identity federated-credential create') || line.startsWith('identity federated-credential update')) { state.federated = arg('--subject'); save();
+} else if (line.startsWith('identity show')) {
+  if (!state.identity) { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); }
+  out('client-7777');
+} else if (line.startsWith('identity create')) { state.identity = true; save(); out('client-7777');
 } else if (line.startsWith('storage account show')) { out('/subscriptions/sub-4444/storage');
 } else if (line.startsWith('role assignment list')) { if (state.roles) out('/role/1');
 } else if (line.startsWith('role assignment create')) { state.roles += 1; save();
@@ -502,5 +536,224 @@ describe('20 and 23 are checked by reading them (no Azure CLI, no SQL module her
     for (const word of ['initialize', 'Mcp-Session-Id', 'tools/list', 'X-MS-API-ROLE']) expect(c).toContain(word);
     expect(c).not.toMatch(/\baz\s/i);
     expect(c.indexOf('initialize')).toBeLessThan(c.indexOf('tools/list'));
+  });
+});
+
+describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
+  const M14 = join(REF, 'freshmart', 'm14-cicd', 'scripts');
+  const newDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm14-'));
+    const bin = join(dir, 'fakebin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'fake-az.mjs'), FAKE_AZ);
+    writeFileSync(join(dir, 'az-calls.txt'), '');
+    fakeTool(bin, 'az', 'fake-az.mjs');
+    return dir;
+  };
+  function run(dir: string, script: string, args: string[], fail = '') {
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    const env = { ...process.env, [pathKey]: join(dir, 'fakebin') + delimiter + (process.env[pathKey] ?? ''), FAKE_AZ_DIR: dir, FAKE_AZ_FAIL: fail };
+    const lines = () => readFileSync(join(dir, 'az-calls.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
+    const before = lines().length;
+    const r = spawnSync(shell, ['-NoProfile', '-File', join(M14, script), ...args], { encoding: 'utf8', env });
+    const calls = lines().slice(before);
+    return { status: r.status, out: r.stdout + r.stderr, calls, commands: calls.map((c) => c.split(' --')[0].trim()) };
+  }
+
+  const DBS = ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x', '-TestDatabase', 'db-test', '-ProdDatabase', 'db-prod'];
+
+  it('02 makes both free databases, then a second run makes nothing', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    const first = run(dir, '02-create-databases.ps1', DBS);
+    expect(first.status, first.out).toBe(0);
+    expect(first.commands).toEqual(['sql db show', 'sql db create', 'sql db show', 'sql db create']);
+    for (const c of [first.calls[1], first.calls[3]]) {
+      expect(c).toContain('--edition GeneralPurpose --family Gen5 --capacity 2 --compute-model Serverless');
+      expect(c).toContain('--use-free-limit true --free-limit-exhaustion-behavior AutoPause');
+    }
+    expect(first.calls[1]).toContain('--name db-test');
+    expect(first.calls[3]).toContain('--name db-prod');
+    const second = run(dir, '02-create-databases.ps1', DBS);
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual(['sql db show', 'sql db show']);
+  });
+  it('02 stops at the first database it cannot make', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '02-create-databases.ps1', DBS, 'sql db create');
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual(['sql db show', 'sql db create']);
+    expect(r.out).toContain('FAILED');
+  });
+
+  const DEPLOY = ['-ResourceGroup', 'rg-x', '-IdentityName', 'id-deploy', '-Repo', 'fm-data-platform'];
+  const RELEASE = ['-ResourceGroup', 'rg-x', '-IdentityName', 'id-release', '-Issuer', 'https://issuer.example/v2.0', '-Subject', 'sc://org/project/sc-sql-prod'];
+  const MAKE = ['identity show', 'identity create', 'identity federated-credential show', 'identity federated-credential create'];
+  const LOOK = ['identity show', 'identity federated-credential show'];
+
+  it('05 makes the identity and trusts only main of the repo; a second run makes nothing', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    const first = run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo']);
+    expect(first.status, first.out).toBe(0);
+    expect(first.commands).toEqual([...MAKE, 'account show', 'account show']);
+    expect(first.calls[3]).toContain('--issuer https://token.actions.githubusercontent.com');
+    expect(first.calls[3]).toContain('--subject repo:octo/fm-data-platform:ref:refs/heads/main');
+    expect(first.calls[3]).toContain('--audiences api://AzureADTokenExchange');
+    expect(first.out).toContain('client-7777');
+    expect(first.out).toContain('tenant-3333');
+    expect(first.out).toContain('sub-4444');
+    const second = run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo']);
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual([...LOOK, 'account show', 'account show']);
+  });
+  it('05 corrects the subject when the GitHub user was typed wrong the first time', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'typo']);
+    const r = run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo']);
+    expect(r.status, r.out).toBe(0);
+    expect(r.commands).toEqual([...LOOK, 'identity federated-credential update', 'account show', 'account show']);
+  });
+  it('05 stops before any call while the GitHub user is still the placeholder', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '05-create-deploy-identity.ps1', DEPLOY);
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual([]);
+    expect(r.out).toContain('<your-github-user>');
+  });
+  it('05 stops when the identity cannot be made', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo'], 'identity create');
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual(['identity show', 'identity create']);
+  });
+
+  it('11 makes the release identity from the issuer and subject; a second run makes nothing', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    const first = run(dir, '11-create-release-identity.ps1', RELEASE);
+    expect(first.status, first.out).toBe(0);
+    expect(first.commands).toEqual([...MAKE, 'account show', 'account show', 'account show']);
+    expect(first.calls[3]).toContain('--issuer https://issuer.example/v2.0');
+    expect(first.calls[3]).toContain('--subject sc://org/project/sc-sql-prod');
+    expect(first.calls[3]).toContain('--audiences api://AzureADTokenExchange');
+    const second = run(dir, '11-create-release-identity.ps1', RELEASE);
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual([...LOOK, 'account show', 'account show', 'account show']);
+  });
+  it('11 stops when the federated credential cannot be made', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '11-create-release-identity.ps1', RELEASE, 'federated-credential create');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('FAILED');
+  });
+
+  it('print-sid turns a client id into the SID bytes SQL expects', { timeout: 60_000 }, () => {
+    const r = run(newDir(), 'print-sid.ps1', ['-ClientId', '00112233-4455-6677-8899-aabbccddeeff']);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('0x33221100554477668899AABBCCDDEEFF');
+    expect(r.commands).toEqual([]);
+  });
+  it('print-sid rejects text that is not a client id', { timeout: 60_000 }, () => {
+    expect(run(newDir(), 'print-sid.ps1', ['-ClientId', '<client-id>']).status).toBe(1);
+  });
+});
+
+/** Fake sqlpackage: logs its arguments and writes the fixture report named by FAKE_REPORT to /OutputPath. */
+const FAKE_SQLPACKAGE = String.raw`
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_DIR + '/calls.txt', args.join(' ') + '\n');
+if (process.env.FAKE_EXIT) process.exit(Number(process.env.FAKE_EXIT));
+const out = args.find((a) => a.startsWith('/OutputPath:'));
+if (out) fs.copyFileSync(process.env.FAKE_REPORT, out.slice('/OutputPath:'.length));
+`;
+/** Fake sqlcmd: logs its arguments; fails with FAKE_EXIT for the test file named by FAKE_FAIL_FILE. */
+const FAKE_SQLCMD = String.raw`
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.FAKE_DIR + '/calls.txt', args.join(' ') + '\n');
+const file = args[args.indexOf('-i') + 1];
+if (process.env.FAKE_FAIL_FILE && file.endsWith(process.env.FAKE_FAIL_FILE)) process.exit(Number(process.env.FAKE_EXIT));
+`;
+
+describePs('drift-check.ps1 and run-sql-tests.ps1 against fakes, under %s', (_name, shell) => {
+  const M14 = join(REF, 'freshmart', 'm14-cicd', 'scripts');
+  const FIXTURES = join(ROOT, 'site', 'tests', 'fixtures', 'cicd');
+  function run(tool: 'sqlpackage' | 'sqlcmd', script: string, args: string[], extra: Record<string, string> = {}) {
+    const dir = mkdtempSync(join(tmpdir(), 'm14-tool-'));
+    const bin = join(dir, 'fakebin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, `fake-${tool}.mjs`), tool === 'sqlpackage' ? FAKE_SQLPACKAGE : FAKE_SQLCMD);
+    fakeTool(bin, tool, `fake-${tool}.mjs`);
+    writeFileSync(join(dir, 'calls.txt'), '');
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    const env = { ...process.env, [pathKey]: bin + delimiter + (process.env[pathKey] ?? ''), FAKE_DIR: dir, ...extra };
+    const r = spawnSync(shell, ['-NoProfile', '-File', join(M14, script), ...args], { encoding: 'utf8', env });
+    return { status: r.status, out: r.stdout + r.stderr, calls: readFileSync(join(dir, 'calls.txt'), 'utf8').split(/\r?\n/).filter(Boolean), dir };
+  }
+
+  const dacpac = join(ROOT, 'site', 'tests', 'fixtures', 'cicd', 'fake.dacpac');
+  const drift = (report: string, extraArgs: string[] = [], extra: Record<string, string> = {}) =>
+    run('sqlpackage', 'drift-check.ps1', ['-Dacpac', dacpac, '-Server', 'sql-x', '-Database', 'db-test', ...extraArgs], { FAKE_REPORT: join(FIXTURES, report), ...extra });
+
+  it('exits 0 on an empty report, and only ever asks for a report', { timeout: 60_000 }, () => {
+    const r = drift('deploy-report-empty.xml');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('CLEAN');
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]).toContain('/Action:DeployReport');
+    expect(r.calls[0]).toContain('/p:DropObjectsNotInSource=True');
+    expect(r.calls[0]).toContain('/p:ExcludeObjectTypes=Users;Logins;RoleMembership;Permissions;DatabaseRoles');
+    expect(r.calls[0]).toContain('Server=tcp:sql-x.database.windows.net,1433;Initial Catalog=db-test;Authentication=Active Directory Default;Encrypt=True;');
+    expect(r.calls[0]).not.toContain('Publish');
+  });
+  it('exits 1 on a report with one Drop and prints the object name', { timeout: 60_000 }, () => {
+    const r = drift('deploy-report-drop.xml');
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toMatch(/Drop\s+SqlIndex\s+\[dbo\]\.\[orders\]\.\[ix_orders_order_ts\]/);
+    expect(r.out).toContain('DRIFT');
+  });
+  it('without -DropsOnly a waiting change is a difference too', { timeout: 60_000 }, () => {
+    const r = drift('deploy-report-create.xml');
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain('[dbo].[store_targets]');
+  });
+  it('-DropsOnly lets waiting changes pass but still fails on something added by hand', { timeout: 90_000 }, () => {
+    const waiting = drift('deploy-report-create.xml', ['-DropsOnly']);
+    expect(waiting.status, waiting.out).toBe(0);
+    expect(waiting.out).toContain('[dbo].[store_targets]');
+    expect(drift('deploy-report-drop.xml', ['-DropsOnly']).status).toBe(1);
+  });
+  it('fails when SqlPackage fails, without saying CLEAN', { timeout: 60_000 }, () => {
+    const r = drift('deploy-report-empty.xml', [], { FAKE_EXIT: '1' });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('FAILED');
+    expect(r.out).not.toContain('CLEAN');
+  });
+
+  const folder = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm14-sql-'));
+    for (const f of ['02-second.sql', '01-first.sql', '03-third.sql']) writeFileSync(join(dir, f), 'SELECT 1;\n');
+    return dir;
+  };
+  const tests = (path: string, extra: Record<string, string> = {}) =>
+    run('sqlcmd', 'run-sql-tests.ps1', ['-Server', 'sql-x', '-Database', 'db-test', '-Folder', path], extra);
+
+  it('runs every file in name order, signed in with Microsoft Entra', { timeout: 60_000 }, () => {
+    const r = tests(folder());
+    expect(r.status, r.out).toBe(0);
+    expect(r.calls.map((c) => c.match(/0\d-\w+\.sql/)![0])).toEqual(['01-first.sql', '02-second.sql', '03-third.sql']);
+    for (const c of r.calls) {
+      expect(c).toContain('-S tcp:sql-x.database.windows.net,1433 -d db-test');
+      expect(c).toContain('--authentication-method ActiveDirectoryDefault');
+      expect(c).toMatch(/ -b -i /);
+    }
+    expect(r.out).toContain('DONE: 3 tests passed');
+  });
+  it('stops at the first failing file and returns its exit code', { timeout: 60_000 }, () => {
+    const r = tests(folder(), { FAKE_FAIL_FILE: '02-second.sql', FAKE_EXIT: '7' });
+    expect(r.status, r.out).toBe(7);
+    expect(r.calls).toHaveLength(2);
+    expect(r.out).toContain('FAILED  02-second.sql');
+    expect(r.out).not.toContain('DONE');
+  });
+  it('fails when the folder has no tests', { timeout: 60_000 }, () => {
+    const r = tests(mkdtempSync(join(tmpdir(), 'm14-none-')));
+    expect(r.status).toBe(1);
+    expect(r.calls).toEqual([]);
   });
 });
