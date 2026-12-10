@@ -418,3 +418,9 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit`: one for lesson L25, one for the start page and its test, one for the review fixes, one for the records.
 - `git push origin HEAD:feat/m13-security` sends them to the plan branch on GitHub. `main` is not touched.
 - `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.
+
+## 2026-12-10 — Plan 15 plan session (M14 CI/CD)
+
+- `git add` chose the new plan, the progress page, the CLAUDE.md status and this journal entry for the next snapshot.
+- `git commit` saved them as one commit on this session's branch.
+- `git push -u origin HEAD:feat/m14-cicd` sends that commit to a new branch `feat/m14-cicd` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.

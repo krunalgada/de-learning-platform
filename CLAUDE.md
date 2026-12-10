@@ -60,15 +60,20 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
   fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
   See `docs/handoff/2026-12-09-after-plan-13.md`.
-- **Plan 14 (built, pull request open from `feat/m13-security`):** M13 Security
+- **Plan 14 (merged, PR #17, `4560875`):** M13 Security
   and governance ×25, with an Opus whole-branch review plus one fix wave. 134 of
   179 skills covered, 169 lessons. Rulings SG1–SG15 and P1–P26 are in
   `docs/superpowers/plans/2026-12-09-plan-14-m13-security.md`: one shared test
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
   (SG3, SG13). Real-run Part J is M13-L01–L25. See
   `docs/handoff/2026-12-10-after-plan-14.md`.
-- **Next:** the owner merges the Plan 14 pull request, then a Plan 15 (M14)
-  plan session (Opus, high).
+- **Plan 15 (written, branch `feat/m14-cicd`):** M14 CI/CD ×20, 11 exam
+  skills + 3 Learn modules (145 of 179 when done). Rulings CD1–CD18 are in
+  `docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md`: GitHub Actions does
+  CI and test deploys, Azure DevOps the production release with an approval
+  (CD3); one identity per environment, no secrets (CD4); Fabric Git on the dev
+  workspace only, never branch out (CD13). Real-run Part K is M14-L01–L20.
+- **Next:** a Plan 15 run session (Sonnet, medium) executes the plan.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
