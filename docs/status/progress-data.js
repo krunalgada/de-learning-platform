@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L14 done",
+  updated: "2026-12-10 — Plan 14 Tasks 1-3 + lessons L01-L16 done",
   phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); Plan 14 (M13) written; real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-7 (L05-L14) written and reviewed; next lesson batch 8 (L15-L16). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
+  now: "Plan 14 run in progress on feat/m13-security: Tasks 1-3 (contact data; tested code and lints; rubrics, SwiftShip answers, samples) done and reviewed; M13-L01 and L02 written and reviewed; batches 3-8 (L05-L16) written and reviewed; next lesson batch 9 (L17-L18). Next build: Plan 14 run session (Sonnet). Waiting on you: rulings SG1–SG15 (SG3 labels and SG13 networking are walkthroughs), the real run (Parts A–I) and one lesson sign-off",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
@@ -238,6 +238,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 batch 8: M13-L15 Sensitivity labels (walkthrough) and M13-L16 Entra users and roles in Azure SQL written, reviewed, committed; DP-600 1.2.3, DP-700 1.3.5, DP-800 2.1.5 and one Learn module covered; 7 glossary entries (ruling P21)" },
     { when: "2026-12-10", what: "Fixed: four sessions in a row printed the NEXT SESSION block without the one-click card. New Stop hook .claude/hooks/next-session-card.mjs sends such a session back to make it" },
     { when: "2026-12-10", what: "Plan 14 batch 7: M13-L13 The admin portal (tour) and M13-L14 Endorse items written, reviewed, committed; DP-600 1.1.2, DP-700 1.3.6 and one Learn module covered; 8 glossary entries (ruling P20)" },
     { when: "2026-12-10", what: "Plan 14 batch 6:M13-L11 Object-level security and test the role, M13-L12 The report through the test user's eyes written, reviewed, committed; DP-600 3.1.9 and 3.1.10 covered; 3 glossary entries (ruling P19)" },
