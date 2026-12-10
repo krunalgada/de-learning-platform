@@ -15,6 +15,7 @@ Read-only (instead of exclusion):
 - DP-600:1.1.2 (Fabric admin portal settings): read-only tour in M13. It needs tenant admin rights a trial learner does not have.
 - DP-600:1.1.3 (pick a data gateway type): decision table in M04, "which gateway for which source". A gateway needs an always-on machine and admin setup that are not free.
 - DP-700:1.1.4 (Airflow workflow settings): read-only tour in M07. It is niche and hard to run on a trial capacity.
+- DP-600:1.2.3 and DP-700:1.3.5 (sensitivity labels): read-only walkthrough in M13. Labels need a licence a trial learner does not have.
 - DP-800:1.1.2 (memory-optimized, ledger, graph tables) and DP-800:1.3.6 (graph MATCH): one small read-only walkthrough in M05, set in FreshMart. Memory-optimized tables need a paid tier; ledger and graph have no natural place in the FreshMart flow yet. The owner may add ledger and graph to the use case later and rebuild it as hands-on.
 - DP-800:2.4.5 (deploy Data API builder): the last lesson of M12, a read-only walkthrough with a detailed animated Flow of the deployment steps. It is not done for real because of cost and cleanup risk.
 - Learn modules understand-fabric-iq-fundamentals and create-ontology-with-fabric-iq: read-only alternative lessons in M10 for now. They have no FreshMart fit yet and may not run on the trial capacity.
@@ -108,7 +109,7 @@ Every low-confidence skill is in the Gaps table (Gaps also lists a few higher-co
 | 1.1.4 | Custom report theme | M10 | hands-on | high | Themes belong in the Power BI report lesson |
 | 1.2.1 | Grant access at workspace and item level | M13 | hands-on | high | Core security lesson |
 | 1.2.2 | Share workspaces, warehouses, lakehouses | M13 | hands-on | high | Sharing is the access lesson |
-| 1.2.3 | Sensitivity labels | M13 | hands-on | high | Labels are named in M13 |
+| 1.2.3 | Sensitivity labels | M13 | read-only | high | Walkthrough only: sensitivity labels need a licence a trial learner does not have |
 | 1.2.4 | Fabric-enabled workspace options | M07 | hands-on | medium | Set when the workspace is created |
 | 1.2.5 | Administer Fabric capacity | M04 | hands-on | medium | Capacity and cost go with Azure budgets and trial limits |
 | 1.3.1 | Workspace under version control | M14 | hands-on | high | Git integration is in M14 |
@@ -175,7 +176,7 @@ Every low-confidence skill is in the Gaps table (Gaps also lists a few higher-co
 | 1.3.2 | Item-level access | M13 | hands-on | high | Core security |
 | 1.3.3 | Row, column, object, file security | M13 | hands-on | high | Core security |
 | 1.3.4 | Dynamic data masking | M13 | hands-on | high | Core security |
-| 1.3.5 | Sensitivity labels | M13 | hands-on | high | Governance |
+| 1.3.5 | Sensitivity labels | M13 | read-only | high | Walkthrough only: sensitivity labels need a licence a trial learner does not have |
 | 1.3.6 | Endorsement (promoted, certified) | M13 | hands-on | medium | Fits the governance lesson |
 | 1.4.1 | Pick pipeline, notebook or dataflow | M07 | hands-on | medium | Compared in the pipeline lesson |
 | 1.4.2 | Schedules and event triggers | M07 | hands-on | high | Pipeline scheduling |

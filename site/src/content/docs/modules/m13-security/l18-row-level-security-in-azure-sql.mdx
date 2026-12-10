@@ -195,18 +195,27 @@ You should now see: a message that the commands completed successfully, with no 
 - `Invalid object name 'dbo.stores'`: the tab is on the wrong database. Change its connection to the work user with `{{SQL_DB}}`.
 - A permission error: the tab is using `test-user`. Change its connection to the work user.
 
-**Later in the course:** publishing your M05 SQL project fails with an error naming `sec.fn_store_filter` or `sec.store_policy`. The rule is holding on to the tables. As the work user:
+**Later in the course:** publishing your M05 SQL project fails with an error naming `sec.fn_store_filter` or `sec.store_policy`. The rule is holding on to the tables. Do all six items in one sitting:
 
-1. Open **New Query** from your work connection and run the two lines below. The first removes the policy (the switch) and the second removes the function (the rule), so nothing holds on to the tables. **Until item 3 is done, managers see every region**, so do all four items in one sitting.
+1. On your **work** connection, right-click it, click **New Query**, paste the line below and click **Run**. It takes away the managers' right to read orders, so while the rule is off they see no orders instead of every region.
+
+   ```sql
+   REVOKE SELECT ON dbo.orders FROM store_reader;
+   ```
+
+2. In the same tab (still the **work** connection), replace that line with the two below and click **Run**. The first removes the policy (the switch) and the second removes the function (the rule), so nothing holds on to the tables.
 
    ```sql
    DROP SECURITY POLICY IF EXISTS sec.store_policy;
    DROP FUNCTION IF EXISTS sec.fn_store_filter;
    ```
 
-2. Publish again, as in [M05-L05](/modules/m05-source-db/l05-publish-to-azure-sql/). Publishing undoes two later changes, so if you have done those lessons, run [customers_2026-12-changes.sql](/datasets/freshmart/sql/increments/customers_2026-12-changes.sql) (M09-L07) and your `m12-gen-ai/sql/03-redact.sql` (M12-L03).
-3. Run your whole `18-row-security.sql` to put the rule back.
-4. Repeat steps 7 to 9 of this lesson: the test user must see nothing outside North.
+3. As the work user, publish again, as in [M05-L05](/modules/m05-source-db/l05-publish-to-azure-sql/). Publishing undoes two later changes, so if you have done those lessons, redo them on your **work** connection:
+   - M09-L07: open [customers_2026-12-changes.sql](/datasets/freshmart/sql/increments/customers_2026-12-changes.sql), copy all of it, paste it into a **New Query** tab from your work connection and click **Run**.
+   - M12-L03: in the VS Code Explorer, click `m12-gen-ai/sql/03-redact.sql`, click **Run** and pick the work connection with `{{SQL_DB}}`.
+4. In the Explorer, click `m13-security/sql/18-row-security.sql`, click **Run** and pick the **work** connection. This puts the rule back. If you see any red text, fix it and run the file again before you go on.
+5. In the Explorer, click `m13-security/sql/17-grant-objects.sql`, click **Run** and pick the **work** connection. This gives the managers their read right back, now that the rule is on.
+6. Repeat steps 7 to 9 of this lesson: the test user must see nothing outside North.
 
 </Troubleshoot>
 

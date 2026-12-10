@@ -329,6 +329,7 @@ if (line.startsWith('ad group show')) {
 } else if (line.startsWith('storage account show')) { out('/subscriptions/sub-4444/storage');
 } else if (line.startsWith('role assignment list')) { if (state.roles) out('/role/1');
 } else if (line.startsWith('role assignment create')) { state.roles += 1; save();
+} else if (line.startsWith('role assignment delete')) { state.roles = 0; save();
 } else if (line.startsWith('sql server audit-policy update')) { state.audit = arg('--state'); save();
 } else if (line.startsWith('sql server audit-policy show')) { out(state.audit);
 }
@@ -453,19 +454,32 @@ describePs('M13 scripts against a fake az, under %s', (_name, shell) => {
     expect(r.status).toBe(1);
     expect(r.commands).toEqual(['sql server show']);
   });
-  it('22 off sets the state to Disabled and checks it', { timeout: 90_000 }, () => {
+  it('22 off disables auditing and removes the blob role, then a second run deletes nothing', { timeout: 90_000 }, () => {
     const dir = newDir();
     run(dir, '22-turn-on-auditing.ps1', AUDIT);
-    const off = run(dir, '22-turn-off-auditing.ps1', ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x']);
+    const off = run(dir, '22-turn-off-auditing.ps1', AUDIT);
     expect(off.status, off.out).toBe(0);
-    expect(off.commands).toEqual(['sql server audit-policy update', 'sql server audit-policy show']);
+    expect(off.commands).toEqual(['sql server audit-policy update', 'sql server audit-policy show', 'sql server show', 'storage account show', 'role assignment list', 'role assignment delete']);
     expect(off.calls[0]).toContain('--state Disabled');
+    expect(off.calls[5]).toContain('--assignee principal-5555 --role Storage Blob Data Contributor --scope /subscriptions/sub-4444/storage');
+    expect(off.out).toContain('REMOVED Storage Blob Data Contributor');
     expect(off.out).toContain('DONE: auditing is Disabled.');
-    expect(run(dir, '22-turn-off-auditing.ps1', ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x']).status).toBe(0);
+    const again = run(dir, '22-turn-off-auditing.ps1', AUDIT);
+    expect(again.status, again.out).toBe(0);
+    expect(again.commands).not.toContain('role assignment delete');
+    expect(again.out).toContain('DONE: auditing is Disabled.');
   });
   it('22 off exits 1 when the update fails', { timeout: 60_000 }, () => {
-    const r = run(newDir(), '22-turn-off-auditing.ps1', ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x'], 'audit-policy update');
+    const r = run(newDir(), '22-turn-off-auditing.ps1', AUDIT, 'audit-policy update');
     expect(r.status).toBe(1);
+  });
+  it('22 off exits 1 and does not say DONE when the role cannot be removed', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    run(dir, '22-turn-on-auditing.ps1', AUDIT);
+    const r = run(dir, '22-turn-off-auditing.ps1', AUDIT, 'role assignment delete');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('the role was not removed');
+    expect(r.out).not.toContain('DONE');
   });
 });
 

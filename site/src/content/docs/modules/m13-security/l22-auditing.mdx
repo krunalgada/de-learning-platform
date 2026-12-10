@@ -153,11 +153,12 @@ You should now see: `22-turn-on-auditing.ps1` in the Explorer under `m13-securit
 Click **New File** again, type `m13-security/scripts/22-turn-off-auditing.ps1`, press **Enter**, paste this and press **Ctrl+S**.
 
 ```powershell title="m13-security/scripts/22-turn-off-auditing.ps1"
-# 22-turn-off-auditing.ps1 - stops the audit log. Do this when the lesson is finished.
-# Run it again any time: turning off something that is already off changes nothing.
+# 22-turn-off-auditing.ps1 - stops the audit log and takes back the storage role. Do this when the lesson is finished.
+# Run it again any time: auditing that is already off stays off, and a role that is already gone is skipped.
 param(
     [Parameter(Mandatory = $true)][string]$ResourceGroup,
-    [Parameter(Mandatory = $true)][string]$SqlServer
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$StorageAccount
 )
 
 if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
@@ -170,10 +171,41 @@ if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing was not turned off."; ex
 
 $state = az sql server audit-policy show --resource-group $ResourceGroup --name $SqlServer --query state --output tsv
 if ($state -ne "Disabled") { Write-Host "FAILED: auditing still says $state."; exit 1 }
+
+# Take back what the turn-on script gave: this one role, for the server's identity, on this one storage account.
+$principalId = az sql server show --resource-group $ResourceGroup --name $SqlServer --query identity.principalId --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the SQL server could not be read, so the role was not removed. Run this again."; exit 1 }
+
+# A server with no identity cannot hold a role, so there is nothing to remove.
+if ($principalId) {
+    $storageId = az storage account show --resource-group $ResourceGroup --name $StorageAccount --query id --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $storageId) { Write-Host "FAILED: auditing is off, but the storage account was not found, so the role was not removed."; exit 1 }
+
+    $roleName = "Storage Blob Data Contributor"
+    $existing = az role assignment list --assignee $principalId --scope $storageId --role $roleName --query "[0].id" --output tsv
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the roles could not be read. Run this again."; exit 1 }
+    if ($existing) {
+        az role assignment delete --assignee $principalId --role $roleName --scope $storageId --output none
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the role was not removed. Run this again."; exit 1 }
+        Write-Host "REMOVED $roleName from the server's identity"
+    }
+}
+
 Write-Host "DONE: auditing is Disabled."
 ```
 
-`az sql server audit-policy update --state Disabled` switches auditing off. `az sql server audit-policy show` reads the setting back, so the script only says `DONE` when it really is off.
+The script switches auditing off, then takes back the permission the first script gave. In order:
+
+| Command | What it does here |
+|---|---|
+| `az sql server audit-policy update --state Disabled` | switches auditing off |
+| `az sql server audit-policy show` | reads the setting back, to check it really is off |
+| `az sql server show` | reads the ID of the server's identity |
+| `az storage account show` | reads the long ID of your storage account |
+| `az role assignment list` | asks whether the identity still has the role there |
+| `az role assignment delete` | removes **Storage Blob Data Contributor** from that identity, on this one storage account only, because a permission nobody is using should not stay |
+
+It says `DONE` only when auditing is off and the role is gone.
 
 You should now see: `22-turn-off-auditing.ps1` in the Explorer next to the first script.
 
@@ -347,12 +379,12 @@ You should now see: rows, newest first. Find the one whose `statement` contains 
 In the terminal, paste this and press **Enter**.
 
 ```powershell
-.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}}
+.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -StorageAccount {{STORAGE}}
 ```
 
-It runs your second script. FreshMart's real system would keep auditing on. You turn it off because this is a practice database and nobody is going to watch the log.
+It runs your second script and hands it your three names. FreshMart's real system would keep auditing on. You turn it off because this is a practice database and nobody is going to watch the log.
 
-You should now see: `DONE: auditing is Disabled.`
+You should now see: a `REMOVED` line about the storage role, then `DONE: auditing is Disabled.` If you run it a second time, you see only the `DONE` line.
 
 </Step>
 
@@ -360,6 +392,7 @@ You should now see: `DONE: auditing is Disabled.`
 
 - `auditing was not turned off`, or `auditing still says Enabled`: run `az login`, choose the work user, and run step 9 again.
 - Still not off: use the website. In [portal.azure.com](https://portal.azure.com), search for `{{SQL_SERVER}}`, open the **server** (not the database), click **Auditing** under **Security**, set the auditing switch to **Off** and click **Save**.
+- A message starting `FAILED: auditing is off, but`: the recording has stopped, but the server may still hold the storage role. Check the three names after the script, run `az login` with the work user, then run step 9 again.
 
 </Troubleshoot>
 
@@ -488,7 +521,7 @@ Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip
 - As the work user, on your work connection to SwiftShip's server and `{{SQL_DB}}`, read something from `dbo.customer_contacts`.
 - As the test user, on `test-user-ss`, first show which account is signed in. Then try something on `dbo.customer_contacts` that a depot manager may not do, and that could not harm any data even if it were allowed.
 - Wait, then as the work user, on your work connection, find the refused attempt in the log.
-- **Turn auditing off.** Do this even if an earlier part failed.
+- **Turn auditing off** with your turn-off script, which also removes the server's role on SwiftShip's storage account. Do this even if an earlier part failed.
 - Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
 
 Done looks like: all three files saved, one log row for the test user's attempt showing it did not succeed, `DONE: auditing is Disabled.`, and the database **Paused**.
@@ -503,7 +536,7 @@ Done looks like: all three files saved, one log row for the test user's attempt 
 - Depot managers may read the table. Which other things can you do to a table? Think about which row could never exist.
 - If the script says the server has no identity, use the repair command under step 5, with SwiftShip's names (they are filled in above in the brief).
 - If reading the log is refused or finds nothing, the troubleshooting under step 8 applies, with SwiftShip's names.
-- If you are stuck anywhere after turning auditing on, turn it off first, then work out the problem. In the terminal run `.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}}` (it runs your turn-off script on SwiftShip's server). If it says running scripts is disabled, first run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (allows your scripts in this terminal only).
+- If you are stuck anywhere after turning auditing on, turn it off first, then work out the problem. In the terminal run `.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -StorageAccount {{STORAGE}}` (it runs your turn-off script on SwiftShip's server, and removes the server's role on SwiftShip's storage account). If it says running scripts is disabled, first run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (allows your scripts in this terminal only).
 
 </details>
 
@@ -549,7 +582,7 @@ The check cannot see your database or Azure, so tick these only after you looked
 - **Step 6, the work user's reads.** What: normal activity. Why: it gives the log successful rows to compare with. Alternative: any query on the table.
 - **Step 7, the refused delete.** What: an attempt that must fail. Why: refused attempts are what a security team looks for. Alternative: a read of a table the managers are denied, such as `dbo.customers`.
 - **Step 8, read the log.** What: the attempt, with a 0. Why: a log you never read has not been proven to work. Alternative: **View audit logs** in the portal.
-- **Step 9, turn it off.** What: recording stopped. Why: course rule, anything that keeps running is switched off. Alternative: production leaves it on.
+- **Step 9, turn it off.** What: recording stopped, and the server's storage role was removed. Why: course rule, anything that keeps running is switched off. Alternative: production leaves it on.
 - **Step 10, commit and push.** What: three files on GitHub. Why: the next person can repeat the setup. Alternative: keep them on one laptop.
 - **Step 11, close VS Code.** What: every connection ended. Why: an open one keeps the free database awake. Alternative: disconnect each by hand.
 
@@ -580,13 +613,7 @@ The Azure CLI can also turn auditing on with `az sql server audit-policy update`
 
 - Auditing is **off**.
 - The log files stay in storage. You asked for 7 days.
-- The server's identity keeps its **Storage Blob Data Contributor** role on `{{STORAGE}}`. On its own it records nothing. To remove it, run these in a terminal. They look up the identity's ID and the storage account's ID, then delete that one role assignment. The turn-on script gives it back next time. **Read it, no need to run it.**
-
-```powershell
-$identity = az sql server show --resource-group {{RG}} --name {{SQL_SERVER}} --query identity.principalId --output tsv
-$scope = az storage account show --name {{STORAGE}} --resource-group {{RG}} --query id --output tsv
-az role assignment delete --assignee $identity --role "Storage Blob Data Contributor" --scope $scope
-```
+- The server's identity no longer has its **Storage Blob Data Contributor** role on `{{STORAGE}}`: the turn-off script removed it. The turn-on script gives it back next time. If you turned auditing off in the portal instead, run step 9 once to remove the role.
 
 Not confirmed on a real tenant:
 
@@ -597,6 +624,7 @@ Not confirmed on a real tenant:
 - that the 7-day clean-up still happens while auditing is off
 - the portal labels **Auditing**, **Security**, **Off** and **Save**, and the error wording
 - that turning auditing on with `az rest` and the server's identity works, and that `az sql server audit-policy update --state Disabled` then turns it off
+- that `az role assignment delete` then removes the server identity's storage role
 
 ### How the exam asks about this
 
