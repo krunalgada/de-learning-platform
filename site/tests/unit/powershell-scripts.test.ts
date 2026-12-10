@@ -320,6 +320,8 @@ if (line.startsWith('ad group show')) {
 } else if (line.startsWith('ad app list')) { if (state.app) out(state.app.appId);
 } else if (line.startsWith('ad app create')) { state.app = { appId: 'app-1111', id: 'obj-2222', identifierUris: [], api: { requestedAccessTokenVersion: null, oauth2PermissionScopes: [], preAuthorizedApplications: [] } }; save(); out('app-1111');
 } else if (line.startsWith('ad app show')) { out(JSON.stringify(state.app));
+} else if (line.startsWith('ad sp list')) { if (state.sp) out('sp-6666');
+} else if (line.startsWith('ad sp create')) { state.sp = true; save();
 } else if (line.startsWith('rest --method PATCH')) { const b = body(); if (b.identifierUris) state.app.identifierUris = b.identifierUris; if (b.api) Object.assign(state.app.api, b.api); save();
 } else if (line.startsWith('rest --method PUT')) { const b = body(); state.audit = b.properties.state; save();
 } else if (line.startsWith('account show')) { out(line.includes('tenantId') ? 'tenant-3333' : 'sub-4444');
@@ -397,7 +399,7 @@ describePs('M13 scripts against a fake az, under %s', (_name, shell) => {
     const dir = newDir();
     const first = run(dir, '24-register-api.ps1', ['-ApiApp', 'api-fm-dev']);
     expect(first.status, first.out).toBe(0);
-    expect(first.commands).toEqual(['ad app list', 'ad app create', 'ad app show', 'rest', 'rest', 'account show']);
+    expect(first.commands).toEqual(['ad app list', 'ad app create', 'ad app show', 'rest', 'rest', 'ad sp list', 'ad sp create', 'account show']);
     expect(first.calls[1]).toContain('--display-name api-fm-dev --sign-in-audience AzureADMyOrg');
     for (const c of first.calls.slice(3, 5)) {
       expect(c).toContain('--method PATCH');
@@ -411,16 +413,22 @@ describePs('M13 scripts against a fake az, under %s', (_name, shell) => {
     expect(scopes.api.oauth2PermissionScopes[0].value).toBe('access_as_user');
     expect(client.api.preAuthorizedApplications).toEqual([{ appId: '04b07795-8ddb-461a-bbee-02f9e1bf7b46', delegatedPermissionIds: [scopes.api.oauth2PermissionScopes[0].id] }]);
     expect(first.bodies.join('')).not.toMatch(/secret|password|passwordCredentials/i);
-    expect(first.out).toContain('audience: api://app-1111');
+    // A v2 token's aud claim is the app id alone, so that is the audience Data API builder must expect.
+    expect(first.out).toMatch(/audience: app-1111/);
     expect(first.out).toContain('issuer:   https://login.microsoftonline.com/tenant-3333/v2.0');
     const second = run(dir, '24-register-api.ps1', ['-ApiApp', 'api-fm-dev']);
     expect(second.status, second.out).toBe(0);
-    expect(second.commands).toEqual(['ad app list', 'ad app show', 'account show']);
+    expect(second.commands).toEqual(['ad app list', 'ad app show', 'ad sp list', 'account show']);
   });
   it('24 stops when the scope cannot be set', { timeout: 60_000 }, () => {
     const r = run(newDir(), '24-register-api.ps1', ['-ApiApp', 'api-fm-dev'], 'rest --method PATCH');
     expect(r.status).toBe(1);
     expect(r.out).toContain('FAILED: the scope was not set');
+  });
+  it('24 stops when the service principal cannot be made', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '24-register-api.ps1', ['-ApiApp', 'api-fm-dev'], 'ad sp create');
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('FAILED: the service principal was not made');
   });
 
   const AUDIT = ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x', '-StorageAccount', 'stx'];

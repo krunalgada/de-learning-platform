@@ -28,7 +28,7 @@ $appId = az ad app list --display-name $ApiApp --query "[0].appId" --output tsv
 if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not list app registrations (az login?)."; exit 1 }
 if (-not $appId) {
     $appId = az ad app create --display-name $ApiApp --sign-in-audience AzureADMyOrg --query appId --output tsv
-    if ($LASTEXITCODE -ne 0 -or -not $appId) { Write-Host "FAILED: the app was not made."; exit 1 }
+    if ($LASTEXITCODE -ne 0 -or -not $appId) { Write-Host "FAILED: the app was not made. Is your account allowed to register apps?"; exit 1 }
     Write-Host "CREATED app $ApiApp"
 }
 else {
@@ -79,7 +79,17 @@ if (-not $known) {
     Write-Host "ALLOWED the Azure CLI to ask for the scope"
 }
 
+# 5. The app's entry in your tenant (a service principal). Sign-in needs it; the portal makes it for you, the CLI does not.
+$principal = az ad sp list --filter "appId eq '$appId'" --query "[0].id" --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not look for the service principal. Run this again."; exit 1 }
+if (-not $principal) {
+    az ad sp create --id $appId --output none
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the service principal was not made. Wait a minute and run this again."; exit 1 }
+    Write-Host "CREATED the service principal"
+}
+
+# Version 2 tokens name the API by its app id alone, so the audience is the id without api:// in front.
 $tenantId = az account show --query tenantId --output tsv
 Write-Host "DONE: no client secret was made."
-Write-Host "audience: api://$appId"
+Write-Host "audience: $appId"
 Write-Host "issuer:   https://login.microsoftonline.com/$tenantId/v2.0"

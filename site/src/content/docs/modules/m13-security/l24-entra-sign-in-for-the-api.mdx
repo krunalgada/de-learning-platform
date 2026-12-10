@@ -1,0 +1,919 @@
+---
+title: "Entra sign-in for the API"
+description: "Replace the pretend sign-in of FreshMart's API with real Microsoft sign-in: register the API, get a token and prove that only a caller with a token can read reviews."
+sidebar:
+  order: 24
+lessonId: M13-L24
+module: M13
+useCase: both
+estMinutes: 24
+costNote: "No charge. An app registration and Data API builder are free, and no AI model is called. The database wakes and uses some free monthly seconds; you stop the API at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: laptop
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.8" }
+prerequisites: [M13-L23]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart's API real Microsoft sign-in, then prove that a caller with a sign-in pass can read reviews and a caller without one cannot.
+- Why: last lesson's API believed anyone who typed the right word.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+:::
+
+**Why this matters:** FreshMart will not put an API in front of customer reviews if typing one word gets you in.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- `{{REPO}}/m12-gen-ai/dab/dab-config.json` as [M13-L23](/modules/m13-security/l23-api-roles-and-the-mcp-endpoint/) left it
+- `m13-security/access-matrix.md` from M13-L01
+- the [Azure CLI](/glossary/#azure-cli) (the `az` command) and your work user
+- `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<ConceptBridge lang="tsql" title="Tokens, in plain words">
+
+In T-SQL you sign in once and the database remembers you. A web API remembers nothing, so **every** request must carry proof. That proof is an [**access token**](/glossary/#access-token): a short-lived pass.
+
+| Word | Plain meaning |
+|---|---|
+| [**Bearer token**](/glossary/#bearer-token) | a token that works for whoever holds ("bears") it. **Treat it like a password** |
+| [**JSON Web Token (JWT)**](/glossary/#json-web-token-jwt) | the shape of the token: readable facts plus a signature that shows nobody changed them. Say "jot" |
+| [**Claim**](/glossary/#claim-token) | one fact inside the token, such as who you are or when it expires |
+| [**Issuer**](/glossary/#issuer-token) | the claim saying who made the token: here, your [tenant](/glossary/#tenant) (your organisation's space in Microsoft Entra, the Microsoft sign-in service) |
+| [**Audience**](/glossary/#audience-token) | the claim saying which API the token is for. Any other API must refuse it |
+| [**App registration**](/glossary/#app-registration) | an entry in Entra that says "this app exists". It gives your API an ID, the **app ID** |
+| [**API scope**](/glossary/#api-scope) | a named permission an API offers, which a program asks for. Yours is `access_as_user`: "call the API as me" |
+
+</ConceptBridge>
+
+Here is what you are about to build:
+
+<Flow id="m13-l24-token-flow" />
+
+<CostNote>
+
+**No charge.** No AI model is called. From step 7 the database is awake. **If you stop for any reason after step 7, do step 10 and its put-back box first** (they stop the API), then, after at least 15 minutes, do the Paused check under step 11. This is a dev setup on your own laptop: never publish it like this. Real deployments go dev, then test, then prod, with approvals (M14).
+
+</CostNote>
+
+<Step id="register-script" title="1. Create the script that registers the API">
+
+In the VS Code Explorer, click **New File**, type `m13-security/scripts/24-register-api.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/24-register-api.ps1"
+# 24-register-api.ps1 - registers the data API in Microsoft Entra: one app, one scope, no secret.
+# Run it again any time: the app is found by name, and each setting is changed only when it is missing.
+param(
+    [Parameter(Mandatory = $true)][string]$ApiApp
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# The public client id of the Azure CLI itself: it is allowed to ask for a token for this API.
+$azureCliClientId = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
+
+# Writes a JSON body to a temporary file and sends it to Microsoft Graph as a PATCH.
+function Send-GraphPatch {
+    param([string]$ObjectId, $Body)
+    $file = [System.IO.Path]::GetTempFileName()
+    [System.IO.File]::WriteAllText($file, ($Body | ConvertTo-Json -Depth 8 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+    az rest --method PATCH --uri "https://graph.microsoft.com/v1.0/applications/$ObjectId" --headers "Content-Type=application/json" --body "@$file" --output none
+    $status = $LASTEXITCODE
+    Remove-Item -Path $file -ErrorAction SilentlyContinue
+    return ($status -eq 0)
+}
+
+# 1. Find the app by its name, or make it. AzureADMyOrg: only people in your own tenant can sign in.
+$appId = az ad app list --display-name $ApiApp --query "[0].appId" --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not list app registrations (az login?)."; exit 1 }
+if (-not $appId) {
+    $appId = az ad app create --display-name $ApiApp --sign-in-audience AzureADMyOrg --query appId --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $appId) { Write-Host "FAILED: the app was not made. Is your account allowed to register apps?"; exit 1 }
+    Write-Host "CREATED app $ApiApp"
+}
+else {
+    Write-Host "EXISTS  app $ApiApp"
+}
+
+# 2. Read what the app has now. A new app can take a moment to show up, so try a few times.
+$app = $null
+for ($try = 1; $try -le 5 -and -not $app; $try++) {
+    $json = az ad app show --id $appId --output json
+    if ($LASTEXITCODE -eq 0 -and $json) { $app = (($json -join "`n") | ConvertFrom-Json) }
+    elseif ($try -lt 5) { Start-Sleep -Seconds 5 }
+}
+if (-not $app) { Write-Host "FAILED: the app could not be read."; exit 1 }
+
+# 3. The web address of the API (api://<appId>), version 2 tokens, and one delegated scope: access_as_user.
+$scope = @($app.api.oauth2PermissionScopes) | Where-Object { $_ -and $_.value -eq "access_as_user" } | Select-Object -First 1
+$scopeId = if ($scope) { $scope.id } else { [guid]::NewGuid().ToString() }
+$hasUri = @($app.identifierUris) -contains "api://$appId"
+$hasV2 = $app.api.requestedAccessTokenVersion -eq 2
+if (-not ($scope -and $hasUri -and $hasV2)) {
+    $scopes = @($app.api.oauth2PermissionScopes | Where-Object { $_ })
+    if (-not $scope) {
+        $scopes += @{
+            id                      = $scopeId
+            value                   = "access_as_user"
+            type                    = "User"
+            isEnabled               = $true
+            adminConsentDisplayName = "Use the data API"
+            adminConsentDescription = "Lets the signed-in user call the data API."
+            userConsentDisplayName  = "Use the data API"
+            userConsentDescription  = "Lets the app call the data API as you."
+        }
+    }
+    $body = @{
+        identifierUris = @("api://$appId")
+        api            = @{ requestedAccessTokenVersion = 2; oauth2PermissionScopes = $scopes }
+    }
+    if (-not (Send-GraphPatch -ObjectId $app.id -Body $body)) { Write-Host "FAILED: the scope was not set. Wait a minute and run this again."; exit 1 }
+    Write-Host "SET     api://$appId with the scope access_as_user"
+}
+
+# 4. Let the Azure CLI ask for that scope, so you can test with your own sign-in.
+$known = @($app.api.preAuthorizedApplications) | Where-Object { $_ -and $_.appId -eq $azureCliClientId }
+if (-not $known) {
+    $body = @{ api = @{ preAuthorizedApplications = @(@{ appId = $azureCliClientId; delegatedPermissionIds = @($scopeId) }) } }
+    if (-not (Send-GraphPatch -ObjectId $app.id -Body $body)) { Write-Host "FAILED: the Azure CLI was not allowed. Wait a minute and run this again."; exit 1 }
+    Write-Host "ALLOWED the Azure CLI to ask for the scope"
+}
+
+# 5. The app's entry in your tenant (a service principal). Sign-in needs it; the portal makes it for you, the CLI does not.
+$principal = az ad sp list --filter "appId eq '$appId'" --query "[0].id" --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: could not look for the service principal. Run this again."; exit 1 }
+if (-not $principal) {
+    az ad sp create --id $appId --output none
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the service principal was not made. Wait a minute and run this again."; exit 1 }
+    Write-Host "CREATED the service principal"
+}
+
+# Version 2 tokens name the API by its app id alone, so the audience is the id without api:// in front.
+$tenantId = az account show --query tenantId --output tsv
+Write-Host "DONE: no client secret was made."
+Write-Host "audience: $appId"
+Write-Host "issuer:   https://login.microsoftonline.com/$tenantId/v2.0"
+```
+
+You do not need to follow every line. The numbered comments match these:
+
+| Part | What it does |
+|---|---|
+| `param(...)` | the one value you give it: the app's name |
+| `$azureCliClientId` | the Azure CLI's own public ID, the same for everyone |
+| `function Send-GraphPatch` | sends a change to [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview), the web address for changing things in Entra. `az rest` sends it |
+| 1 | `az ad app list` looks for the app; `az ad app create` makes it if missing. `AzureADMyOrg` means only people in your tenant can sign in |
+| 2 | `az ad app show` reads the app back |
+| 3 | sets the app's address (`api://` plus the app ID), asks for the newer (version 2) tokens, and adds the scope |
+| 4 | lets the Azure CLI ask for that scope, so you can test with your own sign-in |
+| 5 | `az ad sp create` makes the app's [service principal](/glossary/#service-principal), its working account in your tenant. Entra will not issue tokens for the API without it |
+
+There is no **client secret** (a password for a program). Nothing here needs one.
+
+You should now see: `24-register-api.ps1` in the Explorer under `m13-security/scripts`, with no dot on its tab.
+
+</Step>
+
+<Step id="sign-in" title="2. Sign in with the Azure CLI as your work user">
+
+Open a [terminal](/glossary/#terminal) (**Terminal** > **New Terminal**) and run:
+
+```powershell
+az login
+```
+
+It signs your laptop in to Azure. In the browser pick your **work user** (M05-L02).
+
+You should now see: your subscription listed. If it asks you to choose one, press **Enter**.
+
+</Step>
+
+<Troubleshoot>
+
+- `az` is not recognized: close VS Code, open it again and repeat this step.
+- The browser picked another account: run `az login` again and choose **Use another account**. Still the wrong one? Run `az logout` (it forgets the sign-ins on this laptop), then `az login`.
+
+</Troubleshoot>
+
+<Step id="run-register" title="3. Register the API">
+
+In the same terminal:
+
+```powershell
+.\m13-security\scripts\24-register-api.ps1 -ApiApp {{API_APP}}
+```
+
+It runs your script and names the app `{{API_APP}}`. It is safe to run twice.
+
+You should now see: lines starting `CREATED`, `SET` and `ALLOWED`, then `DONE: no client secret was made.` and two lines starting `audience:` and `issuer:`.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run the script again.
+- `the scope was not set`, `the Azure CLI was not allowed` or `the app could not be read`: Entra is still saving the new app. Wait a minute and run the script again.
+- `Insufficient privileges`, or `the app was not made`, or the service principal line keeps failing: your tenant does not let the work user do this. Use the administrator, as in M13-L02:
+  1. Run `az account show --query tenantId --output tsv` and copy the ID it prints.
+  2. Run `az login --tenant <tenant-id>` with that ID in place of `<tenant-id>` (`--tenant` signs in to that one organisation), and choose your **personal** Microsoft account.
+  3. Run the script line again.
+  4. **Go back:** run `az login` and choose the **work user**. Check with `az account show --query user.name --output tsv`. It should show your work user. If not, run `az logout` (forgets the sign-ins on this laptop), then `az login` and choose the work user. Do not skip this.
+- Still refused as the administrator: note the red text and stop here. Do step 4 of the list above first. Nothing is running, and your API settings are unchanged.
+
+</Troubleshoot>
+
+<Step id="matrix" title="4. Add the app to your access matrix">
+
+In the Explorer open `m13-security/access-matrix.md`, press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**.
+
+```markdown
+## App registrations
+
+- `{{API_APP}}`: lets people in our tenant sign in to the data API. One scope, `access_as_user`. No client secret.
+```
+
+You should now see: the heading "App registrations" at the bottom of the file, and no dot on its tab.
+
+</Step>
+
+<Step id="get-ids" title="5. Look up the two IDs the API needs">
+
+In the same terminal:
+
+```powershell
+cd m12-gen-ai/dab
+$appId = az ad app list --display-name {{API_APP}} --query "[0].appId" --output tsv
+$tenantId = az account show --query tenantId --output tsv
+```
+
+`cd` moves into the API's folder. The other lines put your app ID and your tenant ID into two variables (names that hold a value until the terminal closes), so you never copy them by hand.
+
+You should now see: a prompt ending in `m12-gen-ai\dab>`, with no red text.
+
+</Step>
+
+<Step id="configure" title="6. Switch the API to Microsoft sign-in">
+
+```powershell
+dotnet tool run dab configure --runtime.host.authentication.provider EntraId --runtime.host.authentication.jwt.audience $appId --runtime.host.authentication.jwt.issuer "https://login.microsoftonline.com/$tenantId/v2.0"
+```
+
+`dotnet tool run dab configure` edits `dab-config.json` for you. The three options set:
+
+| Option | Meaning |
+|---|---|
+| `provider EntraId` | check real Microsoft tokens instead of believing a header |
+| `jwt.audience` | the token must be meant for this app ID |
+| `jwt.issuer` | the token must come from your tenant. `v2.0` matches the version 2 tokens |
+
+You should now see: a line ending `Successfully updated runtime settings in the config file.`
+
+<details>
+<summary>What the whole file looks like now (only needed if something went wrong)</summary>
+
+Your file has your own two IDs where this one says `<appId>` and `<tenant-id>`.
+
+```json title="m12-gen-ai/dab/dab-config.json"
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v2.1.7/dab.draft.schema.json",
+  "data-source": {
+    "database-type": "mssql",
+    "connection-string": "@env('FM_SQL_CONNECTION')"
+  },
+  "runtime": {
+    "rest": {
+      "enabled": true,
+      "path": "/api",
+      "request-body-strict": false
+    },
+    "graphql": {
+      "enabled": true,
+      "path": "/graphql",
+      "allow-introspection": true
+    },
+    "mcp": {
+      "enabled": true,
+      "path": "/mcp",
+      "allowed-hosts": [],
+      "dml-tools": {
+        "describe-entities": true,
+        "create-record": false,
+        "read-records": true,
+        "update-record": false,
+        "delete-record": false,
+        "execute-entity": true,
+        "aggregate-records": true
+      }
+    },
+    "host": {
+      "cors": {
+        "origins": [],
+        "allow-credentials": false
+      },
+      "authentication": {
+        "provider": "EntraId",
+        "jwt": {
+          "audience": "<appId>",
+          "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0"
+        }
+      },
+      "mode": "development"
+    },
+    "telemetry": {
+      "open-telemetry": {
+        "enabled": true,
+        "endpoint": "@env('OTEL_EXPORTER_OTLP_ENDPOINT')",
+        "headers": "@env('OTEL_EXPORTER_OTLP_HEADERS')",
+        "service-name": "@env('OTEL_SERVICE_NAME')"
+      }
+    },
+    "cache": {
+      "enabled": true
+    },
+    "pagination": {
+      "default-page-size": 20,
+      "max-page-size": 100,
+      "next-link-relative": false
+    },
+    "health": {
+      "enabled": true,
+      "roles": []
+    }
+  },
+  "autoentities": {},
+  "entities": {
+    "Product": {
+      "source": {
+        "object": "dbo.products",
+        "type": "table"
+      },
+      "fields": [],
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Product",
+          "plural": "Products"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ],
+      "relationships": {
+        "reviews": {
+          "cardinality": "many",
+          "target.entity": "Review",
+          "source.fields": [
+            "product_id"
+          ],
+          "target.fields": [
+            "product_id"
+          ],
+          "linking.source.fields": [],
+          "linking.target.fields": []
+        }
+      }
+    },
+    "Review": {
+      "source": {
+        "object": "dbo.product_reviews",
+        "type": "table"
+      },
+      "fields": [],
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Review",
+          "plural": "Reviews"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            {
+              "action": "read",
+              "fields": {
+                "exclude": [
+                  "embedding",
+                  "text_hash",
+                  "embed_input",
+                  "review_text"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "relationships": {
+        "product": {
+          "cardinality": "one",
+          "target.entity": "Product",
+          "source.fields": [
+            "product_id"
+          ],
+          "target.fields": [
+            "product_id"
+          ],
+          "linking.source.fields": [],
+          "linking.target.fields": []
+        }
+      },
+      "cache": {
+        "enabled": true,
+        "ttl-seconds": 30
+      }
+    },
+    "ProductRating": {
+      "source": {
+        "object": "dbo.v_product_rating",
+        "type": "view",
+        "key-fields": [
+          "product_id"
+        ]
+      },
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "ProductRating",
+          "plural": "ProductRatings"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ]
+    },
+    "SearchReviews": {
+      "source": {
+        "object": "ai.search_reviews",
+        "type": "stored-procedure"
+      },
+      "graphql": {
+        "enabled": true,
+        "operation": "query",
+        "type": {
+          "singular": "SearchReviews",
+          "plural": "SearchReviews"
+        }
+      },
+      "rest": {
+        "enabled": true,
+        "methods": [
+          "post"
+        ]
+      },
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            {
+              "action": "execute"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+</details>
+
+</Step>
+
+<Troubleshoot>
+
+- `dab` is not found: run `dotnet tool restore` (it downloads the tools listed in `dotnet-tools.json`), then the command again.
+- An error about a missing value: type `$appId` and press **Enter**. If nothing prints, run step 5's last two lines again. Still nothing? Run `cd ../..` (goes back to the top folder), repeat step 3, then step 5.
+- Still failing: open `dab-config.json`, open the box "What the whole file looks like now" above, copy its code, paste it over the whole file, put your IDs in place of `<appId>` and `<tenant-id>` (typing `$appId` and `$tenantId` shows them), and save.
+
+</Troubleshoot>
+
+:::note[Skipped the pay-as-you-go lessons? Do this now]
+Your database has no `ai.search_reviews` procedure, and the API will not start if the settings name one.
+
+1. In the first terminal run `Copy-Item dab-config.json ../dab-config.full.json`. It saves a complete copy one folder up, so you can put things back. Skip this line if `m12-gen-ai/dab-config.full.json` already exists.
+2. Open `dab-config.json` and click just before `"SearchReviews": {`.
+3. Press **Ctrl+Shift+End** (it selects from there to the end of the file), then press **Delete**.
+4. Press **Enter**, type `  }`, press **Enter**, type `}`.
+5. Delete the comma on the `},` line above, so it becomes `}`.
+6. Save with **Ctrl+S**. You should see no red underlines.
+
+Step 10 tells you how to put the copy back.
+:::
+
+<Step id="start-api" title="7. Start the API">
+
+```powershell
+$env:FM_SQL_CONNECTION = "Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;"
+dotnet tool run dab start --no-https-redirect
+```
+
+The first line gives the terminal your database's address, with no password in it. The second starts the API. `--no-https-redirect` keeps the plain `http` address, fine only because nothing leaves your laptop. Leave this terminal running.
+
+You should now see: many log lines, including `Now listening on: http://localhost:5000`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to complete runtime initialization`: the database may be waking. Wait a minute and run the second line again. If it fails again, read the lines below the message and find them in this list.
+- `No stored procedure definition found ... search_reviews`: do the box above this step, then run the second line again.
+- A message about `v_product_rating`: open `m12-gen-ai/sql/20-api-objects.sql` from the Explorer, click **Run**, then click the **MSSQL** icon, right-click your server and click **Disconnect**. Run the second line again.
+- An invalid column name such as `embed_input`: do the box at the top of Stage 1 in [M12-L18](/modules/m12-gen-ai/l18-data-api-builder-rest-and-graphql/), then run the second line again.
+- `Login failed`: run `az login` as the work user, then both lines again. A firewall message: add your IP address under **Set server firewall** (M05-L03).
+- `address already in use`: another DAB is running. Find its terminal and press **Ctrl+C**.
+- Still not starting: do step 10 and its put-back box so nothing is left running, note the error, then, after at least 15 minutes, do the Paused check under step 11.
+
+</Troubleshoot>
+
+<Step id="call-no-token" title="8. Try last lesson's trick, with no token">
+
+Open a **second** terminal in your normal VS Code window (the **+** on the terminal panel). You send this as nobody: no token, only the header that worked last lesson.
+
+```powershell
+Invoke-RestMethod http://localhost:5000/api/Review/review_id/10 -Headers @{ 'X-MS-API-ROLE' = 'authenticated' }
+```
+
+`Invoke-RestMethod` sends a read request to the address. `-Headers` adds a [header](/glossary/#http-header) claiming a role.
+
+You should now see: red text containing `(403) Forbidden`. **The red text is the success.** With no token you are `anonymous`, whatever the header claims.
+
+</Step>
+
+<Troubleshoot>
+
+- You got the review: click the first terminal, press **Ctrl+C**, and check the saved file says `"provider": "EntraId"`. If not, repeat steps 6, 7 and 8.
+- It says `EntraId` and you still got the review: do step 10 (and its put-back box). Check `Review` says `"role": "authenticated"` in the file, save, skipped pay-as-you-go? do the box above step 7 again, and repeat from step 7.
+- Still the review: do step 10 and its put-back box, note it, stop, and do the Paused check under step 11 after 15 minutes.
+- `Unable to connect`: the API is not running. Look at the first terminal and repeat step 7. If it will not run, do step 10 and its put-back box, stop, then, after at least 15 minutes, do the Paused check under step 11.
+
+</Troubleshoot>
+
+<Step id="call-with-token" title="9. Ask again with your token">
+
+In the second terminal, as your **work user** (the account the Azure CLI is signed in as):
+
+```powershell
+$appId = az ad app list --display-name {{API_APP}} --query "[0].appId" --output tsv
+$token = az account get-access-token --scope "api://$appId/access_as_user" --query accessToken --output tsv
+(Invoke-RestMethod http://localhost:5000/api/Review/review_id/10 -Headers @{ Authorization = "Bearer $token" }).value
+```
+
+- Line 1 looks up the app ID, because a new terminal has forgotten it.
+- Line 2 asks Entra for a token with your scope, and keeps it in `$token` without showing it.
+- Line 3 sends it in the `Authorization` header, after the word `Bearer`. `.value` shows just the rows.
+
+**Never print the token, save it in a file or paste it anywhere.** Whoever has it can be you until it expires, within about an hour. It is forgotten when you close this terminal.
+
+You should now see: review 10 with its `clean_text`, and no `review_text`. A request that works has [status](/glossary/#http-status-code) `200`. You sent no role header: a good token makes you `authenticated`.
+
+</Step>
+
+<Troubleshoot>
+
+- Line 2 shows an error with `AADSTS65001`, `consent` or `interaction required`: run `az login --scope "api://$appId/access_as_user"`, choose the work user, then run the three lines again.
+- Line 2 shows `AADSTS500011` or `resource principal ... not found`: run `.\m13-security\scripts\24-register-api.ps1 -ApiApp {{API_APP}}`, wait a minute, then the three lines again. If the script fails, use the list under step 3 (including signing back in as the work user). Still refused: do step 10 and its put-back box, then the Paused check under step 11 after 15 minutes.
+- `(403) Forbidden`: `$token` is empty, so line 2 failed. Read its error above and use this list.
+- `(401) Unauthorized`: the API got a token and does not accept it. Run these to see its claims (only the claims, not the token):
+
+  ```powershell
+  $part = $token.Split('.')[1].Replace('-', '+').Replace('_', '/')
+  $part = $part.PadRight($part.Length + (4 - $part.Length % 4) % 4, '=')
+  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part)) | ConvertFrom-Json | Format-List aud, iss, ver
+  ```
+
+  They unpack the middle of the token on your laptop. `aud` (audience) must equal `audience` in `dab-config.json`, and `iss` must equal `issuer`. If one differs, stop the API (**Ctrl+C** in the first terminal). In that terminal run step 5's last two lines (skip `cd`), then steps 6 and 7, then this step.
+- Still 401 and `ver` says `1.0`: run the registration script again (the line in the second bullet), then `az logout` (it also throws away the old saved token), `az login` as the work user, and this step.
+- Still refused after all of that: do step 10 and its put-back box, note the error, stop, then, after at least 15 minutes, do the Paused check under step 11.
+
+</Troubleshoot>
+
+<Step id="stop-api" title="10. Stop the API">
+
+Click the first terminal and press **Ctrl+C**.
+
+You should now see: the log stops and the prompt returns.
+
+</Step>
+
+<Troubleshoot>
+
+The log keeps going: click inside that terminal and press **Ctrl+C** again. Still going? Click the bin icon on that terminal.
+
+</Troubleshoot>
+
+:::note[Skipped the pay-as-you-go lessons? Put your file back now]
+In the first terminal run `Move-Item ../dab-config.full.json dab-config.json -Force`. It puts the complete copy, with `SearchReviews`, back over the shortened file (`-Force` allows it to replace the file that is there). If you closed that terminal, use the Explorer instead: delete `dab-config.json`, drag `m12-gen-ai/dab-config.full.json` into `dab`, rename it `dab-config.json`.
+
+If you changed `dab-config.json` after making the copy (a Troubleshoot fix), do it again now: run step 5's two `$` lines, then step 6's command, check `Review` says `"role": "authenticated"`, and press **Ctrl+S**.
+
+You should now see: `"SearchReviews": {` back in `dab-config.json`.
+:::
+
+<Step id="commit" title="11. Commit and push">
+
+In the second terminal, run these one at a time:
+
+```powershell
+git add m12-gen-ai/dab m13-security
+git commit -m "M13-L24: Entra sign-in for the API"
+git push
+```
+
+- `git add` marks the changed files in those two folders for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The app ID and tenant ID are in the file. They are names, not passwords. No token or secret is in any file.
+
+You should now see: a line saying how many files changed, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the three commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, check no terminal still runs DAB, close VS Code, then wait 15 more minutes.
+
+## Stage 2 — Check yourself
+
+<QA q="What did the API answer without a token, and with your token?">
+
+Without: 403 (refused), even though the header claimed `authenticated`. With: 200 and the review.
+
+</QA>
+
+<QA q="What is the audience of a token?">
+
+The claim that names the one API the token is for. FreshMart's API refuses a token made for anything else.
+
+</QA>
+
+<QA q="What is the difference between 401 and 403 here?">
+
+401: you sent a token and the API does not accept it (wrong audience, wrong issuer, expired or altered). 403: the API knows which role you are (with no token, `anonymous`) and that role may not do this.
+
+</QA>
+
+<QA q="Which account did the token test use, and what does it not prove?">
+
+Your work user. It is an administrator, but the API did not care: it only saw a valid token, so it gave the role `authenticated`. Your success does not prove anyone is kept out. The proof of that is the call with no token. Any other person in your tenant who gets a token is let in too.
+
+</QA>
+
+<QA q="Why must you not paste a bearer token into a file or a chat?">
+
+Whoever holds it can use it as you until it expires. It is a short-lived password.
+
+</QA>
+
+<QA q="What does the app registration give the API?">
+
+An ID of its own in Entra, so a token can be made for it, and a scope that programs can ask for. No password or secret.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means switching off the FreshMart API and leaving its folder. A leftover API keeps the address busy and the database awake. You delete no files, and FreshMart's app registration stays (it is free).
+
+1. In each terminal, press **Ctrl+C**.
+
+   You should now see: a prompt in each. If you skip this, SwiftShip's API cannot start.
+
+2. Click the bin icon (**Kill Terminal**) on each terminal.
+
+   You should now see: no terminals. This also forgets FreshMart's token and database address. If you skip this, you might test SwiftShip with FreshMart's values.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's settings.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's delivery feedback needs real sign-in too. SwiftShip's API is a different app, so it gets **its own** registration, `{{API_APP}}`.
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- Create `m13-security/scripts/24-register-api.ps1`: on this page, scroll up to the code box with that title in Stage 1, click its copy button, paste into your new file and press **Ctrl+S**.
+- Sign in with `az login` as the work user.
+- Run your script with `-ApiApp {{API_APP}}`.
+- Only if your tenant refuses (`Insufficient privileges` or `the app was not made`), use the administrator:
+  1. Run `az account show --query tenantId --output tsv` and copy the ID it prints.
+  2. Run `az login --tenant <tenant-id>` with that ID in place of `<tenant-id>` (`--tenant` signs in to that one organisation), and choose your **personal** Microsoft account.
+  3. Run your script again.
+  4. **Go back:** run `az login` and choose the **work user**. Then run `az account show --query user.name --output tsv`. It should show your work user. If not, run `az logout` (forgets the sign-ins on this laptop), then `az login` and choose the work user. Do this even if the script failed.
+- Add a section "App registrations" to `m13-security/access-matrix.md` that names the app, its scope and the fact that it has no secret.
+- In `m12-gen-ai/dab`, change your own settings file so the API checks real Microsoft tokens, with **SwiftShip's** app ID as the audience and your tenant as the issuer.
+
+#### Skipped pay-as-you-go? Take the search out for now
+
+Your database has no search procedure, so the API will not start while the settings name one. First make all your changes to `dab-config.json` and save it. Then, just before you start the API:
+
+1. In the terminal, in `m12-gen-ai/dab`, run the line below. It saves a full copy of your settings one folder up, so you can get the block back. Run it only once: skip it if `m12-gen-ai/dab-config.full.json` already exists.
+
+   ```powershell
+   Copy-Item dab-config.json ../dab-config.full.json
+   ```
+
+2. In `dab-config.json`, click just before `"SearchFeedback": {`.
+3. Press **Ctrl+Shift+End** (it selects from there to the end of the file), then press **Delete**.
+4. Press **Enter**, type `  }`, press **Enter**, type `}`.
+5. Delete the comma on the `},` line above, so it becomes `}`.
+6. Press **Ctrl+S**. You should see no red underlines.
+
+**After you stop the API (even if it never started), and before `git add`,** run this in `m12-gen-ai/dab`. It moves the full copy back over the shortened file. `-Force` allows it to replace the file that is there.
+
+```powershell
+Move-Item -Force ../dab-config.full.json dab-config.json
+```
+
+If you changed anything in `dab-config.json` after making the copy, make the same change again after this command, then press **Ctrl+S**.
+
+You should now see: `"SearchFeedback": {` back in `dab-config.json`.
+
+#### Then run and test it
+
+- Set `$env:SS_SQL_CONNECTION` to `Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;` (SwiftShip's database address, no password), and start the API.
+- In a second terminal, ask for feedback row 9 without a token, then with a token for SwiftShip's API, as the work user. Never print or save the token.
+- **Stop the API.** Do this even if something failed.
+
+Do not call the feedback search: its model was deleted in M12-L21.
+
+Done looks like: a refusal, then the feedback row without its raw text; the app listed in your matrix; the API stopped; and later the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The IDs and the settings command work as in Stage 1, steps 5 and 6. Only the app's name differs.
+- The two test calls are Stage 1, steps 8 and 9, with SwiftShip's entity name and key column.
+- The settings command is refused? Check your terminal is in `m12-gen-ai/dab`.
+- The API will not start? The list under Stage 1, step 7 applies, with SwiftShip's names. Your search procedure is `ai.search_feedback` and your view is `dbo.v_depot_rating`.
+- A 401 with a token usually means the token was made for the other company's app. Look up the app ID again with SwiftShip's app name.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder (type `cd ../..` if you are still in `dab`), run these one at a time. `git add` marks your changes, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files without changing them.
+
+```powershell
+git add m12-gen-ai/dab m13-security
+git commit -m "M13-L24: SwiftShip Entra sign-in"
+git push
+python check.py M13-L24
+```
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L24`.
+- [FAIL]: read the Next step line, fix and save the file it names, and run the check again.
+- Still failing: open `dab-config.json` and look for red underlines, which usually mean a missing comma.
+
+</Troubleshoot>
+
+The check cannot see your running API, so tick these only after you saw the answers. Then, after at least 15 minutes, check SwiftShip's database shows **Paused**.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Entra authentication in Data API builder](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/security/authenticate-entra), [access token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference), [apps and service principals](https://learn.microsoft.com/en-us/entra/identity-platform/app-objects-and-service-principals), [default user permissions](https://learn.microsoft.com/en-us/entra/fundamentals/users-default-permissions) and [az account get-access-token](https://learn.microsoft.com/en-us/cli/azure/account#az-account-get-access-token).
+
+- **Step 1, the script.** What: the registration written down. Why: you can run it again and get the same result. Alternative: click through **App registrations** in the Entra admin center.
+- **Step 2, sign in.** What: the CLI acts as you. Why: the script changes Entra in your name. Alternative: none.
+- **Step 3, register.** What: app, address, scope, allowed client, service principal. Why: Entra only issues tokens for apps it knows. Alternative: the admin center, which makes the service principal for you.
+- **Step 4, the matrix.** What: the app written next to your other access rules. Why: an app nobody remembers is an app nobody reviews. Alternative: a tag on the app itself.
+- **Step 5, the IDs.** What: two lookups. Why: a mistyped ID gives a puzzling 401. Alternative: copy them from the app's overview page.
+- **Step 6, the settings.** What: three values in the file. Why: they tell the API which tokens to accept. Alternative: edit the file by hand.
+- **Step 7, start.** What: the API reads the new settings. Why: it reads them only at start. Alternative: none needed on a laptop.
+- **Step 8, no token.** What: a call that must fail. Why: it proves the header trick is gone. Alternative: ask for `Product`, which still works without a token.
+- **Step 9, with a token.** What: the same call, allowed. Why: proves real sign-in works from end to end. Alternative: a GraphQL query with the same header.
+- **Step 10, stop.** What: the doorway closed. Why: a running API can keep the database awake. Alternative: close the terminal.
+- **Step 11, commit.** What: the settings are on GitHub. Why: a change to who gets in should be reviewable. Alternative: keep it on one laptop.
+
+### What the API checks, and which role you get
+
+| The request has | The API decides |
+|---|---|
+| no token | role `anonymous`, whatever any header says |
+| a good token, no role header | role `authenticated` |
+| a good token and `X-MS-API-ROLE: reader` | `reader`, only if the token lists that role; otherwise 403 |
+| a token that fails a check | 401, and nothing else happens |
+
+A token is good when its signature is real, its issuer and audience match your file, and it has not expired. Custom roles such as `reader` are **app roles**: you create them on the app registration and assign people or groups to them.
+
+### Why the audience has no api:// in front
+
+The scope you asked for starts with `api://`, but version 2 tokens always carry the bare app ID as their audience. The API compares the two texts exactly. Some examples online use `api://...` as the audience; with version 2 tokens that gives 401.
+
+### What this does not do yet
+
+- **Everyone in your tenant is welcome.** Any user who can get a token is `authenticated`, the test user included. To narrow it, require assignment to the app, or give entities an app role instead of `authenticated`.
+- **The database still sees one person.** The API opens the database as you, whoever calls it. A deployed API gets its own identity with few rights (M12-L21).
+- **The Azure CLI is a test client.** A real website or app gets its own registration and is allowed to ask for the scope in the same way.
+- **Plain `http` sends the token unprotected.** That is acceptable only on your own laptop.
+
+The app registration stays: it is free and holds no secret. To remove it one day, delete it under **App registrations** in the Entra admin center.
+
+Not confirmed:
+
+- a real token against a real tenant. The 403 and 401 answers were tried with DAB 2.1.7 and a small local database; the 200 with a real token was not
+- whether your work user may create the service principal. Learn's rule for this mentions the Application Developer role, which is why step 3 has the administrator route
+- whether the first token request needs the extra `az login --scope`
+- the exact error texts from Entra
+
+### How the exam asks about this
+
+DP-800 2.1.8 asks you to secure REST, GraphQL and MCP endpoints. These are original practice questions.
+
+<QA q="FreshMart's API returns 401 for every token. The issuer is correct. What do you check first?">
+
+That the audience in the settings equals the token's `aud` claim. For version 2 tokens that is the app ID itself. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip wants only its support team to read feedback through the API, not everyone who can sign in. What do you use?">
+
+An app role on the registration, assigned to the support group, and an entity permission for that role instead of `authenticated`. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+<QA q="A caller sends no token but adds the header X-MS-API-ROLE: authenticated to an API using the EntraId provider. What role do they get?">
+
+`anonymous`. A role header is only honoured with a valid token. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson finishes DP-800 skill 2.1.8 (secure REST, GraphQL and MCP endpoints), started in M13-L23. Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).
