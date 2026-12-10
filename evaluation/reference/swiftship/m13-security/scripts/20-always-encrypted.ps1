@@ -1,11 +1,14 @@
 # 20-always-encrypted.ps1 - turns on Always Encrypted for the date_of_birth column.
 # The keys never reach the database: the master key is a certificate on THIS laptop, so only this laptop can read the column.
 # Run it again any time: the certificate, both keys and the encryption are made only when they are missing.
-# Before you start, replace <your-sql-server> and <your-sql-database> (and run: Install-Module SqlServer -Scope CurrentUser).
+# Before you start, run: Install-Module SqlServer -Scope CurrentUser
+# Then pass your names: -SqlServer <your-sql-server> -Database <your-sql-database>
 param(
     [string]$SqlServer = "<your-sql-server>",
     [string]$Database = "<your-sql-database>"
 )
+# Stop at the first error, so a failed step is never followed by "DONE."
+$ErrorActionPreference = "Stop"
 
 if ($SqlServer -like "<*" -or $Database -like "<*") {
     Write-Host "FAILED: replace <your-sql-server> and <your-sql-database> (or pass -SqlServer and -Database)."
@@ -29,8 +32,8 @@ else {
 }
 
 # 2. Connect. You sign in in a browser window, so no password is typed or stored.
-$connection = "Server=$SqlServer.database.windows.net;Database=$Database;Authentication=Active Directory Interactive"
-$db = Get-SqlDatabase -ConnectionString $connection
+$connection = "Server=$SqlServer.database.windows.net;Database=$Database;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;Authentication=Active Directory Interactive"
+$db = Get-SqlDatabase -ConnectionString $connection -Encrypt Mandatory
 
 # 3. Tell the database about the master key, then make the column encryption key.
 if (-not $db.ColumnMasterKeys["CMK_contacts"]) {
