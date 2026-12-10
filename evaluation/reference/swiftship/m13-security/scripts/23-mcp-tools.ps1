@@ -1,4 +1,5 @@
-# 23-mcp-tools.ps1 - asks the Data API builder MCP endpoint which tools it offers to one role.
+# 23-mcp-tools.ps1 - asks the Data API builder MCP endpoint which tools it offers.
+# The list is the same for every role (dml-tools decides it). A role is checked when a tool is used.
 # Start the API first (dab start). The endpoint only answers requests from this laptop (allowed-hosts is empty).
 param(
     [string]$BaseUrl = "http://localhost:5000",
@@ -37,6 +38,8 @@ catch {
     exit 1
 }
 
-Write-Host "Tools offered to role '$Role':"
+if (-not $tools) { Write-Host "FAILED: the endpoint answered, but with no tool list."; exit 1 }
+
+Write-Host "MCP tools (asked as role '$Role'):"
 foreach ($tool in $tools) { Write-Host (" - " + $tool.name) }
 Write-Host ("DONE: " + @($tools).Count + " tools.")

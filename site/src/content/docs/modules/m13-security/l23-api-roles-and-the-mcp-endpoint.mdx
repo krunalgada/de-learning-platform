@@ -1,0 +1,860 @@
+---
+title: "API roles and the MCP endpoint"
+description: "Close FreshMart's review data to callers who are not signed in, test the rule with two requests, and limit what AI tools may do through the same API."
+sidebar:
+  order: 23
+lessonId: M13-L23
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "No charge. Data API builder is free and runs on your laptop, and no AI model is called. The database wakes and uses some free monthly seconds; you stop the API at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: laptop
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.8" }
+prerequisites: [M13-L22]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make FreshMart's API refuse review data to callers who are not signed in, prove it with test requests, and stop AI tools from changing anything.
+- Why: in M12 anyone who could reach the API could read the reviews.
+- Time: about 23 minutes. Your SwiftShip turn: about 20 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+:::
+
+**Why this matters:** FreshMart's product list is public. What shoppers wrote in reviews is not for just anyone.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these from earlier lessons:
+
+- the folder `{{REPO}}/m12-gen-ai/dab` with `dotnet-tools.json` and `dab-config.json`, as [M12-L20](/modules/m12-gen-ai/l20-views-procedures-and-relationships/) left it
+- the [Azure CLI](/glossary/#azure-cli) (the `az` command) and your work user
+- `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<ConceptBridge lang="tsql" title="API roles and request headers">
+
+In [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/) you made a database role: a named set of permissions. [Data API builder](/glossary/#data-api-builder) (DAB), the program that serves your API, has its own [**API roles**](/glossary/#api-role). Two are built in:
+
+| API role | Who it means |
+|---|---|
+| `anonymous` | a caller who has not signed in |
+| `authenticated` | a caller who has signed in |
+
+Each [entity](/glossary/#entity-data-api-builder) (a table or procedure the API publishes) lists which roles may use it. It is like `GRANT SELECT ON ... TO` a role.
+
+A [**request header**](/glossary/#http-header) is a labelled note sent along with a web request. The header `X-MS-API-ROLE` says: "treat me as this role".
+
+</ConceptBridge>
+
+Something has to decide whether a caller really is signed in. That is the [**authentication provider**](/glossary/#authentication-provider) setting. Today you use one called **Simulator**: it checks nothing and believes the header. That lets you test your rules without setting up sign-in. **It is only for your laptop**, because anyone can type any header. The next lesson replaces it with real sign-in.
+
+<Flow id="m13-l23-role-check" />
+
+You will also meet [**MCP**](/glossary/#model-context-protocol-mcp) (Model Context Protocol): a standard way for an AI assistant to use your system. DAB has an MCP address, `/mcp`, that has been switched on since M12. It offers the assistant **tools**, which are named actions such as "read records" or "delete a record".
+
+<CostNote>
+
+**No charge.** No AI model is called. From step 5 the database is awake. **If you stop for any reason after step 5, do step 10 first** (it stops the API), then do the Paused check under step 11 (after at least 15 minutes). This is a dev setup on your own laptop: never publish it like this. Real deployments go dev, then test, then prod, with real sign-in and approvals (M14).
+
+</CostNote>
+
+<Step id="new-settings" title="1. Put the roles into the settings file">
+
+In the VS Code Explorer, open `m12-gen-ai/dab/dab-config.json`, select everything (**Ctrl+A**), paste this over it and save (**Ctrl+S**).
+
+```json title="m12-gen-ai/dab/dab-config.json"
+{
+  "$schema": "https://github.com/Azure/data-api-builder/releases/download/v2.1.7/dab.draft.schema.json",
+  "data-source": {
+    "database-type": "mssql",
+    "connection-string": "@env('FM_SQL_CONNECTION')"
+  },
+  "runtime": {
+    "rest": {
+      "enabled": true,
+      "path": "/api",
+      "request-body-strict": false
+    },
+    "graphql": {
+      "enabled": true,
+      "path": "/graphql",
+      "allow-introspection": true
+    },
+    "mcp": {
+      "enabled": true,
+      "path": "/mcp",
+      "allowed-hosts": [],
+      "dml-tools": {
+        "describe-entities": true,
+        "create-record": false,
+        "read-records": true,
+        "update-record": false,
+        "delete-record": false,
+        "execute-entity": true,
+        "aggregate-records": true
+      }
+    },
+    "host": {
+      "cors": {
+        "origins": [],
+        "allow-credentials": false
+      },
+      "authentication": {
+        "provider": "Simulator"
+      },
+      "mode": "development"
+    },
+    "telemetry": {
+      "open-telemetry": {
+        "enabled": true,
+        "endpoint": "@env('OTEL_EXPORTER_OTLP_ENDPOINT')",
+        "headers": "@env('OTEL_EXPORTER_OTLP_HEADERS')",
+        "service-name": "@env('OTEL_SERVICE_NAME')"
+      }
+    },
+    "cache": {
+      "enabled": true
+    },
+    "pagination": {
+      "default-page-size": 20,
+      "max-page-size": 100,
+      "next-link-relative": false
+    },
+    "health": {
+      "enabled": true,
+      "roles": []
+    }
+  },
+  "autoentities": {},
+  "entities": {
+    "Product": {
+      "source": {
+        "object": "dbo.products",
+        "type": "table"
+      },
+      "fields": [],
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Product",
+          "plural": "Products"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ],
+      "relationships": {
+        "reviews": {
+          "cardinality": "many",
+          "target.entity": "Review",
+          "source.fields": [
+            "product_id"
+          ],
+          "target.fields": [
+            "product_id"
+          ],
+          "linking.source.fields": [],
+          "linking.target.fields": []
+        }
+      }
+    },
+    "Review": {
+      "source": {
+        "object": "dbo.product_reviews",
+        "type": "table"
+      },
+      "fields": [],
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "Review",
+          "plural": "Reviews"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            {
+              "action": "read",
+              "fields": {
+                "exclude": [
+                  "embedding",
+                  "text_hash",
+                  "embed_input",
+                  "review_text"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "relationships": {
+        "product": {
+          "cardinality": "one",
+          "target.entity": "Product",
+          "source.fields": [
+            "product_id"
+          ],
+          "target.fields": [
+            "product_id"
+          ],
+          "linking.source.fields": [],
+          "linking.target.fields": []
+        }
+      },
+      "cache": {
+        "enabled": true,
+        "ttl-seconds": 30
+      }
+    },
+    "ProductRating": {
+      "source": {
+        "object": "dbo.v_product_rating",
+        "type": "view",
+        "key-fields": [
+          "product_id"
+        ]
+      },
+      "graphql": {
+        "enabled": true,
+        "type": {
+          "singular": "ProductRating",
+          "plural": "ProductRatings"
+        }
+      },
+      "rest": {
+        "enabled": true
+      },
+      "permissions": [
+        {
+          "role": "anonymous",
+          "actions": [
+            {
+              "action": "read"
+            }
+          ]
+        }
+      ]
+    },
+    "SearchReviews": {
+      "source": {
+        "object": "ai.search_reviews",
+        "type": "stored-procedure"
+      },
+      "graphql": {
+        "enabled": true,
+        "operation": "query",
+        "type": {
+          "singular": "SearchReviews",
+          "plural": "SearchReviews"
+        }
+      },
+      "rest": {
+        "enabled": true,
+        "methods": [
+          "post"
+        ]
+      },
+      "permissions": [
+        {
+          "role": "authenticated",
+          "actions": [
+            {
+              "action": "execute"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+Only these things differ from your M12 file:
+
+| Setting | Now | What it means |
+|---|---|---|
+| `authentication.provider` | `Simulator` | believe the role named in the header |
+| `role` on `Review` and `SearchReviews` | `authenticated` | only signed-in callers. `Product` and `ProductRating` stay `anonymous`, so they stay public |
+| `mcp.allowed-hosts` | `[]` (empty list) | only programs that call your laptop by its own local name, such as `localhost`, may use `/mcp` |
+| `mcp.dml-tools` | three set to `false` | AI tools cannot create, update or delete rows. They can still list, read, count and run the search |
+
+`dml` is short for data manipulation language: the commands that work with rows.
+
+You should now see: the file saved, with `"provider": "Simulator"` in it and no red underlines.
+
+</Step>
+
+<Troubleshoot>
+
+- Red underlines: the paste is incomplete. Click the copy button on the code box, select everything in the file (**Ctrl+A**), paste and save again.
+- Still underlined: close the file without saving, open it again and repeat. If you made the pay-as-you-go change, check the comma and the last two lines.
+
+</Troubleshoot>
+
+:::note[Skipped the pay-as-you-go lessons? Do this now]
+Your database has no `ai.search_reviews` procedure, and the API will not start if the settings name one.
+
+1. In `dab-config.json`, click just before `"SearchReviews": {`.
+2. Press **Ctrl+Shift+End** (it selects from there to the end of the file), then press **Delete**.
+3. Press **Enter**, type `  }`, press **Enter**, type `}`.
+4. Delete the comma on the `},` line above, so it becomes `}`.
+5. Save with **Ctrl+S**. You should see no red underlines.
+
+After step 10 you put the block back (the box there says how). **If you stop early at any point, do this before you leave.**
+:::
+
+<Step id="mcp-script" title="2. Create the script that asks for the MCP tools">
+
+In the Explorer, click **New File**, type `m13-security/scripts/23-mcp-tools.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/23-mcp-tools.ps1"
+# 23-mcp-tools.ps1 - asks the Data API builder MCP endpoint which tools it offers.
+# The list is the same for every role (dml-tools decides it). A role is checked when a tool is used.
+# Start the API first (dab start). The endpoint only answers requests from this laptop (allowed-hosts is empty).
+param(
+    [string]$BaseUrl = "http://localhost:5000",
+    [string]$Role = "authenticated"
+)
+
+$endpoint = "$BaseUrl/mcp"
+$headers = @{ "Accept" = "application/json, text/event-stream"; "X-MS-API-ROLE" = $Role }
+
+# The answer is plain JSON or one "data:" line of a server-sent event. Return the JSON text either way.
+function Get-JsonText {
+    param($Response)
+    $text = $Response.Content
+    if ($text -is [byte[]]) { $text = [System.Text.Encoding]::UTF8.GetString($text) }
+    $line = ($text -split "`n" | Where-Object { $_ -like "data:*" } | Select-Object -First 1)
+    if ($line) { return $line.Substring(5).Trim() }
+    return $text
+}
+
+try {
+    # 1. initialize: the first message of every MCP conversation. The answer carries a session id.
+    $initialize = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"m13-check","version":"1.0"}}}'
+    $first = Invoke-WebRequest -Uri $endpoint -Method Post -Headers $headers -ContentType "application/json" -Body $initialize -UseBasicParsing
+    $session = @($first.Headers["Mcp-Session-Id"])[0]
+    if ($session) { $headers["Mcp-Session-Id"] = $session }
+
+    # 2. tell the server we are ready, then 3. ask for the tool list (keeping the session id header).
+    $ready = '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+    Invoke-WebRequest -Uri $endpoint -Method Post -Headers $headers -ContentType "application/json" -Body $ready -UseBasicParsing | Out-Null
+    $list = '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+    $answer = Invoke-WebRequest -Uri $endpoint -Method Post -Headers $headers -ContentType "application/json" -Body $list -UseBasicParsing
+    $tools = (Get-JsonText $answer | ConvertFrom-Json).result.tools
+}
+catch {
+    Write-Host "FAILED: the MCP endpoint did not answer: $($_.Exception.Message)"
+    exit 1
+}
+
+if (-not $tools) { Write-Host "FAILED: the endpoint answered, but with no tool list."; exit 1 }
+
+Write-Host "MCP tools (asked as role '$Role'):"
+foreach ($tool in $tools) { Write-Host (" - " + $tool.name) }
+Write-Host ("DONE: " + @($tools).Count + " tools.")
+```
+
+You do not need to follow every line. Here is what the parts do:
+
+| Part | What it does |
+|---|---|
+| `param(...)` | two values you could change: the API's address and the role to claim |
+| `$headers` | the request headers: which kinds of answer are accepted, and the role |
+| `function Get-JsonText` | a small helper that pulls the JSON text out of the answer, which can arrive in two shapes |
+| `Invoke-WebRequest` | sends one web request and gives back the whole answer. `-UseBasicParsing` means "do not try to read it as a web page" |
+| `Out-Null` | throws away an answer nobody needs |
+| `ConvertFrom-Json` | turns JSON text into an object |
+| `try` and `catch` | if any request fails, print `FAILED` and stop (`exit 1`) |
+| the last lines | print each tool's name and how many there are |
+
+The `jsonrpc` lines are the messages themselves, written the way MCP expects them.
+
+You should now see: `23-mcp-tools.ps1` in the Explorer under `m13-security/scripts`, with no dot on its tab.
+
+</Step>
+
+<Step id="sign-in" title="3. Sign in with the Azure CLI">
+
+Open a [terminal](/glossary/#terminal) (**Terminal** > **New Terminal**) and run:
+
+```powershell
+az login
+```
+
+It signs your laptop in to Azure, so DAB can open the database without a password. In the browser pick your **work user** (M05-L02).
+
+You should now see: your subscription listed. If it asks you to choose one, press **Enter**.
+
+</Step>
+
+<Troubleshoot>
+
+- `az` is not recognized: close VS Code, open it again and repeat this step.
+- The browser picked another account: run `az login` again and choose **Use another account**. Still the wrong one? Run `az logout` (it forgets the sign-ins on this laptop), then `az login`.
+- Still failing? Restart the laptop and repeat. If it still fails, stop here (restore `SearchReviews` if you removed it, as the box under step 10 says), then do the Paused check under step 11 (after at least 15 minutes).
+
+</Troubleshoot>
+
+<Step id="set-address" title="4. Give the terminal the database address">
+
+In the same terminal:
+
+```powershell
+cd m12-gen-ai/dab
+$env:FM_SQL_CONNECTION = "Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;"
+```
+
+`cd` moves into the API's folder. The second line puts the database's address in an [environment variable](/glossary/#environment-variable), a value this terminal remembers until it closes. There is no password in it.
+
+You should now see: a prompt ending in `m12-gen-ai\dab>`.
+
+</Step>
+
+<Step id="start-api" title="5. Start the API">
+
+```powershell
+dotnet tool run dab start --no-https-redirect
+```
+
+`dotnet tool run dab start` runs DAB, which reads your settings once and waits for requests. `--no-https-redirect` keeps the plain `http` address, fine only because nothing leaves your laptop. Leave this terminal running.
+
+You should now see: many log lines, including `Now listening on: http://localhost:5000`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Unable to complete runtime initialization`: the database may be waking. Wait a minute and run the command again. If it fails again, read the lines below that message and find them in this list.
+- `No stored procedure definition found ... search_reviews`: do the box under step 1 (including putting the block back after step 10), then run the command again.
+- A message about `v_product_rating`: open `m12-gen-ai/sql/20-api-objects.sql` from the Explorer, click **Run**, then click the **MSSQL** icon, right-click your server and click **Disconnect**. Run the command again.
+- An invalid column name such as `embed_input`: do the box at the top of Stage 1 in [M12-L18](/modules/m12-gen-ai/l18-data-api-builder-rest-and-graphql/), then run the command again.
+- A message that `dab` is not found: run `dotnet tool restore` (it downloads the tools listed in `dotnet-tools.json`), then the command again.
+- `Login failed`: repeat steps 3 and 4, then this one. A firewall message: add your IP address under **Set server firewall** (M05-L03).
+- `address already in use`: another DAB is running. Find its terminal and press **Ctrl+C**.
+- Still not starting: do step 10 so nothing is left running, note the error, and do the Paused check later.
+
+</Troubleshoot>
+
+<Step id="call-anonymous" title="6. Ask for a review without signing in">
+
+Open a **second** terminal (the **+** on the terminal panel) and run this. It is your normal VS Code window; the API treats the request as whatever the header says.
+
+```powershell
+Invoke-RestMethod http://localhost:5000/api/Review/review_id/10 -Headers @{ 'X-MS-API-ROLE' = 'anonymous' }
+```
+
+`Invoke-RestMethod` sends a read request to the address. `-Headers @{ ... }` adds the header: here, "I am `anonymous`".
+
+You should now see: red text containing `403`, such as `The remote server returned an error: (403) Forbidden.` **The red text is the success.** [403](/glossary/#http-status-code) means "I understood you, and the answer is no".
+
+</Step>
+
+<Troubleshoot>
+
+- You got the review instead: check you typed `anonymous` exactly. The Simulator treats any other word as a signed-in role.
+- Typed correctly and still the review: click the first terminal, press **Ctrl+C**, and look at `Review` in `dab-config.json`: it must say `"role": "authenticated"`. If it says `anonymous`, change it to `authenticated` and press **Ctrl+S**. Then repeat steps 5 and 6 (the API reads the file when it starts).
+- Still the review: do step 10, paste step 1's code again and save. Skipped pay-as-you-go? Do the box under step 1 again first, and put the block back after your final step 10. Then repeat from step 5. Still the same? Do step 10, note the error, do the Paused check later.
+- `Unable to connect`: the API is not running. Look at the first terminal and repeat step 5. If it will not run, do step 10, then do the Paused check under step 11 (after at least 15 minutes), and stop.
+
+</Troubleshoot>
+
+<Step id="call-authenticated" title="7. Ask again as a signed-in caller">
+
+In the second terminal:
+
+```powershell
+(Invoke-RestMethod http://localhost:5000/api/Review/review_id/10 -Headers @{ 'X-MS-API-ROLE' = 'authenticated' }).value
+```
+
+Only the role in the header changed. The rows arrive in a list called `value`, and the brackets with `.value` show just that.
+
+You should now see: review 10 with its `clean_text`, and no `review_text` or `embedding`. A request that works has status `200`.
+
+</Step>
+
+<Troubleshoot>
+
+- Red text containing `403`: check the spelling of `authenticated`, then run it again.
+- Still 403: do step 10, paste step 1's code again and save. Skipped pay-as-you-go? Do the box under step 1 again first, and put the block back after your final step 10. Then repeat steps 5 and 7. Still the same? Do step 10, note the error, do the Paused check later.
+- Another error: look at the red lines in the first terminal. If the database was waking, wait a minute and run it again. Still failing? Do step 10, then do the Paused check under step 11 (after at least 15 minutes).
+
+</Troubleshoot>
+
+<Step id="call-no-header" title="8. Ask with no header at all">
+
+In the second terminal:
+
+```powershell
+(Invoke-RestMethod http://localhost:5000/api/Review/review_id/10).value
+```
+
+You might expect a refusal. Watch what happens.
+
+You should now see: review 10 again. The Simulator treats **every** request as signed in unless the header says otherwise. That is why it must never leave your laptop.
+
+</Step>
+
+<Troubleshoot>
+
+- Red text containing `403`: check `"provider": "Simulator"` is in the saved file. If it was not, do step 10, fix and save the file. Skipped pay-as-you-go? Do the box under step 1 again first, and put the block back after your final step 10. Then repeat from step 5.
+- It was there: close this second terminal, open a new one and run the line again.
+- Any other error: look at the first terminal. If DAB stopped, repeat step 5.
+- Still the same? Do step 10, note the error, do the Paused check later.
+
+</Troubleshoot>
+
+<Step id="list-tools" title="9. See which tools an AI assistant gets">
+
+The second terminal opened at the top of your folder, so run:
+
+```powershell
+.\m13-security\scripts\23-mcp-tools.ps1
+```
+
+It runs your script, which says hello to `/mcp` and asks for the tool list, claiming the role `authenticated`.
+
+You should now see: four tool names, `aggregate_records` (count and total), `describe_entities` (what is there), `execute_entity` (run a procedure) and `read_records`, then `DONE: 4 tools.` There is no create, update or delete.
+
+Do not run the review search: it needs the model you deleted in M12-L21.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run the script again.
+- `is not recognized`: the terminal is in the wrong folder. Open a new terminal with **+** (it starts at the top of your folder), then run the script there.
+- `FAILED: the MCP endpoint did not answer`: check the first terminal still shows DAB running. If it stopped, repeat step 5, then this step.
+- Create, update or delete are listed: do step 10, paste step 1's code again and save. Skipped pay-as-you-go? Do the box under step 1 again first, and put the block back after your final step 10. Then repeat steps 5 and 9.
+- Still failing: do step 10, note the error, then do the Paused check under step 11 (after at least 15 minutes).
+
+</Troubleshoot>
+
+<Step id="stop-api" title="10. Stop the API">
+
+Click the first terminal and press **Ctrl+C**.
+
+You should now see: the log stops and the prompt returns.
+
+</Step>
+
+<Troubleshoot>
+
+The log keeps going: click inside that terminal and press **Ctrl+C** again. Still going? Click the bin icon on that terminal.
+
+</Troubleshoot>
+
+:::note[Skipped pay-as-you-go? Put the block back]
+Copy step 1's code box, select everything in `dab-config.json` (**Ctrl+A**), paste, and press **Ctrl+S**.
+
+You should now see: `"SearchReviews": {` near the end of the file.
+:::
+
+<Step id="commit" title="11. Commit and push">
+
+In the second terminal, run these one at a time:
+
+```powershell
+git add m12-gen-ai/dab m13-security
+git commit -m "M13-L23: API roles and MCP tools"
+git push
+```
+
+- `git add` marks the changed files in those two folders for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The settings file holds no password or key, so it is safe in Git.
+
+You should now see: a line saying how many files changed, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the three commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, check no terminal still runs DAB, close VS Code, then wait 15 more minutes.
+
+## Stage 2 — Check yourself
+
+<QA q="What did the API answer for review 10 as `anonymous`, and as `authenticated`?">
+
+`anonymous` got 403 (refused). `authenticated` got the review.
+
+</QA>
+
+<QA q="Can a caller who has not signed in still see FreshMart's products?">
+
+Yes. `Product` still lists the `anonymous` role with `read`.
+
+</QA>
+
+<QA q="Which account did these tests use, and what do they not prove?">
+
+No test user was involved. You sent the requests yourself, and the role was only a word in a header. DAB reached the database as your work user. So the tests prove the role rules work, but not that anyone really signed in. Your work user's own view of the database proves nothing about who the API lets in.
+
+</QA>
+
+<QA q="Why is the Simulator provider only for your laptop?">
+
+It believes the header, and a request with no header counts as signed in. Anyone who could reach the API could read everything.
+
+</QA>
+
+<QA q="What does an empty `allowed-hosts` list mean?">
+
+Only requests addressed to the laptop itself (`localhost`) are accepted on `/mcp`. It does not mean "everyone".
+
+</QA>
+
+<QA q="`delete-record` is `false`. Could an AI assistant delete a review through MCP?">
+
+No. A tool that is switched off is not offered and cannot be called. Also, no role on `Review` has permission to delete.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The Paused check wait is extra.
+
+<Cleanup>
+
+Cleanup here means switching off the FreshMart API and leaving its folder. A leftover API keeps the address busy and the database awake. You delete no files.
+
+1. In each terminal, press **Ctrl+C**.
+
+   You should now see: a prompt in each. If you skip this, SwiftShip's API cannot start.
+
+2. Click the bin icon (**Kill Terminal**) on each terminal.
+
+   You should now see: no terminals. This also forgets FreshMart's database address. If you skip this, SwiftShip's API might use it.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's settings.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Anyone may see SwiftShip's depots. What customers wrote about their deliveries is for signed-in callers only.
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- Edit your own `m12-gen-ai/dab/dab-config.json` (from M12-L20):
+  - use the laptop-only provider that believes the role header
+  - `Depot` stays public
+  - `Feedback` and `SearchFeedback` are for signed-in callers only, and `Feedback` still hides the same columns
+  - the MCP endpoint accepts only this laptop, and AI tools cannot create, update or delete anything
+- Create `m13-security/scripts/23-mcp-tools.ps1`: on this page, scroll up to the code box with that title in Stage 1, click its copy button, paste into your new file and press **Ctrl+S**.
+- Sign in with `az login` as the work user.
+- In a terminal, go to `m12-gen-ai/dab`, set `$env:SS_SQL_CONNECTION` to `Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Database={{SQL_DB}};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60;` (SwiftShip's database address, no password), and start the API.
+- In a second terminal, ask for feedback row 9 as a caller who has not signed in, then as one who has.
+- Run your tools script.
+- **Stop the API.** Click the first terminal and press **Ctrl+C**. Do this even if something failed.
+
+Do not call the feedback search: its model was deleted in M12-L21.
+
+#### Skipped pay-as-you-go? Take the search out for now
+
+Your database has no search procedure, so the API will not start while the settings name one. First make all your changes to `dab-config.json` and save it. Then, just before you start the API:
+
+1. In the terminal, in `m12-gen-ai/dab`, run the line below. It saves a full copy of your settings one folder up, so you can get the block back. Run it only once.
+
+   ```powershell
+   Copy-Item dab-config.json ../dab-config.full.json
+   ```
+
+2. In `dab-config.json`, click just before `"SearchFeedback": {`.
+3. Press **Ctrl+Shift+End** (it selects from there to the end of the file), then press **Delete**.
+4. Press **Enter**, type `  }`, press **Enter**, type `}`.
+5. Delete the comma on the `},` line above, so it becomes `}`.
+6. Press **Ctrl+S**. You should see no red underlines.
+
+**After you stop the API (even if it never started), and before `git add`,** run this in `m12-gen-ai/dab`. It moves the full copy back over the shortened file. `-Force` allows it to replace the file that is there.
+
+If you changed anything in `dab-config.json` after making the copy, make the same change again after this command, then press **Ctrl+S**.
+
+```powershell
+Move-Item -Force ../dab-config.full.json dab-config.json
+```
+
+You should now see: `"SearchFeedback": {` back in `dab-config.json`.
+
+Done looks like: a refusal, then the feedback row without its raw text; a tool list with nothing that changes data; the API stopped; and later the database shows **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Compare your file with the Stage 1 code box section by section. Change your own file rather than pasting FreshMart's, because the names differ.
+- The two MCP settings sit inside the `mcp` block, after `path`. Put a comma after `path`.
+- A role belongs to an entity's `permissions`. Only the role name changes.
+- The test calls are the Stage 1 calls with SwiftShip's entity name and key column.
+- The API will not start? Find your message below. After each fix, run `dotnet tool run dab start --no-https-redirect` (starts the API) again in `m12-gen-ai/dab`.
+  - `Unable to complete runtime initialization` and nothing else below fits: the database may be waking. Wait a minute.
+  - A message about `v_depot_rating`: open `m12-gen-ai/sql/20-api-objects.sql`, click **Run**, then click the **MSSQL** icon, right-click your server and click **Disconnect**.
+  - An invalid column name such as `embed_input`: run the column script in [M12-L18, Stage 3](/modules/m12-gen-ai/l18-data-api-builder-rest-and-graphql/#stage-3--your-turn-swiftship), then disconnect.
+  - `dab` is not found: run `dotnet tool restore` (downloads the tools listed in `dotnet-tools.json`).
+  - `Login failed`: run `az login` as the work user, then set `$env:SS_SQL_CONNECTION` again with the line in the brief.
+  - A firewall message: add your IP address under **Set server firewall** (M05-L03).
+  - `No stored procedure definition found ... search_feedback`: follow **Skipped pay-as-you-go? Take the search out for now** above.
+  - `address already in use`: another API is running. Press **Ctrl+C** in its terminal.
+  - Still failing: press **Ctrl+C**, run the `Move-Item` line above if you took the search out, and check later that the database shows **Paused**.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder (type `cd ../..` if you are still in `dab`), run these one at a time. `git add` marks your changes, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your settings file without changing it.
+
+```powershell
+git add m12-gen-ai/dab m13-security
+git commit -m "M13-L23: SwiftShip API roles"
+git push
+python check.py M13-L23
+```
+
+You should now see: a line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L23`.
+- [FAIL]: read the Next step line, fix and save `m12-gen-ai/dab/dab-config.json`, and run the check again.
+- Still failing: open the file and look for red underlines, which usually mean a missing comma.
+
+</Troubleshoot>
+
+The check cannot see your running API, so tick these only after you saw the answers. Then, after at least 15 minutes, check SwiftShip's database shows **Paused**.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Simulator authentication](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/security/authenticate-simulator), [authorization overview](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/security/authorization-overview), [runtime settings](https://learn.microsoft.com/en-us/azure/data-api-builder/configuration/runtime), [dab configure](https://learn.microsoft.com/en-us/azure/data-api-builder/command-line/dab-configure) and [the MCP tools](https://learn.microsoft.com/en-us/azure/data-api-builder/mcp/data-manipulation-language-tools).
+
+- **Step 1, the settings.** What: roles, provider and MCP limits. Why: the rules live in one reviewed file. Alternative: commands, shown below.
+- **Step 2, the script.** What: a tiny MCP client. Why: it shows what an AI assistant sees without installing one. Alternative: connect a real AI assistant that speaks MCP.
+- **Steps 3 to 5, start.** What: the same start as M12. Why: DAB reads settings only at start. Alternative: none needed on a laptop.
+- **Step 6, anonymous.** What: a call that must fail. Why: a rule you never saw refuse anything is not tested. Alternative: ask for `Product`, which should work.
+- **Step 7, authenticated.** What: the same call, allowed. Why: proves the rule blocks the right people only. Alternative: a GraphQL query with the same header.
+- **Step 8, no header.** What: the Simulator's surprise. Why: so you never mistake it for security. Alternative: read it in the documentation.
+- **Step 9, the tools.** What: the list an assistant gets. Why: it proves the three switches work. Alternative: read the file and trust it.
+- **Step 10, stop.** What: the doorway closed. Why: a running DAB can keep the database awake. Alternative: close the terminal.
+- **Step 11, commit.** What: the rules are on GitHub. Why: a change to who may see what should be reviewable. Alternative: keep it on one laptop.
+
+### Which provider?
+
+<Compare id="m13-l23-auth-providers" />
+
+### Roles inherit
+
+If an entity does not list `authenticated`, signed-in callers get what `anonymous` gets. That is why a signed-in caller can still read `Product`. It does not work the other way: `anonymous` never gets what only `authenticated` has.
+
+A role the entity has never heard of gets what `authenticated` gets. So a misspelt role in the header still reads reviews under the Simulator. With real sign-in, a caller may only name a role their token says they have.
+
+### MCP obeys the same roles
+
+This is the conversation your script had in step 9.
+
+<Flow id="m13-l23-mcp-hello" />
+
+The tool **list** is the same for everyone: `dml-tools` decides it. The **roles** are checked when a tool is used. An `anonymous` assistant calling `read_records` on `Review` is refused, and its `describe_entities` answer leaves `Review` out.
+
+`allowed-hosts` protects against a trick where a web page you visit tries to talk to a program on your own laptop. A deployed server lists its real host names there. `["*"]` switches the check off, so do not use it.
+
+### The same settings as commands
+
+DAB can write some of these for you. Run them with DAB stopped:
+
+```powershell
+dotnet tool run dab configure --runtime.host.authentication.provider Simulator
+dotnet tool run dab configure --runtime.mcp.dml-tools.create-record false --runtime.mcp.dml-tools.update-record false --runtime.mcp.dml-tools.delete-record false
+```
+
+`configure` changes server-wide settings. The first line sets the provider, the second switches three tools off. There is no command option for `allowed-hosts`; you edit the file.
+
+### The database still sees one person
+
+DAB opens the database as **you**, an administrator, whoever calls the API. So database rules such as the row-level security from [M13-L18](/modules/m13-security/l18-row-level-security-in-azure-sql/) treat every API caller as you. Here the API's roles are the only guard. A deployed API gets its own identity with few rights (M12-L21).
+
+Not confirmed:
+
+- the run against Azure SQL; the role calls and the tool list were tried only with DAB 2.1.7 and a small local test database
+- that DAB still starts with `ai.search_reviews` published after its model was deleted
+- the exact red error text in other PowerShell versions
+- how the MCP session behaves in future DAB versions
+
+### How the exam asks about this
+
+DP-800 2.1.8 asks you to secure REST, GraphQL and MCP endpoints. These are original practice questions.
+
+<QA q="FreshMart's API must show products to everyone but reviews only to signed-in callers. What do you set?">
+
+On the product entity, a permission for the `anonymous` role with `read`. On the review entity, a permission for `authenticated` only. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's AI assistant must be able to read data through MCP but never delete it. Name two controls.">
+
+Set `runtime.mcp.dml-tools.delete-record` to `false`, and give its role no `delete` action on any entity. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+<QA q="A team deploys an API with the Simulator provider and production mode. What happens, and what should they use?">
+
+DAB refuses to start, because Simulator works only in development mode. They should use a real provider such as `EntraId`. [DP-800:2.1.8](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.8 (secure REST, GraphQL and MCP endpoints); the next lesson finishes it with real sign-in. Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).
