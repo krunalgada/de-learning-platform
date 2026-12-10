@@ -28,7 +28,7 @@ function listFiles(dir: string): string[] {
     // m09-expected.json and m10-expected.json likewise (m09_expected.py, m10_expected.py, their own tests)
     // m11-expected.json too (m11_expected.py, its own test)
     // m14-expected.json too (m14_expected.py, m14-expected.test.ts)
-    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && name !== 'm11-expected.json' && name !== 'm12-expected.json' && name !== 'm13-expected.json' && name !== 'm14-expected.json' &&name !== 'generate_gen_ai_data.py' && name !== 'generate_security_data.py' && /\.(csv|json|sql)$/.test(name)) found.push(p);
+    else if (name !== 'generate_data.py' && name !== 'm08-expected.json' && name !== 'm09-expected.json' && name !== 'm10-expected.json' && name !== 'm11-expected.json' && name !== 'm12-expected.json' && name !== 'm13-expected.json' && name !== 'm14-expected.json' && name !== 'generate_gen_ai_data.py' && name !== 'generate_security_data.py' && /\.(csv|json|sql)$/.test(name)) found.push(p);
   }
   return found.sort();
 }
