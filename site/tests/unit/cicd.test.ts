@@ -21,7 +21,7 @@ interface Company {
   counts: string[]; // the m14-expected.json reference keys 01-reference-data.sql checks
   targets: { table: string; parent: string; procedure: string; columns: RegExp[]; key: [string, string] };
   index: { name: string; file: string };
-  protectedTables: string[]; // M14 never alters these (CD8), except for the L08 index
+  protectedTables: string[]; // M14 never alters these (CD8), except for the L09 index
   lessonStages: boolean; // only FreshMart code is quoted by lessons, so only it has stage snapshots
 }
 
@@ -409,8 +409,8 @@ for (const c of COMPANIES) {
       expect(listedObjects(file(`m14-cicd/sql-tests/integration/${c.integrationTests[1]}`))).toEqual(projectObjects(join(dir, 'm05-source-db')));
     });
 
-    it.runIf(c.lessonStages)('before L07 the objects test lists the project without the two new objects', () => {
-      const stage = join(REF, c.name, 'stages', 'M14-L04', 'm14-cicd', 'sql-tests', 'integration', c.integrationTests[1]);
+    it.runIf(c.lessonStages)('before L08 the objects test lists the project without the two new objects', () => {
+      const stage = join(REF, c.name, 'stages', 'M14-L05', 'm14-cicd', 'sql-tests', 'integration', c.integrationTests[1]);
       const added = [c.targets.table, c.targets.procedure];
       expect(listedObjects(read(stage))).toEqual(projectObjects(join(dir, 'm05-source-db')).filter((n) => !added.includes(n)));
       expect(integrationTestProblems(basename(stage), read(stage))).toEqual([]);
@@ -441,7 +441,7 @@ for (const c of COMPANIES) {
       expect(code(quick)).toMatch(new RegExp(`IF NOT EXISTS[\\s\\S]*${c.index.name}[\\s\\S]*CREATE`));
     });
 
-    it('nothing M14 adds changes an existing table, apart from the L08 index', () => {
+    it('nothing M14 adds changes an existing table, apart from the L09 index', () => {
       const added = [
         join(dir, 'm05-source-db', 'Tables', `${t.table}.sql`),
         join(dir, 'm05-source-db', 'Procedures', `${t.procedure}.sql`),

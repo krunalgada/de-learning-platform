@@ -11,5 +11,5 @@
 - A unit test works inside a transaction and rolls it back. It leaves no rows behind.
 - A unit test adds any row it needs itself, and only when the row is missing: the test database has no customers.
 - A negative test passes only when the expected error number comes back.
-- An integration test only reads. It is the only kind that runs in production.
+- Our integration tests only read. They are the only kind that runs in production.
 - No test ever runs against production data to change it.

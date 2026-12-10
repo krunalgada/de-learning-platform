@@ -600,7 +600,7 @@ describe('M14 blocks under .github/, azure-pipelines/, m14-cicd/ and m05-source-
   put(ref, 'm14-cicd/fabric/average-basket.dax', 'Average basket = 1\n');
   put(ref, 'm14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 2;\n');
   put(ref, 'm05-source-db/Tables/store_targets.sql', 'CREATE TABLE dbo.store_targets (a int);\n');
-  put(stages, 'M14-L04/m14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 1;\n');
+  put(stages, 'M14-L05/m14-cicd/sql-tests/integration/02-objects-exist.sql', 'SELECT 1;\n');
   const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="' + path + '"', body, '```', ''].join('\n');
   const lesson = (name: string, id: string, ...blocks: string[]) => {
     const p = join(dir, name);
@@ -611,7 +611,7 @@ describe('M14 blocks under .github/, azure-pipelines/, m14-cicd/ and m05-source-
   it('passes equal blocks of every language and folder', () => {
     const f = lesson(
       'good.mdx',
-      'M14-L07',
+      'M14-L08',
       fence('yaml', '.github/workflows/sql-ci.yml', 'name: sql-ci'),
       fence('text', '.github/CODEOWNERS', '/.github/ @<your-github-user>'),
       fence('yaml', 'azure-pipelines/release.yml', 'trigger: none'),
@@ -622,17 +622,17 @@ describe('M14 blocks under .github/, azure-pipelines/, m14-cicd/ and m05-source-
     expect(m14Problems([f], ref, stages)).toEqual({ problems: [], checked: 6 });
   });
   it('fails a block that differs and one with no reference file', () => {
-    const f = lesson('bad.mdx', 'M14-L09', fence('text', '.github/CODEOWNERS', '* @someone'), fence('yaml', '.github/workflows/nope.yml', 'x'));
+    const f = lesson('bad.mdx', 'M14-L10', fence('text', '.github/CODEOWNERS', '* @someone'), fence('yaml', '.github/workflows/nope.yml', 'x'));
     const p = m14Problems([f], ref, stages).problems.join(' ');
     expect(p).toContain('block differs from CODEOWNERS');
     expect(p).toContain('no reference file workflows/nope.yml');
   });
   it('uses the stage file for its lesson, and names an unquoted stage file', () => {
     const path = 'm14-cicd/sql-tests/integration/02-objects-exist.sql';
-    const f = lesson('stage.mdx', 'M14-L04', fence('sql', path, 'SELECT 1;'));
+    const f = lesson('stage.mdx', 'M14-L05', fence('sql', path, 'SELECT 1;'));
     expect(m14Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
     expect(orphanProblems([f], stages, 'm14-cicd', M14_LANGS, 'm14-cicd')).toEqual([]);
-    const other = lesson('orphan.mdx', 'M14-L04', fence('yaml', '.github/workflows/sql-ci.yml', 'name: sql-ci'));
+    const other = lesson('orphan.mdx', 'M14-L05', fence('yaml', '.github/workflows/sql-ci.yml', 'name: sql-ci'));
     expect(orphanProblems([other], stages, 'm14-cicd', M14_LANGS, 'm14-cicd')[0]).toContain('02-objects-exist.sql');
   });
 });

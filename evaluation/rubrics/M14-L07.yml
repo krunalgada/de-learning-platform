@@ -1,31 +1,20 @@
 lessonId: M14-L07
-title: "SwiftShip depot targets, shipped through the pipeline"
+title: "SwiftShip deploy to test on every merge"
 checks:
-  - id: target-objects-defined
-    type: sql_defines
-    path: m05-source-db
-    objects:
-      - { kind: table, name: depot_targets }
-      - { kind: procedure, name: usp_set_depot_target }
+  - id: cd-workflow-deploys-safely
+    type: text_has
+    path: .github/workflows/sql-cd.yml
+    patterns:
+      - '^[^#\n]*id-token:\s*write'
+      - '^[^#\n]*azure/login@v2'
+      - '^[^#\n]*BlockOnPossibleDataLoss=true'
     section: "M14-L07 Stage 3, brief"
-    label: "The new table and procedure are in the project"
-    hint: "Add one .sql file per new object to your project, using the names the brief gives."
-  - id: bad-month-test-exists
-    type: file_exists
-    path: m14-cicd/sql-tests/unit/05-set-depot-target-bad-month.sql
-    section: "M14-L07 Stage 3, brief"
-    label: "The unit test for a bad month exists"
-    hint: "Save the two new unit tests in m14-cicd/sql-tests/unit with the file names the brief gives."
-  - id: target-branch-merged
-    type: git_branch_merged
-    pattern: "feature/depot-targets"
-    section: "M14-L07 Stage 3, brief"
-    label: "The depot targets branch was merged"
-    hint: "Make the change on the branch the brief names, merge its pull request, then run git pull on main."
+    label: "sql-cd.yml signs in without a secret and publishes safely"
+    hint: "Re-read the lesson's deploy job: its permissions, its sign-in step and the switches on the publish command."
 selfCheck:
-  - id: both-runs-green
-    question: "Was the build green on the pull request, and the deploy-test job green after the merge?"
-    goodExample: "FreshMart: sql-ci was green on the pull request, and sql-cd went green a few minutes after I merged"
-  - id: row-in-test
-    question: "What did you read back after calling the new procedure in the test database?"
-    goodExample: "One row for FreshMart store 1, January 2027, with the target I passed in"
+  - id: published-line
+    question: "In the log of the deploy-test job, which line tells you the publish worked?"
+    goodExample: "The FreshMart log ended the publish step with: Successfully published database"
+  - id: test-has-data
+    question: "After the run, how many reference rows did you count in the test database?"
+    goodExample: "I counted the FreshMart stores in the test database and got the number the lesson gives"

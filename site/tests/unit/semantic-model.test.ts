@@ -545,7 +545,7 @@ for (const c of COMPANIES) {
 describe.each([
   { company: 'freshmart', file: 'average-basket.dax', name: 'Average basket', expression: 'DIVIDE([Sales amount], [Order count])', model: 'sm_sales', table: 'Sales', format: '£#,0.00' },
   { company: 'swiftship', file: 'parcels-per-shipment.dax', name: 'Parcels per shipment', expression: 'DIVIDE([Parcel count], [Shipment count])', model: 'sm_parcels', table: 'Parcels', format: '#,0.00' },
-])('$company: the measure M14-L17 adds through a pull request (CD15)', (c) => {
+])('$company: the measure M14-L18 adds through a pull request (CD15)', (c) => {
   const dir = join(REF, c.company);
 
   it(`${c.file} equals the model, which has a description and the course format string`, () => {

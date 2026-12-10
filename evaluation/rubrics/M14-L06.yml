@@ -1,20 +1,22 @@
 lessonId: M14-L06
-title: "SwiftShip deploy to test on every merge"
+title: "SwiftShip deploy identity with no secret"
 checks:
-  - id: cd-workflow-deploys-safely
-    type: text_has
-    path: .github/workflows/sql-cd.yml
-    patterns:
-      - '^[^#\n]*id-token:\s*write'
-      - '^[^#\n]*azure/login@v2'
-      - '^[^#\n]*BlockOnPossibleDataLoss=true'
+  - id: deploy-identity-script-exists
+    type: file_exists
+    path: m14-cicd/scripts/05-create-deploy-identity.ps1
     section: "M14-L06 Stage 3, brief"
-    label: "sql-cd.yml signs in without a secret and publishes safely"
-    hint: "Re-read the lesson's deploy job: its permissions, its sign-in step and the switches on the publish command."
+    label: "05-create-deploy-identity.ps1 exists"
+    hint: "Save the script you ran in m14-cicd/scripts."
+  - id: deploy-user-script-exists
+    type: file_exists
+    path: m14-cicd/sql/05-deploy-user.sql
+    section: "M14-L06 Stage 3, brief"
+    label: "05-deploy-user.sql exists"
+    hint: "Save the SQL you ran in the test database in m14-cicd/sql."
 selfCheck:
-  - id: published-line
-    question: "In the log of the deploy-test job, which line tells you the publish worked?"
-    goodExample: "The FreshMart log ended the publish step with: Successfully published database"
-  - id: test-has-data
-    question: "After the run, how many reference rows did you count in the test database?"
-    goodExample: "I counted the FreshMart stores in the test database and got the number the lesson gives"
+  - id: credential-subject
+    question: "In the Azure portal, what does the subject of your federated credential say?"
+    goodExample: "The FreshMart subject names my GitHub user, the fm-data-platform repo and the main branch, so no other branch can sign in"
+  - id: no-secret-stored
+    question: "You added three values to GitHub secrets. Why is none of them a password?"
+    goodExample: "They are the ids of the FreshMart identity, tenant and subscription; without a token from my main branch they open nothing"
