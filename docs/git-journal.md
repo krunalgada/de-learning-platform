@@ -424,3 +424,9 @@ later on GitHub as a *pull request*.
 - `git add` chose the new plan, the progress page, the CLAUDE.md status and this journal entry for the next snapshot.
 - `git commit` saved them as one commit on this session's branch.
 - `git push -u origin HEAD:feat/m14-cicd` sends that commit to a new branch `feat/m14-cicd` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
+
+## 2026-12-10 — Plan 15 run session (M14 CI/CD)
+
+- `git fetch` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` moved this session's branch forward to the plan branch, so it has the Plan 15 document. "ff-only" means: only slide forward, never invent a merge.
+- After each task: `git add` chooses the files, `git commit` saves them as a snapshot, and `git push origin HEAD:feat/m14-cicd` sends the snapshots to the plan branch on GitHub. `main` is not touched.
