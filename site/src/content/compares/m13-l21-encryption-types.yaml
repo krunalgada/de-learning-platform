@@ -1,0 +1,48 @@
+title: Which protection does FreshMart's data need?
+options:
+  - id: tde
+    name: Transparent data encryption
+    summary: The database's files and backups are scrambled on disk. On by default in new Azure SQL databases.
+    goodFor:
+      - Protecting the whole database if a file or backup is stolen
+      - Needing no change to any query or program
+    watchOut:
+      - Anyone who may query a table sees the normal values
+  - id: always-encrypted
+    name: Always Encrypted
+    summary: Your own computer scrambles the column, and the database never gets the key. FreshMart uses it for dates of birth.
+    goodFor:
+      - Data that even the database admin must not read
+    watchOut:
+      - Every program that reads it needs the key and a special connection setting
+      - Searching on the column is very limited
+  - id: database-keys
+    name: Keys in the database
+    summary: The database scrambles the column with its own key, and only accounts allowed to use the key can read it. FreshMart uses it for member numbers.
+    goodFor:
+      - Letting people read a table while only a few can read one column
+      - Keeping the work inside SQL
+    watchOut:
+      - The database admin can use the key
+      - Every query must open the key and call a function to read the value
+  - id: masking
+    name: Dynamic data masking
+    summary: The value is stored as it is and shown disguised. FreshMart uses it for email and phone.
+    goodFor:
+      - Hiding values on screen with one line of SQL
+    watchOut:
+      - It is not encryption, and a value can be guessed by filtering on it
+      - Admins see the real value
+picker:
+  questions:
+    - id: who
+      text: Who must not be able to read the value?
+      answers:
+        - text: Someone who steals the database files or a backup
+          points: { tde: 4 }
+        - text: Even the database admin
+          points: { always-encrypted: 4 }
+        - text: People who can query the table but were not given the key
+          points: { database-keys: 4 }
+        - text: Someone glancing at a screen
+          points: { masking: 4 }
