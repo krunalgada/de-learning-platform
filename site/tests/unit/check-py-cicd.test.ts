@@ -55,10 +55,18 @@ describe('check.py text_has', () => {
     expect(out).toContain('[FAIL]');
     expect(out).toContain(`cannot find ${WORKFLOW}`);
   });
-  it('fills name tokens in a pattern as plain text, not as regex', () => {
-    const file = { 'a.txt': 'Initial Catalog=sqldb-fm-test;\n' };
+  it('fills name tokens in a pattern with the SwiftShip names, not the FreshMart ones', () => {
+    const file = { 'a.txt': 'Initial Catalog=sqldb-ss-test;\n' };
     expect(runCheck(file, check(['Catalog={{SQL_DB_TEST}};'], 'a.txt'))).toContain('[PASS]');
-    expect(runCheck({ 'a.txt': 'rg-fm-dev\n' }, check(['{{RG}}'], 'a.txt'))).toContain('[PASS]');
+    expect(runCheck({ 'a.txt': 'rg-ss-dev\n' }, check(['{{RG}}'], 'a.txt'))).toContain('[PASS]');
+    expect(runCheck({ 'a.txt': 'rg-fm-dev\n' }, check(['{{RG}}'], 'a.txt'))).toContain('[FAIL]');
+  });
+  it('takes an SS_ override from learner.config.yml, as plain text and not as regex', () => {
+    const config = { 'learner.config.yml': 'PROJECT: fm\nSS_WORKSPACE_TEST: Parcels (test) v1.0\n' };
+    const pattern = check(['{{WORKSPACE_TEST}}'], 'a.txt');
+    expect(runCheck({ ...config, 'a.txt': 'Parcels (test) v1.0\n' }, pattern)).toContain('[PASS]');
+    expect(runCheck({ ...config, 'a.txt': 'Parcels test v1x0\n' }, pattern)).toContain('[FAIL]');
+    expect(runCheck({ ...config, 'a.txt': 'ws-ss-test\n' }, pattern)).toContain('[FAIL]');
   });
   it('reads a CODEOWNERS line', () => {
     const owners = { '.github/CODEOWNERS': '# owners\n/m05-source-db/ @someone\n' };

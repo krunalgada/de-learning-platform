@@ -1174,7 +1174,9 @@ def run(argv):
     config = read_config(cfg_path)
     names_json = load_json(HERE / "checks" / "names.json", "checks/names.json")
     names = resolve_names(config, names_json)
-    ss_names = resolve_swiftship_names(config, names_json)  # only for the args and query of online checks
+    # SwiftShip names: for the args and query of online checks, and for {{TOKENS}} in text_has patterns,
+    # which look inside the learner's own SwiftShip files (a custom name is SS_<TOKEN> in learner.config.yml).
+    ss_names = resolve_swiftship_names(config, names_json)
     chosen = select(rubrics, args.lesson)
 
     passed = failed = skipped = online_skipped = 0
@@ -1192,7 +1194,7 @@ def run(argv):
                 print(ascii_only("  [SKIPPED] %s - %s" % (fill(check["label"], names), AZURE_ONLINE_SKIP % args.lesson.upper())))
                 online_skipped += 1
                 continue
-            status, reason = run_check(check, repo, ss_names if check.get("type") == "azure_cli" else names)
+            status, reason = run_check(check, repo, ss_names if check.get("type") in ("azure_cli", "text_has") else names)
             if rel and status == "FAIL" and not (repo / rel).exists():
                 missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))
