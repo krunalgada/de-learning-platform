@@ -17,12 +17,12 @@ test('modules page lists M00 to M16 in order', async ({ page }) => {
   expect(ids).toEqual(Array.from({ length: 17 }, (_, i) => `M${String(i).padStart(2, '0')}`));
 });
 
-test('modules page links M02 lessons and marks M13 as not written yet', async ({ page }) => {
+test('modules page links M02 lessons and marks M14 as not written yet', async ({ page }) => {
   await page.goto('/modules/');
   const m02 = page.locator('[data-module-index="M02"]');
   await expect(m02.getByRole('link')).toHaveCount(4);
   await expect(m02.getByRole('link', { name: 'Your first commits' })).toHaveAttribute('href', /m02-git/);
-  await expect(page.locator('[data-module-index="M13"]')).toContainText('Not written yet');
+  await expect(page.locator('[data-module-index="M14"]')).toContainText('Not written yet');
 });
 
 test('modules page shows M01 and M03 lesson links', async ({ page }) => {
@@ -39,4 +39,5 @@ test('modules page shows M01 and M03 lesson links', async ({ page }) => {
   await expect(page.locator('[data-module-index="M10"]').getByRole('link')).toHaveCount(25);
   await expect(page.locator('[data-module-index="M11"]').getByRole('link')).toHaveCount(14);
   await expect(page.locator('[data-module-index="M12"]').getByRole('link')).toHaveCount(21);
+  await expect(page.locator('[data-module-index="M13"]').getByRole('link')).toHaveCount(25);
 });

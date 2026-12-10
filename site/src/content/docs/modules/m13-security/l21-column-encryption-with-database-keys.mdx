@@ -1,0 +1,548 @@
+---
+title: "Column encryption with keys in the database"
+description: "Scramble FreshMart's loyalty member numbers with a key kept inside the database, read them back as the admin, and prove the test user cannot."
+sidebar:
+  order: 21
+lessonId: M13-L21
+module: M13
+useCase: both
+estMinutes: 22
+costNote: "Free. The keys cost nothing and the database is on the free tier; connecting uses a few free monthly seconds. You close VS Code at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.1" }
+prerequisites: [M13-L20]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will scramble FreshMart's loyalty member numbers with a key kept **inside the database**. You can read them back. The test user cannot.
+- Why: managers can read the contacts table, but a member number lets someone spend a customer's loyalty points.
+- Time: about 22 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The Paused check (at least 15 minutes later) is a wait on top.
+:::
+
+**Why this matters:** a North store manager may look a customer up, but has no reason to read the member number off their loyalty account.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You close VS Code in step 10, which ends every connection. **If you stop early, close VS Code first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L19](/modules/m13-security/l19-dynamic-data-masking/) done: the table `dbo.customer_contacts` in `{{SQL_DB}}`, with a `member_number` column
+- both VS Code connections: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+If your [M13-L20](/modules/m13-security/l20-always-encrypted/) script never managed to encrypt the dates of birth, carry on. This lesson works on a different column. Step 8 says what to do if you closed the table to managers there.
+
+In M13-L20 the key stayed on your laptop. This time every key stays **in the database**, and the database does the [encryption](/glossary/#encryption) (scrambling a value so only a key can turn it back).
+
+There are three keys, each one locking the next:
+
+| Key | What it locks | Its name here |
+|---|---|---|
+| **[Database master key](/glossary/#database-master-key)** | the certificate's secret part | one per database; you may have it from M12 |
+| **[Certificate](/glossary/#certificate)** (here an object inside the database, holding a key) | the symmetric key | `cert_member_numbers` |
+| **[Symmetric key](/glossary/#symmetric-key)** (one key that both scrambles and unscrambles) | the member numbers | `sk_member_numbers` |
+
+**Two accounts.** The **work user** connection makes every change. The `test-user` connection only looks. The work user is the database's admin, who may use every key, so testing with it proves nothing.
+
+<Step id="create-script" title="1. Create the encryption script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/21-cell-encryption.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/21-cell-encryption.sql"
+-- M13-L21. Run in {{SQL_DB}} as the work user. Safe to run twice.
+-- The database master key protects the certificate. M12 may have made it already.
+IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'##MS_DatabaseMasterKey##')
+    CREATE MASTER KEY;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.certificates WHERE name = N'cert_member_numbers')
+    CREATE CERTIFICATE cert_member_numbers WITH SUBJECT = N'Protects the member numbers';
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.symmetric_keys WHERE name = N'sk_member_numbers')
+    CREATE SYMMETRIC KEY sk_member_numbers
+        WITH ALGORITHM = AES_256
+        ENCRYPTION BY CERTIFICATE cert_member_numbers;
+GO
+
+-- A column to hold the scrambled value. Encrypted values are bytes, so the type is varbinary.
+IF COL_LENGTH(N'dbo.customer_contacts', N'member_number_enc') IS NULL
+    ALTER TABLE dbo.customer_contacts ADD member_number_enc varbinary(256) NULL;
+GO
+
+-- Scramble every member number that is not scrambled yet. The plaintext column is named inside
+-- EXEC, so this step also runs (and does nothing) after the plaintext column has been dropped.
+IF COL_LENGTH(N'dbo.customer_contacts', N'member_number') IS NOT NULL
+BEGIN
+    OPEN SYMMETRIC KEY sk_member_numbers DECRYPTION BY CERTIFICATE cert_member_numbers;
+    DECLARE @key uniqueidentifier = KEY_GUID(N'sk_member_numbers');
+    EXEC sys.sp_executesql
+        N'UPDATE dbo.customer_contacts SET member_number_enc = ENCRYPTBYKEY(@key, member_number) WHERE member_number_enc IS NULL;',
+        N'@key uniqueidentifier',
+        @key = @key;
+    CLOSE SYMMETRIC KEY sk_member_numbers;
+END;
+GO
+
+-- Only when every row is scrambled, drop the readable column.
+IF COL_LENGTH(N'dbo.customer_contacts', N'member_number') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.customer_contacts WHERE member_number_enc IS NULL)
+    ALTER TABLE dbo.customer_contacts DROP COLUMN member_number;
+GO
+```
+
+Read it from the top. `GO` ends one block of commands, and `IF` means "only when this is still needed".
+
+- `CREATE MASTER KEY`, `CREATE CERTIFICATE` and `CREATE SYMMETRIC KEY` make the three keys. `SUBJECT` is a label for the certificate. `AES_256` is the scrambling method, a strong standard one. No password is typed anywhere.
+- `COL_LENGTH(table, column)` gives a column's size, or `NULL` (nothing) if there is no such column. So it asks "is this column there?"
+- `ADD member_number_enc varbinary(256)` makes a new column for raw bytes.
+- `OPEN SYMMETRIC KEY ... DECRYPTION BY CERTIFICATE` unlocks the key so you can use it.
+- `KEY_GUID('sk_member_numbers')` gives the key's ID number, kept in `@key` (a temporary holder; `uniqueidentifier` is the type for such IDs).
+- `ENCRYPTBYKEY(@key, member_number)` scrambles one number with that key. `sp_executesql` runs the text in quotes as a command, so SQL does not trip over a column that is already gone.
+- `CLOSE SYMMETRIC KEY` locks the key again.
+- `DROP COLUMN member_number` **deletes the readable numbers**, but only when every row has a scrambled copy.
+
+You should now see: `21-cell-encryption.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+After the next two steps, the member numbers exist only in scrambled form. Only this database's keys can turn them back, so never delete those keys.
+
+<Step id="connect-work" title="2. Connect as the work user">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection (the work user's, not `test-user`) and sign in if asked.
+
+You should now see: a green mark next to your work connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), then connect again.
+
+</Troubleshoot>
+
+<Step id="run-script" title="3. Run the script">
+
+Open the tab `21-cell-encryption.sql`, make sure no text is highlighted, and click **Run** (the play button above the editor). If asked for a connection, pick the work user's, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+**If it stops halfway, nothing is lost.** The readable column is deleted only after every row has a scrambled copy, and each part is skipped once it is done. Fix the cause, then run the **whole** file again.
+
+- A permission error: the tab is using `test-user`. Change its connection to the work user and run again.
+- `Cannot find the object` or `Invalid object name 'dbo.customer_contacts'`: the tab is on the wrong database. Change its connection to the work user with `{{SQL_DB}}` and run again.
+- Red text saying to create or open a **master key**: only part of the file ran. Click once in the editor so nothing is highlighted, then run again.
+- The database is not available, or a timeout: it is waking up. Wait a minute and run again.
+- Any other red text, twice: copy the message somewhere safe so you can raise it, and skip to step 10. Keep the database's keys and columns as they are.
+
+</Troubleshoot>
+
+<Step id="check-result" title="4. Check the readable column is gone">
+
+Right-click your **work** connection, click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT COL_LENGTH(N'dbo.customer_contacts', N'member_number') AS readable_column,
+       (SELECT COUNT(*) FROM dbo.customer_contacts WHERE member_number_enc IS NULL) AS rows_not_scrambled;
+```
+
+The first answer asks whether the old column still exists. The second counts rows with no scrambled copy.
+
+You should now see: `readable_column` as **NULL** and `rows_not_scrambled` as **0**.
+
+</Step>
+
+<Troubleshoot>
+
+- `readable_column` shows a number: the old column is still there. Run the whole of `21-cell-encryption.sql` again as the work user, then this query.
+- `Invalid column name 'member_number_enc'`: the script did not get that far. Run the whole file again, then this query.
+
+</Troubleshoot>
+
+Now prove you can get the numbers back.
+
+<Step id="create-check" title="5. Create the read-back script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/checks/21-decrypt.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/checks/21-decrypt.sql"
+-- M13-L21 checks. Read only. The work user can read the numbers back; the test user cannot open the key.
+OPEN SYMMETRIC KEY sk_member_numbers DECRYPTION BY CERTIFICATE cert_member_numbers;
+
+SELECT TOP (3)
+    customer_id,
+    member_number_enc,
+    CONVERT(nvarchar(20), DECRYPTBYKEY(member_number_enc)) AS member_number
+FROM dbo.customer_contacts
+ORDER BY customer_id;
+
+CLOSE SYMMETRIC KEY sk_member_numbers;
+```
+
+It always goes in three moves: **open** the key, **read**, **close** the key.
+
+- `DECRYPTBYKEY(member_number_enc)` unscrambles the bytes, using whichever key is open. If the key is not open, it gives `NULL`.
+- It hands back bytes, so `CONVERT(nvarchar(20), ...)` turns them into text of up to 20 characters.
+- `TOP (3)` with `ORDER BY customer_id` shows the first three customers.
+
+You should now see: `21-decrypt.sql` in the Explorer under `m13-security/sql/checks`, with no dot on its tab.
+
+</Step>
+
+<Step id="run-check-work" title="6. As the work user, read the numbers back">
+
+With the tab `21-decrypt.sql` open, click **Run**, using the work user connection.
+
+You should now see: three rows. `member_number_enc` is a long code starting `0x`, and `member_number` is readable, starting `FMM-`.
+
+</Step>
+
+<Troubleshoot>
+
+- `member_number` shows `NULL`: the key was not open. Click once in the editor so nothing is highlighted, then run the whole file again.
+- A message that it cannot find the symmetric key: check the tab uses the **work** connection and `{{SQL_DB}}`. If it does, run the whole of `21-cell-encryption.sql`, then this file again.
+- `Invalid column name 'member_number_enc'`: the tab is on the wrong database. Change it to `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+Now try the same thing as a store manager.
+
+<Step id="connect-test" title="7. Connect as the test user">
+
+In **Object Explorer**, click `test-user` and sign in as the test user if asked.
+
+You should now see: a green mark next to `test-user`.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser offers only your work account: choose **Use another account** and sign in with the test user's name and password from your password manager.
+- `Login failed for user '<token-identified principal>'`: right-click `test-user`, edit the connection, set **Database** to `{{SQL_DB}}` and connect again.
+- No `test-user` connection: make it again with steps 5 to 7 of [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/).
+
+</Troubleshoot>
+
+<Step id="read-test" title="8. As the test user, try to read the numbers">
+
+Right-click `test-user`, click **New Query**, paste this and click **Run**.
+
+```sql
+OPEN SYMMETRIC KEY sk_member_numbers DECRYPTION BY CERTIFICATE cert_member_numbers;
+GO
+
+SELECT TOP (3)
+    ORIGINAL_LOGIN() AS signed_in_as,
+    customer_id,
+    CONVERT(nvarchar(20), DECRYPTBYKEY(member_number_enc)) AS member_number
+FROM dbo.customer_contacts
+ORDER BY customer_id;
+```
+
+`ORIGINAL_LOGIN()` shows which account is asking. `GO` makes the second part run even when the first is refused.
+
+You should now see: **red text** about the symmetric key (it cannot be found, or you do not have permission). In the results, `signed_in_as` is the **test user's** name and `member_number` is **NULL** in every row. The red text is the right answer: managers may read the table, but may not use the key.
+
+</Step>
+
+<Troubleshoot>
+
+- `signed_in_as` shows your work user: this tab proves nothing. Close it and open **New Query** from `test-user`.
+- Red text but no results: highlight only the lines from `SELECT` to the end and click **Run**.
+
+**`The SELECT permission was denied`.** Did you close this table in M13-L20 because its script failed? Find out first. Right-click your **work** connection, click **New Query** and run this. It asks whether the birthday column is encrypted. `sys.columns` is the database's list of columns, and `OBJECT_ID` finds your table's ID number in it:
+
+```sql
+SELECT name, encryption_type_desc
+FROM sys.columns
+WHERE object_id = OBJECT_ID(N'dbo.customer_contacts')
+  AND name = N'date_of_birth';
+```
+
+- `RANDOMIZED`: the birthdays are protected, so you can reopen the table. As the work user, open `19-masks.sql` from the Explorer and click **Run**. If you see red text, close the table again: right-click your **work** connection, click **New Query** and run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;`. Then use the troubleshooting under step 7 of [M13-L19](/modules/m13-security/l19-dynamic-data-masking/), which fixes the cause and gives the read back. Then come back here. With no red text, right-click `test-user`, click **Disconnect**, connect again and repeat step 8.
+- Still denied after that? As the work user, open `16-entra-users.sql` from the Explorer and click **Run** (it puts the managers group back in `store_reader`). Then disconnect `test-user`, connect again and repeat step 8.
+- `NULL`: the birthdays are still readable, so leave the table closed for now. To reopen it, follow the troubleshooting box under step 3 of [M13-L20](/modules/m13-security/l20-always-encrypted/), including how to get the read back once its script works. Then repeat step 8 here. If the script still fails, carry on to step 9: managers can read nothing in this table, and this test waits.
+
+**A readable member number for the test user.** First close the table: right-click your **work** connection, click **New Query** and run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;`. Then, in the same tab, run these. `CONTROL` means full rights over one thing, and these lines take it away from the managers' role and group:
+
+```sql
+REVOKE CONTROL ON CERTIFICATE::cert_member_numbers FROM store_reader;
+REVOKE CONTROL ON CERTIFICATE::cert_member_numbers FROM [{{MANAGERS_GROUP}}];
+REVOKE CONTROL ON SYMMETRIC KEY::sk_member_numbers FROM store_reader;
+REVOKE CONTROL ON SYMMETRIC KEY::sk_member_numbers FROM [{{MANAGERS_GROUP}}];
+ALTER ROLE db_owner DROP MEMBER [{{MANAGERS_GROUP}}];
+```
+
+The last line removes the group from the database's owners, who may use every key. If it says the group is not a member, that is fine. Now give the read back with `GRANT SELECT ON dbo.customer_contacts TO store_reader;`, reconnect `test-user` and repeat step 8. Still readable? Run the `REVOKE SELECT` line again, leave the table closed and write down what you saw so you can raise it.
+
+</Troubleshoot>
+
+<Step id="commit" title="9. Commit and push">
+
+Open **Terminal** > **New Terminal** and run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L21: column encryption with database keys"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The scripts name the keys but do not contain them, so they are safe in Git.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="10. Close VS Code">
+
+Click **File** > **Exit**. If asked to save an unnamed query, click **Don't Save**. This ends every database connection, and closes any key still open.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Name the three keys, from the outside in.">
+
+The database master key protects the certificate. The certificate protects the symmetric key `sk_member_numbers`. The symmetric key scrambles the member numbers.
+
+</QA>
+
+<QA q="What are the three moves for reading an encrypted member number?">
+
+Open the key (`OPEN SYMMETRIC KEY`), read with `DECRYPTBYKEY` and `CONVERT`, then close the key (`CLOSE SYMMETRIC KEY`).
+
+</QA>
+
+<QA q="Which account tested the protection, and why does the work user reading the numbers prove nothing about managers?">
+
+The test user, through the `test-user` connection. The work user is the database's admin, who may open every key, so it reads the numbers whether or not anyone else can.
+
+</QA>
+
+<QA q="The test user can SELECT from the table. Why did `member_number` come back as NULL?">
+
+Reading the table and using the key are separate permissions. The test user has the first only. The key never opened, and `DECRYPTBYKEY` gives `NULL` when the key is not open.
+
+</QA>
+
+<QA q="The script stopped halfway. Could the member numbers be lost?">
+
+No. The readable column is dropped only when every row has a scrambled copy. Running the whole script again finishes the job.
+
+</QA>
+
+<QA q="Someone drops the symmetric key `sk_member_numbers`. What happens to the member numbers?">
+
+They stay as bytes that nothing in the database can unscramble, because the readable column is gone. Keys that protect data need the same care as the data.
+
+</QA>
+
+<QA q="Here the database admin can read the numbers. Could the admin read FreshMart's Always Encrypted birthdays?">
+
+Not through the database alone. Those need the certificate on your laptop. With keys in the database, whoever controls the database can use them.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's loyalty member numbers need the same protection. Depot managers may read contacts, but not use those numbers.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip script to the wrong database, and this script deletes a column. This cleanup deletes nothing. FreshMart's keys and scrambled numbers stay as they are.
+
+1. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`. You need your SwiftShip `dbo.customer_contacts` table from M13-L19.
+
+- In the VS Code Explorer, create the file `m13-security/sql/21-cell-encryption.sql`. It must be safe to run twice, and:
+  - make a database master key only if there is none
+  - make a certificate `cert_member_numbers`, with no password
+  - make a symmetric key `sk_member_numbers` (AES, 256), protected by that certificate
+  - add a column `member_number_enc` for the bytes, and fill it from `member_number`
+  - drop `member_number` only when every row has a scrambled copy
+- Run it as the work user.
+- Show that no row is left unscrambled and the readable column is gone.
+- Create the file `m13-security/sql/checks/21-decrypt.sql`, and use it to read three member numbers back as the work user.
+- On `test-user-ss`, try to read them as the test user. Read only `dbo.customer_contacts`.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: both files saved, readable numbers for the work user, no readable number for the test user, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart files are the pattern. The tables have the same shape.
+- The order matters: three keys from the outside in, then the new column, then fill it, then drop the old one.
+- If your script stops halfway, nothing is lost as long as the drop comes last and checks for unfilled rows. Fix it and run the whole file again.
+- If the test user is refused the table itself, check first whether your SwiftShip M13-L20 encrypted `date_of_birth`: copy the query from the troubleshooting under step 8 (use its copy button), right-click your SwiftShip work connection, click **New Query**, paste and click **Run**. If it says `RANDOMIZED`, run your SwiftShip `19-masks.sql` as the work user. If that shows red text, run `REVOKE SELECT ON dbo.customer_contacts FROM depot_reader;`, fix the cause, and run the whole file again. If there is no red text but the test user is still refused, run your SwiftShip `16-entra-users.sql` as the work user, then reconnect `test-user-ss`.
+- If the birthday is not encrypted and you closed the table in M13-L20, leave it closed until your SwiftShip `20-always-encrypted.ps1` prints `DONE.` Then, as the work user, grant `depot_reader` the two key-description permissions (step 7 of M13-L20) and run your SwiftShip `19-masks.sql`, which gives the read back. Then reconnect `test-user-ss` and try your test again.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L21: SwiftShip column encryption"
+git push
+python check.py M13-L21
+```
+
+`check.py` only reads files on your laptop. It looks in `m13-security/sql` for the certificate and the key.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L21`.
+- [FAIL]: read the Next step line, save the file with the exact names in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [CREATE MASTER KEY](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-master-key-transact-sql), [OPEN SYMMETRIC KEY](https://learn.microsoft.com/en-us/sql/t-sql/statements/open-symmetric-key-transact-sql), [ENCRYPTBYKEY](https://learn.microsoft.com/en-us/sql/t-sql/functions/encryptbykey-transact-sql), [DECRYPTBYKEY](https://learn.microsoft.com/en-us/sql/t-sql/functions/decryptbykey-transact-sql), [COL_LENGTH](https://learn.microsoft.com/en-us/sql/t-sql/functions/col-length-transact-sql) and [transparent data encryption](https://learn.microsoft.com/en-us/azure/azure-sql/database/transparent-data-encryption-tde-overview).
+
+- **Step 1, the script.** What: keys, a new column, the scrambling and the delete, in one file. Why: it can be reviewed, and run again safely. Alternative: run each command by hand and lose the record.
+- **Step 2, the work user.** What: the admin connected. Why: making keys and changing a table need high rights. Alternative: give a separate security officer just those rights.
+- **Step 3, run it.** What: the numbers were scrambled and the readable column deleted. Why: keeping both would protect nothing, because managers could read the old column. Alternative: keep the old column for a few days and block it with a column [DENY](/glossary/#deny).
+- **Step 4, the check.** What: no readable column, no unscrambled row. Why: "completed successfully" does not prove the drop happened. Alternative: look at the table's columns in Object Explorer.
+- **Step 5, the read-back script.** What: open, read, close, in a file. Why: you will want it again. Alternative: put the three moves in a stored procedure (a saved script inside the database).
+- **Step 6, the work user's read.** What: the numbers came back. Why: encryption you cannot undo is just lost data. Alternative: none, always test this.
+- **Steps 7 and 8, the test user.** What: no key, so only `NULL`. Why: a protection is proven from the other side. Alternative: `EXECUTE AS USER`, which pretends to be a database user, but the test user has none of its own, only the group's.
+- **Step 9, commit and push.** What: the scripts are on GitHub. Why: they record how the column is protected. Alternative: keep them on one laptop.
+- **Step 10, close VS Code.** What: every connection ended. Why: an open one keeps the free database awake. Alternative: disconnect each by hand.
+
+### Open, read, close
+
+<Flow id="m13-l21-open-decrypt-close" />
+
+An open key belongs to your **session** (one query tab's connection). It stays open until you close it or the connection ends. That is why the script closes it straight away.
+
+To let another account read the numbers, the admin would have to give it two things: `CONTROL` on the certificate, and some permission on the symmetric key. FreshMart's managers get neither.
+
+### Four ways to protect data
+
+<Compare id="m13-l21-encryption-types" />
+
+**[Transparent data encryption](/glossary/#transparent-data-encryption-tde)** (TDE) scrambles the database's files and backups on disk. New Azure SQL databases have it on already. It stops someone who steals a file, but anyone who may query the table sees normal values.
+
+### In a real project
+
+- Check you can decrypt the new column **before** dropping the old one. FreshMart's script does both in one run because the data is invented.
+- A program adding a new customer must open the key and use `ENCRYPTBYKEY`. Your `customer_contacts.sql` file can no longer load rows into this table: it still names the old column.
+- If the numbers ever had to be readable again, the admin would open the key, copy `DECRYPTBYKEY` results into a new column, and first make sure managers cannot read it.
+
+### How the exam asks about this
+
+DP-800 2.1.1 asks you to protect sensitive columns with encryption. These are original practice questions.
+
+<QA q="A FreshMart stored procedure runs DECRYPTBYKEY and every value is NULL, with no key opened. What is missing?">
+
+`OPEN SYMMETRIC KEY` before the query. `DECRYPTBYKEY` returns `NULL` when the key is not open in the session. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip must protect backup files if they are stolen, without changing any application. Which feature?">
+
+Transparent data encryption. It encrypts files and backups, and applications notice nothing. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart support role may SELECT a table and must also read one column encrypted with a symmetric key protected by a certificate. What else do you grant?">
+
+`CONTROL` on the certificate, and a permission such as `VIEW DEFINITION` (the right to see the key's description) on the symmetric key, so the role can open it. SELECT alone shows only bytes. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+Not confirmed on a real laptop:
+
+- the wording of the error the test user gets, and that the group's permissions give exactly this result
+- that `VIEW DEFINITION` is enough as the permission on the key (Microsoft Learn says "some permission")
+- that `CREATE CERTIFICATE` and `CREATE SYMMETRIC KEY` run as written on your database, next to the M12 objects and the Always Encrypted column
+- the labels **New Query**, **Disconnect** and **Run** in your version of the MSSQL extension
+- that closing VS Code ends every connection soon enough for the database to pause
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.1 (protect sensitive columns with encryption), together with M13-L20. Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

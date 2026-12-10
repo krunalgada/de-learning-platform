@@ -1,0 +1,27 @@
+title: "How the API decides: yes or 403"
+nodes:
+  - { id: ask, label: "Request arrives", x: 80, y: 60 }
+  - { id: role, label: "Pick one role", x: 260, y: 60 }
+  - { id: check, label: "Role allowed?", x: 440, y: 60 }
+  - { id: db, label: "Read database", x: 440, y: 200 }
+  - { id: no, label: "Answer 403", x: 260, y: 200 }
+edges:
+  - { from: ask, to: role }
+  - { from: role, to: check }
+  - { from: check, to: db }
+  - { from: check, to: no }
+steps:
+  - narration: "A program asks the FreshMart API for review 10. It may add a header naming a role."
+    highlight: [ask]
+    token: { from: ask, to: role }
+  - narration: "The API picks exactly one role for this request. With the Simulator, no header means authenticated."
+    highlight: [role]
+    token: { from: role, to: check }
+  - narration: "It looks at the Review entity in the settings file: is this role on its list, for this action?"
+    highlight: [check]
+    token: { from: check, to: db }
+  - narration: "Yes (authenticated): the API reads the database and sends the review back."
+    highlight: [db]
+  - narration: "No (anonymous): the API answers 403, which means refused. The database is never asked."
+    highlight: [no]
+    token: { from: check, to: no }

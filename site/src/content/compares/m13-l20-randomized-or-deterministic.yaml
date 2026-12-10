@@ -1,0 +1,28 @@
+title: Which kind of Always Encrypted should a column use?
+options:
+  - id: randomized
+    name: Randomized
+    summary: The same value turns into different bytes every time it is encrypted. FreshMart uses it for dates of birth.
+    goodFor:
+      - A column you only ever read back, such as a date of birth
+      - Values that repeat a lot, where matching bytes would give clues
+    watchOut:
+      - Without a secure enclave the database cannot search, join, group or sort on the column
+  - id: deterministic
+    name: Deterministic
+    summary: The same value always turns into the same bytes.
+    goodFor:
+      - Finding a row by an exact value, such as one member number
+      - Joining or grouping on the encrypted column
+    watchOut:
+      - Anyone reading the bytes can see which rows share a value, and may guess it when there are few possible values
+      - Ranges and pattern matching do not work. For those you need randomized encryption with a secure enclave
+picker:
+  questions:
+    - id: search
+      text: Must a program find rows by an exact value in this column?
+      answers:
+        - text: No, it only reads the value back
+          points: { randomized: 4 }
+        - text: Yes, it searches or joins on it
+          points: { deterministic: 4 }

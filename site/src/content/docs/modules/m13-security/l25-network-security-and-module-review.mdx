@@ -1,0 +1,508 @@
+---
+title: "Network security (walkthrough) and module review"
+description: Look at how FreshMart's database and storage can be reached over the internet, plan what to buy to close those doors, and correct your access matrix against what the test user really saw.
+sidebar:
+  order: 25
+lessonId: M13-L25
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "Free. You look at two network pages without changing them, write one note and correct another. Nothing is bought or created. The database is not used, and you check at the end that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: null
+  reporting: secure
+exams: []
+prerequisites: [M13-L24]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will look at who can reach FreshMart's database and files over the internet, plan how to close those doors, then check your access plan from M13-L01 against what really happened.
+- The network part is a **walkthrough**: closing the doors costs money, so you **change and save nothing** in Azure.
+- Time: about 23 minutes. Your SwiftShip turn: about 20 more minutes. The Paused check wait (at least 15 minutes) comes on top.
+:::
+
+**Why this matters:** every lock so far asks "who are you?". A network rule asks an earlier question: "can you even reach the door?" FreshMart's boss will ask which of those rules is missing, and what it costs to add.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- [portal.azure.com](https://portal.azure.com), signed in with the account you used in M07-L06
+- your FreshMart SQL server `{{SQL_SERVER}}` and storage account `{{STORAGE}}`
+- `{{REPO}}` open in VS Code, with `m13-security/access-matrix.md` from M13-L01
+
+Everything today is done by **you as the work user, in your normal browser window**. The test user does nothing. You are reading back what it saw in earlier lessons.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** Do not buy anything, and do not click **Create**, **Add**, **Manage** or **Save** on any Azure page today.
+
+</CostNote>
+
+New words first.
+
+- A **[public endpoint](/glossary/#public-endpoint)** is a service's address on the internet. Anyone can try to reach it.
+- A **[firewall rule](/glossary/#firewall-rule)** says which internet addresses may get through to it.
+- A **[virtual network](/glossary/#virtual-network-vnet)** is your own private network inside Azure, closed to the internet.
+- A **[private endpoint](/glossary/#private-endpoint)** is a private address for one Azure service inside your virtual network.
+
+### Look at today's two doors
+
+<Step id="open-server" title="1. Open your SQL server in the portal">
+
+In [portal.azure.com](https://portal.azure.com), type `{{SQL_SERVER}}` in the search box at the top and click the result of type **SQL server**.
+
+You should now see: the server's **Overview** page, with `{{SQL_SERVER}}` at the top.
+
+</Step>
+
+<Troubleshoot>
+
+- No result: check the account at the top right is the one that made the server. Still nothing? You may have deleted it. Skip to step 3, and later write `not there` in your notes.
+
+</Troubleshoot>
+
+<Step id="server-networking" title="2. Look at the server's Networking page (change nothing)">
+
+In the left menu, click **Networking** (it can sit under **Security**). Read the **Public access** tab. **Change nothing and do not click Save.**
+
+You should now see: **Public network access** set to **Selected networks**, a list of firewall rules with your own address, and the box **Allow Azure services and resources to access this server**, ticked since M07-L06.
+
+</Step>
+
+That ticked box is the widest door FreshMart has. Microsoft says it lets in connections from everything inside Azure, **including other customers' resources**. They still have to sign in, but they can knock.
+
+<Troubleshoot>
+
+- You changed something by mistake: do **not** click **Save**. Press **F5** to reload the page, which throws the change away.
+- You already clicked **Save**: put it back. Set **Public network access** to **Selected networks**, check your own firewall rule is listed (if not, select **Add your client IPv4 address**), tick the **Allow Azure services** box, and click **Save**. This is the one case where you save.
+- The box is unticked and you changed nothing: you skipped or undid M07-L06. Leave it, and write what you see.
+
+</Troubleshoot>
+
+<Step id="open-storage" title="3. Open your storage account">
+
+Type `{{STORAGE}}` in the search box at the top and click the result of type **Storage account**.
+
+You should now see: the storage account's **Overview** page, with `{{STORAGE}}` at the top.
+
+</Step>
+
+<Troubleshoot>
+
+- No result: check the spelling on the My Names page. If you deleted the account, skip step 4 and write `not there` in your notes.
+
+</Troubleshoot>
+
+<Step id="storage-networking" title="4. Look at the storage account's Networking page (change nothing)">
+
+In the left menu, under **Security + networking**, click **Networking**. Read what it says about public network access. **Do not click Manage or Save.**
+
+You should now see: public network access **enabled from all networks**.
+
+</Step>
+
+So anyone on the internet can reach FreshMart's storage address. They get no further: you turned off anonymous reading and account keys in M06-L01, so they need a Microsoft sign-in with a role.
+
+<Troubleshoot>
+
+- A form opened where you can change the setting: close it without saving, or press **F5**.
+- You saved a change by mistake: open **Manage** again, choose **Enable**, then **Enabled from all networks**, and click **Save**. Without this, FreshMart's lakehouse shortcut stops working.
+
+</Troubleshoot>
+
+### Watch and understand (needs paid capacity): what FreshMart could do instead
+
+Four more words, then compare.
+
+- A **[Fabric capacity](/glossary/#capacity)** is the computing power Fabric runs on. A paid one is called an [F SKU](/glossary/#capacity-sku). Yours is a free trial.
+- A **[virtual network data gateway](/glossary/#data-gateway)** is a bridge that lets Fabric pipelines into your virtual network.
+- A **[managed private endpoint](/glossary/#managed-private-endpoint)** is a private endpoint that Fabric makes and looks after for one workspace.
+- **[Trusted workspace access](/glossary/#trusted-workspace-access)** lets one named Fabric workspace through a storage account's firewall.
+
+<Compare id="m13-l25-network" />
+
+You cannot try these on your setup. On a Fabric trial, Microsoft says trusted workspace access is not supported and Private Link (Azure's name for the private endpoint technology, used here to reach Fabric itself) is switched off. A private endpoint is also billed for every hour it exists.
+
+If FreshMart did buy them, the order matters: build the private way, test it, and only then shut the public one. Select **Next** until you reach the last frame.
+
+<Flow id="m13-l25-private-way" />
+
+<Step id="write-network-notes" title="5. Write FreshMart's network notes">
+
+In VS Code's Explorer, right-click `m13-security`, click **New File...**, type `network-notes.md` and press **Enter**. Paste this and press **Ctrl+S**. If you saw something different in steps 2 and 4, change those two lines first.
+
+```markdown
+# FreshMart network notes (M13-L25, walkthrough)
+
+## What I saw (nothing changed)
+
+- SQL server: public, selected networks. My own address, plus Allow Azure services ticked.
+- Storage account: public, enabled from all networks. Sign-in required.
+
+## What FreshMart would buy, in order
+
+| Order | Buy or do | Why at this point |
+|---|---|---|
+| 1 | A paid Fabric capacity (F SKU) | steps 2 and 3 need it |
+| 2 | A private endpoint for the SQL server and a virtual network data gateway. Test, then shut the public door | the database holds customer data, and Allow Azure services is the widest door |
+| 3 | Trusted workspace access. Then turn on the storage firewall | protects the raw files and keeps the shortcut working |
+| 4 | A managed private endpoint, only if a notebook must read a private source | no FreshMart notebook needs it today |
+
+Every change goes to dev first, then test, then prod, with approval.
+```
+
+You should now see: the file in `m13-security`, with no dot beside its tab.
+
+</Step>
+
+### Module review: plan against reality
+
+In M13-L01 you wrote the access matrix as a **plan**. Now read it as a **report**. This is what the test user really met:
+
+| Matrix row | What was tested, and where |
+|---|---|
+| Fabric workspace | M13-L04: saw the items as Viewer, then the group was removed |
+| Fabric items | M13-L05 and L12: the warehouse, the lakehouse and `rep_sales` |
+| Warehouse tables and views | M13-L06: reporting views worked, ungranted tables refused |
+| Columns | M13-L07: unit cost refused, first name shown as `Bxxxx` |
+| Rows | M13-L08 and L09: North only (1,139 sales rows in the warehouse) |
+| Semantic model | M13-L12: North only, sales 7,585.25, no cost or margin |
+| Source database tables | M13-L17 and L18: customers refused, no orders outside North |
+| Customer contact details | M13-L19 to L21: email and phone masked, the other two unreadable |
+| Data API | M13-L23 and L24: **the test user never called it** |
+
+Two rows promise more than you built. You fix them in steps 8 and 9.
+
+<Step id="check-workspace" title="6. Check the managers group has no workspace role">
+
+In your normal window, go to `https://app.fabric.microsoft.com` as the work user, click **Workspaces**, click `{{WORKSPACE}}`, then click **Manage access** on the bar above the item list.
+
+You should now see: the panel lists your work user as **Admin**, and `{{MANAGERS_GROUP}}` is **not** there.
+
+</Step>
+
+<Troubleshoot>
+
+- The group is listed: as Viewer it can read warehouse tables and columns you never granted, such as product unit cost. Click the arrow beside its role and choose **Remove**. This removes only the workspace role. The single-item shares and your rules stay.
+- Still listed after you remove it: press **F5** and open the panel again. If it is back, sign out, sign in as the work user and repeat the removal.
+- No **Manage access**: click **More options (...)** on that bar. Still missing? You are not signed in as the work user. Sign out from the account picture, sign in as the work user and open `{{WORKSPACE}}` again. Still missing? Write `not checked` after the Fabric workspace row and carry on.
+- Your trial has ended and the workspace will not open: skip this step, and add `not checked` after the Fabric workspace row.
+
+</Troubleshoot>
+
+<Step id="open-matrix" title="7. Read your access matrix against the table above">
+
+In VS Code's Explorer, open `m13-security/access-matrix.md`. Read it row by row beside the table above.
+
+You should now see: your nine-row table, and under it the section "App registrations" from M13-L24.
+
+</Step>
+
+<Troubleshoot>
+
+- No "App registrations" section, and you did M13-L24: press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**. If you never did M13-L24, carry on without it.
+
+  ```markdown
+  ## App registrations
+
+  - `{{API_APP}}`: lets people in our tenant sign in to the data API. One scope, `access_as_user`. No client secret.
+  ```
+
+- A row did not happen for you (a skipped lesson, or a different result): after step 9, change that row to say what you really saw, or add `not tested`.
+- No file at all: do steps 2 to 5 of [M13-L01](/modules/m13-security/l01-security-for-freshmart/), then come back.
+
+</Troubleshoot>
+
+<Step id="fix-source-row" title="8. Correct the source database row">
+
+Click anywhere on the line that starts `| Source database tables |`, press **Ctrl+L** (it selects the whole line), paste this, then press **Enter**.
+
+```markdown
+| Source database tables | server administrator | read stores, products, orders, order lines; denied customers; orders of North only. Gap: order lines are not filtered, so every region's lines can be read | none |
+```
+
+You should now see: the row ending with the gap about order lines. M13-L18 put its rule on `dbo.orders` only.
+
+</Step>
+
+<Troubleshoot>
+
+- The next row jumped onto the same line: click just before its `|` and press **Enter**.
+- The wrong line was replaced: press **Ctrl+Z** until it is back, then try again.
+
+</Troubleshoot>
+
+<Step id="fix-api-row" title="9. Correct the data API row">
+
+Click anywhere on the line that starts `| Data API |`, press **Ctrl+L**, paste this, then press **Enter**.
+
+```markdown
+| Data API | everything | Product and ProductRating open to anyone. Review and SearchReviews open to any account in our tenant that signs in, not just managers. The API reads the database as the work user, so database rules do not apply. Not tested with the test user | none |
+```
+
+You should now see: the longer Data API row, still inside the table.
+
+</Step>
+
+<Troubleshoot>
+
+- A blank line now splits the table, or two rows joined: delete the blank line, or press **Enter** between the two rows. **Ctrl+Z** undoes your last change.
+
+</Troubleshoot>
+
+<Step id="add-end-state" title="10. Add the end state">
+
+Press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**. Change any line that is not true for you.
+
+```markdown
+## End state (M13-L25)
+
+- The managers group has no workspace role.
+- Three items are shared with it: `{{WAREHOUSE}}`, `{{LAKEHOUSE}}` and the report `rep_sales`.
+- Inside them, rules decide what it sees: SQL rules in the warehouse, the OneLake role in the lakehouse, the model role behind the report.
+- The source database has its own rules, whatever Fabric says.
+- Stays on: those shares and rules, the lakehouse SQL endpoint in user's identity access mode, the Certification setting for `{{DATA_OWNERS_GROUP}}`, the connection `conn_sm_sales`, the app registration `{{API_APP}}` (free, no secret), the test user and both groups, and Allow Azure services.
+- Off: auditing (its turn-off script also removed the server's storage role), the API, and changing models from Desktop (XMLA Endpoint is Read Only).
+```
+
+You should now see: the heading "End state (M13-L25)" at the bottom, and no dot on the tab.
+
+</Step>
+
+<Step id="commit" title="11. Commit and push">
+
+In VS Code, choose **Terminal** > **New Terminal**, and run these one at a time:
+
+```powershell
+git add m13-security/network-notes.md m13-security/access-matrix.md
+git commit -m "M13-L25: network notes and access review"
+git push
+```
+
+- `git add` marks these two files for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `1 file changed`: one file was not saved, or did not need a change. Press **Ctrl+S** in both. Run the three commands again; `nothing to commit` then means all is saved.
+- `pathspec ... did not match any files`: check the file names, and that the terminal is in `{{REPO}}`. To get there: **File** > **Open Folder...**, pick `{{REPO}}`, then **Terminal** > **New Terminal**, and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+**The last Paused check of this module.** Close VS Code. After at least 15 minutes, open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**.
+
+<Troubleshoot>
+
+- **Online**: something is still connected. Close VS Code and any terminal that runs the API, and close query tabs in the portal. Wait 15 more minutes without opening the database in any tool.
+- Still **Online**: in Fabric, open **Monitor** in the left menu and look for a pipeline that is running; select it and cancel it. In `{{WORKSPACE}}`, open each pipeline, select **Schedule** on the **Home** tab and switch any schedule **Off**. If the list has `{{SQL_DB}}-mirror`, open it and, if it reads **Running**, select **Stop replication**. Wait 15 minutes and look again. Still **Online**? Sign out of the portal, shut down your laptop, wait an hour, then sign in and check **Status**.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What does Allow Azure services and resources to access this server let in?">
+
+Connections from anything running inside Azure, including other customers' resources. They still need to sign in.
+
+</QA>
+
+<QA q="FreshMart adds a private endpoint to its SQL server. Can people on the internet still reach the public address?">
+
+Yes. Adding a private endpoint does not shut the public one. You must also deny public network access.
+
+</QA>
+
+<QA q="Why test the private way before shutting the public one?">
+
+If the private way does not work, shutting the public one cuts off the pipelines, and your laptop, with nothing to replace it.
+
+</QA>
+
+<QA q="Which option lets a lakehouse shortcut read storage that has its firewall on, and why can you not use it today?">
+
+Trusted workspace access. It needs a paid Fabric capacity and is not supported on a trial.
+
+</QA>
+
+<QA q="Which account looked at the network pages, and why does it prove nothing about what a store manager can read?">
+
+The work user. It is an administrator and sees everything. What a manager can read was proved only by the tests run as the test user.
+
+</QA>
+
+<QA q="The report shows the test user North only. Does that prove the data API does too?">
+
+No. The API is a separate door. It reads the database as the work user, and the test user never tried it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes. The Paused check wait is extra.
+
+SwiftShip's operations lead asks: "Who can reach our parcel data, what should we buy first, and is our access list still true?"
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: FreshMart's pages and files are still open, and it is easy to read the wrong server or edit the wrong list. This cleanup deletes nothing.
+
+1. In each Azure portal tab, close the tab. If the browser warns about unsaved changes, choose to leave without saving.
+
+   You should now see: no portal tabs. If you skip this, you may copy FreshMart's settings into SwiftShip's notes.
+
+2. Open VS Code.
+
+   You should now see: the VS Code window.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may correct FreshMart's matrix by mistake.
+
+4. Click **File** > **Close Folder**. If it is not offered, no folder is open, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+5. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}`, its storage account `{{STORAGE}}` and its database `{{SQL_DB}}`.
+
+- In your normal browser window, in the portal, as the work user, look at the Networking page of SwiftShip's server and of its storage account. **Change and save nothing.**
+- Create `m13-security/network-notes.md`. Write what you saw, then the four network options, what each needs, and the order SwiftShip would buy them, with a reason for each.
+- Open `m13-security/access-matrix.md`. Compare every row with what the test user really saw in your SwiftShip lessons. Correct any row that promises more than was built, and mark rows nobody tested.
+- In your normal window, as the work user, open SwiftShip's workspace, select **Manage access**, and check `{{MANAGERS_GROUP}}` has no role. If it has one, remove it.
+- Add an end state at the bottom: workspace role, shared items, what decides what the test user sees, and what stays on afterwards, including the app registration `{{API_APP}}`.
+
+Done looks like: both files committed and pushed, at least one row of the matrix corrected or confirmed in writing, and the database showing **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Both Networking pages are found the same way as in Stage 1: search for the name, then **Networking** in the left menu.
+- For each network option ask two things: what does it protect, a database or files? And does it work on a trial?
+- For each matrix row ask: did the test user ever try this? Is there a table or an address inside it that has no rule?
+- Your own notes in `m13-security/` and your check scripts say what the test user saw.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder (**Terminal** > **New Terminal**), run these one at a time. `git add` marks your two files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files without changing them.
+
+```powershell
+git add m13-security/network-notes.md m13-security/access-matrix.md
+git commit -m "M13-L25: SwiftShip network notes and access review"
+git push
+python check.py M13-L25
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L25`.
+- [FAIL]: create the note at `m13-security/network-notes.md`, press **Ctrl+S** and run the check again.
+- Still failing: run `pwd` (it prints the folder the terminal is in). It must be the SwiftShip folder. If it is not, use **File** > **Open Folder...**, open `{{REPO}}`, open a new terminal and run the check again.
+
+</Troubleshoot>
+
+The check only looks for the note file, so check what you wrote yourself.
+
+<SelfCheck />
+
+Last, close VS Code. After at least 15 minutes, in your normal window, as the work user, open `{{SQL_DB}}` in the portal and check **Status** reads **Paused** on **Overview**. If it says **Online**, make sure no tool or terminal is still connected and wait 15 more minutes. Still **Online**? Follow the two Paused check bullets at the end of Stage 1, using SwiftShip's workspace and database. That finishes M13.
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Azure SQL network access controls](https://learn.microsoft.com/en-us/azure/azure-sql/database/network-access-controls-overview), [private endpoints for Azure SQL](https://learn.microsoft.com/en-us/azure/azure-sql/database/private-endpoint-overview), [storage public network access](https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security-set-default-access), [trusted workspace access](https://learn.microsoft.com/en-us/fabric/security/security-trusted-workspace-access), [managed private endpoints](https://learn.microsoft.com/en-us/fabric/security/security-managed-private-endpoints-overview), [virtual network data gateway](https://learn.microsoft.com/en-us/data-integration/vnet/overview), [Fabric trial capacity](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) and [Private Link pricing](https://azure.microsoft.com/en-us/pricing/details/private-link/).
+
+- **Steps 1 and 2, the server.** What: you read the database's network rules. Why: you cannot plan to close a door you have not looked at. Alternative: `az sql server firewall-rule list`, which prints the rules only.
+- **Steps 3 and 4, the storage account.** What: the same for the raw files. Why: FreshMart's data sits in two places. Alternative: the account's **Overview** page, which summarises less.
+- **Step 5, the notes.** What: a plan with an order. Why: a walkthrough leaves nothing in Azure, so the note is the result. Alternative: a diagram.
+- **Step 6, the workspace.** What: you checked that no workspace role widens what the group can read. Why: a workspace role is easy to add back "just for a minute". Alternative: search the [audit log](/glossary/#audit-log) for who changed it.
+- **Steps 7 to 9, the review.** What: the plan was corrected to match reality. Why: a wrong access list is worse than none, because people trust it. Alternative: build the missing rules (see below).
+- **Step 10, the end state.** What: what is left switched on. Why: the next person needs to know it is on purpose. Alternative: a ticket per item.
+- **Step 11, commit.** What: the review is on GitHub. Why: reviews should have dates and history. Alternative: keep it on one laptop.
+
+### The two gaps, and how FreshMart would close them
+
+- **Order lines:** add a second filter to the security policy, on `dbo.order_lines`, with a function that looks up each line's order and its store.
+- **The API:** give entities an [app role](https://learn.microsoft.com/en-us/azure/data-api-builder/concept/security/authenticate-entra) (a named role you create on the app registration and give to a group) instead of `authenticated`, and give the deployed API its own identity with few database rights.
+
+Writing a gap down is a result. A review that finds nothing usually did not look.
+
+### Details behind the comparison
+
+- **Trusted workspace access** works with shortcuts, pipelines, semantic models, the `COPY` statement and AzCopy (a file copy tool). The workspace needs a [workspace identity](/glossary/#workspace-identity) (its own sign-in, so no person's account is needed), and the storage account gets a rule naming that workspace.
+- **Managed private endpoints:** Microsoft says they are supported on Fabric capacities, trial ones included. That is a different feature from the Private Link that a trial switches off. FreshMart still has no use for one today, because its pipelines and shortcut cannot go through it.
+- **Shutting the public door has side effects.** Your laptop, the API and anything else that used the public address need a private way in. List them before you click.
+- **Network rules do not replace sign-in or permissions.** Someone already inside the network still meets every layer from M13-L04 onwards.
+
+### How the exam asks about this
+
+No exam skill is tagged for this lesson. These are original practice questions on what you read.
+
+<QA q="SwiftShip wants a Fabric pipeline to copy from an Azure SQL database that has public network access denied. What does it need?">
+
+A private endpoint for the SQL server, and a virtual network data gateway for the pipeline's connection. The gateway needs a paid capacity.
+
+</QA>
+
+<QA q="FreshMart turns on the storage firewall and its lakehouse shortcut stops reading. It has an F SKU. What should it set up?">
+
+Trusted workspace access: a workspace identity, and a rule on the storage account that allows that workspace.
+
+</QA>
+
+<QA q="A SwiftShip notebook must read a database that is closed to the internet. Which feature is made for this?">
+
+A managed private endpoint in the workspace, approved on the database server's side.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the portal labels **Public network access**, **Selected networks**, **Public access**, **Add your client IPv4 address**, **Security + networking**, **Manage**, **Enable** and **Enabled from all networks**
+- what the storage Networking page shows for an account made with the course's command
+- the Fabric labels **Manage access** and **Monitor**
+- that the buying order above is the best one for your company: it is this course's recommendation, not Microsoft's
+
+## Exam links
+
+This lesson covers no counted skill. It closes M13: the skills are in M13-L04 to M13-L24. See the [Exam Map](/exam-map/).

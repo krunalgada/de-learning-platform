@@ -1,0 +1,570 @@
+---
+title: "Row-level security in Azure SQL"
+description: "Make FreshMart's Azure SQL database give a North store manager only North's orders, using a predicate function and a security policy, and prove it as the test user."
+sidebar:
+  order: 18
+lessonId: M13-L18
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "Free. The database is on the free tier; connecting wakes it and uses a few free monthly seconds. You close VS Code at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.3" }
+prerequisites: [M13-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a rule to FreshMart's Azure SQL database so the test user, a North manager, gets **only North's orders**, while you still get all of them.
+- Why: in M13-L17 the test user could read the orders table, and that meant every region's orders.
+- Time: about 23 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The Paused check comes at least 15 minutes later, on top.
+:::
+
+**Why this matters:** a North store manager needs North's orders to run their stores. South's orders are another manager's business.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You close VS Code in step 11, which ends every connection. **If you stop early, close VS Code first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L17](/modules/m13-security/l17-object-permissions-in-azure-sql/) done: the role `store_reader` in `{{SQL_DB}}` can read `dbo.orders` and `dbo.stores`
+- both VS Code connections: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- the test user's full sign-in name, from your password manager
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+**[Row-level security](/glossary/#row-level-security)** means one table gives different rows to different people. You built it in the warehouse in [M13-L08](/modules/m13-security/l08-row-level-security-in-the-warehouse/), and it has the same two parts here:
+
+- A **[predicate function](/glossary/#predicate-function)** is the rule. For one row it answers: may this person see it?
+- A **[security policy](/glossary/#security-policy)** attaches the rule to a table.
+
+Here the policy adds a **[filter predicate](/glossary/#filter-predicate)**: rows that fail the rule are silently left out of the answer. No error appears.
+
+A small table, `sec.store_managers`, lists which person may see which region.
+
+<Compare id="m13-l18-limit-rows" />
+
+**Two accounts.** The **work user** connection makes every change. The `test-user` connection only looks. The rule lets the database's owners see everything, and the work user is one, so testing with it proves nothing.
+
+<Step id="create-script" title="1. Create the row security script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/18-row-security.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/18-row-security.sql"
+-- M13-L18. Run in {{SQL_DB}} as the work user. Safe to run twice.
+-- Before you start, replace <your-test-user> (once) with the test user's full user name.
+IF SCHEMA_ID('sec') IS NULL EXEC('CREATE SCHEMA sec');
+GO
+
+-- Who may see which region.
+IF OBJECT_ID(N'sec.store_managers', N'U') IS NULL
+    CREATE TABLE sec.store_managers
+    (
+        user_upn nvarchar(256) NOT NULL,
+        region   nvarchar(20)  NOT NULL,
+        CONSTRAINT pk_store_managers PRIMARY KEY CLUSTERED (user_upn, region)
+    );
+GO
+
+INSERT INTO sec.store_managers (user_upn, region)
+SELECT N'<your-test-user>', N'North'
+WHERE NOT EXISTS (SELECT 1 FROM sec.store_managers WHERE user_upn = N'<your-test-user>' AND region = N'North');
+GO
+
+-- Take the policy off first, so the function under it can be replaced.
+IF EXISTS (SELECT 1 FROM sys.security_policies WHERE name = N'store_policy')
+    DROP SECURITY POLICY sec.store_policy;
+GO
+
+-- The rule. Members of db_owner (the work user, the pipelines, the API) always pass, so no copy ever loses rows.
+-- Everyone else passes for the stores of the regions listed for them. ORIGINAL_LOGIN() is the account
+-- that signed in, even when the person comes in through a group.
+CREATE OR ALTER FUNCTION sec.fn_store_filter (@store_id int)
+RETURNS TABLE
+WITH SCHEMABINDING
+AS
+RETURN
+(
+    SELECT 1 AS passes
+    WHERE IS_MEMBER('db_owner') = 1
+       OR EXISTS
+          (
+              SELECT 1
+              FROM dbo.stores AS s
+              INNER JOIN sec.store_managers AS m ON m.region = s.region
+              WHERE s.store_id = @store_id
+                AND m.user_upn = ORIGINAL_LOGIN()
+          )
+);
+GO
+
+CREATE SECURITY POLICY sec.store_policy
+    ADD FILTER PREDICATE sec.fn_store_filter(store_id) ON dbo.orders
+    WITH (STATE = ON);
+GO
+```
+
+Read it from the top:
+
+- It makes a [schema](/glossary/#schema) called `sec` (a folder for security objects), then the table `sec.store_managers`, then one row: the test user, `North`.
+- It removes any old policy, because a function cannot be changed while a policy uses it.
+- The function gets one order's `store_id`. The order passes if you are in `db_owner` (the built-in role that may do everything), **or** the store's region is listed for your sign-in name. `ORIGINAL_LOGIN()` is that name.
+- `WITH SCHEMABINDING` ([schema binding](/glossary/#schema-binding)) stops anyone changing the tables the rule reads in a way that would break it.
+- The last statement switches the rule on for `dbo.orders`.
+
+You should now see: `18-row-security.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+<Step id="fill-name" title="2. Fill in the test user's name">
+
+With that file open, press **Ctrl+H**, type `<your-test-user>` in the top box and the test user's full sign-in name (like `name@yourtenant.onmicrosoft.com`) in the bottom box, click **Replace All**, then press **Ctrl+S**.
+
+You should now see: the test user's name in the `INSERT` lines, and no `<your-test-user>` anywhere in the file.
+
+</Step>
+
+<Step id="create-check" title="3. Create the rows check">
+
+Click **New File** again, type `m13-security/sql/checks/18-rows.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/checks/18-rows.sql"
+-- M13-L18 checks. Read only. Run as the test user. Counts change as you load more data,
+-- so the lesson checks two facts, not a total: nothing outside North, and something in North.
+SELECT
+    COUNT(CASE WHEN s.region <> N'North' THEN 1 END) AS orders_outside_north,
+    COUNT(CASE WHEN s.region = N'North' THEN 1 END) AS orders_in_north
+FROM dbo.orders AS o
+INNER JOIN dbo.stores AS s ON s.store_id = o.store_id;
+```
+
+It counts the orders you can see in two piles: stores outside North, and stores in North. Your totals depend on how much data you have loaded, so you only care whether each pile is zero.
+
+You should now see: `18-rows.sql` in the Explorer under `m13-security/sql/checks`, with no dot on its tab.
+
+</Step>
+
+<Step id="connect-work" title="4. Connect as the work user">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection (the work user's, not `test-user`) and sign in if asked.
+
+You should now see: a green mark next to your work connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), then connect again.
+
+</Troubleshoot>
+
+<Step id="run-script" title="5. Run the script as the work user">
+
+Open the tab `18-row-security.sql` and click **Run** (the play button above the editor). If asked for a connection, pick the work user's, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully, with no red text. The rule is now live.
+
+</Step>
+
+<Troubleshoot>
+
+- Any red text: the policy may now be **off**, which means managers see every region. Fix the cause below, then run the **whole** script again until there is no red text.
+- `Invalid object name 'dbo.stores'`: the tab is on the wrong database. Change its connection to the work user with `{{SQL_DB}}`.
+- A permission error: the tab is using `test-user`. Change its connection to the work user.
+
+**Later in the course:** publishing your M05 SQL project fails with an error naming `sec.fn_store_filter` or `sec.store_policy`. The rule is holding on to the tables. Do all six items in one sitting:
+
+1. On your **work** connection, right-click it, click **New Query**, paste the line below and click **Run**. It takes away the managers' right to read orders, so while the rule is off they see no orders instead of every region.
+
+   ```sql
+   REVOKE SELECT ON dbo.orders FROM store_reader;
+   ```
+
+2. In the same tab (still the **work** connection), replace that line with the two below and click **Run**. The first removes the policy (the switch) and the second removes the function (the rule), so nothing holds on to the tables.
+
+   ```sql
+   DROP SECURITY POLICY IF EXISTS sec.store_policy;
+   DROP FUNCTION IF EXISTS sec.fn_store_filter;
+   ```
+
+3. As the work user, publish again, as in [M05-L05](/modules/m05-source-db/l05-publish-to-azure-sql/). Publishing undoes two later changes, so if you have done those lessons, redo them on your **work** connection:
+   - M09-L07: open [customers_2026-12-changes.sql](/datasets/freshmart/sql/increments/customers_2026-12-changes.sql), copy all of it, paste it into a **New Query** tab from your work connection and click **Run**.
+   - M12-L03: in the VS Code Explorer, click `m12-gen-ai/sql/03-redact.sql`, click **Run** and pick the work connection with `{{SQL_DB}}`.
+4. In the Explorer, click `m13-security/sql/18-row-security.sql`, click **Run** and pick the **work** connection. This puts the rule back. If you see any red text, fix it and run the file again before you go on.
+5. In the Explorer, click `m13-security/sql/17-grant-objects.sql`, click **Run** and pick the **work** connection. This gives the managers their read right back, now that the rule is on.
+6. Repeat steps 7 to 9 of this lesson: the test user must see nothing outside North.
+
+</Troubleshoot>
+
+<Step id="check-work" title="6. As the work user, check you still see every region">
+
+Right-click your **work** connection, click **New Query**, paste this and click **Run**. It counts the orders you can see in each region.
+
+```sql
+SELECT s.region, COUNT(*) AS orders
+FROM dbo.orders AS o
+INNER JOIN dbo.stores AS s ON s.store_id = o.store_id
+GROUP BY s.region
+ORDER BY s.region;
+```
+
+This matters because Fabric copies orders from this database using your sign-in. A rule that hid rows from you would hide them from the copy too.
+
+You should now see: several rows, one for each region, with `North` as only one of them.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows, or only `North`: run `SELECT ORIGINAL_LOGIN(), IS_MEMBER('db_owner');` in the same tab. The second value must be **1** (you are an owner). If it is **0**, this tab is the wrong account: close it and open **New Query** from your work connection.
+- It says **1** and rows are still missing: your copy of the rule lost its `db_owner` line. Paste the script from step 1 over your file again, redo step 2, and run step 5.
+
+</Troubleshoot>
+
+Now look from the other side.
+
+<Step id="connect-test" title="7. Connect as the test user">
+
+In **Object Explorer**, click `test-user` and sign in as the test user if asked.
+
+You should now see: a green mark next to `test-user`.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser offers only your work account: choose **Use another account** and sign in with the test user's name and password.
+- `Login failed for user '<token-identified principal>'`: right-click `test-user`, edit the connection, set **Database** to `{{SQL_DB}}` and connect again.
+- No `test-user` connection: make it again with steps 5 to 7 of [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/).
+
+</Troubleshoot>
+
+<Step id="who-am-i" title="8. As the test user, ask who you are">
+
+Right-click `test-user`, click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT ORIGINAL_LOGIN() AS signed_in_as,
+       IS_MEMBER('db_owner') AS is_owner;
+```
+
+You should now see: `signed_in_as` showing the **test user's** name, spelled as you typed it in step 2, and `is_owner` **0**.
+
+</Step>
+
+<Troubleshoot>
+
+- `is_owner` is **1**, or the name is yours: this tab is the work user and proves nothing. Close it and open **New Query** from `test-user`.
+- The name is the test user's but differs from what you typed in step 2: note the exact text shown. The first bullet under step 9's Troubleshoot box, "both numbers are 0", shows how to correct the row.
+
+</Troubleshoot>
+
+<Step id="check-rows" title="9. As the test user, check the rows">
+
+Scroll to step 3 on this page and click the copy button on its code block. Back in the same `test-user` tab, press **Ctrl+A**, paste over the old text and click **Run**.
+
+You should now see: `orders_outside_north` **0**, and `orders_in_north` **more than 0**. The other regions' orders are still in the table. This account just never receives them.
+
+</Step>
+
+<Troubleshoot>
+
+**Both numbers are 0** (the rule matches nobody). Work through these in order:
+
+- As the work user (**New Query** from your work connection), run `SELECT user_upn, region FROM sec.store_managers;`. The name must be exactly what `signed_in_as` showed in step 8. If not, run `DELETE FROM sec.store_managers WHERE region = N'North';`, correct the name in `18-row-security.sql` (both places in the `INSERT`), save, run the whole script as the work user, and repeat this step as the test user.
+- The names match and it is still 0: the database may not match a person who arrives through a group. As the work user, run the block below with the test user's name in place of both `<your-test-user>`. It gives the test user its own database user, in the same role, so the same grants, DENY and rule apply. Then right-click `test-user`, click **Disconnect**, connect again and repeat steps 8 and 9.
+
+  ```sql
+  IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'<your-test-user>')
+      CREATE USER [<your-test-user>] FROM EXTERNAL PROVIDER;
+  ALTER ROLE store_reader ADD MEMBER [<your-test-user>];
+  ```
+
+- Still 0: leave the rule on, because it is hiding too much rather than too little. As the work user, take the extra user out again with `DROP USER [<your-test-user>];` (the group's user and its permissions stay). Write down what step 8 showed, so you can raise it, and carry on to step 10.
+
+**`orders_outside_north` is more than 0** (the rule is letting too much through):
+
+- Run step 8 again. If `is_owner` is 1, you are testing as the wrong account.
+- As the work user, run `SELECT name, is_enabled FROM sys.security_policies;`. `store_policy` must show **1**. If it is missing or 0, run your whole `18-row-security.sql` as the work user, then repeat this step as the test user.
+- As the work user, run `SELECT user_upn, region FROM sec.store_managers;`. If the test user has a region besides North, remove it with `DELETE FROM sec.store_managers WHERE region <> N'North';` and repeat this step.
+
+**`The SELECT permission was denied`:** the M13-L17 grants are missing. As the work user, run your `17-grant-objects.sql`, then repeat this step as the test user.
+
+</Troubleshoot>
+
+<Step id="commit-scripts" title="10. Commit and push">
+
+Open **Terminal** > **New Terminal** and run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L18: row-level security on orders"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+A sign-in name is not a secret, so it is fine in the file. A password never goes in one.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save both files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="11. Close VS Code">
+
+Click **File** > **Exit**. If asked to save an unnamed query, click **Don't Save**. Closing VS Code ends every database connection, so the database can go to sleep.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+The rule stays on. Your pipelines and your API sign in as an owner, so they still get every row.
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account created the rule, which account tested it, and why does the work user's view prove nothing?">
+
+The work user created it. The test user, through the `test-user` connection, tested it. The work user is in `db_owner`, which the rule always lets through, so it would see every region whether or not the rule worked for anyone else.
+
+</QA>
+
+<QA q="The test user runs SELECT on dbo.orders. What happens to South's orders, and is there an error?">
+
+They are left out of the answer, with no error. A filter predicate drops every row that fails the rule. The rows are still in the table.
+
+</QA>
+
+<QA q="What does the line `IS_MEMBER('db_owner') = 1` protect?">
+
+Everything that signs in as an owner: you, the Fabric copy of this database and the data API. A security policy applies to owners too, so without that line they would get no rows unless they were listed in `sec.store_managers`.
+
+</QA>
+
+<QA q="A second manager joins and looks after another region. What do you change?">
+
+Add them to the group in Microsoft Entra, and add one row to `sec.store_managers` with their sign-in name and region. The function and the policy stay as they are.
+
+</QA>
+
+<QA q="Why does the rule use ORIGINAL_LOGIN() and not the name of a database user?">
+
+The test user gets in through a group, so the database has a user for the group and none for the person. `ORIGINAL_LOGIN()` is the account that actually signed in.
+
+</QA>
+
+<QA q="Why does the check look for 0 outside North instead of an exact number of orders?">
+
+The number of orders changes whenever more data is loaded. "None from outside North, and some from North" stays true however much data there is.
+
+</QA>
+
+<QA q="The test user can read dbo.order_lines too. Does this policy filter it?">
+
+No. The policy is attached to `dbo.orders` only. The manager can still read every order line, including lines of other regions' orders.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's test user manages depots in England. They must see only the shipments that start from an English depot. You use the same test user and the `depot_reader` role.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip script to the wrong database. This cleanup deletes nothing. FreshMart's rule stays on.
+
+1. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`.
+
+- Create the file `m13-security/sql/18-row-security.sql` using **New File** in the VS Code Explorer. It must be safe to run twice.
+- In it, make the schema `sec` and a table `sec.depot_managers` with the columns `user_upn` and `area`. Add one row: the test user, area `England`.
+- Write the rule `sec.fn_depot_filter`. A shipment belongs to the areas above the city of the depot its route **starts** from. In `dbo.network_areas`, look at that city's parent and its parent's parent. Owners of the database must always pass.
+- Attach it with the policy `sec.depot_policy`, as a filter on `dbo.shipments`.
+- A manager's area is a region or a country, such as `England`. Do not use the top of the tree, `UK network`: a rule that looks two levels up cannot reach it from every city.
+- Create the file `m13-security/sql/checks/18-rows.sql`. It must only read, and count the visible shipments that start outside England and inside England. The test user may not read `dbo.network_areas`, so tell them apart by the depot's `city`: Glasgow, Edinburgh and Cardiff are the depot cities outside England.
+- Run the script as the work user, and check as the work user that you still see shipments both inside and outside England.
+- Connect with `test-user-ss` and run your check as the test user.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: both files saved at those paths, the work user seeing shipments on both sides, the test user seeing **0** outside England and more than 0 inside, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. The new part is the path from a shipment to an area.
+- That path goes shipment, route, depot, city, then up the area tree. The function can take the route's id.
+- A rule can read `dbo.network_areas` even though the test user cannot. Do not use the view `v_area_paths` in the rule.
+- `England` is two levels above a city such as Leeds, but `Scotland` is only one level above Glasgow. Match either level.
+- If the test user sees nothing, compare the row in your mapping table with what `ORIGINAL_LOGIN()` returns for them. If they match, run as the work user, with the test user's name in both places: `CREATE USER [<your-test-user>] FROM EXTERNAL PROVIDER;` then `ALTER ROLE depot_reader ADD MEMBER [<your-test-user>];` (this gives the test user its own database user in the same role). Then disconnect `test-user-ss`, connect again and rerun your check.
+- If the script stops with red text, the policy may be off. Fix it and run the whole script again.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L18: SwiftShip row-level security on shipments"
+git push
+python check.py M13-L18
+```
+
+`check.py` only reads files on your laptop. It looks in `m13-security/sql` for the table, the function and the policy.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L18`.
+- [FAIL]: read the Next step line, save the file with the exact names in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [row-level security](https://learn.microsoft.com/en-us/sql/relational-databases/security/row-level-security), [CREATE SECURITY POLICY](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-security-policy-transact-sql) and [ORIGINAL_LOGIN](https://learn.microsoft.com/en-us/sql/t-sql/functions/original-login-transact-sql).
+
+- **Step 1, the script.** What: a mapping table, a function and a policy in one file. Why: the whole rule can be reviewed and run again. Alternative: put names inside the function, and edit code every time a manager moves.
+- **Step 2, the name.** What: the row now names a real person. Why: the rule compares this text with who signed in. Alternative: map regions to groups, one group per region, and test membership with `IS_MEMBER`.
+- **Step 3, the check script.** What: two counts. Why: it proves both halves, nothing extra and nothing missing. Alternative: list the orders and read the store names by eye.
+- **Step 4, the work user.** What: the admin connected. Why: creating a policy needs strong permissions. Alternative: a separate person who holds only those, so the people who read data cannot change the rule.
+- **Step 5, run it.** What: the rule went live at once. Why: nothing is filtered until the policy exists. Alternative: run it from a deployment pipeline (M14), so a person approves it first.
+- **Step 6, every region.** What: you saw that owners lost nothing. Why: a broken rule can empty a nightly copy without any error. Alternative: compare a total count before and after.
+- **Step 7, the test user.** What: you came back as a store manager. Why: a rule is only proven from the other side. Alternative: `EXECUTE AS USER`, which pretends to be one database user. The test user has none of its own, and `ORIGINAL_LOGIN()` would still name you.
+- **Step 8, who am I.** What: the sign-in name and the owner flag. Why: it rules out the wrong account and shows the exact text the rule compares. Alternative: read the name on the connection.
+- **Step 9, the rows.** What: North only. Why: this is the proof. Alternative: group by region and expect a single row.
+- **Step 10, commit and push.** What: the scripts are on GitHub. Why: they are the record of who sees which rows. Alternative: keep them on your laptop only, and risk losing them.
+- **Step 11, close VS Code.** What: every connection ended. Why: an open connection keeps the free database awake. Alternative: disconnect each connection and close each tab by hand.
+
+### What the database does with the rule
+
+Press **Next** to follow the test user's query.
+
+<Flow id="m13-l18-row-filter" />
+
+When the test user asks for orders, the database behaves as if the query had one more `WHERE`: keep this order only if `sec.fn_store_filter(store_id)` returns a row. The person writing the query does not see it and cannot remove it.
+
+Three things are worth knowing:
+
+- **It applies to everyone, admins included.** That is why the function itself has to let `db_owner` through.
+- **The test user needs no permission on `sec.store_managers`.** With schema binding on, the rule can read the tables it needs without the person having access to them. So managers cannot browse who covers which region.
+- **It covers one table.** `dbo.order_lines` has no `store_id` and no policy, so `store_reader` still reads every line. To close that, FreshMart would add a second rule on `dbo.order_lines` that finds each line's order and checks its store, or give managers a view instead of the table.
+
+Row-level security also does not make guessing impossible. A person who can type any query may learn things from error messages. Use it together with permissions, not instead of them.
+
+### Filter predicates and block predicates
+
+A filter predicate controls what can be **read**. It also stops updates and deletes of rows the person cannot see. It does not stop them **adding** a row they will never see again.
+
+A **[block predicate](/glossary/#block-predicate)** stops a write that breaks the rule, with an error. If FreshMart's managers could one day add orders, this would stop a North manager adding one for a South store.
+
+**Read only. Do not run this.** Your managers have no permission to write.
+
+```sql
+ALTER SECURITY POLICY sec.store_policy
+    ADD BLOCK PREDICATE sec.fn_store_filter(store_id) ON dbo.orders AFTER INSERT;
+```
+
+`AFTER INSERT` means: look at the new row, and refuse it if it fails the rule. The other moments are `AFTER UPDATE`, `BEFORE UPDATE` and `BEFORE DELETE`. Azure SQL has block predicates. The Fabric warehouse has filter predicates only.
+
+### How the exam asks about this
+
+DP-800 2.1.3 asks you to implement row-level security. These are original practice questions.
+
+<QA q="FreshMart's managers may add orders. A filter predicate is on dbo.orders. A North manager inserts an order for a South store. What happens, and what would stop it?">
+
+The insert succeeds, and then the manager cannot see the row. A block predicate with `AFTER INSERT` on the same table would refuse it with an error. [DP-800:2.1.3](/exam-map/)
+
+</QA>
+
+<QA q="After SwiftShip turns on a security policy, the nightly copy of shipments runs without error and brings back no rows. What is the likely cause?">
+
+The policy applies to the account the copy signs in as, and the predicate function does not let that account through. A filter predicate raises no error, so the copy looks successful. [DP-800:2.1.3](/exam-map/)
+
+</QA>
+
+<QA q="Which two objects does row-level security in Azure SQL need, and what does each do?">
+
+An inline table-valued function that returns a row when access is allowed, and a security policy that binds that function to a table as a filter or block predicate. [DP-800:2.1.3](/exam-map/)
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that `ORIGINAL_LOGIN()` returns the person's sign-in name when they get in through a group
+- that the fallback of a separate database user changes what `ORIGINAL_LOGIN()` returns, if the group route does not work
+- that publishing the M05 SQL project fails while the rule exists, and the wording of that error
+- the labels **New Query**, **Disconnect** and the way a saved connection is reconnected or edited in your version of the MSSQL extension
+- that closing VS Code ends every connection soon enough for the database to pause
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.3 (implement row-level security). Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

@@ -1,0 +1,519 @@
+---
+title: "Row-level security in the warehouse"
+description: Learn predicate functions and security policies, make FreshMart's warehouse show a North manager only North's rows, and prove it as the test user without breaking the load.
+sidebar:
+  order: 8
+lessonId: M13-L08
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. A few short scripts and queries on the free Fabric trial capacity. Nothing keeps running, and the Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: warehouse
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.3" }
+prerequisites: [M13-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make the warehouse return only North's rows to a North manager, using a rule written in T-SQL, and prove it as the test user.
+- Why: M13-L06 and M13-L07 hid tables and columns. Now two managers read the same table and get different rows.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a North store manager should not read South's sales. One warehouse, one table, and the rows each person gets depend on who they are. There is also a trap: the rule hides rows from everyone it does not list, including your own load pipeline. This lesson shows you how to avoid that.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** A few short scripts run on the free trial capacity in seconds. Nothing keeps running, and the Azure SQL database is not used, so there is nothing to pause.
+
+</CostNote>
+
+You need M13-L07 done: the schema `sec` exists (M13-L06), the managers group `{{MANAGERS_GROUP}}` can read `fact` and `dim.store`, and you have the test user's private window from M13-L03. You also need the lakehouse `{{LAKEHOUSE}}` with the table `silver.sales_lines` from M08.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first. **[Row-level security](/glossary/#row-level-security)** (RLS) means the same table returns different rows to different people. In the warehouse you build it from two parts:
+
+- A **[predicate function](/glossary/#predicate-function)** is a small function that answers, for one row, "may the person asking see this row?". It is the rule.
+- A **[security policy](/glossary/#security-policy)** is the switch that attaches that rule to a table. From then on, the warehouse quietly adds the rule to every query on that table, so rows that fail it never appear.
+
+The rule needs to know who is asking and which region they may see. A small **mapping table**, `sec.region_managers`, lists that: one row per person with a region. A special region `*` (a star) means "every region".
+
+**Why the star row matters.** Once the policy is on, anyone not listed sees **zero rows**. That includes the work user, and the load pipeline from M09 that runs as the work user. If the work user is not listed with `*`, your nightly load would see an empty table and load nothing, with no error. Lesson step 7 checks exactly this.
+
+Two naming notes. The script has its own comments called `-- Step 1` to `-- Step 6`; this page calls them "the `-- Step 2` part" and so on. The numbered steps below are "lesson step 1" to "lesson step 11".
+
+Every change is made as the work user in your **normal window**. The checks in lesson steps 8 to 10 are made as the test user in the **private window**. Never change a setting as the test user.
+
+<Step id="open-editor" title="1. Open a new SQL query in the warehouse">
+
+In your normal window, open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**.
+
+You should now see: a new tab with an empty editor and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the lakehouse and not the warehouse: you are in the wrong item. Select `{{WAREHOUSE}}` and try again.
+- You are not signed in as the work user: sign out, then sign in as the work user.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="2. Paste the script and fill in the two user names">
+
+Paste the whole script below into the editor. Keep this tab open until the end: you run the script in pieces in the next steps.
+
+```sql title="m09-warehouse/16-row-security.sql"
+-- M13-L08. Safe to run twice. Run it as the work user, one numbered step at a time.
+-- Before you start, replace <your-work-user> and <your-test-user> (both places each) with the full user names.
+
+-- Step 1: the table that says who sees which region. The region * means "every region".
+IF OBJECT_ID('sec.region_managers', 'U') IS NULL
+    CREATE TABLE sec.region_managers
+    (
+        user_upn varchar(256) NOT NULL,
+        region   varchar(20)  NOT NULL
+    );
+
+-- Step 2: the work user sees everything, so the M09 load keeps working. The test user sees North.
+INSERT INTO sec.region_managers (user_upn, region)
+SELECT '<your-work-user>', '*'
+WHERE NOT EXISTS (SELECT 1 FROM sec.region_managers WHERE user_upn = '<your-work-user>' AND region = '*');
+
+INSERT INTO sec.region_managers (user_upn, region)
+SELECT '<your-test-user>', 'North'
+WHERE NOT EXISTS (SELECT 1 FROM sec.region_managers WHERE user_upn = '<your-test-user>' AND region = 'North');
+
+-- Step 3: take the policy off, so the function under it can be replaced.
+IF EXISTS (SELECT 1 FROM sys.security_policies WHERE name = 'region_policy')
+    DROP SECURITY POLICY sec.region_policy;
+
+-- Step 4: the rule. A row passes when its store is in a region the signed-in user is listed for (or *).
+CREATE OR ALTER FUNCTION sec.fn_region_filter (@store_key bigint)
+RETURNS TABLE
+WITH SCHEMABINDING
+AS
+RETURN
+(
+    SELECT 1 AS passes
+    FROM dim.store AS s
+    WHERE s.store_key = @store_key
+      AND EXISTS
+          (
+              SELECT 1
+              FROM sec.region_managers AS m
+              WHERE m.user_upn = USER_NAME()
+                AND (m.region = '*' OR m.region = s.region)
+          )
+);
+
+-- Step 5: switch the rule on for the two tables.
+CREATE SECURITY POLICY sec.region_policy
+    ADD FILTER PREDICATE sec.fn_region_filter(store_key) ON dim.store,
+    ADD FILTER PREDICATE sec.fn_region_filter(store_key) ON fact.sales
+    WITH (STATE = ON);
+
+-- Step 6: the check that protects your pipeline. Run it as the work user.
+-- The two numbers must be equal. If they are not, <your-work-user> is mistyped in step 2:
+-- fix the row, and run the whole script again.
+SELECT
+    (SELECT COUNT(*) FROM fact.sales) AS fact_rows_i_can_see,
+    (SELECT COUNT(*) FROM {{LAKEHOUSE}}.silver.sales_lines) AS rows_in_silver;
+```
+
+Now edit it. Press **Ctrl+H** to open Find and replace in the editor. Replace `<your-work-user>` with the work user's full sign-in name (the one in the top-right corner of Fabric, like `name@yourtenant.onmicrosoft.com`), choose **Replace all**, then do the same for `<your-test-user>` with the test user's full sign-in name. Type them exactly: a wrong letter here is the most common failure. Capital letters count: the warehouse compares names case-sensitively.
+
+You should now see: no `<` or `>` characters left in the script.
+
+</Step>
+
+<Troubleshoot>
+
+- Ctrl+H does nothing: click inside the editor first, then press it again. If it still does nothing, edit each place by hand, including the two in the header comments.
+- You are unsure of the full name: the work user's name is under your profile picture in Fabric. For the test user, open the Entra admin centre and read its **User principal name**. Copy it; do not retype it.
+- You replaced only one of the two names: replace again. A leftover `<your-work-user>` makes lesson step 7 fail.
+
+</Troubleshoot>
+
+<Step id="run-table" title="3. Create the mapping table and its two rows">
+
+In the editor, select the lines from `-- Step 1` down to the end of the second `INSERT` (just before `-- Step 3`), then select **Run**. This creates the table if it is not there, then adds one row for each user if it is not there yet. Both parts are safe to repeat.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid schema` or `sec`: M13-L06 step 2 did not run. Run `IF SCHEMA_ID('sec') IS NULL EXEC('CREATE SCHEMA sec');` and try again.
+- `Incorrect syntax`: your selection missed a line. Select again, from the `-- Step 1` comment down to the end of the second insert.
+- To read the table back at any time, select **New SQL query** for a second tab (the script tab stays open), paste `SELECT user_upn, region FROM sec.region_managers;` and select **Run**. You should see two rows: your work user with `*`, your test user with `North`, each spelled exactly as it signs in.
+- A name still has `<` in it: run `DELETE FROM sec.region_managers WHERE user_upn LIKE '<%';` in the second tab, fix the script tab, and run this step again.
+- A name has a typo: run `DELETE FROM sec.region_managers WHERE user_upn = '<the wrong text>';` in the second tab, fix the name in the script tab, and run this step again. The mapping table is not covered by the policy, so you can still read and edit it, even if you mistyped the work user.
+
+</Troubleshoot>
+
+<Step id="drop-old-policy" title="4. Take any old policy off">
+
+In the script tab, select only the `-- Step 3` part (the `IF EXISTS ... DROP SECURITY POLICY` lines) and select **Run**. A function under a live policy cannot be replaced, so this clears the way. The first time there is no policy yet, so nothing is dropped.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax`: your selection missed the `IF EXISTS` line or the `DROP` line. Select both lines and run again.
+
+</Troubleshoot>
+
+<Step id="run-rule" title="5. Build the rule">
+
+Select only the `-- Step 4` part, from `CREATE OR ALTER FUNCTION` to its closing `);`, and select **Run**. `CREATE OR ALTER FUNCTION` makes the function, or replaces it if it exists. `WITH SCHEMABINDING` locks the tables it reads, so nobody can drop them under it. `USER_NAME()` returns who is signed in. A row passes when its store's region is in that person's list, or the list has `*`.
+
+You should now see: **Commands completed successfully**.
+
+</Step>
+
+<Troubleshoot>
+
+- `Incorrect syntax near 'CREATE'`: another statement was in your selection. Select only the function and run it alone.
+- `Invalid object name 'dim.store'` or `sec.region_managers`: lesson step 3 or M09 did not finish. Run lesson step 3 again, or the missing M09 lesson.
+- You are rerunning this after a later change to `dim.store` (a slowly changing dimension script): run the `-- Step 3` drop first, then the change, then the `-- Step 4` and `-- Step 5` parts again. A live policy can block `ALTER` on the tables it reads.
+
+</Troubleshoot>
+
+<Step id="run-policy" title="6. Switch the policy on">
+
+Select only the `-- Step 5` part (`CREATE SECURITY POLICY` down to `WITH (STATE = ON);`) and select **Run**. `ADD FILTER PREDICATE ... ON fact.sales` tells the warehouse: whenever anyone queries `fact.sales`, call the function with each row's `store_key` and keep the row only if it passes. The same rule is attached to `dim.store`.
+
+You should now see: **Commands completed successfully**. From this moment the rule is live.
+
+</Step>
+
+<Troubleshoot>
+
+- `There is already an object named 'region_policy'`: it was created before. Run the `-- Step 3` drop (lesson step 4), then this step again.
+- `A security policy cannot be created`, a message about `dim.store` or a self-reference: the rule on `dim.store` reads `dim.store` itself, and Fabric may refuse that. Note the exact text, and keep only the `fact.sales` line (delete the `dim.store` line and its comma) so at least the fact table is protected. This is on the unconfirmed list below.
+- `Cannot ... because it is being referenced by object`: you tried to change the function or `dim.store` while the policy is on. Run the `-- Step 3` drop first.
+
+</Troubleshoot>
+
+<Step id="check-work" title="7. As the work user, check that you still see every row">
+
+Still in your normal window, as the work user, in the script tab select the `-- Step 6` query and select **Run**. It compares the number of rows you can see in `fact.sales` with the number of rows in the lakehouse table the warehouse was loaded from.
+
+You should now see: two numbers, `fact_rows_i_can_see` and `rows_in_silver`, and they are the same.
+
+</Step>
+
+<Troubleshoot>
+
+- The first number is 0, or smaller than the second: the work user is not matched. The usual cause is a mistyped `<your-work-user>` in the mapping table. Without the `*` row the policy hides everything from you and from the M09 pipeline, and the next load would load nothing. Fix it now: read the table back (second tab, lesson step 3 Troubleshoot), delete the wrong row, run lesson step 3 with the correct name, and run this step again until the numbers match.
+- `Invalid object name` on `silver.sales_lines`: the lakehouse name is wrong, or M08 did not finish. Check `{{LAKEHOUSE}}` and try again.
+- Both numbers match but are 0: the load never ran. Run the M09 load first, then repeat.
+
+</Troubleshoot>
+
+<Step id="test-rows" title="8. As the test user, count the rows you can see">
+
+Switch to the private window, signed in as the test user. Open `https://app.fabric.microsoft.com`, open `{{WAREHOUSE}}` from the **OneLake catalog**, and select **New SQL query**. Paste the two queries below, select only the first one (down to its `;`) and select **Run**. It counts every fact row the test user can see.
+
+```sql title="m09-warehouse/queries/16-check-rows.sql"
+-- M13-L08 checks. Read only. Run each one as the account named above it.
+-- Work user: all the rows (the number matches the silver table).
+-- Test user (private window): only the stores of the test region.
+SELECT COUNT(*) AS fact_rows_i_can_see
+FROM fact.sales;
+
+SELECT st.region, COUNT(*) AS fact_rows
+FROM fact.sales AS f
+INNER JOIN dim.store AS st ON st.store_key = f.store_key
+GROUP BY st.region
+ORDER BY st.region;
+```
+
+You should now see: `fact_rows_i_can_see` **1139**. No error says that other rows exist: the warehouse simply drops the rows that fail the rule.
+
+</Step>
+
+<Troubleshoot>
+
+- The private window shows the work user's name: you are in the wrong window. Close it, open a new private window and sign in as the test user.
+- Zero rows: the test user's name in the mapping table does not match how it signs in. In the normal window, read the table back (second tab, lesson step 3 Troubleshoot), compare each character with the Entra **User principal name**, fix the row and run again.
+- All rows (5790): you are the work user, or the policy is not on. Check the window, then ask the work user to run `SELECT name, is_enabled FROM sys.security_policies;`. The row for `region_policy` must say `is_enabled` 1.
+- `The SELECT permission was denied on the object 'region_managers'`: the function reads the mapping table in the caller's name. This is unconfirmed on Fabric. Do not grant the test user anything. Stop here and do not continue to the next step, so a failure never looks like a pass. Note the message for the module review (see the unconfirmed list in Stage 4).
+- `The SELECT permission was denied on the object 'sales'`: M13-L06 step 3 did not reach the group. Wait two minutes, sign out and in again, and rerun.
+
+</Troubleshoot>
+
+<Step id="test-region" title="9. As the test user, count the rows per region">
+
+Still in the private window, in the same tab, select only the second query (from `SELECT st.region` to its `;`) and select **Run**. It counts the rows again, grouped by the store's region.
+
+You should now see: one row only, `North`, with `fact_rows` **1139**. The other regions are gone.
+
+</Step>
+
+<Troubleshoot>
+
+- More than one region: you are the work user, or the policy is not on. Use the checks in lesson step 8 Troubleshoot.
+- `Invalid object name 'dim.store'`: the test user cannot read it. M13-L06 step 3 did not reach the group; wait two minutes, sign out and in again, and rerun.
+
+</Troubleshoot>
+
+<Step id="test-sales" title="10. As the test user, add up North's sales">
+
+In the private window, select **New SQL query** for a second tab, paste this and select **Run**. `SUM(line_amount)` adds the money column of every row the test user is allowed to see.
+
+```sql
+SELECT SUM(line_amount) AS sales_i_can_see FROM fact.sales;
+```
+
+You should now see: `sales_i_can_see` **7585.25**, North's sales including the November increments.
+
+</Step>
+
+<Troubleshoot>
+
+- A different number, with the right row count in lesson step 8: November's increment load did not run. Do M09's incremental load lesson first.
+- `Invalid column name 'line_amount'`: the M09 table was built with other names. Open `fact.sales` in the Explorer pane and use its money column.
+
+</Troubleshoot>
+
+You now have the proof: the test user sees only North, and the work user still sees everything. Switch back to your normal window for the last step.
+
+<Step id="save-files" title="11. Save and commit the scripts">
+
+In VS Code with `{{REPO}}` open, right-click the folder `m09-warehouse`, choose **New File**, type `16-row-security.sql` and press **Enter**. Paste the script from lesson step 2 with your two user names filled in, and press **Ctrl+S**. Then right-click the folder `queries` inside it, choose **New File**, type `16-check-rows.sql`, paste the two queries from lesson step 8 and press **Ctrl+S**. A user sign-in name is not a secret, so it is safe to commit; a password never goes in a file.
+
+Then, in a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L08: warehouse row-level security"
+git push
+```
+
+- `git add m09-warehouse` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save both files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+The policy stays on. M13-L09 builds on it, and M13-L12 relies on it.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made the rule and which account tested it, and why does the work user's own view prove nothing?">
+
+The work user, in the normal window, made the rule. The test user, in the private window, tested it. The work user has a `*` row, so it sees every row whether or not the rule works.
+
+</QA>
+
+<QA q="What is a predicate function, and what is a security policy?">
+
+A predicate function is the rule: for one row, it says pass or fail. A security policy attaches the rule to a table so the warehouse applies it to every query.
+
+</QA>
+
+<QA q="Why does the work user have a row with a star in the mapping table?">
+
+Once the policy is on, anyone not listed sees no rows. Without the star row, the M09 load pipeline, which runs as the work user, would see an empty table and load nothing, with no error.
+
+</QA>
+
+<QA q="The test user ran SELECT COUNT(*) and got 1139, with no error. Where did the other rows go?">
+
+They were not deleted. The policy added the rule to the query, so rows from other regions failed it and were left out. Another account listed for another region, or with `*`, still sees them.
+
+</QA>
+
+<QA q="Why was the policy dropped before the function was replaced?">
+
+The function is schema-bound and in use by the policy, so it cannot be replaced while the policy exists. Drop the policy, replace the function, and create the policy again. That is also why the script is safe to run twice.
+
+</QA>
+
+<QA q="Lesson step 7 compared two numbers. What did it protect, and what would a mismatch have meant?">
+
+It protected the load pipeline. A mismatch would have meant the work user's row was mistyped, so the pipeline would see fewer rows than the lakehouse holds and the next load would be wrong.
+
+</QA>
+
+<QA q="Why is the rule written against the mapping table and not against the user's name directly?">
+
+When a manager moves region, you change one row in the table and no function is rewritten. One rule serves every manager.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers should read only the parcels of their own area. You repeat the same steps in SwiftShip's warehouse `{{WAREHOUSE}}`, with the same test user.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you run a script against the wrong warehouse. This cleanup deletes nothing in Fabric. FreshMart's policy stays on.
+
+1. Close every SQL query tab you have open in Fabric, in both windows. If it asks to save, choose not to.
+
+You should now see: no query tabs. If you skip this, you may run a script against FreshMart's warehouse.
+
+2. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). Open the SwiftShip workspace and its warehouse, then:
+
+- Write `m09-warehouse/16-row-security.sql` in the same folder as your earlier scripts.
+- Create a mapping table `sec.area_managers` with a user column and an area column. Add a row for the work user with area `*`, and a row for the test user with the area of the first depot (the test area).
+- Write the predicate function `sec.fn_area_filter` and the security policy `sec.area_policy`, which filters the depot dimension and the parcel fact table.
+- Before you finish, run a check as the work user that compares the parcel rows you can see with the rows in SwiftShip's silver parcel table. The two must be equal.
+- In the private window, as the test user, count the parcel rows you can see.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: the script saved at that path, the work user's check showing two equal numbers, and the test user seeing only the test area's parcels.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Change the table, column and function names, and join the depot dimension and its area column.
+- The test area is the area of depot 1 after M09's `10-add-area.sql`. Look it up in the depot dimension as the work user.
+- The script must be safe to run twice: guard the table and the inserts, and drop the policy first.
+- If the test user sees nothing, compare the mapping row letter by letter with the Entra user principal name.
+- If the work user sees nothing, the `*` row has a typo.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m09-warehouse
+git commit -m "M13-L08: SwiftShip warehouse row-level security"
+git push
+python check.py M13-L08
+```
+
+`check.py` looks in `m09-warehouse` for the mapping table, the function and the policy. It only reads files on your laptop and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L08`.
+- [FAIL]: read the Next step line, save the file with the exact names in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [row-level security in Fabric Data Warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/row-level-security) and the T-SQL page for [CREATE SECURITY POLICY](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-security-policy-transact-sql?view=fabric).
+
+- **Lesson steps 1 and 2, the editor and the script.** What: the whole script was pasted once and run in pieces. Why: `CREATE FUNCTION` and `CREATE SECURITY POLICY` need to be first in their batch, so one big run can fail. Alternative: three separate tabs.
+- **Lesson step 3, the mapping table.** What: a list of who sees which region, with a star for everyone. Why: the rule reads it, so changing access is a row edit. Alternative: write names into the function, which means editing and replacing the function for every change.
+- **Lesson steps 4 and 5, drop the old policy, then the function.** What: an inline table-valued function (it returns a table of one row, or none). Why: a security policy accepts only that shape, and a live policy blocks replacing it. Alternative: none.
+- **Lesson step 6, the policy.** What: `FILTER PREDICATE` on two tables. Why: the filter silently removes rows that fail. Learn also describes a block predicate that stops writes; it is not used here because the warehouse in this course is loaded by the pipeline.
+- **Lesson step 7, the work user's check.** What: row counts against silver. Why: protects the pipeline from a mistyped star row.
+- **Lesson steps 8 to 10, the test user.** What: the same table, different rows. Why: this is how you see the rule from the other side.
+- **Lesson step 11, save and commit.** What: the scripts were kept. Why: M13-L25 re-reads them against your access matrix.
+
+### What the warehouse does with the rule
+
+When the test user runs `SELECT COUNT(*) FROM fact.sales`, the warehouse rewrites it to read only the rows for which the function returns a row. You never see the rewrite, and no error is raised, so a wrong rule shows up as missing data, not as a failure. That is why the checks compare numbers.
+
+Learn lists limits worth knowing: the function must be schema-bound, the policy can use only filter predicates in a Fabric warehouse, and you cannot apply it to some objects. Check the page above before using it elsewhere.
+
+### Where this rule does not apply
+
+**Direct Lake on OneLake ignores SQL row-level security.** [Direct Lake](/glossary/#direct-lake) reads the warehouse's files in OneLake directly, not through the SQL engine, so a semantic model in that mode does not apply this policy. The same holds for any tool that reads the files in OneLake and not the SQL endpoint. Row access in those routes is set elsewhere: with a role in the semantic model (M13-L10) or with OneLake security (M13-L09). Treat SQL RLS as protection for SQL readers only.
+
+### How the exam asks about this
+
+DP-700 1.3.3 asks you to apply granular access: object, column, row and file level. This lesson is row level. Typical questions give a person's job and ask which mechanism fits, or ask what a user sees after a policy is created and they are not in the mapping table.
+
+<QA q="After a filter policy is turned on, a user who is not listed in the mapping table runs SELECT COUNT(*) on the table. What do they get?">
+
+Zero, with no error. The policy hides every row from an account that passes no predicate.
+
+</QA>
+
+<QA q="A security policy's predicate function must be changed. What do you do first, and why?">
+
+Drop the policy. A schema-bound function used by a live policy cannot be replaced. Then replace the function and create the policy again.
+
+</QA>
+
+<QA q="A report reads the warehouse through Direct Lake on OneLake. Does a SQL row-level security policy protect it?">
+
+No. That mode reads the files in OneLake and not the SQL engine, so the policy is not applied. Use a role in the semantic model or OneLake security.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that `USER_NAME()` returns the signed-in person's sign-in name when they reach the warehouse through the group
+- that Fabric accepts a policy on `dim.store` whose function reads `dim.store` itself (and whether it blocks later `ALTER` or slowly changing dimension scripts)
+- that the test user needs no `SELECT` on `sec.region_managers` for the function to work
+- that `Ctrl+H` find and replace works in the warehouse editor
+- the wording of **OneLake catalog**, **New SQL query**, and of permission messages
+- the count `5790` for `fact.sales` matching `silver.sales_lines` for the work user
+
+## Exam links
+
+This lesson covers DP-700 1.3.3 at row level. File level follows in M13-L09. To see which lessons cover which skills, open the [Exam Map](/exam-map/).

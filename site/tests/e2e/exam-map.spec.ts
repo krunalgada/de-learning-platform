@@ -61,7 +61,7 @@ test('read-only skills show a text "Read-only walkthrough" badge, hands-on skill
   await page.goto(PAGE);
   const ro = page.locator('[id="DP-600-1.1.2"]');
   await expect(ro.locator('.delivery-badge')).toHaveText('Read-only walkthrough');
-  await expect(ro).toContainText('M13 — ');
+  await expect(ro).toContainText('M13-L13');
   await expect(page.locator('[id="DP-800-2.4.5"] .delivery-badge')).toHaveText('Read-only walkthrough');
   await expect(page.locator('[id="DP-700-1.1.1"] .delivery-badge')).toHaveCount(0);
   await expect(page.locator('details.exam-learn li', { hasText: 'Fabric IQ' }).first().locator('.delivery-badge')).toHaveText('Read-only walkthrough');

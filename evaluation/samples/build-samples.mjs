@@ -91,6 +91,12 @@ const M12 = 'm12-gen-ai/';
 const m12Files = (skip = []) =>
   Object.fromEntries(walkFiles(REFERENCE_AI).filter((f) => !skip.includes(f)).map((f) => [M12 + f, readFileSync(join(REFERENCE_AI, f), 'utf8')]));
 
+// ... and so are the M13 security files (notes, scripts, SQL), found by walking the folder.
+const REFERENCE_SEC = join(HERE, '..', 'reference', 'swiftship', 'm13-security');
+const M13 = 'm13-security/';
+const m13Files = (skip = []) =>
+  Object.fromEntries(walkFiles(REFERENCE_SEC).filter((f) => !skip.includes(f)).map((f) => [M13 + f, readFileSync(join(REFERENCE_SEC, f), 'utf8')]));
+
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
 
@@ -235,6 +241,9 @@ function buildGood(dir) {
   commit(dir, 'M11: add the SwiftShip simulator, KQL, change streaming scripts and notes', m11Files());
   // M12: the gen AI scripts, DAB config and notes are copies of the reference answer.
   commit(dir, 'M12: add the SwiftShip gen AI scripts, API config and notes', m12Files());
+  // M13: the security notes, scripts and SQL are copies of the reference answer. (The M09 scripts 13-16, the model
+  // role and the API config come with the M09, M10 and M12 copies above.)
+  commit(dir, 'M13: add the SwiftShip security notes, scripts and SQL', m13Files());
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -271,6 +280,7 @@ function buildBroken(dir) {
   // M10: everything is there except swiftship-theme.json (so M10-L12 fails).
   // M11: everything is there except kql/05-late-shipments.kql (so M11-L07 fails).
   // M12: everything is there except sql/13-vector-index.sql (so M12-L13 fails).
+  // M13: everything is there except sql/18-row-security.sql (so M13-L18 fails).
   commit(dir, 'Add ER diagram', {
     [M03 + 'er-diagram.md']: ER_BROKEN,
     [M04 + 'naming-plan.md']: NAMING_PLAN,
@@ -281,6 +291,7 @@ function buildBroken(dir) {
     ...m10Files(['swiftship-theme.json']),
     ...m11Files(['kql/05-late-shipments.kql']),
     ...m12Files(['sql/13-vector-index.sql']),
+    ...m13Files(['sql/18-row-security.sql']),
   });
   // No context-diagram.md, no branch, no merge.
 }

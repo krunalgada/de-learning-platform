@@ -1,0 +1,510 @@
+---
+title: "Entra users and roles in Azure SQL"
+description: "Add FreshMart's managers group to the Azure SQL database as a user, put it in a role, then sign in as the test user and see that signing in alone lets it read nothing."
+sidebar:
+  order: 16
+lessonId: M13-L16
+module: M13
+useCase: both
+estMinutes: 24
+costNote: "Free. The database is on the free tier; connecting wakes it and uses a few free monthly seconds. You disconnect both accounts at the end and check that it shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.5" }
+prerequisites: [M13-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add the managers group to FreshMart's Azure SQL database, put it in a role, then connect as the test user. It gets in, and can read **nothing**.
+- Why: signing in and reading data are two separate doors. This lesson opens only the first one.
+- Time: about 24 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The Paused check comes at least 15 minutes later, on top.
+:::
+
+**Why this matters:** a FreshMart store manager will soon read orders straight from the source database. First the database has to know who they are, without anyone creating or storing a password for it.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You disconnect at the end (steps 4, 10 and 11). **If you stop early, disconnect first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+From here to the end of M13 you work in Azure SQL, not Fabric. A finished Fabric trial does not stop you. You need:
+
+- the database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, and your VS Code connection to it ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/))
+- the [security group](/glossary/#security-group) `{{MANAGERS_GROUP}}` with the test user in it ([M13-L02](/modules/m13-security/l02-a-test-user-and-two-groups/))
+- the test user's name and password from your password manager, after its first sign-in ([M13-L03](/modules/m13-security/l03-sign-in-as-the-test-user/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+**Two accounts, two connections.** In Fabric you used two browser windows. Here you use two saved connections in VS Code. The **work user** connection makes every change. A new **test user** connection only looks.
+
+Three new words:
+
+- A **[database user](/glossary/#database-user)** is the database's own record that a certain someone may come in. Your work user is the server's [Microsoft Entra admin](/glossary/#microsoft-entra-authentication), so it is already inside, with every right.
+- A **[contained database user](/glossary/#contained-database-user)** is a database user that lives entirely in this one database and has no password in it. Microsoft Entra ID checks who the person is. The user can be one person, or a whole group.
+- A **[database role](/glossary/#database-role)** is a named bundle of [permissions](/glossary/#permission). You give permissions to the role once, and whoever is in the role has them. FreshMart's role is `store_reader`.
+
+The ways to sign in, side by side:
+
+<Compare id="m13-l16-sql-sign-in" />
+
+<Step id="create-script" title="1. Create the users script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/16-entra-users.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/16-entra-users.sql"
+-- M13-L16. Run in {{SQL_DB}} as the work user (the server's Microsoft Entra admin). Safe to run twice.
+-- A database user for the managers group. The group lives in Microsoft Entra, so no password exists here.
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'{{MANAGERS_GROUP}}')
+    CREATE USER [{{MANAGERS_GROUP}}] FROM EXTERNAL PROVIDER;
+GO
+
+-- A database role: a named bundle of permissions. Permissions go to the role, so they are easy to find.
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'store_reader' AND type = 'R')
+    CREATE ROLE store_reader;
+GO
+
+-- Put the group in the role (only when it is not in it yet).
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM sys.database_role_members AS rm
+    INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+    INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+    WHERE r.name = N'store_reader'
+      AND m.name = N'{{MANAGERS_GROUP}}'
+)
+    ALTER ROLE store_reader ADD MEMBER [{{MANAGERS_GROUP}}];
+GO
+```
+
+It does three things, and each `IF NOT EXISTS` skips what you already have:
+
+- `CREATE USER [...] FROM EXTERNAL PROVIDER` makes the group a database user. **External provider** means Microsoft Entra ID, which holds the group and checks its members. There is no `WITH PASSWORD` anywhere.
+- `CREATE ROLE store_reader` makes the empty role.
+- `ALTER ROLE store_reader ADD MEMBER` puts the group in the role.
+
+`sys.database_principals` is the database's own list of users and roles, and `sys.database_role_members` records who is in which role. `GO` tells the tool to send the lines above it before reading on. `type = 'R'` means only look at roles. The `N` before a quoted name tells SQL it is Unicode text, which can hold any language's letters.
+
+You should now see: `16-entra-users.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+<Step id="connect-work" title="2. Connect as the work user">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection and sign in as the work user if asked.
+
+You should now see: the server in **Object Explorer** with a green mark meaning connected.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-script" title="3. Run the script">
+
+Open the tab `16-entra-users.sql` and click **Run** (the play button above the editor). If asked for a connection, pick the work user's, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Principal '...' could not be found`: the group name does not match the one in M13-L02, or the group was only just made. Check the spelling in the Entra admin center, wait two minutes and click **Run** again.
+- `Only connections established with Active Directory accounts can create other Active Directory users`, or a permission error: the editor is not using the work user. Pick the work user's connection and run again.
+- An error numbered `33134`: Microsoft Entra refused the lookup. Disconnect, connect again as the work user, finish the phone check, and run again.
+
+</Troubleshoot>
+
+<Step id="disconnect-work" title="4. Disconnect the work user">
+
+In **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and click **Disconnect**. This way the next query cannot go through the admin by mistake.
+
+You should now see: no green mark next to the server.
+
+</Step>
+
+Now the test user. Its connection is new, so VS Code first has to learn the account.
+
+<Step id="add-test-account" title="5. Start adding the test user's account">
+
+In **Object Explorer**, click **Add Connection**, set **Authentication Type** to **Microsoft Entra ID - Universal with MFA**, then open the **Account** box and click **Add an account**.
+
+You should now see: a Microsoft sign-in page in your browser.
+
+</Step>
+
+<Troubleshoot>
+
+- VS Code asks whether the extension may sign in with Microsoft: click **Allow**.
+- No browser page appears: look behind your other windows.
+
+</Troubleshoot>
+
+<Step id="sign-in-test" title="6. Sign in as the test user">
+
+In the browser, choose **Use another account**, then sign in with the test user's name, password and phone code.
+
+You should now see: back in VS Code, the **Account** box offering the test user's name. Pick it if it is not picked already.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser signs in the work user without asking: on that browser page, click the picture at the top right and sign out, then click **Add an account** again in VS Code. Sign back in as the work user in the browser when you have finished the lesson.
+- The browser asks for a new password or to set up the phone app: this is the first sign-in. Do [M13-L03](/modules/m13-security/l03-sign-in-as-the-test-user/) first.
+
+</Troubleshoot>
+
+<Step id="connect-test" title="7. Connect as the test user">
+
+In the same dialog, fill in these fields:
+
+- **Profile Name:** `test-user` (a label, so you can tell the two connections apart)
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Account:** the test user (already chosen)
+- **Database:** `{{SQL_DB}}` (type it in; do not leave the default)
+
+Click **Connect**.
+
+You should now see: a second entry, `test-user`, in **Object Explorer** with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- `Login failed for user '<token-identified principal>'`: check **Database** says `{{SQL_DB}}`. The group is a user in that database only. If it is right, the group membership may not have arrived: wait five minutes and connect again.
+- The list of databases does not load: type the database name into the box yourself.
+- No **Profile Name** box: leave it out. Tell the connections apart by the account name shown on each.
+
+</Troubleshoot>
+
+<Step id="who-am-i" title="8. Ask the database who you are">
+
+Right-click `test-user` in **Object Explorer**, click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT ORIGINAL_LOGIN() AS signed_in_as,
+       IS_MEMBER('store_reader') AS in_store_reader,
+       IS_MEMBER('db_owner') AS is_owner;
+```
+
+- `ORIGINAL_LOGIN()` is the name you signed in with.
+- `IS_MEMBER('...')` answers 1 for yes and 0 for no: is the current user in that role?
+- `db_owner` is the built-in role that may do everything in the database.
+
+You should now see: `signed_in_as` showing the test user's name, `in_store_reader` **1** and `is_owner` **0**.
+
+</Step>
+
+<Troubleshoot>
+
+- `is_owner` is **1**: this query runs as the work user, so it proves nothing. Close the tab and open **New Query** from `test-user`.
+- `in_store_reader` is **0**: the role membership has not reached this sign-in. Right-click `test-user`, click **Disconnect**, wait five minutes, connect again and rerun.
+- Still **0**: connect as the work user and run the query below, which only reads. It should show one row: `store_reader`, `{{MANAGERS_GROUP}}` and a type starting `EXTERNAL_GROUP`. No row means the script did not finish, so do step 3 again.
+
+```sql
+SELECT r.name AS role_name, m.name AS member_name, m.type_desc
+FROM sys.database_role_members AS rm
+INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+WHERE r.name = N'store_reader';
+```
+
+</Troubleshoot>
+
+<Step id="try-read" title="9. Try to read the orders">
+
+In the same query tab, select all, paste this over the old text and click **Run**. It asks for one order, as the test user.
+
+```sql
+SELECT TOP (1) * FROM dbo.orders;
+```
+
+You should now see: red text saying **The SELECT permission was denied on the object 'orders'**. This error is the result you want.
+
+</Step>
+
+<Troubleshoot>
+
+- A row comes back: you are not the test user, or the account holds more rights than it should. Run step 8 again. If `is_owner` is 0 and rows still come back, check in the Entra admin center that the test user is in no other group.
+- `Invalid object name 'dbo.orders'`: the query is in the wrong database. Check the connection's **Database** is `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="10. Close every editor tab">
+
+Close every tab, including `16-entra-users.sql` (click **Don't Save** if asked about the unnamed query). The script tab keeps its own connection open, as the work user. The script itself was saved in step 1, so you lose nothing.
+
+You should now see: no editor tabs.
+
+</Step>
+
+<Troubleshoot>
+
+VS Code asks to save `16-entra-users.sql`: you changed it after step 1. Click **Save**, so your change is kept.
+
+</Troubleshoot>
+
+<Step id="disconnect-test" title="11. Disconnect the test user">
+
+Right-click `test-user` in **Object Explorer** and click **Disconnect**.
+
+You should now see: no green mark next to either connection.
+
+</Step>
+
+<Step id="commit-script" title="12. Commit and push">
+
+Open **Terminal** > **New Terminal** and run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L16: Entra group user and store_reader role"
+git push
+```
+
+- `git add m13-security` marks the new file in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+Keep the user, the role and the `test-user` connection: M13-L17 gives `store_reader` its first permissions.
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close VS Code, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account ran the script, which account tested it, and why does the work user's own view prove nothing?">
+
+The work user ran the script. The test user, through the `test-user` connection, tested it. The work user is the server's admin and can read everything, so its queries would succeed whatever the script did.
+
+</QA>
+
+<QA q="The test user signed in but could not read `dbo.orders`. Why?">
+
+Signing in and reading are separate. The group is a database user, so its members may connect. Its role has no permissions yet, so there is nothing it may read.
+
+</QA>
+
+<QA q="What does `FROM EXTERNAL PROVIDER` mean, and where is the password?">
+
+The account is held and checked by Microsoft Entra ID, outside the database. The database stores no password for it.
+
+</QA>
+
+<QA q="Why is the database user the group and not the store manager?">
+
+When a manager joins or leaves, only the group's membership changes in Entra. Nobody has to run SQL in the database.
+
+</QA>
+
+<QA q="What is the difference between the database user and the role `store_reader`?">
+
+The user says who may come in. The role is a bundle of permissions. The group is a member of the role, so anything granted to the role reaches the group.
+
+</QA>
+
+<QA q="Why is it safe to run the script twice?">
+
+Each part starts with `IF NOT EXISTS`, which checks the database's own lists first and skips anything already there.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's depot managers will read shipments from the source database. They need to be able to sign in, and nothing more yet. You use the same test user and the same group.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a connection or tab left over from FreshMart can send your SwiftShip script to the wrong database. This cleanup deletes nothing. FreshMart's user and role stay.
+
+1. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, your new file lands in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`.
+
+- Create the file `m13-security/sql/16-entra-users.sql` in this folder, using **New File** in the VS Code Explorer.
+- In it, make the managers group `{{MANAGERS_GROUP}}` a database user from Microsoft Entra, create a role called `depot_reader`, and put the group in the role. It must be safe to run twice.
+- Run it as the work user, then disconnect the work user.
+- Make a second saved connection for the test user to SwiftShip's server and database, with the profile name `test-user-ss`.
+- As the test user, show that it is in `depot_reader`, is not `db_owner`, and cannot read `dbo.shipments`.
+- Disconnect, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: the file saved at that path, the test user signed in and refused when reading shipments, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart script is the pattern. Think about which names belong to FreshMart.
+- The group is the same for both companies, but each database needs its own user for it.
+- The test user's account is already known to VS Code, so you only pick it in the new connection.
+- A failed sign-in usually means the **Database** box is wrong.
+- If a read succeeds, check which connection the query tab belongs to.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your file:
+
+```powershell
+git add m13-security
+git commit -m "M13-L16: SwiftShip Entra group user and depot role"
+git push
+python check.py M13-L16
+```
+
+`check.py` only reads files on your laptop. It looks in `m13-security/sql` for the role.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L16`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Microsoft Entra authentication for Azure SQL](https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-aad-overview), [configure Microsoft Entra authentication](https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-aad-configure), [IS_MEMBER](https://learn.microsoft.com/en-us/sql/t-sql/functions/is-member-transact-sql) and [connections in the MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-database-connections).
+
+- **Step 1, the script.** What: user, role and membership in one file. Why: it can be reviewed, and run again in another database. Alternative: type the statements into a query window and lose the record.
+- **Step 2, connect as the work user.** What: the server's Entra admin signed in. Why: the database must look the group up in Microsoft Entra, and an admin who is a person can do that with no extra setup. Alternative: another user holding the `ALTER ANY USER` permission.
+- **Step 3, run it.** What: the group became a user and joined the role. Why: permissions are given to the role from M13-L17 on. Alternative: grant to the group directly, which works but scatters the permissions.
+- **Step 4, disconnect the admin.** What: you closed the powerful session. Why: the easiest security mistake is testing as yourself. Alternative: keep both open and check each tab's connection with care.
+- **Steps 5 and 6, the second account.** What: VS Code learned the test user, with the same phone check as in the browser. Why: a rule is only proven from the other side. Alternative: `EXECUTE AS USER`, which lets an admin pretend to be one database user. It cannot pretend to be a group member who has no user of their own.
+- **Step 7, the second connection.** What: a saved profile for the test user. Why: you reuse it in the next lessons. Alternative: edit the work connection's account each time, which is easy to forget to change back.
+- **Step 8, who am I.** What: you saw the name and the two roles. Why: it rules out the wrong account before you trust a result. Alternative: read the account name on the connection.
+- **Step 9, the refusal.** What: a permission error. Why: it shows [least privilege](/glossary/#least-privilege): a new user starts with the right to connect and nothing else. Alternative: list the user's permissions with `sys.fn_my_permissions`, which shows rights without touching a table.
+- **Step 10, close the tabs.** What: you ended the connections the query tabs held, including the work user's on the script tab. Why: a tab can stay connected after Object Explorer is disconnected. Alternative: close VS Code, which ends every connection.
+- **Step 11, disconnect.** What: you ended the test user's session. Why: an open connection keeps the free database awake. Alternative: close VS Code.
+- **Step 12, commit and push.** What: the script is saved on GitHub. Why: later lessons and your reviewer can read it. Alternative: keep it only on your laptop, and risk losing it.
+
+### Users, logins and groups
+
+The path the test user took. Press **Next** to step through it.
+
+<Flow id="m13-l16-two-doors" />
+
+A **[SQL login](/glossary/#sql-login)** is a name and password that the SQL server keeps itself, in its own system database. Your server accepts only Microsoft Entra sign-in ([M05-L02](/modules/m05-source-db/l02-your-free-azure-sql-database/)), so a SQL login could not be used even if someone made one.
+
+You can also create a login for an Entra identity at server level, and then a database user from that login. A **contained** user skips the server step. It travels with the database if the database moves to another server. Learn warns not to create both under the same name.
+
+One limit matters for later lessons. When someone gets in through a group, Azure SQL does **not** create a database user for that person. The database knows the group. The person's own name is still available from `ORIGINAL_LOGIN()`, which M13-L18 uses to decide which rows each manager sees.
+
+### Connecting without a password
+
+The point of Entra authentication is that nothing secret is saved:
+
+| Who connects | How it proves who it is | In a connection string |
+|---|---|---|
+| A person at a laptop | A browser sign-in with a phone check | `Authentication=Active Directory Interactive` |
+| A program on a developer's laptop | The sign-in already there, for example from `az login` | `Authentication=Active Directory Default` |
+| A program running in Azure | Its [managed identity](/glossary/#managed-identity) | `Authentication=Active Directory Managed Identity` |
+
+A **connection string** is the line of settings a program uses to find a database and sign in to it. None of these three holds a password.
+
+For a program, the steps in the database are the same as yours: `CREATE USER [the identity's name] FROM EXTERNAL PROVIDER`, then add it to a role.
+
+Managed identity also works in the other direction, when the database itself signs in somewhere else. You did that in [M12-L08](/modules/m12-gen-ai/l08-the-databases-own-identity/), where the SQL server called the embedding model with no key.
+
+### How the exam asks about this
+
+DP-800 2.1.5 asks you to connect without stored passwords, using Microsoft Entra authentication. These are original practice questions.
+
+<QA q="FreshMart's store managers change often. They must sign in to the Azure SQL database with their company accounts, and the database team does not want to edit users each time. What do you create?">
+
+A contained database user for a Microsoft Entra group (`CREATE USER [group name] FROM EXTERNAL PROVIDER`), added to a database role. Joiners and leavers are handled in the group. [DP-800:2.1.5](/exam-map/)
+
+</QA>
+
+<QA q="A SwiftShip web app running in Azure must read the database. A security rule says no password or secret may be stored. What do you use?">
+
+The app's managed identity, created as a database user from the external provider, with `Authentication=Active Directory Managed Identity` in its connection string. [DP-800:2.1.5](/exam-map/)
+
+</QA>
+
+<QA q="A new Entra user was added to FreshMart's database and can connect, but every SELECT fails. Is something broken?">
+
+No. A new database user may only connect. It needs permissions, usually by joining a role that has been granted them. [DP-800:2.1.5](/exam-map/)
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that `ORIGINAL_LOGIN()` returns the person's name when they get in through a group
+- that `IS_MEMBER('store_reader')` returns 1 for a member of the group
+- the labels **Add Connection**, **Authentication Type**, **Add an account**, **Profile Name**, **Database** and **New Query** in your version of the MSSQL extension
+- which browser account the sign-in offers, and the wording of the error messages
+- how long a group membership takes to reach the database
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.5 (connect without stored passwords using Microsoft Entra authentication). Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

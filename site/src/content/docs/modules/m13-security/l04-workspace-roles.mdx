@@ -1,0 +1,399 @@
+---
+title: "Workspace roles"
+description: Learn the four Fabric workspace roles, give FreshMart's managers group the smallest one for a first test as the test user, then take it away again.
+sidebar:
+  order: 4
+lessonId: M13-L04
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Workspace roles cost nothing, and nothing in this lesson wakes the Azure SQL database or runs a notebook."
+lastVerified: 2026-12-09
+whereAmI: power-bi
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.1" }
+  - { exam: DP-600, skill: "1.2.1" }
+prerequisites: [M13-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give the managers group the **Viewer** role on the FreshMart workspace, look at the workspace as the test user, then take the role away again.
+- Why: the workspace is the first door inside Fabric. You see what that door lets a manager do, and why it is too wide to leave open.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** a North store manager should read North's sales and nothing else. A workspace role gives access to the whole workspace at once. You will see exactly how much that is, and then close it.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+Workspace roles are free. This lesson runs no notebook and does not wake the Azure SQL database, so there is nothing to pause.
+
+</CostNote>
+
+You need the test user and the private window from M13-L03, and the groups from M13-L02.
+
+A **[workspace role](/glossary/#workspace-role)** says what an account may do inside one [workspace](/glossary/#workspace), the shared folder where FreshMart keeps its lakehouse, warehouse, notebooks and reports. Fabric has four, from most to least power:
+
+<Compare id="m13-l04-workspace-roles" />
+
+Two facts to hold on to:
+
+- A role applies to **everything** in the workspace. You cannot say "only the warehouse" with it. That is why this is the widest door.
+- If a person is in two groups with two roles, they get the **higher** one.
+
+You will change things as the work user in your **normal window**, and look as the test user in the **private window**. Never change a setting as the test user.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<Step id="open-manage-access" title="1. Open the workspace and its Manage access panel">
+
+In your normal browser window, go to `https://app.fabric.microsoft.com`, signed in as the work user. Click **Workspaces** in the left menu, click `{{WORKSPACE}}`, then on the bar above the item list click **Manage access**. If you do not see it, click **More options (...)** on that bar first.
+
+You should now see: a panel headed "Manage access" that lists the work user as **Admin**, with the item list (`nb_explore_bronze`, `{{WAREHOUSE}}`, `rep_sales`) behind it.
+
+</Step>
+
+<Troubleshoot>
+
+- **Manage access** is missing: you are not signed in as the account that made the workspace. Sign in as the work user.
+- The panel lists an account you do not know: leave it alone. Only the group is added here.
+
+</Troubleshoot>
+
+<Step id="add-group" title="2. Add the managers group as Viewer">
+
+Click **Add people or groups**, then fill in the form:
+
+- The name box: type `{{MANAGERS_GROUP}}`, then click the group in the list that appears.
+- The role box: choose **Viewer**.
+
+Click **Add**.
+
+You should now see: `{{MANAGERS_GROUP}}` in the panel's list, with the role **Viewer**.
+
+</Step>
+
+<Troubleshoot>
+
+- The group does not appear when you type: wait one minute and type it again, because a new group takes a moment to be found. Check the spelling against M13-L02.
+- It offers a person but not the group: pick the entry marked as a group. Never add the test user itself; every grant goes to the group.
+
+</Troubleshoot>
+
+<Step id="read-back" title="3. Read the list back">
+
+Click the small search box in the panel and type `manager`.
+
+You should now see: only the managers group, with the role **Viewer** beside it.
+
+</Step>
+
+Now the wait. A role change reaches a person **the next time they sign in to Fabric**. The test user was already signed in from M13-L03, so it must sign in again. The next two steps do that.
+
+<Step id="sign-out" title="4. Sign the test user out, in the private window">
+
+Switch to the private window. Click the account picture at the top right, then click **Sign out**.
+
+You should now see: a Microsoft sign-in page, or a page saying you have signed out.
+
+</Step>
+
+<Step id="sign-in-again" title="5. Sign the test user in again">
+
+In the same private window, go to `https://app.fabric.microsoft.com` and sign in as the test user with the password from your password manager.
+
+You should now see: the Fabric home page, with the test user's name when you click the account picture.
+
+</Step>
+
+<Troubleshoot>
+
+- The account picture shows the work user's name: you are in the wrong window. Close it, open a new private window, and sign in as the test user.
+- Sign-in asks you to set up or approve the authenticator: do as you did in M13-L03.
+
+</Troubleshoot>
+
+<Step id="see-items" title="6. Look at the items as the test user">
+
+Still in the private window, click **Workspaces** in the left menu, then click `{{WORKSPACE}}`.
+
+You should now see: the same list of items you saw as the work user, including `{{WAREHOUSE}}` and `rep_sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{WORKSPACE}}` is not in the list, or the list is empty: the role has not reached the test user yet. Wait two minutes, then sign out, sign in as the test user again and look again. In M13-L03 this list was empty, so an empty list now means the wait is not over.
+- You see "no access" and a button to request it: in your normal window, check step 3 shows the group as **Viewer**. Then, in a VS Code terminal as the work user, run `az ad group member list --group {{MANAGERS_GROUP}} --query "[].userPrincipalName" --output tsv`. It asks Azure for the people in the group and prints their user names, so you can check the test user is one of them (as in M13-L02).
+
+</Troubleshoot>
+
+<Step id="try-notebook" title="7. Try to edit a notebook">
+
+Click `nb_explore_bronze`.
+
+You should now see: the notebook's cells to read, but no way to run them or change them. Buttons such as **Run all** are missing or greyed out.
+
+</Step>
+
+A Viewer can look at a notebook's code and results. Writing and running need Contributor or higher.
+
+<Step id="open-report" title="8. Open the report">
+
+Click the workspace name `{{WORKSPACE}}` above the notebook to go back, then click `rep_sales`.
+
+You should now see: the FreshMart sales report opens. A Viewer can open reports. Its visuals may show a data error, because the model reads the warehouse as each viewer ([M13-L12](/modules/m13-security/l12-the-report-through-the-test-users-eyes/) fixes this).
+
+</Step>
+
+<Troubleshoot>
+
+- The visuals show an error that they cannot load data: that is expected for now. The model reads the warehouse as the test user, who has no OneLake read access to its data. This lesson only needs the report to open.
+- The report does not open at all: wait two minutes, then select your browser's refresh button. If it still does not open, check step 3 shows the group as **Viewer**.
+
+</Troubleshoot>
+
+Also true, and the reason the next steps matter: the Viewer role lets the test user read **every row** of `{{WAREHOUSE}}` with T-SQL, because Fabric gives Viewers a data-reading right on the SQL side. So a North manager with only this role could read all regions. A role cannot be narrowed to one region, so you take it away.
+
+<Step id="remove-group" title="9. Remove the group, as the work user">
+
+Switch to your **normal** window, back to the workspace's **Manage access** panel. Beside `{{MANAGERS_GROUP}}`, click the arrow on the role **Viewer**, then choose **Remove**.
+
+You should now see: the panel lists only the work user, as **Admin**.
+
+</Step>
+
+<Troubleshoot>
+
+- There is no **Remove** choice: click the **...** beside the group's row instead. If both are missing, you are not an Admin; sign in as the work user.
+- The test user can still open the workspace for a few minutes: that is the same sign-in wait, in reverse. It ends the next time the test user signs in.
+
+</Troubleshoot>
+
+<Step id="write-notes" title="10. Write down what you saw">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/workspace-roles.md`, press **Enter**, then paste this and press **Ctrl+S**. In the last row, replace `___` with what the visuals showed. Change the other words in the right column if what you saw was different.
+
+```text
+# Workspace roles (M13-L04)
+
+I added the managers group to the workspace as Viewer, signed the test user in again, and looked.
+
+| Try | Result |
+|---|---|
+| Open the warehouse and the lakehouse items | worked, listed |
+| Edit or run a notebook | not possible, the buttons are missing |
+| Open the report rep_sales | opened; visuals: ___ |
+
+I then removed the group from the workspace, so the group reaches only shared items from now on.
+```
+
+You should now see: the file saved in `m13-security`, with no dot beside its tab.
+
+</Step>
+
+<Step id="commit-notes" title="11. Commit and push">
+
+In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security/workspace-roles.md
+git commit -m "M13-L04: what the Viewer role allowed"
+git push
+```
+
+- `git add` marks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+You tried the widest door, saw what it allows, and shut it. From M13-L05 on, the group reaches only items you share one at a time.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made each change in this lesson, and which looked? Why does the work user's own view prove nothing?">
+
+The work user, in the normal window, added and removed the group. The test user, in the private window, looked. The work user is an Admin and sees everything, so its view would look fine even with the wrong role.
+
+</QA>
+
+<QA q="Which two things could the test user not do as a Viewer?">
+
+Edit a notebook and run it (running and editing items in general needs Contributor or higher). Viewer can look and read results, but cannot create, change or run items.
+
+</QA>
+
+<QA q="Why was the group added, and not the test user?">
+
+Roles go to groups, so a manager who changes jobs is moved between groups and no grant is edited.
+
+</QA>
+
+<QA q="A new analyst should build and run pipelines but not decide who may enter. Which role?">
+
+Contributor. Member and Admin can also manage who has access, which the analyst does not need.
+
+</QA>
+
+<QA q="The Viewer role looked harmless. Why was the group removed anyway?">
+
+A role covers the whole workspace, and a Viewer can read every row of the warehouse with T-SQL. A North manager must not see other regions, and a role cannot be narrowed to a region.
+
+</QA>
+
+<QA q="You removed the group, but the test user still sees the workspace for a few minutes. Is the removal broken?">
+
+No. A role change takes effect the next time the person signs in to Fabric, so an old sign-in can keep working until then.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip uses the same test user and group. Its depot manager should see their depots' parcels, so you repeat the same look on the SwiftShip workspace and shut the door again.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why. A forgotten role is the most common way access is left open by mistake, and FreshMart's folder is still open in VS Code. This cleanup deletes no data.
+
+1. In your normal window, open the FreshMart workspace's **Manage access** panel and look for `{{MANAGERS_GROUP}}`. If it is listed, beside it click the arrow on its role and choose **Remove**. If it is not listed, that is correct; go on to step 2.
+
+You should now see: only the work user in the list. If you skip this, the group keeps a door open to FreshMart that later lessons expect shut.
+
+2. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as the old, still signed-in user.
+
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+4. In the terminal panel, click the small bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command you type may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- In your normal window, open the SwiftShip workspace, open **Manage access** and add the managers group with the **Viewer** role.
+- Open a new private window. Sign in as the test user (sign out first if it is already signed in). Open the SwiftShip workspace.
+- Try three things: list the items, try to edit or run a notebook, and open the report `rep_parcels`.
+- In your normal window, remove the group from the workspace again.
+- Create `m13-security/workspace-roles.md` in this folder. In your own words, say what the test user could and could not do, and why the group was removed at the end.
+
+Done looks like: the group no longer in the Manage access list, and the note saved at that path.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- It is the same panel as Stage 1: **Manage access**, **Add people or groups**, role **Viewer**.
+- The workspace stays empty for the test user until it signs in again after the change.
+- To remove, use the arrow on the role beside the group.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run this. It looks for your note file and changes nothing.
+
+```powershell
+python check.py M13-L04
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L04`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [roles in workspaces](https://learn.microsoft.com/en-us/fabric/fundamentals/roles-workspaces) and [give users access to workspaces](https://learn.microsoft.com/en-us/fabric/fundamentals/give-access-workspaces).
+
+- **Step 1, open the workspace and Manage access.** What: you reached the access panel as an Admin. Why: only Admin and Member can add people. Alternative: the Fabric admin portal, which is for tenant settings, not one workspace.
+- **Step 2, add the group as Viewer.** What: one form, one group, the smallest role. Why: least privilege starts small and grows only with a reason. Alternative: add the test user itself, which breaks the groups-not-people rule.
+- **Step 3, read it back.** What: you asked the panel, not your memory. Why: a form can close without saving. Alternative: none that is quicker.
+- **Steps 4 to 5, sign out and in again.** What: the test user got a fresh sign-in. Why: Learn says a role change takes effect the next time the person signs in. Alternative: wait for the sign-in to renew by itself, which takes longer.
+- **Steps 6 to 8, items, notebook, report.** What: you saw the item list, could not change or run the notebook, and opened the report. Why: the table in Learn lists what each role may do, and you saw it from the person's side. Alternative: read the table only, which shows the rule but not how it feels.
+- **Step 9, remove the group.** What: the door was shut as the work user. Why: a role is workspace-wide and the Viewer's T-SQL read is wider than a region rule. Alternative: leave Viewer and rely on a row rule later, which stacks two doors where one is enough.
+- **Steps 10 to 11, notes and commit.** What: your result was written down and pushed. Why: L25 checks the final access against these notes. Alternative: remember it, which fails by next week.
+
+### Where the roles sit
+
+Fabric's workspace roles extend Power BI's, and they can be given to individuals, security groups, Microsoft 365 groups and distribution lists. Learn gives a workspace a limit of 1,000 users or groups in roles. A person in several groups gets the highest role among them, so one forgotten broad group can undo a narrow grant.
+
+A Viewer can read data in the warehouse and in the lakehouse's SQL analytics endpoint with T-SQL, but not through Spark or the OneLake file view. That needs Contributor or higher, so a Viewer is a reader, never a builder. Item sharing in M13-L05 and the SQL rules in M13-L06 to M13-L08 narrow what that reader can actually see.
+
+### How the exam asks about this
+
+DP-700 1.3.1 asks you to grant and manage roles on whole workspaces. DP-600 1.2.1 asks for access at workspace and item level; item level comes in M13-L05. Typical questions give a person's job and ask for the lowest role that works.
+
+<QA q="FreshMart's analyst must build notebooks and run pipelines, and must not add new people to the workspace. Which role?">
+
+Contributor. It can create, edit and run items, and cannot manage who has access.
+
+</QA>
+
+<QA q="SwiftShip wants its depot managers to read only their own depots. A colleague suggests the Viewer role on the workspace. What is wrong?">
+
+A role covers the whole workspace and a Viewer can read all rows of the warehouse with T-SQL. Use item sharing and row-level rules instead, so access follows the depot.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact wording and place of **Manage access**, **Add people or groups** and **Remove**
+- which buttons a Viewer sees (greyed or missing) on a notebook
+- whether `rep_sales` opens for a Viewer without extra sharing of its model
+- the small search box in the Manage access panel (step 3)
+- how long the sign-in wait lasts in practice
+- whether the `rep_sales` visuals show a data error for a Viewer before M13-L12
+
+## Exam links
+
+This lesson covers DP-700 1.3.1 and DP-600 1.2.1 (workspace level). To see which lessons cover which skills, open the [Exam Map](/exam-map/).

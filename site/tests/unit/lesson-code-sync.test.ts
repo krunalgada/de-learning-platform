@@ -320,7 +320,7 @@ describe('M09 lessons quote the FreshMart warehouse scripts exactly', () => {
   const REF_WH = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm09-warehouse');
   const mdx = () =>
     readdirSync(LESSONS)
-      .filter((d) => d.startsWith('m09-') || d.startsWith('m10-')) // M10-L06 adds a star column in the warehouse
+      .filter((d) => d.startsWith('m09-') || d.startsWith('m10-') || d.startsWith('m13-')) // M10-L06 adds a star column; M13-L06-L08 add scripts 13-16
       .flatMap((d) => walk(join(LESSONS, d)))
       .filter((f) => f.endsWith('.mdx'));
   it('the reference warehouse folder exists', () => {
@@ -387,7 +387,7 @@ describe('M10 lessons quote the FreshMart semantic model files exactly', () => {
   const REF_SM = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm10-semantic-model');
   const mdx = () =>
     readdirSync(LESSONS)
-      .filter((d) => d.startsWith('m10-'))
+      .filter((d) => d.startsWith('m10-') || d.startsWith('m13-')) // M13-L10-L11 quote security/*.dax
       .flatMap((d) => walk(join(LESSONS, d)))
       .filter((f) => f.endsWith('.mdx'));
   it('the reference semantic model folder exists', () => {
@@ -497,7 +497,7 @@ describe('M12 lessons quote the FreshMart Gen AI files exactly', () => {
   const REF_AI = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm12-gen-ai');
   const mdx = () =>
     readdirSync(LESSONS)
-      .filter((d) => d.startsWith('m12-'))
+      .filter((d) => d.startsWith('m12-') || d.startsWith('m13-')) // M13-L23-L24 quote the DAB config
       .flatMap((d) => walk(join(LESSONS, d)))
       .filter((f) => f.endsWith('.mdx'));
   it('the reference folder exists', () => {
@@ -510,3 +510,66 @@ describe('M12 lessons quote the FreshMart Gen AI files exactly', () => {
     expect(orphanProblems(mdx(), STAGES, 'm12-gen-ai', M12_LANGS, 'm12-gen-ai')).toEqual([]);
   });
 });
+
+const M13_LANGS = ['sql', 'powershell'];
+const m13Problems = (files: string[], ref: string, stages: string) => {
+  const all = M13_LANGS.map((lang) => syncProblems(files, ref, stages, lang, 'm13-security', 'm13-security'));
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+
+describe('sql and powershell blocks titled m13-security/ (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m13-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  for (const sub of ['sql', 'scripts']) mkdirSync(join(ref, sub), { recursive: true });
+  mkdirSync(join(stages, 'M13-L18', 'm13-security', 'sql'), { recursive: true });
+  writeFileSync(join(ref, 'sql', '18-row-security.sql'), 'SELECT 1;\n');
+  writeFileSync(join(ref, 'scripts', '02-create-groups.ps1'), 'Write-Host 1\n');
+  writeFileSync(join(stages, 'M13-L18', 'm13-security', 'sql', '18-row-security.sql'), 'SELECT 0;\n');
+  const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="m13-security/' + path + '"', body, '```', ''].join('\n');
+  const lesson = (name: string, id: string, ...blocks: string[]) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n${blocks.join('\n')}`);
+    return p;
+  };
+
+  it('passes equal blocks and fails a different one', () => {
+    const good = lesson('good.mdx', 'M13-L02', fence('sql', 'sql/18-row-security.sql', 'SELECT 1;'), fence('powershell', 'scripts/02-create-groups.ps1', 'Write-Host 1'));
+    expect(m13Problems([good], ref, stages)).toEqual({ problems: [], checked: 2 });
+    const bad = lesson('bad.mdx', 'M13-L02', fence('powershell', 'scripts/02-create-groups.ps1', 'Write-Host 2'));
+    expect(m13Problems([bad], ref, stages).problems[0]).toContain('block differs from scripts/02-create-groups.ps1');
+  });
+  it('uses the stage script for its lesson, and names an unquoted stage file', () => {
+    const f = lesson('stage.mdx', 'M13-L18', fence('sql', 'sql/18-row-security.sql', 'SELECT 0;'));
+    expect(m13Problems([f], ref, stages)).toEqual({ problems: [], checked: 1 });
+    expect(orphanProblems([f], stages, 'm13-security', M13_LANGS, 'm13-security')).toEqual([]);
+    const other = lesson('orphan.mdx', 'M13-L18', fence('powershell', 'scripts/02-create-groups.ps1', 'Write-Host 1'));
+    expect(orphanProblems([other], stages, 'm13-security', M13_LANGS, 'm13-security')[0]).toContain('sql/18-row-security.sql');
+  });
+});
+
+describe('M13 lessons quote the FreshMart security files exactly', () => {
+  const REF_SEC = join(ROOT, 'evaluation', 'reference', 'freshmart', 'm13-security');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m13-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference security folder exists', () => {
+    expect(existsSync(REF_SEC)).toBe(true);
+  });
+  it('every titled sql and powershell block matches its reference file (zero blocks passes)', () => {
+    expect(m13Problems(mdx(), REF_SEC, STAGES).problems).toEqual([]);
+  });
+  it('every M13 stage file is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm13-security', M13_LANGS, 'm13-security')).toEqual([]);
+  });
+  it('the M13 lessons that quote m12-gen-ai/dab, m09-warehouse and m10-semantic-model/security files are checked by the M09, M10 and M12 blocks above', () => {
+    // A guard against someone dropping m13- from those three lesson lists: the reference files must exist.
+    const base = join(ROOT, 'evaluation', 'reference', 'freshmart');
+    for (const f of ['m09-warehouse/16-row-security.sql', 'm10-semantic-model/security/store-manager-store.dax', 'stages/M13-L23/m12-gen-ai/dab/dab-config.json', 'stages/M12-L20/m12-gen-ai/dab/dab-config.json']) {
+      expect(existsSync(join(base, f)), f).toBe(true);
+    }
+  });
+});
+

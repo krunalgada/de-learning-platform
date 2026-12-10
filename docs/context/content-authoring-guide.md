@@ -135,6 +135,10 @@ learner's values from **My Names**.
 | `{{EVENTHOUSE}}` | Fabric eventhouse (and its KQL database) | `eh_{{PROJECT}}` |
 | `{{AOAI}}` | Azure OpenAI resource (its web address, so lowercase, digits, hyphens) | `oai-{{PROJECT}}-{{LEARNER}}-{{ENV}}` |
 | `{{REPO}}` | learner's GitHub repo | `{{PROJECT}}-data-platform` |
+| `{{TEST_USER}}` | test user (a store manager), the part before the @; shared by both companies (Plan 14 SG2) | `manager.{{LEARNER}}` |
+| `{{MANAGERS_GROUP}}` | security group for managers; every M13 grant goes to it, never to the user | `sg-managers-{{ENV}}` |
+| `{{DATA_OWNERS_GROUP}}` | security group for data owners (the certifiers) | `sg-data-owners-{{ENV}}` |
+| `{{API_APP}}` | Microsoft Entra app registration for the data API (M13-L24) | `api-{{PROJECT}}-{{ENV}}` |
 
 **How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).
 In prose, always put it in inline code: `` `{{RG}}` ``. Lessons are MDX,

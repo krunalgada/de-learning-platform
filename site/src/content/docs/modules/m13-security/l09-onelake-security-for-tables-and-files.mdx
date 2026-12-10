@@ -1,0 +1,483 @@
+---
+title: "OneLake security for tables and files"
+description: Learn OneLake security roles, give FreshMart's managers group one lakehouse table with only North's rows and one landing folder, and prove it as the test user.
+sidebar:
+  order: 9
+lessonId: M13-L09
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Roles and a few short reads on the free Fabric trial capacity. Nothing keeps running, and the Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: lakehouse-silver
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-700, skill: "1.3.3" }
+prerequisites: [M13-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make a OneLake security role that lets the managers group read one lakehouse table, only North's rows, and one landing folder. Then you prove it as the test user.
+- Why: M13-L08 protected the warehouse for SQL readers. The lakehouse's files and tables are read through OneLake, which that rule does not cover.
+- Time: about 25 minutes, plus a wait of up to 5 minutes, sometimes longer. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a North store manager may read North's sales lines and the promotions file, and must not open the supplier price lists. The lakehouse holds both. A role on the data itself is how you open exactly that much, whichever tool reads it.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** Making a role is free. The checks read a few thousand rows on the free trial capacity. Nothing keeps running, and the Azure SQL database is not used, so there is nothing to pause.
+
+</CostNote>
+
+You need M13-L08 done, and from earlier lessons: the lakehouse `{{LAKEHOUSE}}` shared with `{{MANAGERS_GROUP}}` with only **Read** (M13-L05), the table `silver.sales_lines` (M08), and the shortcut `landing` in the lakehouse Files area (M07-L04) with the folders `promotions` and `supplier_price_lists` (M06). You also need the test user's private window from M13-L03.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first. Fabric guards data on two levels:
+
+- The [control plane](/glossary/#control-plane) decides what a person may do to an item: open it, share it, delete it. Workspace roles and item sharing (M13-L04 and M13-L05) live here.
+- The [data plane](/glossary/#data-plane) decides which data a person may read. In OneLake this is **[OneLake security](/glossary/#onelake-security)**: **roles** set on an item, narrowed to tables, folders, rows and columns.
+
+A **[OneLake security role](/glossary/#onelake-security-role)** has four parts: what it grants (here **Read**), the data it covers, optional row and column rules on a table, and its members. It only ever adds access: there is no "deny" role. The managers group has Read on the lakehouse and nothing else, so with no role it reads no data.
+
+Two traps. Workspace Admins, Members and Contributors are not held back by these roles; they already read everything, so only a Viewer or a person with a share is affected. And every lakehouse starts with a role named **[DefaultReader](/glossary/#defaultreader)**, which gives anyone with the item permission ReadAll access to all its data. The group has no ReadAll (M13-L05), so it is not in DefaultReader. Lesson step 2 checks that.
+
+Every change is made as the work user in your **normal window**. The checks in lesson steps 9 to 11 are made as the test user in the **private window**. Never change a setting as the test user.
+
+<Step id="open-pane" title="1. Open the OneLake security pane on the lakehouse">
+
+In your normal window, open `{{WORKSPACE}}`. In the item list, click the **...** on the row `{{LAKEHOUSE}}` of type **Lakehouse**, then choose **Manage OneLake security**.
+
+You should now see: a pane with a roles list that holds a role named **DefaultReader**.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Manage OneLake security** on the **...** menu: open the lakehouse, and look for the same words in its ribbon or its item menu.
+- The list holds several rows that start with the lakehouse name: use the row of type **Lakehouse**, not its SQL analytics endpoint.
+- You see no roles list, only a message: you are not signed in as the work user. Check the account picture at the top right.
+
+</Troubleshoot>
+
+<Step id="check-default" title="2. Check who is in DefaultReader">
+
+Click **DefaultReader**, then click the **Members in role** tab.
+
+You should now see: a member list that does not hold `{{MANAGERS_GROUP}}`. It may show a note that anyone with the ReadAll permission is a member.
+
+</Step>
+
+<Troubleshoot>
+
+- `{{MANAGERS_GROUP}}` is in the list: the group was given ReadAll. Open **Manage permissions** on the lakehouse as in M13-L05, remove the extra permission, and come back. A group in DefaultReader would read every table and file and make the role below pointless.
+- The member list is empty: that is fine. Nobody has ReadAll yet.
+
+</Troubleshoot>
+
+<Step id="new-role" title="3. Start a new role named StoreManagers">
+
+Go back to the roles list, select **New**. In **Role name** type `StoreManagers`. Leave the type on **Grant**. Under the permissions choose **Read**, then select **Next**.
+
+You should now see: a page headed with the role name, asking you to add data.
+
+</Step>
+
+<Troubleshoot>
+
+- The name is refused: a role name uses only letters and digits, starts with a letter and has no spaces. `StoreManagers` does.
+- **Read** is the only permission offered, or **ReadWrite** is also there: choose **Read**. Row rules work only on a Read role.
+
+</Troubleshoot>
+
+<Step id="add-data" title="4. Choose the table and the folder">
+
+Choose **Selected data**, then select **Edit**. Expand **Tables**, then the `silver` schema, and tick `sales_lines`. Expand **Files**, then `landing`, and tick `promotions`. Leave `supplier_price_lists` unticked. Select **Add data**, then **Next**.
+
+You should now see: the members page, with a list of the data you chose.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find `landing` under **Files**: the shortcut from M07-L04 is gone. Recreate it there first, then come back.
+- Your tick on the folder `landing` itself covers every folder in it. If you ticked it by mistake, untick it and tick only `promotions`.
+- **All data** was chosen by mistake: go back, choose **Selected data** instead. **All data** would also open the price lists.
+
+</Troubleshoot>
+
+<Step id="add-members" title="5. Add the managers group and create the role">
+
+In the members box type `{{MANAGERS_GROUP}}`, click the group in the list that appears (the entry marked as a group, never the test user), then click the check mark beside the box. Select **Create**.
+
+You should now see: the role `StoreManagers` in the roles list, with the group as a member.
+
+</Step>
+
+<Troubleshoot>
+
+- The group does not appear when you type: wait a minute and type it again; check the spelling against M13-L02.
+- You added the test user and not the group: open the role, **Members in role**, use **...** > **Remove from role** on the test user, and add the group. A grant to a person does not follow the job.
+
+</Troubleshoot>
+
+<Step id="row-rule" title="6. Add the row rule on the table">
+
+Click the role `StoreManagers`, open the **Data in role** tab, click **...** beside `sales_lines`, and choose **Row security**. In the code box type the line below, then select **Save**. It says: show only the rows whose store region is North. The column `region` was built in M08.
+
+```sql
+SELECT * FROM silver.sales_lines WHERE region = 'North'
+```
+
+You should now see: a small lock icon with horizontal lines beside `sales_lines` in the **Data in role** tab.
+
+</Step>
+
+<Troubleshoot>
+
+- Save is refused with a message about syntax: the rule must be exactly one `SELECT * FROM <schema>.<table> WHERE ...`. Check there is no `;`, no other column list and that the table name is spelled `silver.sales_lines`.
+- No lock icon: open **...** > **Row security** again and check the rule was saved.
+- A rule that is wrong in any way shows **no rows** to the managers, not an error. Step 11 would then show 0.
+
+</Troubleshoot>
+
+The [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) is the read-only T-SQL door onto a lakehouse. By default it reads OneLake with the item owner's identity, which ignores OneLake roles. In **[user's identity access mode](/glossary/#users-identity-access-mode)** it passes each reader's own sign-in to OneLake, so the role applies. The next two steps switch it, so the test user can query the table with T-SQL later.
+
+**Warning:** applying the switch cancels any query running in this workspace and makes its endpoints unavailable for a short while. Close other notebook and query runs first.
+
+<Step id="sql-mode-open" title="7. Open the data access mode setting">
+
+In `{{WORKSPACE}}`, open the item named `{{LAKEHOUSE}}` of type **SQL analytics endpoint**. Select the **Security** tab, select **View data access mode**, then **Data access mode settings**.
+
+You should now see: a panel with two choices, **User's identity access mode** and **Delegated identity access mode**.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Security**: you opened the lakehouse, not its endpoint. Pick the item of type **SQL analytics endpoint**.
+
+</Troubleshoot>
+
+<Step id="sql-mode-apply" title="8. Choose user's identity mode and apply it">
+
+Choose **User's identity access mode**, select **Apply**, then **Continue**.
+
+You should now see: the setting shows **User's identity access mode**. For a short while the endpoints in this workspace are unavailable; that is expected.
+
+</Step>
+
+<Troubleshoot>
+
+- The mode is already **User's identity access mode**: nothing to do. Go to the next step.
+- Learn says switching deletes SQL roles on this endpoint. Nothing in this course made SQL roles on this endpoint, so there is nothing to lose.
+
+</Troubleshoot>
+
+Now the wait. Learn says a role change takes about **5 minutes** to apply, and sometimes an hour when a group's membership changes. Use the time to read the next step. If the next step fails, wait two minutes more and try again; nothing is lost.
+
+<Step id="test-table" title="9. As the test user, preview the table">
+
+Switch to the private window, signed in as the test user. Open `https://app.fabric.microsoft.com`, click **OneLake** in the left menu, and open `{{LAKEHOUSE}}`. In the explorer, expand **Tables**, then `silver`, and click `sales_lines`.
+
+You should now see: a grid of rows where the `region` column reads `North` in every row you scroll past. No error says other rows exist: they are not sent to the test user.
+
+</Step>
+
+<Troubleshoot>
+
+- The private window shows the work user's name: you are in the wrong window. Close it, open a new private window and sign in as the test user.
+- The explorer shows no tables: the role has not reached the test user. Wait two minutes, sign out and in again, and look again.
+- Regions other than North appear: you are the work user (an Admin reads everything), or the rule was not saved. Check the window, then step 6.
+- A message says the preview is not supported for this table: Learn says non-schema lakehouses cannot preview secured tables. FreshMart's lakehouse is schema-enabled, so check the table sits under `silver`. Go on to step 11, which does not need a preview.
+
+</Troubleshoot>
+
+<Step id="test-folder" title="10. As the test user, open the Files area">
+
+Still in the private window, expand **Files**, then `landing`.
+
+You should now see: the folder `promotions` and no `supplier_price_lists`. Open `promotions`: it holds the promotions file.
+
+</Step>
+
+<Troubleshoot>
+
+- `landing` is missing too: the shortcut needs a folder rule to be traversed. Wait two minutes and reload; if it stays missing, note the exact behaviour (see the unconfirmed list in Stage 4).
+- You see `supplier_price_lists`: it was ticked in step 4, or the test user is also in DefaultReader. Check both in the normal window.
+
+</Troubleshoot>
+
+<Step id="test-count" title="11. As the test user, count the rows with T-SQL">
+
+In the private window, go back to the item list of the workspace through **OneLake**, open `{{LAKEHOUSE}}` of type **SQL analytics endpoint**, and select **New SQL query**. Paste the line below and select **Run**. `COUNT(*)` counts every row the signed-in person is allowed to read.
+
+```sql
+SELECT COUNT(*) AS lines_i_can_see FROM silver.sales_lines;
+```
+
+You should now see: `lines_i_can_see` **1139**, North's sales lines including the November increments. The work user would see more.
+
+</Step>
+
+<Troubleshoot>
+
+- `0`: the rule or the wait. Wait two minutes and run again. If still 0, read the rule in step 6 letter by letter; a wrong value gives no rows and no error.
+- A larger number: you are the work user, or the test user is also a member of DefaultReader.
+- A permission error on the endpoint: the share from M13-L05 should have given Read. Check **Manage permissions** as the work user.
+- The endpoint is still unavailable: step 8 is still applying. Wait a few minutes.
+
+</Troubleshoot>
+
+You now have the proof: the test user reads one table, North's rows only, and one folder. Switch back to your normal window for the last step.
+
+<Step id="save-notes" title="12. Save the note and commit it">
+
+In VS Code with `{{REPO}}` open, click **File** > **New File...**, type `m13-security/onelake-roles.md`, press **Enter**, paste this, change the words if what you saw was different, and press **Ctrl+S**.
+
+```text
+# OneLake roles (M13-L09)
+
+| Part | Value |
+|---|---|
+| Role | StoreManagers (Read) |
+| Data | silver.sales_lines, and the folder Files/landing/promotions |
+| Row rule | region = North |
+| Members | the managers group |
+
+As the test user I saw only North's rows and only the promotions folder.
+```
+
+Then, in a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m13-security/onelake-roles.md
+git commit -m "M13-L09: OneLake role for store managers"
+git push
+```
+
+- `git add` marks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+The role and the endpoint mode stay on. M13-L10 adds the rule inside the semantic model, and M13-L25 reads this note against your access matrix.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made the role and which account tested it, and why does the work user's own view prove nothing?">
+
+The work user, in the normal window, made the role. The test user, in the private window, tested it. The work user is an Admin: OneLake roles do not hold Admins back, so it reads everything whether or not the role works.
+
+</QA>
+
+<QA q="What is the difference between the control plane and the data plane?">
+
+The control plane says what a person may do to an item (open, share, delete). The data plane says which data they may read. Workspace roles and shares are control plane. OneLake security roles are data plane.
+
+</QA>
+
+<QA q="Why did you check DefaultReader in step 2?">
+
+DefaultReader gives everyone with ReadAll the whole lakehouse. A person in it would read every table and file whatever your narrow role says, because access from roles is added up.
+
+</QA>
+
+<QA q="The test user ran COUNT(*) and got 1139 with no error. Where did the other rows go?">
+
+They were not deleted. The role's row rule left them out of what OneLake gave the test user. Another person with a wider role, or an Admin, still reads them.
+
+</QA>
+
+<QA q="You gave the role the folder promotions. Why can the test user not see supplier_price_lists beside it?">
+
+A role only adds the folders and tables it lists. Access to `promotions` lets a person pass through `landing` to reach it, but not see its sibling. Nothing else grants the price lists.
+
+</QA>
+
+<QA q="Why did steps 7 and 8 switch the SQL endpoint to user's identity mode?">
+
+By default the endpoint reads OneLake as its owner, so it ignores OneLake roles. In user's identity mode it passes each reader's own sign-in, so the role's row rule applies to the T-SQL count too.
+
+</QA>
+
+<QA q="Why add the group to the role and not the test user?">
+
+A grant to a group follows the job. When a manager changes jobs, you move them between groups and edit no role.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers should read only the parcel lines of their own area, and only the fuel surcharges file, not the rate cards. You repeat the same steps on SwiftShip's lakehouse `{{LAKEHOUSE}}`, with the same test user and group.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you build a role on the wrong lakehouse. This cleanup deletes nothing in Fabric. FreshMart's role stays.
+
+1. Close the private window.
+
+You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+
+2. In your normal window, close the OneLake security pane, and close every lakehouse and query tab you have open.
+
+You should now see: only the workspace item list or the home page. If you skip this, you may edit FreshMart's role.
+
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**). Open the SwiftShip workspace and its lakehouse, then:
+
+- Create a OneLake security role named `DepotManagers` with Read, on the table `silver.parcel_shipments` and the folder `Files/landing/fuel_surcharges`. Leave the rate cards folder out.
+- Add a row rule so the role shows only the parcels whose starting depot is in the test area. The test area is the area of the first depot. The silver table carries a depot id, not an area name.
+- Add `{{MANAGERS_GROUP}}` as the member. Check the group is not in DefaultReader.
+- Make sure the SQL analytics endpoint is in user's identity mode.
+- In the private window, as the test user, preview the table, open the Files area, and count the rows with T-SQL.
+- Create `m13-security/onelake-roles.md` in this folder. Write the role, its data, its rule and its members, and say what the test user saw.
+
+Done looks like: the role built, the test user's view checked, and the note saved at that path.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart role is the pattern. Change the role name, the table and the folder.
+- Find the depots of the test area as the work user in the depot dimension of the warehouse, and list their ids. A rule can use `IN (...)` with a list of numbers.
+- The rule form is `SELECT * FROM <schema>.<table> WHERE <column> IN (...)`.
+- If the test user sees 0 rows, the rule has a wrong column name or id. A wrong rule gives no rows and no error.
+- If the test user sees the rate cards, check DefaultReader and the folder you ticked.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m13-security/onelake-roles.md
+git commit -m "M13-L09: SwiftShip OneLake role"
+git push
+python check.py M13-L09
+```
+
+`check.py` looks for the note file and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L09`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check only finds the note. It cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [data security overview](https://learn.microsoft.com/en-us/fabric/onelake/security/get-started-security), [roles, permissions and scopes](https://learn.microsoft.com/en-us/fabric/onelake/security/data-access-control-model), [create and manage roles](https://learn.microsoft.com/en-us/fabric/onelake/security/create-manage-roles), [row-level security syntax](https://learn.microsoft.com/en-us/fabric/onelake/security/row-level-security-syntax) and [security for the SQL analytics endpoint](https://learn.microsoft.com/en-us/fabric/onelake/security/sql-analytics-endpoint-onelake-security).
+
+- **Steps 1 and 2, the pane and DefaultReader.** What: you looked before you built. Why: Learn warns to confirm DefaultReader does not already give broader access. Alternative: delete DefaultReader, which also takes access from every ReadAll holder.
+- **Steps 3 to 5, the role.** What: a Read role over a table and a folder, with the group as member. Why: OneLake security is deny by default, and a role only adds. Alternative: share ReadAll, which reaches every file.
+- **Step 6, the row rule.** What: `region = 'North'` on one table. Why: rows are cut at the data, so every Fabric engine that supports it applies the same rule. Alternative: the warehouse rule of M13-L08, which covers SQL readers only. Learn limits a rule to one table and 1000 characters.
+- **Steps 7 and 8, the endpoint mode.** What: the endpoint now asks OneLake what each person may read. Why: in the default delegated mode the endpoint uses the owner's identity and applies only SQL permissions. Alternative: leave it, and then govern with SQL `GRANT` instead.
+- **Steps 9 to 11, the test user.** What: preview, folders and count. Why: the three ways of reading show the same rule from the other side.
+- **Step 12, the note.** What: the role written down and pushed. Why: M13-L25 checks it against your access matrix.
+
+### The two planes
+
+Learn describes the planes in a table. The control plane (workspace roles, shares) is "who can do what to the item". The data plane (OneLake security) is "who reads which data". A person's real access is both together: a share with Read lets the group find the lakehouse, and a role then opens the data. The Viewer role and a share are the only people a role holds back. Admins, Members and Contributors keep full access.
+
+Roles add up. A person in two roles gets everything either role gives, and row rules on the same table combine with OR. Keep a table's row and column rules in one role.
+
+### Limits and side effects
+
+- **Switching the SQL endpoint mode.** Learn says the switch removes SQL roles and inline functions on that endpoint, cancels running queries across the workspace and makes endpoints unavailable for a short time. Do it in a quiet moment. It affects the lakehouse's endpoint only; the warehouse and its policy from M13-L08 are not touched.
+- **Shortcuts.** For a shortcut to external storage such as your landing zone, you may grant a role on sub-paths, which is what step 4 did. Learn lists the tenant setting that lets apps outside Fabric reach OneLake, which shortcuts with OneLake security need.
+- **Who reads as whom after the switch.** A pipeline or warehouse query that reads `silver.sales_lines` now uses the caller's identity. Workspace Admins, Members and Contributors are unaffected; anyone else needs a OneLake role.
+- **Renaming a table** breaks the role's link to it. Re-create the rule after a rename.
+- **Direct Lake.** A semantic model in Direct Lake on OneLake mode reads through OneLake and applies these roles, which the SQL rule of M13-L08 does not. M13-L10 returns to this.
+
+### How the exam asks about this
+
+DP-700 1.3.3 asks you to apply granular access: object, column, row and file level. This lesson is file and folder level, plus row level on lakehouse data. Typical questions give a person's job and ask which mechanism fits, or ask why a user sees more than the role allows.
+
+<QA q="A store manager has the Viewer workspace role and reads every file in the lakehouse. What do you do?">
+
+Remove the broad grant: take the person out of DefaultReader or lower the permission that put them in it. Then give them a OneLake security role over only the tables and folders they need. A role only adds access, so a wide default stays wide.
+
+</QA>
+
+<QA q="FreshMart wants a manager to see one folder of a lakehouse and no other. Which control do you use?">
+
+A OneLake security role with Read on that folder, with the manager (through a group) as member. Folder access flows down to its files and lets the person pass through the parent folders.
+
+</QA>
+
+<QA q="A team reads the lakehouse through the SQL analytics endpoint in the default mode. Does the OneLake row rule apply?">
+
+No. In delegated mode the endpoint reads as its owner and applies SQL permissions only. Switch it to user's identity mode so each person's sign-in is checked against the OneLake roles.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact place of **Manage OneLake security** on the lakehouse row and the labels **New**, **Selected data**, **Edit**, **Add data**, **Row security**, **Members in role** and **Create**
+- whether a Free-licence user with only a **Read** share can open the lakehouse explorer and preview a table
+- whether the test user sees the `landing` folder when only `promotions` is granted through the shortcut
+- the exact place and labels of the endpoint's **Security** > **View data access mode** > **Data access mode settings**
+- that the work user's `COUNT(*)` on the endpoint is not changed by switching modes
+- that a Read role with a row rule hides rows from the explorer preview as well as from the SQL count
+- whether the M09 load and the cross-database count in M13-L08 step 6 still work after the switch
+- the count `1139` matching `onelake.rows_region` after the November increments
+
+## Exam links
+
+This lesson covers DP-700 1.3.3 at file and folder level, plus row level on lakehouse data. To see which lessons cover which skills, open the [Exam Map](/exam-map/).

@@ -1,0 +1,464 @@
+---
+title: "Dynamic row-level security in the model"
+description: Add the manager list to FreshMart's semantic model, write one role that asks who is signed in, and prove it shows a North manager only North's sales.
+sidebar:
+  order: 10
+lessonId: M13-L10
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Power BI Desktop is a free program and the model uses the free Fabric trial capacity. You change one setting on your own trial capacity (XMLA Endpoint to Read Write) and M13-L11 sets it back. Nothing is scheduled and nothing keeps running. The Azure SQL database is not used."
+lastVerified: 2026-12-09
+whereAmI: semantic-model
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "3.1.9" }
+prerequisites: [M13-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import ConceptBridge from '../../../../components/ConceptBridge.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add the manager list to FreshMart's semantic model, write a role named `Store manager` that filters stores by who is signed in, and check the total as the test user.
+- Why: M13-L08 protected the SQL side. A report built on the model does not go through that rule, so the model needs its own.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes.
+:::
+
+**Why this matters:** a North manager who opens `rep_sales` should see North's sales and nothing else, even though the report and the model are shared by everyone. The model decides the rows, per person, using a list you control.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**This lesson costs nothing.** You edit the model on the free trial capacity. Nothing is refreshed on a schedule. You turn one setting on in step 1 and leave it on until M13-L11 turns it off.
+
+</CostNote>
+
+You need M13-L08 done (the table `sec.region_managers` holds your work user with `*` and the test user with `North`) and M10 done (`sm_sales.pbip` and the report `rep_sales` in `{{REPO}}/m10-semantic-model/`, committed and pushed). You also need the test user's private window from M13-L03.
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Power BI and Fabric screens change often. If a label differs slightly, pick the option with the same meaning.
+
+New words first.
+
+- A **[security role](/glossary/#security-role)** in a semantic model is a named set of row filters. People in the role see only the rows its filters allow.
+- **[Dynamic row-level security](/glossary/#dynamic-row-level-security)** means the filter asks who is signed in. One role then serves many people, because each person's rows come from a list.
+- **`USERPRINCIPALNAME()`** is a [DAX](/glossary/#dax) function that returns the signed-in person's user principal name (their sign-in name, like `name@yourtenant.onmicrosoft.com`; see [UPN](/glossary/#user-principal-name-upn)).
+
+The list is the table you built in M13-L08. You bring it into the model as a hidden table called `Region manager`. It has no relationship to anything: it only feeds the role.
+
+**Two windows, as always.** Every change below is made as the work user in your normal window and in Power BI Desktop. The one test is made in the private window as the test user. Never change a setting as the test user.
+
+<Step id="xmla" title="1. Set the XMLA endpoint to Read Write">
+
+After M10-L24 the capacity's **[XMLA Endpoint](/glossary/#xmla-endpoint)** (the connection Desktop uses to change a model) was set back to **Read Only**. In Fabric, signed in as the work user, select the gear icon, **Admin portal**, **Capacity settings**, the **Trial** tab and your trial capacity's name. Expand **Power BI workloads** and fill in:
+
+- Under **Semantic models**, **XMLA Endpoint**: **Read Write**
+
+Then select **Apply**.
+
+You should now see: **XMLA Endpoint** showing **Read Write**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Admin portal**: you are not signed in as the work user. Use the work user from M01-L05.
+- No **Capacity settings**: look for **OneLake catalog**, then **Govern**, then **Capacities**.
+- No **XMLA Endpoint** setting on your trial (as in M10-L02): go on, and if step 2 fails with a message about XMLA or write permission, stop and write down the exact text.
+- Wait a few minutes after **Apply** before step 2. The setting takes a moment to reach the model.
+
+</Troubleshoot>
+
+<Step id="open-project" title="2. Open sm_sales.pbip">
+
+In File Explorer, open `{{REPO}}`, then `m10-semantic-model`, and double-click `sm_sales.pbip`. Sign in with your **work user** if Desktop asks.
+
+You should now see: Power BI Desktop open on the project, with the tables `Sales`, `Store`, `Product`, `Calendar` and `Customer` in the **Data** pane.
+
+</Step>
+
+<Troubleshoot>
+
+- A warning says the definitions differ: choose your local project files (the [PBIP](/glossary/#power-bi-project-pbip)), which hold your committed work.
+- A message about the XMLA endpoint or write permission: check step 1, wait a few minutes and open the file again.
+- Never use **Open data model** in the browser to do this lesson. Your files would later overwrite that change.
+
+</Troubleshoot>
+
+<Step id="open-catalog" title="3. Open the OneLake catalog and connect to the warehouse">
+
+On the **Home** ribbon (the strip of buttons across the top), select **OneLake catalog**. Select `{{WAREHOUSE}}` and then **Connect**.
+
+You should now see: a window listing the warehouse's tables.
+
+</Step>
+
+<Troubleshoot>
+
+- No **OneLake catalog** button: switch to **Model view** (an icon on the left edge) and look again. If it is still missing, open **Transform data**, then **Data source settings**, then **Edit tables**, and go to step 4 from there.
+
+</Troubleshoot>
+
+<Step id="add-table" title="4. Add the manager list to the model">
+
+In that window, tick only the table `region_managers` (under the schema `sec`), then select **OK**.
+
+You should now see: a new table in the **Data** pane named `region_managers`, with the columns `user_upn` and `region`.
+
+</Step>
+
+<Troubleshoot>
+
+- The window lists no `region_managers`: M13-L08 did not run. Open the warehouse and check that `sec.region_managers` exists.
+- A message says the table cannot be added: write down the exact text and stop. This is on the unconfirmed list in Stage 4.
+
+</Troubleshoot>
+
+<Step id="rename-hide" title="5. Rename and hide it">
+
+In **Model view**, right-click `region_managers` in the **Data** pane, choose **Rename**, type `Region manager` and press **Enter**. Then, with the table selected, in the **Properties** pane switch **Is hidden** to **Yes**.
+
+You should now see: the table `Region manager` greyed out, with no line joining it to any other table. That is correct: a hidden table with no relationship cannot filter anything by itself.
+
+</Step>
+
+<Troubleshoot>
+
+- Desktop drew a line from `Region manager` to another table: select the line, press **Delete**, and confirm. A relationship here would let the list filter sales for everyone.
+- No **Is hidden** switch: select the table's name in the **Data** pane first, not a column.
+
+</Troubleshoot>
+
+<ConceptBridge lang="dax" title="Variables, CALCULATETABLE and IN, with FreshMart's manager list">
+
+The role has one rule written in [DAX](/glossary/#dax). Four pieces in it are new.
+
+| DAX | What it does | SQL idea |
+|---|---|---|
+| `VAR currentUser = USERPRINCIPALNAME ( )` | keeps the signed-in name in a named box, for use below | `DECLARE @currentUser ...` |
+| `VALUES ( 'Region manager'[region] )` | the distinct values of one column | `SELECT DISTINCT region FROM ...` |
+| `CALCULATETABLE ( table, filter )` | returns the table with a filter added | `SELECT ... WHERE user_upn = @currentUser` |
+| `x IN list` | true when `x` is in the list | `region IN (...)` |
+
+Read the rule as one sentence: "this store passes if the list of my regions holds `*`, or holds this store's region."
+
+</ConceptBridge>
+
+<Step id="new-role" title="6. Create the role and its first filter">
+
+On the **Modeling** tab (on some screens **Home**), select **Manage roles**. Select **New**, type `Store manager` and press **Enter**. Under **Select tables** pick `Store`, then select **Switch to DAX editor** and replace the text in the box with this filter:
+
+```dax title="m10-semantic-model/security/store-manager-store.dax"
+VAR currentUser = USERPRINCIPALNAME ( )
+VAR allowedRegions =
+    CALCULATETABLE (
+        VALUES ( 'Region manager'[region] ),
+        'Region manager'[user_upn] = currentUser
+    )
+RETURN
+    "*" IN allowedRegions || Store[region] IN allowedRegions
+```
+
+`||` means "or". The star row is for administrators: the work user has `*`, so it still sees every store.
+
+You should now see: the filter in the box for the table `Store`, with a tick above it that is not red.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Manage roles**: with a live connection to a Direct Lake model, check the **Modeling** and **Home** ribbons. If it is still missing, write down your Desktop version and stop.
+- The tick is red or an error names `'Region manager'`: step 4 or 5 changed the table's name. Rename it to exactly `Region manager`.
+- A comma or semicolon complaint: type commas between arguments even if your computer uses another separator.
+
+</Troubleshoot>
+
+<Step id="second-filter" title="7. Add the second filter and save the role">
+
+Still in **Manage roles**, under **Select tables** pick `Region manager`, switch to the DAX editor and paste this filter, then select **Save**:
+
+```dax title="m10-semantic-model/security/store-manager-region-manager.dax"
+'Region manager'[user_upn] = USERPRINCIPALNAME ( )
+```
+
+This second filter limits the list itself: each manager can read only their own row, never another manager's.
+
+You should now see: the role `Store manager` listed with two tables, `Store` and `Region manager`, and the window closed.
+
+</Step>
+
+<Troubleshoot>
+
+- The window will not close on **Save**: one of the two filters has a red tick. Open it, fix the text and select **Save** again.
+- You see the role but no members box: that is right. You cannot add people to a role in Desktop. M13-L11 does that in the web.
+
+</Troubleshoot>
+
+<Step id="save-project" title="8. Save the project">
+
+Press **Ctrl+S**.
+
+You should now see: no save prompt and no error. Two new files are on your laptop: `Region manager.tmdl` and `Store manager.tmdl`, in the `definition` folder of `sm_sales.SemanticModel`.
+
+</Step>
+
+<Troubleshoot>
+
+- A prompt about the file format: accept it. `check.py` needs the `definition` folder.
+- An error about write permission: check step 1, then close Desktop and reopen `sm_sales.pbip`.
+
+</Troubleshoot>
+
+<Step id="open-security" title="9. Open the model's Security page">
+
+Open `https://app.fabric.microsoft.com` in your normal window as the work user and open `{{WORKSPACE}}`. Open the **...** menu next to the model `sm_sales` and select **Security**.
+
+You should now see: the Row-Level Security page, listing the role `Store manager`.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Security** item, or no role listed: the model has no saved role. Return to steps 7 and 8, then try again.
+- The page asks you to sign in as someone else: you left the work user's window. Make this change only as the work user.
+
+</Troubleshoot>
+
+Why the web and not Desktop: Learn says roles cannot be validated in Desktop while you live edit a Direct Lake model, so this check is made here.
+
+<Step id="test-as-role" title="10. Test as the test user and read the total">
+
+Next to `Store manager` select **...** and **Test as role**. At the top, select **Now viewing as**, choose **Other user**, type the test user's full sign-in name and confirm. Then read the card that shows `Sales amount`.
+
+You should now see: `rep_sales` with **Now viewing as** showing the test user's name, and the card at **7,585.25**, North's total after the November changes from M05. The other regions are gone: no error says that other rows exist.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Other user** choice: write down the missing label and stop here. Viewing as the work user shows everything and proves nothing.
+- A bigger number or the whole company's total: you are viewing as the work user. Select **Now viewing as** again and set **Other user** to the test user.
+- Blank: the test user's name in `sec.region_managers` does not match how it signs in. Compare each character with the Entra **User principal name**, fix the row in the warehouse as the work user, and run this step again.
+- An error reading the mapping table: M13-L12 settles who may read `sec.region_managers`. Write down the exact message.
+
+</Troubleshoot>
+
+<Step id="commit" title="11. Commit and push the project">
+
+Close Desktop. In a terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M13-L10: dynamic row-level security role in sm_sales"
+git push
+```
+
+- `git add m10-semantic-model` marks the changed model files for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save. Open `sm_sales.pbip`, press **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+Leave the XMLA Endpoint on **Read Write**. M13-L11 needs it, and sets it back to **Read Only** at the end.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account made the role and which account tested it, and why does the work user's own view prove nothing?">
+
+The work user, in Desktop and the normal window, made the role. The test was made by viewing as the test user. The work user has a `*` row, so it sees every store whether or not the role works.
+
+</QA>
+
+<QA q="What does USERPRINCIPALNAME() return, and why is it better than a role with a fixed region typed into it?">
+
+It returns the signed-in person's sign-in name. With it, one role serves every manager, and moving a manager means editing a row. A fixed `"North"` would need one role per region.
+
+</QA>
+
+<QA q="Why is the mapping table hidden and why does it have no relationship?">
+
+It only feeds the role. A relationship would let the list filter sales for everyone, and a visible table would show every manager's name to report builders.
+
+</QA>
+
+<QA q="What does the second filter, on Region manager, protect?">
+
+It limits the list to the signed-in person's own row, so one manager cannot read another manager's region.
+
+</QA>
+
+<QA q="Why is the star in the list, and what would happen without it for the work user?">
+
+The `*` row makes the Store filter pass for every store. Without it, a person not listed would see no stores, and a model owner testing the model would think it was broken.
+
+</QA>
+
+<QA q="The test user sees 7,585.25 and no error. Where did the other regions go?">
+
+They were not deleted. The role removed rows from the Store table, and the filter travelled along the relationship to Sales, so only North's lines were added up.
+
+</QA>
+
+<QA q="Why must the role be tested in the web and not only in Desktop for this model?">
+
+Learn says RLS roles cannot be validated from Desktop when you live edit a Direct Lake model, and the web **Test as role** applies the role against the real model.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+SwiftShip's depot managers should see only the depots of their own area in the parcel model. You repeat the same steps on `sm_parcels.pbip`, with the same test user, who plays a depot manager.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: leftovers from FreshMart can make you edit the wrong model. This cleanup deletes nothing. The FreshMart role stays in `sm_sales`.
+
+1. In Power BI Desktop, if `sm_sales.pbip` is open, press **Ctrl+S**, then close the window.
+
+   You should now see: no Power BI Desktop window. If you skip this, a new change may land in the FreshMart model.
+2. Close the private window.
+
+   You should now see: only your normal window. If you skip this, you may test as an old sign-in.
+3. In VS Code, close every editor tab, then click **File** > **Close Folder**.
+
+   You should now see: "NO FOLDER OPENED". If you skip this, new files land in the FreshMart folder.
+4. In the terminal panel, click the bin icon (**Kill Terminal**).
+
+   You should now see: the terminal panel gone. If you skip this, a command may run in the FreshMart folder.
+
+The XMLA Endpoint stays on **Read Write**: you still need it.
+
+</Cleanup>
+
+### The brief
+
+Open `{{REPO}}` (**File** > **Open Folder...**). Open `m10-semantic-model/sm_parcels.pbip` in Power BI Desktop, then:
+
+- Add SwiftShip's mapping table `sec.area_managers` from the warehouse to the model as `Area manager`. Hide it and give it no relationship.
+- Create a role `Depot manager` with two filters: one on the depot table `Depot` that passes the depots whose area is in the signed-in person's list (or the list has `*`), and one on `Area manager` that shows only the signed-in person's own rows.
+- Save the project.
+- In the web, test the role as the test user. Read the number of parcels.
+- Make every change as the work user and every check as the test user.
+
+Done looks like: `Area manager` in the model and `Depot manager` with its two filters saved in `sm_parcels.SemanticModel`, and the test user seeing only the test area's parcels.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart role is the pattern. Change the table names and the column names.
+- The depot table's column is `area`, and the list's column has the same name.
+- The mapping table is created by your M13-L08 SwiftShip turn. If it is missing, finish that first.
+- If the number is the whole company, you viewed as the work user.
+- Hide the table with **Is hidden** and check Model view for stray lines.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these, then the check. `git add` marks the changed files, `git commit` saves a snapshot, `git push` copies it to GitHub:
+
+```powershell
+git add m10-semantic-model
+git commit -m "M13-L10: SwiftShip dynamic row filter in the model"
+git push
+python check.py M13-L10
+```
+
+`check.py` looks in `m10-semantic-model/sm_parcels.SemanticModel` for the table, the role and the two filters. It only reads files on your laptop and changes nothing.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L10`.
+- [FAIL]: read the Next step line, fix the model, press **Ctrl+S**, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Fabric, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [row-level security with Power BI](https://learn.microsoft.com/en-us/fabric/security/service-admin-row-level-security), [editing Direct Lake models in Power BI Desktop](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-power-bi-desktop) and [USERPRINCIPALNAME](https://learn.microsoft.com/en-us/dax/userprincipalname-function-dax).
+
+- **Step 1, XMLA Read Write.** What: you let Desktop change the model. Why: Learn lists it as a requirement for editing a Direct Lake model. Alternative: none for a PBIP project.
+- **Step 2, open `sm_sales.pbip`.** What: Desktop opens the project files. Why: the PBIP in Git is the model's home. Alternative: **Open data model** in the web, which your files overwrite later.
+- **Steps 3 and 4, connect and add the list.** What: the warehouse table became a model table. Why: the role reads it in DAX. Alternative: write the names into the role, which means editing the role for every change.
+- **Step 5, hidden, no relationship.** What: the list stands alone. Why: it must feed the role and nothing else.
+- **Steps 6 and 7, two filters.** What: one on `Store`, one on the list. Why: the first decides rows, the second stops managers reading each other. Learn also warns that a role covers only Viewers.
+- **Step 8, save.** What: Ctrl+S writes the role files. Why: `check.py` and Git read the `definition` folder, not Desktop's memory.
+- **Steps 9 and 10, the web test.** What: step 9 opens the **Security** page, step 10 uses **Test as role**. Why: Learn says Desktop cannot validate roles on a Direct Lake model.
+- **Step 11, commit and push.** What: the model files go to GitHub. Why: the PBIP in Git is the model's home, and M13-L11 starts from it.
+
+### Where this rule applies
+
+Learn says model roles bind only people with **Viewer** permission. Workspace **Admin**, **Member** and **Contributor** can edit the model and see everything. Roles are additive: a person in two roles sees both sets of rows. A person in no role sees nothing. This is the model's version of M13-L08, and it also protects reports on Direct Lake, where SQL rules are ignored.
+
+### How the exam asks about this
+
+DP-600 3.1.9 asks you to implement row-level security. Typical questions give a requirement ("each manager sees their own region, and managers change often") and ask whether to use a static role per region or a dynamic role and a mapping table.
+
+<QA q="Each of 40 managers must see only their own region, and managers move often. Which design fits?">
+
+One dynamic role with a mapping table and `USERPRINCIPALNAME()`. A moved manager is a row edit, not a new role.
+
+</QA>
+
+<QA q="Where do you add people to a semantic model role, and why not in Desktop?">
+
+In the Power BI service, on the model's **Security** page. Desktop defines roles and rules only.
+
+</QA>
+
+<QA q="A workspace Contributor opens the report and sees every region. Is the role broken?">
+
+No. Roles bind only Viewers. Contributor, Member and Admin can edit the model, so the role does not apply to them.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that **OneLake catalog** in the **Home** ribbon adds a table to the live model, and that **Transform data**, **Data source settings**, **Edit tables** works as the fallback
+- that **Manage roles** shows in Desktop while live editing a Direct Lake model
+- that **Test as role** offers **Other user** and applies `USERPRINCIPALNAME()` for the chosen person (Learn says it uses your own identity for dynamic rules)
+- that the model can read `sec.region_managers` through the work user's identity, which M13-L12 settles
+- the wording of **Now viewing as**, **Security**, **Is hidden** and the card showing `Sales amount`
+- the number 7,585.25 on `rep_sales`
+
+## Exam links
+
+This lesson covers DP-600 3.1.9, row-level security in the semantic model. Object-level security and the web role membership follow in M13-L11. To see which lessons cover which skills, open the [Exam Map](/exam-map/).

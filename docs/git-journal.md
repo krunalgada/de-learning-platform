@@ -386,3 +386,35 @@ later on GitHub as a *pull request*.
 - Git lets a branch be open in only one folder (worktree) at a time. `main` is open in `D:\claude_code\learning_module`.
 - `git -C "D:\claude_code\learning_module" pull` updates it from any folder. `-C` means "run in that folder".
 - `git switch -c docs/after-merge-steps origin/main`: a new branch for this docs fix, merged through its own pull request.
+
+## 2026-12-09 — Plan 14 (M13) plan
+
+- `git commit` saves the plan, the progress page, the CLAUDE.md status and this journal entry in one commit on this session's branch.
+- `git push -u origin HEAD:feat/m13-security` sends that commit to a new branch `feat/m13-security` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
+
+- `git commit -am` saved the owner's SG3/SG13 decision; `git push` sent it to `feat/m13-security`.
+
+## 2026-12-09 — Plan 14 run session (Tasks 1–3, lessons L01–L08)
+
+- `git merge --ff-only origin/feat/m13-security` moved this session's branch up to the plan branch without making a merge commit (a fast-forward: nothing was lost or rewritten).
+- `git commit` saved each reviewed task and each reviewed lesson on its own, so any one can be undone alone.
+- `git push origin HEAD:feat/m13-security` sent the commits to the plan branch on GitHub after each batch. `HEAD:feat/m13-security` means "my current commit goes to that branch". `main` is not touched; the owner merges through the pull request later.
+- Batch 4: `git add` chose the L07 and L08 lessons, glossary, coverage and progress files for the next snapshot; `git commit` saved L07 and L08 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch.
+
+- Batch 5: `git add` chose the L09 and L10 lessons, glossary, coverage and progress files; `git commit` saved L09 and L10 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+
+- Batch 6: `git add` chose the L11 and L12 lessons, compare, flow, glossary, coverage and progress files; `git commit` saved L11 and L12 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch on GitHub. `main` is not touched.
+- Next-session card fix: `git fetch` checked nobody else had pushed; `git add` chose the new hook, its test and the rule wording; `git commit` saved them with the reason written in the message; `git push origin HEAD:feat/m13-security` sent it to the plan branch, so it reaches `main` with the M13 pull request.
+- Batch 7: `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L13 and L14 files, glossary, coverage and notes; `git commit` saved L13 and L14 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+- Batch 8: `git checkout -B <session branch> origin/feat/m13-security` started this session's empty branch at the plan branch. `git add` chose the L15 and L16 files, glossary, coverage and notes; `git commit` saved L15 and L16 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+- Batch 9: `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L17 and L18 files, glossary, coverage and notes; `git commit` saved L17 and L18 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+- Batch 10: `git reset --hard origin/feat/m13-security` started this session's empty branch at the plan branch (safe here because the branch had no work of its own). `git add` chose the L19 and L20 files, glossary, coverage and notes; `git commit` saved L19 and L20 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+- Batch 11: `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L21 and L22 files, glossary, coverage and notes; `git commit` saved L21 and L22 as separate commits; `git push origin HEAD:feat/m13-security` sent them to the plan branch. `main` is not touched.
+- Batch 12: `git fetch` downloaded the latest work and `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch. `git add` chose the L23 and L24 files, glossary, coverage and notes; `git commit` saved L23 and L24 as separate commits; `git push origin HEAD:feat/m13-security` sends them to the plan branch. `main` is not touched.
+
+## 2026-12-10 — Plan 14, finishing (M13-L25, review, pull request)
+
+- `git merge --ff-only origin/feat/m13-security` brought this session's branch up to the plan branch.
+- `git add` + `git commit`: one for lesson L25, one for the start page and its test, one for the review fixes, one for the records.
+- `git push origin HEAD:feat/m13-security` sends them to the plan branch on GitHub. `main` is not touched.
+- `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.

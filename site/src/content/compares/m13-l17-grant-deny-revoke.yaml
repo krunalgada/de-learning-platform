@@ -1,0 +1,45 @@
+title: What should FreshMart's store_reader role get on this table?
+options:
+  - id: grant
+    name: GRANT
+    summary: Allows the role to do one thing, such as SELECT on dbo.orders. Everyone in the role gets it.
+    goodFor:
+      - Letting store managers read orders, order lines, stores and products
+    watchOut:
+      - A DENY on the same table, from any role the person is in, still beats it
+  - id: deny
+    name: DENY
+    summary: Forbids it. The role's members stay out even if another role they are in has a GRANT on the table.
+    goodFor:
+      - Keeping dbo.customers shut to store managers for good
+    watchOut:
+      - It blocks the person even when another of their jobs needs the table
+      - A GRANT on a single column still gets past a DENY on the whole table
+  - id: revoke
+    name: REVOKE
+    summary: Removes an earlier GRANT or DENY. The role is then neither allowed nor forbidden.
+    goodFor:
+      - Taking back a read on dbo.products that was given by mistake
+      - Lifting the DENY on dbo.customers if the rule ever changes
+    watchOut:
+      - It forbids nothing, so another role's GRANT can still let the person in
+  - id: nothing
+    name: Do nothing
+    summary: A table with no GRANT is already unreadable for the role.
+    goodFor:
+      - Tables the managers simply have no need for, such as dbo.price_change_log
+    watchOut:
+      - A later GRANT, for example on the whole dbo schema, would open it
+picker:
+  questions:
+    - id: need
+      text: What do you want for this table?
+      answers:
+        - text: Store managers must be able to read it
+          points: { grant: 4 }
+        - text: Store managers must never read it, whatever else they are given
+          points: { deny: 4 }
+        - text: Undo what I set before
+          points: { revoke: 4 }
+        - text: They have no need for it today, and that may change
+          points: { nothing: 4 }

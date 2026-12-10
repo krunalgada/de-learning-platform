@@ -19,7 +19,6 @@ SELECT
     rt.to_depot_id,
     rt.distance_km,
     cu.customer_id,
-    cu.first_name,
     cu.account_type,
     f.weight_kg,
     f.is_delivered

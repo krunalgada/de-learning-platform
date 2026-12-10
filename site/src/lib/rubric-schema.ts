@@ -52,7 +52,7 @@ export const checkSchema = z.discriminatedUnion('type', [
     objects: z
       .array(
         z.object({
-          kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index', 'schema', 'external_model', 'vector_index', 'fulltext_index']),
+          kind: z.enum(['table', 'view', 'procedure', 'function', 'trigger', 'sequence', 'index', 'schema', 'external_model', 'vector_index', 'fulltext_index', 'security_policy', 'role', 'certificate', 'symmetric_key', 'column_master_key', 'column_encryption_key', 'mask']),
           name: z.string().min(1),
         }),
       )
@@ -70,6 +70,9 @@ export const checkSchema = z.discriminatedUnion('type', [
     modes: z.record(z.string().min(1), z.enum(['directLake', 'directQuery', 'import', 'dual'])).optional(),
     refresh_policy: z.array(z.string().min(1)).optional(),
     described: z.array(z.string().min(1)).optional(), // tables or measures with a /// description
+    roles: z.array(z.string().min(1)).optional(), // role names (M13)
+    role_filters: z.record(z.string().min(1), z.array(z.string().min(1))).optional(), // { role: [tables with a filterExpression] }
+    ols: z.record(z.string().min(1), z.array(z.string().min(1))).optional(), // { role: ["Table[column]" or "Table" with permission none] }
   }),
   // Reads every *.kql under a folder. rubricSchema rejects a check with nothing to look for.
   z.object({
@@ -154,7 +157,7 @@ export const rubricSchema = z
       }
       seen.add(c.id);
       if (c.type === 'tmdl_defines') {
-        const wanted = [c.tables, c.measures, c.relationships, c.both_directions, c.modes, c.refresh_policy, c.described];
+        const wanted = [c.tables, c.measures, c.relationships, c.both_directions, c.modes, c.refresh_policy, c.described, c.roles, c.role_filters, c.ols];
         if (!wanted.some((w) => w && Object.keys(w).length > 0)) {
           ctx.addIssue({ code: 'custom', path: ['checks', i], message: 'tmdl_defines needs at least one thing to check' });
         }

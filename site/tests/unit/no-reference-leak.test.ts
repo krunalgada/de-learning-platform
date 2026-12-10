@@ -155,3 +155,28 @@ describe('no Azure OpenAI key form in lessons or reference files', () => {
     expect(usesModelKey(files).map((f) => relative(ROOT, f))).toEqual([]);
   });
 });
+
+/** Plan 14 Review Focus 4: a certificate, a key file or an app secret never reaches a lesson or a reference file. */
+const CERT_SECRET = /BEGIN CERTIFICATE|BEGIN (?:RSA |EC )?PRIVATE KEY|\.pfx\b|client_secret/i;
+const leaksCert = (files: string[]) => files.filter((f) => CERT_SECRET.test(readFileSync(f, 'utf8')));
+
+describe('no certificate, key file or client secret in lessons or reference files', () => {
+  it('the scan catches each form (fixture)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leak-cert-'));
+    const write = (name: string, text: string) => {
+      const p = join(dir, name);
+      writeFileSync(p, text);
+      return p;
+    };
+    const pem = write('pem.mdx', '-----' + 'BEGIN CERTIFICATE' + '-----\nMIIC');
+    const pfx = write('pfx.ps1', 'Export-PfxCertificate -FilePath c:/keys/cmk' + '.pfx');
+    const secret = write('secret.json', '{ "' + 'client' + '_secret": "abc" }');
+    const ok = write('ok.mdx', 'The certificate stays in Cert:\\CurrentUser\\My and is never exported. No client secret is made.');
+    expect(leaksCert([pem, pfx, secret, ok])).toEqual([pem, pfx, secret]);
+  });
+  it('no lesson .mdx and no reference file contains one', () => {
+    const files = [...walk(join(SITE, 'src', 'content')).filter((f) => f.endsWith('.mdx')), ...walk(join(ROOT, 'evaluation', 'reference'))];
+    expect(leaksCert(files).map((f) => relative(ROOT, f))).toEqual([]);
+  });
+});
+

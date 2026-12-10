@@ -1,0 +1,44 @@
+title: Who can sign in to FreshMart's Azure SQL database?
+options:
+  - id: sqllogin
+    name: SQL login
+    summary: A user name and password that SQL Server keeps itself. FreshMart's server has this switched off.
+    goodFor:
+      - An old program that cannot use Microsoft Entra sign-in, on a server that allows passwords
+    watchOut:
+      - The password has to be stored and changed by someone, and it can leak
+      - No extra proof from a phone, and it is off when the server is Entra-only
+  - id: entrauser
+    name: Contained Entra user
+    summary: One person from Microsoft Entra ID, written straight into this one database. No password is kept in the database.
+    goodFor:
+      - One named person who needs something nobody else needs
+    watchOut:
+      - Every joiner and leaver means another script in every database
+  - id: entragroup
+    name: Contained Entra group
+    summary: A security group from Microsoft Entra ID, written into the database once. Whoever is in the group can sign in.
+    goodFor:
+      - FreshMart's store managers, who join and leave while the database stays unchanged
+    watchOut:
+      - A member gets no database user of their own, so some features see only the group
+  - id: identity
+    name: Managed identity
+    summary: A sign-in Azure creates for a program's resource, added to the database as a user. Nobody types or stores a password.
+    goodFor:
+      - A FreshMart app or service running in Azure that reads the database
+    watchOut:
+      - It is for things running in Azure, not for a person at a laptop
+picker:
+  questions:
+    - id: who
+      text: Who needs to sign in?
+      answers:
+        - text: A team of people whose members change
+          points: { entragroup: 4 }
+        - text: One particular person
+          points: { entrauser: 4 }
+        - text: A program running in Azure
+          points: { identity: 4 }
+        - text: An old program that only knows a user name and password
+          points: { sqllogin: 4 }

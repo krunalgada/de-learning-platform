@@ -267,7 +267,7 @@ describe('good sample', () => {
       readdirSync(join(d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
     const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm09-warehouse');
     const names = walk(dir);
-    expect(names.length).toBe(22);
+    expect(names.length).toBe(27);
     for (const f of names) expect(readFileSync(join(good, 'm09-warehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
   it('check.py M10 passes everything', () => {
@@ -453,6 +453,33 @@ describe('M12 rubrics and samples', () => {
     expect(r.out).toContain('[PASS] ' + label('M12-L21', 'deploy-note-exists'));
     expect(failLine(r.out, 'M12-L13', 'vector-index-defined'), r.out).toBe(true);
     expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L13 is the only M12 failure
+  }, 60_000);
+});
+
+describe('M13 rubrics and samples', () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `M13-L${String(i + 1).padStart(2, '0')}`);
+
+  it('all twenty-five M13 lessons have a rubric with checks and a self-check', () => {
+    for (const id of ids) {
+      expect(rubrics[id], id).toBeDefined();
+      expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
+      expect(rubrics[id].selfCheck.length, id).toBeGreaterThan(0);
+      for (const c of rubrics[id].checks) expect(c.section, id).toMatch(new RegExp('^' + id));
+    }
+  });
+  it('the good sample passes every M13 check', () => {
+    const r = py(['M13'], good);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+  }, 60_000);
+  it('the broken sample fails only the missing Azure SQL row security script', () => {
+    const r = py(['M13'], broken);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('[PASS] ' + label('M13-L16', 'depot-role-defined'));
+    expect(r.out).toContain('[PASS] ' + label('M13-L25', 'network-notes-exist'));
+    expect(failLine(r.out, 'M13-L18', 'depot-policy-defined'), r.out).toBe(true);
+    expect(r.out.split(/\r?\n/).filter((l) => l.includes('[FAIL]')).length, r.out).toBe(1); // L18 is the only M13 failure
   }, 60_000);
 });
 

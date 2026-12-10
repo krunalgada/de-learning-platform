@@ -1,0 +1,580 @@
+---
+title: "Always Encrypted"
+description: "Encrypt FreshMart customers' dates of birth with a key that never leaves your laptop, so the database itself can only show unreadable bytes."
+sidebar:
+  order: 20
+lessonId: M13-L20
+module: M13
+useCase: both
+estMinutes: 24
+costNote: "Free. The module and the certificate cost nothing, and the database is on the free tier; connecting uses a few free monthly seconds. You close VS Code at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.1" }
+prerequisites: [M13-L19]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will encrypt FreshMart customers' dates of birth. The database will hold only unreadable bytes, and only a connection that has your key will show dates.
+- Why: a mask hides a value on screen. This hides it from the database itself, even from its admin.
+- Time: about 24 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The module download and the Paused check (at least 15 minutes later) are waits on top.
+:::
+
+**Why this matters:** FreshMart's database team can open every table. They need to look after the database, not to know when each customer was born.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You close VS Code in step 11, which ends every connection. **If you stop early, close VS Code first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L19](/modules/m13-security/l19-dynamic-data-masking/) done: the table `dbo.customer_contacts` in `{{SQL_DB}}`, readable by the role `store_reader`
+- both VS Code connections: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- your FreshMart folder `{{REPO}}` open in VS Code, on the laptop you will keep using
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+**[Always Encrypted](/glossary/#always-encrypted)** means your own computer does the [encryption](/glossary/#encryption) (scrambling a value so only a key can turn it back). The database stores the scrambled bytes and never gets the key.
+
+It uses two keys, one locking the other:
+
+| Key | What it does | Where it lives |
+|---|---|---|
+| **[Column encryption key](/glossary/#column-encryption-key)** | scrambles the dates | in the database, itself scrambled |
+| **[Column master key](/glossary/#column-master-key)** | unscrambles the column encryption key | outside the database, here on your laptop |
+
+Think of a key kept in a locked box inside the shop, while the box's own key stays in your pocket.
+
+Your column master key will be a **[certificate](/glossary/#certificate)**: a small file-like object holding a secret key. Windows keeps it in your **[certificate store](/glossary/#certificate-store)**, a protected cupboard that belongs to your Windows account.
+
+<Step id="install-module" title="1. Install the SqlServer module">
+
+Open **Terminal** > **New Terminal** in VS Code, paste this and press **Enter**. Type `Y` and press **Enter** if it asks a question.
+
+```powershell
+Install-Module SqlServer -Scope CurrentUser
+```
+
+A **[PowerShell module](/glossary/#powershell-module)** is an add-on that gives PowerShell new commands. This one is Microsoft's, with the commands for setting up Always Encrypted. `Install-Module` downloads it from the PowerShell Gallery (Microsoft's online shelf of modules). `-Scope CurrentUser` installs it for you only, so no administrator rights are needed. The download can take a few minutes.
+
+You should now see: the prompt (the line ending `>`) back again, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- It asks to install the **NuGet provider**: that is the tool that does the downloading. Type `Y`.
+- It warns about an **untrusted repository**: that is the standard question for the PowerShell Gallery. Check the module name is `SqlServer`, then type `Y`.
+- Red text saying commands **are already available**: an older SQL module is in the way. Run `Install-Module SqlServer -Scope CurrentUser -AllowClobber`, which lets the new commands take their place.
+
+</Troubleshoot>
+
+<Step id="create-script" title="2. Create the encryption script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/scripts/20-always-encrypted.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/20-always-encrypted.ps1"
+# 20-always-encrypted.ps1 - turns on Always Encrypted for the date_of_birth column.
+# The keys never reach the database: the master key is a certificate on THIS laptop, so only this laptop can read the column.
+# Run it again any time: the certificate, both keys and the encryption are made only when they are missing.
+# Before you start, run: Install-Module SqlServer -Scope CurrentUser
+# Then pass your names: -SqlServer <your-sql-server> -Database <your-sql-database>
+param(
+    [string]$SqlServer = "<your-sql-server>",
+    [string]$Database = "<your-sql-database>"
+)
+# Stop at the first error, so a failed step is never followed by "DONE."
+$ErrorActionPreference = "Stop"
+
+if ($SqlServer -like "<*" -or $Database -like "<*") {
+    Write-Host "FAILED: replace <your-sql-server> and <your-sql-database> (or pass -SqlServer and -Database)."
+    exit 1
+}
+if (-not (Get-Module -ListAvailable -Name SqlServer)) {
+    Write-Host "FAILED: the SqlServer module is missing. Run: Install-Module SqlServer -Scope CurrentUser"
+    exit 1
+}
+Import-Module SqlServer
+
+# 1. The column master key: a self-signed certificate in your own certificate store.
+$subject = "CN=CMK_contacts"
+$cert = Get-ChildItem -Path "Cert:\CurrentUser\My" | Where-Object { $_.Subject -eq $subject } | Select-Object -First 1
+if (-not $cert) {
+    $cert = New-SelfSignedCertificate -Subject $subject -CertStoreLocation "Cert:\CurrentUser\My" -KeyExportPolicy NonExportable -Type DocumentEncryptionCert -KeyUsage DataEncipherment -KeySpec KeyExchange
+    Write-Host "CREATED certificate $subject"
+}
+else {
+    Write-Host "EXISTS  certificate $subject"
+}
+
+# 2. Connect. You sign in in a browser window, so no password is typed or stored.
+$connection = "Server=$SqlServer.database.windows.net;Database=$Database;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;Authentication=Active Directory Interactive"
+$db = Get-SqlDatabase -ConnectionString $connection -Encrypt Mandatory
+
+# 3. Tell the database about the master key, then make the column encryption key.
+if (-not $db.ColumnMasterKeys["CMK_contacts"]) {
+    $settings = New-SqlCertificateStoreColumnMasterKeySettings -CertificateStoreLocation "CurrentUser" -Thumbprint $cert.Thumbprint
+    New-SqlColumnMasterKey -Name "CMK_contacts" -InputObject $db -ColumnMasterKeySettings $settings | Out-Null
+    Write-Host "CREATED column master key CMK_contacts"
+}
+if (-not $db.ColumnEncryptionKeys["CEK_contacts"]) {
+    New-SqlColumnEncryptionKey -Name "CEK_contacts" -InputObject $db -ColumnMasterKey "CMK_contacts" | Out-Null
+    Write-Host "CREATED column encryption key CEK_contacts"
+}
+
+# 4. Encrypt the column. Randomized: the same date gives different bytes each time, so nothing can be guessed from patterns.
+$column = $db.Tables.Item("customer_contacts", "dbo").Columns["date_of_birth"]
+if ($column.IsEncrypted) {
+    Write-Host "EXISTS  date_of_birth is already encrypted"
+}
+else {
+    $plan = New-SqlColumnEncryptionSettings -ColumnName "dbo.customer_contacts.date_of_birth" -EncryptionType "Randomized" -EncryptionKey "CEK_contacts"
+    Set-SqlColumnEncryption -ColumnEncryptionSettings $plan -InputObject $db
+    Write-Host "ENCRYPTED date_of_birth"
+}
+Write-Host "DONE."
+```
+
+The numbered comments mark four parts:
+
+1. `New-SelfSignedCertificate` makes the certificate, your column master key. **Self-signed** means you vouch for it yourself. `NonExportable` means it cannot be copied off this laptop.
+2. `Get-SqlDatabase` connects, with a browser sign-in.
+3. `New-SqlColumnMasterKey` tells the database **where** the master key is (not the key itself), using the certificate's **thumbprint**, a long ID that picks out that one certificate. `New-SqlColumnEncryptionKey` makes the second key and stores it scrambled.
+4. `Set-SqlColumnEncryption` brings the dates to your laptop, scrambles them and writes them back. **Randomized** means the same date gives different bytes each time.
+
+You should now see: `20-always-encrypted.ps1` in the Explorer under `m13-security/scripts`, with no dot on its tab.
+
+</Step>
+
+<Step id="run-script" title="3. Run the script">
+
+In the terminal, paste this, press **Enter**, and sign in as the **work user** when the browser opens (it may ask more than once).
+
+```powershell
+.\m13-security\scripts\20-always-encrypted.ps1 -SqlServer {{SQL_SERVER}} -Database {{SQL_DB}}
+```
+
+It runs your script and hands it your server and database names, so no name is written into the file.
+
+You should now see: lines starting `CREATED certificate`, `CREATED column master key`, `CREATED column encryption key`, then `ENCRYPTED date_of_birth` and `DONE.`
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run the script again.
+- `FAILED: the SqlServer module is missing`: do step 1 again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), then run the script again.
+- A timeout, or the database is not available: it is waking up. Wait a minute and run the script again. Nothing is made twice.
+- A permission error, or you signed in as the wrong account: click the bin icon on the terminal, open a new one and run the script again. In the browser, choose the work user.
+
+**Any other red text, near the encrypting step.** Right-click your work connection under the **MSSQL** icon, click **New Query** and run this. It asks whether the column is encrypted:
+
+```sql
+SELECT name, encryption_type_desc
+FROM sys.columns
+WHERE object_id = OBJECT_ID(N'dbo.customer_contacts')
+  AND name = N'date_of_birth';
+```
+
+- `RANDOMIZED`: it worked. Carry on with step 4.
+- `NULL`: run the script once more.
+- The same error twice: close the table to managers while it is unprotected, with `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;` in the same query tab. Copy the error text into your note in step 9, so you can raise it. Skip to step 9. Leave the table closed for now. When a later run of the script prints `DONE.`, do steps 4 to 7, then open `19-masks.sql` from the Explorer and click **Run** with the work connection (it gives the read back), then do step 8.
+
+</Troubleshoot>
+
+<Step id="read-bytes" title="4. Read the dates on your normal connection">
+
+Click the **MSSQL** icon, right-click your usual **work** connection, click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT customer_id, email, date_of_birth
+FROM dbo.customer_contacts
+WHERE customer_id <= 3;
+```
+
+You should now see: normal email addresses, but `date_of_birth` as long codes starting `0x01`. You are the database's admin, and even you see only bytes.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once. Wait a minute and try again.
+- You see real dates: this connection already has Always Encrypted turned on. Right-click it, click **Edit Connection**, click **Advanced**, set **Always Encrypted** to **Disabled**, connect and run the query again.
+- `Invalid object name`: the tab is on the wrong database. Open **New Query** from the connection for `{{SQL_DB}}`.
+
+</Troubleshoot>
+
+<Step id="add-key-connection" title="5. Make a second connection that uses the key">
+
+Under the **MSSQL** icon, click **Add Connection** and fill in the form:
+
+- **Profile Name:** `work-with-key`
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your **work user**
+- **Database:** `{{SQL_DB}}`
+
+Then click **Advanced**, set **Always Encrypted** to **Enabled**, close that side panel and click **Connect**.
+
+This setting tells VS Code: when you meet an encrypted column, find the key on this laptop and unscramble it.
+
+You should now see: `work-with-key` in **Object Explorer** with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the setting: type `encrypted` in the search box at the top of the **Advanced** panel.
+- No **Profile Name** box: leave it out, and remember which connection you added last.
+- `Login failed`: check **Database** says `{{SQL_DB}}` and **Account** is the work user.
+
+</Troubleshoot>
+
+<Step id="read-dates" title="6. Read the same rows with the key">
+
+Right-click `work-with-key`, click **New Query**, paste the query from step 4 again (use the copy button on its box) and click **Run**.
+
+You should now see: `date_of_birth` showing ordinary dates (year, month, day). Same table, same account. The only difference is that this connection used your key.
+
+</Step>
+
+<Troubleshoot>
+
+- Still bytes: right-click `work-with-key`, click **Edit Connection**, click **Advanced**, check **Always Encrypted** is **Enabled**, connect, then open **New Query** from it again.
+- An error saying the column encryption key could not be decrypted, or a certificate was not found: the certificate lives in the Windows account that ran step 3. Sign in to Windows with that account, on that laptop.
+
+</Troubleshoot>
+
+Now the store managers. To read an encrypted column at all, even as bytes, Azure SQL asks for permission to see the keys' **descriptions**. The descriptions say which keys exist and where the master key is. They do not contain a usable key.
+
+<Step id="grant-view" title="7. As the work user, let managers see the key descriptions">
+
+Right-click your usual **work** connection, click **New Query**, paste this and click **Run**.
+
+```sql
+GRANT VIEW ANY COLUMN MASTER KEY DEFINITION TO store_reader;
+GRANT VIEW ANY COLUMN ENCRYPTION KEY DEFINITION TO store_reader;
+```
+
+Each line lets the role `store_reader` read one kind of key description. It gives nobody your certificate.
+
+You should now see: a message that the commands completed successfully.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find the user` or `Cannot find the principal`: the tab is on the wrong database, or the role is missing. Check the tab uses `{{SQL_DB}}`. If it does, open `16-entra-users.sql` from the Explorer, click **Run** with the work connection, then run these two lines again.
+- A permission error: the tab is using `test-user`. Open **New Query** from your work connection.
+
+</Troubleshoot>
+
+<Step id="read-test" title="8. As the test user, read one customer">
+
+Right-click `test-user`, click **New Query**, sign in as the test user if asked, paste this and click **Run**. `ORIGINAL_LOGIN()` shows which account is asking.
+
+```sql
+SELECT ORIGINAL_LOGIN() AS signed_in_as, email, phone, date_of_birth
+FROM dbo.customer_contacts
+WHERE customer_id = 1;
+```
+
+You should now see: `signed_in_as` showing the **test user's** name, the masked email `bXXX@XXXX.com`, the masked phone `XXXXX XXX096`, and `date_of_birth` as bytes starting `0x01`.
+
+</Step>
+
+<Troubleshoot>
+
+- `signed_in_as` shows your work user: this tab proves nothing. Close it and open **New Query** from `test-user`.
+- A `VIEW ANY COLUMN ... DEFINITION permission` error: do step 7 again as the work user. Then right-click `test-user`, click **Disconnect**, connect again and repeat this step.
+- `The SELECT permission was denied`: encrypting rebuilds the table, which may have dropped its permissions. As the work user, open `19-masks.sql` from the Explorer and click **Run** (it puts the masks and the read permission back). If it shows red text, run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;` and use the troubleshooting under step 7 of [M13-L19](/modules/m13-security/l19-dynamic-data-masking/). Still denied? As the work user, open `16-entra-users.sql` from the Explorer and click **Run**. Then right-click `test-user`, click **Disconnect** and connect again. Then repeat this step.
+- A **real** email or phone number: first close the table. As the work user, run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;`. Then open `19-masks.sql`, click **Run** with the work connection, and repeat this step. If the values are still real, run the `REVOKE` line again and leave the table closed.
+
+</Troubleshoot>
+
+<Step id="write-note" title="9. Write down what you saw">
+
+In the Explorer, click **New File**, type `m13-security/always-encrypted.md`, press **Enter**, paste this, finish each line in your own words and press **Ctrl+S**.
+
+```text
+# Always Encrypted on date_of_birth (M13-L20)
+
+- Work user, usual connection, I saw:
+- Work user, connection with Always Encrypted enabled, I saw:
+- Test user, I saw:
+- The column master key is kept:
+- If I lose it:
+```
+
+For the last line: without the certificate, nobody can ever read those dates again.
+
+You should now see: five finished lines, and no dot on the file's tab.
+
+</Step>
+
+<Step id="commit" title="10. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L20: Always Encrypted on date_of_birth"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The script holds no key, so it is safe in Git. The certificate stays in Windows.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="11. Close VS Code">
+
+Click **File** > **Exit**. If asked to save an unnamed query, click **Don't Save**. This ends every database connection.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+**Keep the certificate.** Do not delete anything in the Windows certificate store: it is the only way to read these dates.
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Where is the column master key, and where is the column encryption key?">
+
+The column master key is the certificate in your Windows certificate store, on your laptop. The column encryption key is in the database, scrambled by the master key.
+
+</QA>
+
+<QA q="At step 4 you were the database's admin. Why did you see bytes?">
+
+The database cannot unscramble the dates, because it does not have the master key. That connection did not use your key either, so it showed what is stored. Admin rights do not change that.
+
+</QA>
+
+<QA q="Which account checked what a manager sees, and why does the work user's view with dates prove nothing about managers?">
+
+The test user, through the `test-user` connection. The work user's `work-with-key` connection has the key and full rights, so what it sees says nothing about what anyone else gets.
+
+</QA>
+
+<QA q="You granted `store_reader` permission to see the key descriptions. Did that let managers read dates of birth?">
+
+No. It lets them run a query on the column and get bytes. Reading a date also needs the certificate, which a manager does not have.
+
+</QA>
+
+<QA q="The `test-user` connection runs on your laptop, where the certificate is. What would happen if you set Always Encrypted to Enabled on it?">
+
+It would show dates. The key is found through the Windows account, not the database account. A real manager uses their own computer, which has no certificate. So guard who gets the key, not only who gets the table.
+
+</QA>
+
+<QA q="Two FreshMart customers share a birthday. With randomized encryption, do their stored bytes match?">
+
+No. Each is scrambled differently, so nobody can tell they share a birthday. The price is that the database cannot search for a date.
+
+</QA>
+
+<QA q="Your laptop is wiped, and with it the certificate. What happens to the dates?">
+
+They stay in the database as bytes for ever. Neither you nor Microsoft can turn them back. FreshMart's data is invented, but a real project keeps the key somewhere safe and backed up.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's database team must not know customers' dates of birth either. Depot managers keep their masked view of contacts, and see bytes for the birthday.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip work to the wrong database. This cleanup deletes nothing. FreshMart's dates stay encrypted, and its certificate stays in Windows.
+
+1. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart query against SwiftShip.
+
+3. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`. You need your SwiftShip `dbo.customer_contacts` table from M13-L19. The module is already installed.
+
+- In the VS Code Explorer, create the file `m13-security/scripts/20-always-encrypted.ps1`. Fill it with the script from step 2 on this page, and save it.
+- Run it so that it encrypts SwiftShip's `date_of_birth`, signed in as the work user. An `EXISTS` line for the certificate is expected: it is already on your laptop.
+- Show that your usual SwiftShip work connection sees bytes.
+- Make a connection named `work-with-key-ss` for SwiftShip that shows dates.
+- Let the depot managers' role, `depot_reader`, query the column, then show that the test user, on `test-user-ss`, sees bytes. Read only `dbo.customer_contacts`.
+- Create the file `m13-security/always-encrypted.md` and write, in your own words, what each connection showed, where the master key is kept, and what happens if it is lost.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: both files saved, bytes without the key, dates with it, bytes for the test user, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The script holds no company names. Think about what you typed after its file name when you ran it.
+- The key setting belongs to the connection, under its advanced settings, not to the query.
+- If the test user gets a permission error that mentions a key definition, look at step 7. Whose role is it here?
+- If the test user is refused the table itself, run your SwiftShip `19-masks.sql` again as the work user and check there is no red text.
+- If the script fails while encrypting, the troubleshooting under step 3 applies. Use SwiftShip's role name in its last line.
+- If you see `running scripts is disabled`, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run your script again.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L20: SwiftShip Always Encrypted"
+git push
+python check.py M13-L20
+```
+
+`check.py` only reads files on your laptop. It looks for the script and your note.
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L20`.
+- [FAIL]: read the Next step line, save the file with the exact name in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [Always Encrypted](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/always-encrypted-database-engine), [provision keys with PowerShell](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/configure-always-encrypted-keys-using-powershell), [encrypt columns with PowerShell](https://learn.microsoft.com/en-us/sql/relational-databases/security/encryption/configure-column-encryption-using-powershell) and [connections in the MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-database-connections).
+
+- **Step 1, the module.** What: new PowerShell commands. Why: T-SQL cannot do this work, because the database must never see the key. Alternative: the wizard in [SQL Server Management Studio](/glossary/#sql-server-management-studio-ssms).
+- **Step 2, the script.** What: the whole setup in one file. Why: it can be reviewed, and run again without making anything twice. Alternative: type the commands one by one and lose the record.
+- **Step 3, run it.** What: two keys were made, and every date was rewritten as bytes. Why: existing data has to be encrypted on a computer that holds the key. Alternative: create the column already encrypted, before any rows go in.
+- **Step 4, the usual connection.** What: bytes. Why: it proves what is really stored. Alternative: look at `sys.columns`, which says a column is encrypted but does not show it.
+- **Step 5, the key connection.** What: a connection with Always Encrypted enabled. Why: decrypting is something the client (the program asking, here VS Code) chooses to do. Alternative: add `Column Encryption Setting=Enabled` to a program's connection string.
+- **Step 6, the dates.** What: the same rows, readable. Why: encryption you cannot undo is just lost data. Alternative: an application that holds the key does the same for its users.
+- **Step 7, the permission.** What: the managers' role may read key descriptions. Why: Azure SQL requires it for any query on an encrypted column. Alternative: leave it out, so a manager's query for the column fails with an error.
+- **Step 8, the test user.** What: masked contacts and an encrypted birthday. Why: a protection is proven from the other side. It also checks the masks survived. Alternative: none as good, because `EXECUTE AS USER` does not change which keys your laptop holds.
+- **Step 9, the note.** What: what each connection saw. Why: it is your evidence. Alternative: screenshots.
+- **Step 10, commit and push.** What: the script and note are on GitHub. Why: the next person can see which column is encrypted and how. Alternative: keep them on one laptop.
+- **Step 11, close VS Code.** What: every connection ended. Why: an open one keeps the free database awake. Alternative: disconnect each by hand.
+
+### What happens on a read
+
+<Flow id="m13-l20-read-a-date" />
+
+Unlocking the key and showing the date happen only when the connection has Always Encrypted enabled. The database never sees a plain key or a plain date.
+
+One side effect: your `customer_contacts.sql` file can no longer add rows, because it sends plain dates. A program must send them already encrypted, which an Always Encrypted connection does for values passed as parameters (values a program hands over separately from the query text).
+
+### Randomized or deterministic
+
+<Compare id="m13-l20-randomized-or-deterministic" />
+
+**[Randomized encryption](/glossary/#randomized-encryption)** gives different bytes each time. **[Deterministic encryption](/glossary/#deterministic-encryption)** always gives the same bytes for the same value, so the database can match equal values without reading them.
+
+### Secure enclaves
+
+Without help, the database cannot search a randomized column, or find "everyone born before 1990" in either kind. A **[secure enclave](/glossary/#secure-enclave)** is a sealed area of the database server's memory that even its administrators cannot look into. The client sends the key into the enclave, and the database can then compare, match patterns and encrypt columns in place. You did not set one up.
+
+### In production, use Azure Key Vault
+
+Your certificate lives on one laptop and cannot be copied. If the laptop dies, the data is gone. **[Azure Key Vault](/glossary/#azure-key-vault)** is an Azure service that stores keys centrally. There, every approved app and person reaches the same master key, access is granted and removed by role, and the vault can be set to recover deleted keys. The data and the steps stay the same; only the master key's home changes.
+
+Production also splits the work: one person looks after the keys and another after the database, so neither can read the data alone.
+
+### How the exam asks about this
+
+DP-800 2.1.1 asks you to protect sensitive columns with encryption. These are original practice questions.
+
+<QA q="FreshMart's database administrators must manage the database but never read customers' dates of birth. Which feature do you use?">
+
+Always Encrypted, with the column master key kept where the administrators cannot reach it. A mask or a DENY does not stop an administrator. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+<QA q="A SwiftShip app must find a customer by an exact tax number in an Always Encrypted column. No secure enclave is available. Which encryption type?">
+
+Deterministic. It allows equality lookups, because equal values give equal bytes. Randomized would not allow the search. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+<QA q="A SwiftShip report needs a range search, such as amounts over 100, on an encrypted column. What is required?">
+
+Always Encrypted with secure enclaves, using randomized encryption. Without an enclave only equality works, and only with deterministic encryption. [DP-800:2.1.1](/exam-map/)
+
+</QA>
+
+Not confirmed on a real laptop:
+
+- that the SqlServer module's browser sign-in works in Windows PowerShell (Microsoft recommends PowerShell 7), and how many times it asks
+- that `Set-SqlColumnEncryption` succeeds on a database that also holds the M12 search and vector objects
+- that the table's masks and permissions survive the rebuild
+- that the test user needs the two key permissions to see bytes (Microsoft Learn says so)
+- the labels **Add Connection**, **Advanced**, **Always Encrypted**, **Enabled**, **Edit Connection** and **New Query** in your version of the MSSQL extension
+- the install questions, and the wording of the error messages
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.1 (protect sensitive columns with encryption), together with the next lesson. Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

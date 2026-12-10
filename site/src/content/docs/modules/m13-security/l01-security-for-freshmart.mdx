@@ -1,0 +1,411 @@
+---
+title: "Security for FreshMart"
+description: Meet requirement R12, learn least privilege and the layers a store manager passes through, and write FreshMart's access matrix before you build anything.
+sidebar:
+  order: 1
+lessonId: M13-L01
+module: M13
+useCase: both
+estMinutes: 20
+costNote: 'Free. You write a file on your laptop, push it to GitHub and look at your Fabric trial status. Nothing is created in Azure or Fabric, and the Azure SQL database is not used, so it stays asleep.'
+lastVerified: 2026-12-09
+whereAmI: requirements
+lifecycle:
+  project: build
+  sdlc: design
+  dataEngineering: null
+  reporting: secure
+exams: []
+prerequisites: [M12-L21]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will meet requirement R12, see the doors a store manager passes through, and write FreshMart's one-page access matrix.
+- Time: about 20 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing today. You also check that your Fabric trial still has days left.
+:::
+
+**Why this matters:** FreshMart's North store manager should see North's sales and nothing else, and never what a product costs. Requirement [R12](/use-cases/freshmart/requirements/) says so. Writing down who may see what, before you build, is how you make sure every later lock has a reason.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need your FreshMart repo `{{REPO}}` on your laptop, VS Code, and your Fabric work user from [M01-L05](/setup/m01-l05-work-user-and-fabric-trial/). A **repo** (short for [repository](/glossary/#repository)) is the project folder that Git tracks.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+### Who sees what
+
+Security here means two questions asked at every door: who are you, and what are you allowed to do?
+
+**[Least privilege](/glossary/#least-privilege)** means each person gets the smallest access that lets them do their job, at the smallest place. A North manager reads North's sales. Giving them the whole workspace "to be safe" would be the opposite.
+
+You will meet three kinds of account:
+
+- The **work user** is the administrator account you made in M01. It builds everything and sees everything.
+- The **test user** is a second account you make in the next lesson. It plays a store manager. You sign in as it only to check what a manager really sees.
+- A **security group** is a named list of accounts in [Microsoft Entra ID](/glossary/#microsoft-entra-id). You give access to the group, and the people in it get it. Changing who is in the group changes their access without editing every grant.
+
+### The doors
+
+Words you will see in the picture:
+
+- A **[tenant](/glossary/#tenant)** is your organisation's own space in Microsoft Entra ID, where all your accounts live.
+- An **[item](/glossary/#item)** is one thing inside a Fabric workspace, such as the warehouse, the lakehouse or a report.
+- An **object** is one table or view inside the warehouse.
+- **Masked** means a value is shown partly hidden, for example `Bxxxx` for the first name `Ben`.
+- The **Viewer role** is the smallest workspace role: it can look and query, but not edit or run anything.
+- **Staging and ETL tables** are the warehouse's working areas for loading data (the `stg` and `etl` schemas from M09), not for readers.
+
+Before anything is built, look at the doors a manager passes on the way to one row of sales. Step through the picture.
+
+<Flow id="m13-l01-security-layers" />
+
+Each door is one **layer** of security. A person must pass every layer, and each layer can say no. The access matrix you write next is a table with one row per layer.
+
+### Today's one cost check
+
+M13 changes nothing that bills by the hour. Your Fabric trial, though, runs a clock of 60 days, and the Fabric lessons in this module need it alive. Step 7 checks that.
+
+<CostNote>
+
+**Today is free.** M13-L16 to M13-L24 use only Azure and your laptop, so they still work if your trial has ended. M13-L02 to M13-L15 need the trial.
+
+</CostNote>
+
+### Write the matrix
+
+An **access matrix** is a table: down the side, the places data lives; across the top, the people or groups; in each cell, what that person may do there. It is a plan you check against at the end of the module.
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="create-matrix" title="2. Create the matrix file">
+
+In the Explorer, point at the folder name and select the **New File** icon, type `m13-security/access-matrix.md` and press **Enter**.
+
+You should now see: an empty tab `access-matrix.md`, inside a new folder `m13-security`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folder appears inside another folder: that folder was selected. Drag `m13-security` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-who" title="3. Write who is in the matrix">
+
+Paste this into the file. It is Markdown, plain text with simple marks: `#` makes a heading and `-` makes a bullet.
+
+```markdown
+# FreshMart access matrix (R12)
+
+## Who
+- Work user: the administrator who builds everything.
+- Managers group `{{MANAGERS_GROUP}}`: store managers. The test user is its only member.
+- Data owners group `{{DATA_OWNERS_GROUP}}`: the people who vouch for data. The work user is its only member.
+
+## Rule
+Every grant goes to a group, never to a person. Nobody gets more than their job needs.
+```
+
+You should now see: the heading "FreshMart access matrix (R12)" with the sections "Who" and "Rule".
+
+</Step>
+
+<Step id="paste-matrix" title="4. Write the matrix table">
+
+Press **Ctrl+End**, press **Enter** twice and paste the table. A row is one place, and the last two columns say what each group may do. Plain words: "none" means no access at all.
+
+```markdown
+## Matrix (the plan; you check it in M13-L25)
+
+| Place | Work user | Managers group | Data owners group |
+|---|---|---|---|
+| Fabric workspace | Admin: everything | none (a Viewer role only for one test, then removed) | none |
+| Fabric items | everything | three shared items: the warehouse, the lakehouse, the sales report | none |
+| Warehouse tables and views | everything | read the sales and reporting tables; denied the staging and ETL tables | none |
+| Columns | real values | no product unit cost; a customer's first name masked | none |
+| Rows | all regions | North only | none |
+| Semantic model | everything | role Store manager: North rows, no Cost or Margin | may certify it (mark it as trusted) |
+| Source database tables | server administrator | read stores, products, orders, order lines; denied customers; orders of North only | none |
+| Customer contact details | everything | email and phone masked; date of birth and member number unreadable | none |
+| Data API | everything | the Product table open to anyone; Review and SearchReviews need a sign-in | none |
+```
+
+You should now see: a table of nine rows under "Matrix (the plan; you check it in M13-L25)".
+
+</Step>
+
+<Troubleshoot>
+
+- The table shows as lines of `|` marks in the preview: a line is missing its `|` at the end, or the line of dashes `|---|` was lost. Compare with the block above.
+
+</Troubleshoot>
+
+<Step id="save-matrix" title="5. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `access-matrix.md`.
+
+</Step>
+
+<Step id="preview-matrix" title="6. Preview the matrix">
+
+Press **Ctrl+Shift+V**, which shows Markdown the way a reader sees it.
+
+You should now see: a **Preview** tab with a table whose first column is "Place".
+
+</Step>
+
+<Step id="check-trial" title="7. Check your Fabric trial days">
+
+In your normal browser window, go to `https://app.fabric.microsoft.com`, signed in as the work user. Click your account picture at the top right.
+
+You should now see: a **Trial status** line with the number of days left.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Trial status**, and the page asks you to sign in: sign in as the work user, not your personal account. The trial shows only for the account that started it.
+- The days are 0 or the trial has ended: you cannot count on a second free trial. Do M13-L16 to M13-L24, which need only Azure, and read the rest. Your items stay for a few days after it ends.
+- The days left are under 15: M13-L02 to M13-L15 may not fit. Do them on consecutive days.
+
+</Troubleshoot>
+
+<Step id="commit-push" title="8. Commit and push">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run these three commands one at a time:
+
+```powershell
+git add m13-security/access-matrix.md
+git commit -m "M13-L01: FreshMart access matrix"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+These three commands save your plan to GitHub. Each is explained here.
+
+- `git add` marks only this file for the next snapshot, so nothing else slips in.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with a message saying what it is.
+- `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 2, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a saved plan of who may see what, and a trial that still has days left. No lock is built yet.
+
+## Stage 2 — Check yourself
+
+<QA q="What does least privilege mean for FreshMart's North store manager?">
+
+They get only what the job needs: North's sales in a report, not the whole workspace, other regions or product costs.
+
+</QA>
+
+<QA q="In the picture, which door does a manager pass first, and which comes last?">
+
+The tenant sign-in comes first. The rows of a table come last, as a rule that keeps only the manager's own region.
+
+</QA>
+
+<QA q="Why does the matrix name a group, not a person?">
+
+A group is a named list of accounts. When a manager leaves or joins, you change the group's members once, and no grant needs editing.
+
+</QA>
+
+<QA q="The Azure SQL source database is drawn beside Fabric. Why does a rule inside Fabric not protect it?">
+
+It is a separate service with its own users, grants, row rule, masking and encryption. Each place must be guarded on its own.
+
+</QA>
+
+<QA q="Later you will check each rule. Which account will you test with, and why not the work user?">
+
+The test user, signed in in a private window. The work user is an administrator and sees everything, so its view would pass every test and prove nothing.
+
+</QA>
+
+<QA q="Why write the matrix before building any lock?">
+
+Each later lesson has a row to build and check against. Without the plan you would add locks with no way to know whether you had added too few or too many.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking you are in the right place and starting from saved work. You delete nothing and nothing costs money. If you skip it, you could put SwiftShip's matrix in FreshMart's repo, or mix old changes into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work from an earlier lesson. Finish that lesson's How to submit first. A line for `m13-security/` alone is an earlier try at this one, so carry on.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R13](/use-cases/swiftship/requirements/) says a depot manager sees only the parcels of their own area, never customers' full names, and that every access to the source database can be traced. The same test user plays the depot manager, and the same two groups are used.
+
+In your SwiftShip repo `{{REPO}}`, create `m13-security/access-matrix.md` in VS Code. It says:
+
+- who is in the matrix: the work user, the managers group and the data owners group, each with a one-line job
+- the rule that every grant goes to a group
+- a table with one row per place data lives: the Fabric workspace, items, warehouse tables and views, columns, rows, semantic model, source database tables, customer contact details and the data API
+- for each row, what each of the three may do, in SwiftShip's words (parcels, depots, areas)
+
+Done looks like: the file is committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Read the SwiftShip tables in the [SwiftShip data dictionary](/use-cases/swiftship/data-dictionary/), and the R13 row of the requirements page.
+- Copy the shape of your FreshMart table, then change the nouns. Which SwiftShip column is the sensitive one? Which table is the rows rule on?
+- The depot manager is not an administrator, so most cells for the managers group should be a narrow "only this" or "none".
+- Nothing here is built yet, so write the plan you want, not what exists.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m13-security/access-matrix.md
+   git commit -m "M13-L01: SwiftShip access matrix"
+   git push
+   ```
+
+   - `git add` marks your matrix for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M13-L01
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M13-L01` instead.
+
+   You should now see: a `[PASS]` line for `access-matrix.md`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts were read on [Security in Microsoft Fabric](https://learn.microsoft.com/en-us/fabric/security/security-overview), the [Fabric permission model](https://learn.microsoft.com/en-us/fabric/security/permission-model) and [Fabric trial capacity](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial) (checked 2026-12-09).
+
+Unconfirmed on a real screen: the **Trial status** line in the Account manager. Learn also gives a second place, **OneLake catalog**, **Govern**, **Capacities**, **Trial**, with a **Days left** column. The Account manager layout may differ for your tenant. Learn says items stay 14 days after a trial ends; M01-L05 says seven. Trust the Learn page when it matters.
+
+- **Steps 1 and 2, open the repo and make the file.** What: a home for the plan. Why: a plan kept in Git can be reviewed and changed. Alternative: a spreadsheet, which sits away from the code.
+- **Step 3, who.** What: named the three accounts and the one rule. Why: with a rule written first, every later grant can be judged against it. Alternative: a long policy document nobody reads.
+- **Step 4, the table.** What: one row per place data lives. Why: security fails at the place you forgot, such as the source database beside Fabric. Alternative: a diagram, as in the [picture](#the-doors) above.
+- **Steps 5 and 6, save and preview.** What: wrote the file to disk and read it back. Why: Git only sees saved text. Alternative: turn on **File**, **Auto Save**.
+- **Step 7, trial days.** What: read the trial clock. Why: the next fourteen lessons need Fabric. Alternative: **OneLake catalog**, **Govern**, **Capacities**, **Trial**.
+- **Step 8, commit and push.** What: stored the plan. Why: it survives your laptop. Alternative: VS Code's **Source Control** view.
+
+### Layers, not one lock
+
+No single setting makes data safe. A person who passes the sign-in can still be stopped at the workspace, the item, the table, the column and the row. Fabric's own security page describes sign-in with Microsoft Entra ID, workspace roles, item sharing and data limits as separate controls, and the order of this module follows them.
+
+Each layer is the cheapest place to stop certain mistakes. A row rule is precise but only works where it is built. A workspace role is broad and quick. Using only the broad ones gives too much access. Using only the precise ones leaves doors you forgot.
+
+### Why the source database is a separate column
+
+Fabric's rules apply to Fabric's copies of the data. The FreshMart Azure SQL database holds the original, and anyone who can sign in to it reaches it directly. M13-L16 to M13-L22 guard it with its own users, grants, row rule, masking, encryption and auditing.
+
+### What this lesson leaves out
+
+Networking (who can reach a service at all) is a walkthrough in M13-L25, because private connections bill monthly. Sensitivity labels are also a walkthrough (M13-L15), because they need licences a free tenant lacks.
+
+### How the exam asks about this
+
+This lesson only introduces the layers. The skills below are taught and counted in later lessons.
+
+<QA q="DP-700 1.3.1: A FreshMart analyst should read every report in a workspace but never edit or run anything. At which layer, and with which kind of setting, do you give that?">
+
+At the workspace layer, with a workspace role. The Viewer role fits: it can see items and run queries but cannot edit or run a notebook. M13-L04 builds this.
+
+</QA>
+
+<QA q="DP-700 1.3.3: A North manager must read only North's sales rows from the warehouse. Which layer does that, and what does the manager not need?">
+
+The row layer: row-level security on the sales table. The manager needs no workspace role, because the warehouse is shared as a single item. M13-L08 builds this.
+
+</QA>
+
+<QA q="DP-800 2.1.3: SwiftShip's source database must return only a depot manager's area, even if the manager connects straight to it. Does a rule in Fabric help?">
+
+No. The rule must be built in the Azure SQL database, because a direct connection never goes through Fabric. M13-L18 builds this.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no counted skill. The layers it names are taught in M13-L04 to M13-L24. See the [Exam Map](/exam-map/).

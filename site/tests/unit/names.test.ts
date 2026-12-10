@@ -96,4 +96,24 @@ describe('names', () => {
     expect(n.SS_PROJECT).toBe('xyz');
     expect(resolveNames({ base: { PROJECT: 'abc' }, overrides: { RG: 'rg-my-own' } }).RG).toBe('rg-my-own');
   });
+  it('SG5 security tokens: defaults, SwiftShip scope and validation', () => {
+    const n = resolveNames({ base: {}, overrides: {} });
+    expect(n.TEST_USER).toBe('manager.ab');
+    expect(n.MANAGERS_GROUP).toBe('sg-managers-dev');
+    expect(n.DATA_OWNERS_GROUP).toBe('sg-data-owners-dev');
+    expect(n.API_APP).toBe('api-fm-dev');
+    const ss = resolveSwiftShipNames({ base: { LEARNER: 'kp', ENV: 'test' }, overrides: {} });
+    // the user and the groups are shared by both companies (SG2); only the API app follows the project code
+    expect(ss.TEST_USER).toBe('manager.kp');
+    expect(ss.MANAGERS_GROUP).toBe('sg-managers-test');
+    expect(ss.DATA_OWNERS_GROUP).toBe('sg-data-owners-test');
+    expect(ss.API_APP).toBe('api-ss-test');
+    expect(validateName('TEST_USER', 'manager.ab')).toBeNull();
+    expect(validateName('TEST_USER', 'manager@x')).toEqual(expect.any(String));
+    expect(validateName('MANAGERS_GROUP', 'sg-managers-dev')).toBeNull();
+    expect(validateName('MANAGERS_GROUP', '-bad')).toEqual(expect.any(String));
+    expect(validateName('DATA_OWNERS_GROUP', 'sg data')).toEqual(expect.any(String));
+    expect(validateName('API_APP', 'api-fm-dev')).toBeNull();
+    expect(validateName('API_APP', '')).toEqual(expect.any(String));
+  });
 });

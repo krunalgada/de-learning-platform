@@ -519,7 +519,15 @@ SQL_KINDS = {
     "external_model": r"CREATE\s+EXTERNAL\s+MODEL\s+",
     "vector_index": r"CREATE\s+VECTOR\s+INDEX\s+",
     "fulltext_index": r"CREATE\s+FULLTEXT\s+INDEX\s+ON\s+",  # the name is the table
+    # M13 security objects
+    "security_policy": r"CREATE\s+SECURITY\s+POLICY\s+",
+    "role": r"CREATE\s+ROLE\s+",
+    "certificate": r"CREATE\s+CERTIFICATE\s+",
+    "symmetric_key": r"CREATE\s+SYMMETRIC\s+KEY\s+",
+    "column_master_key": r"CREATE\s+COLUMN\s+MASTER\s+KEY\s+",
+    "column_encryption_key": r"CREATE\s+COLUMN\s+ENCRYPTION\s+KEY\s+",
 }
+# kind "mask" is not a CREATE: the named column ("table.column", "schema.table.column" or just "column") gets MASKED WITH.
 SQL_QUALIFIER = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*"
 
 
@@ -562,6 +570,25 @@ def sql_files_under(folder):
     return found
 
 
+def _mask_found(code, name):
+    """True when the column gets MASKED WITH: in its column definition (CREATE/ALTER TABLE) or by
+    ALTER TABLE ... ALTER COLUMN <column> ADD MASKED WITH. `code` has comments and strings blanked."""
+    parts = [p.strip("[]\"` ") for p in name.split(".")]
+    column, table = parts[-1], (parts[-2] if len(parts) > 1 else None)
+    col = r"[\[\"`]?" + re.escape(column) + r"[\]\"`]?(?!\w)"
+    table_re = r"[^\s(;]+"
+    if table:
+        table_re = r"(?:(?:\[[^\]]+\]|\"[^\"]+\"|`[^`]+`|\w+)\s*\.\s*)*[\[\"`]?" + re.escape(table) + r"[\]\"`]?(?!\w)"
+    for start in re.finditer(r"\b(?:CREATE|ALTER)\s+TABLE\s+" + table_re, code, re.I):
+        end = re.search(r";|^\s*GO\s*$", code[start.end():], re.I | re.M)
+        segment = code[start.start(): start.end() + (end.start() if end else len(code))]
+        if re.search(r"\bALTER\s+COLUMN\s+" + col + r"\s+ADD\s+MASKED\s+WITH\b", segment, re.I):
+            return True
+        if re.search(r"(?<![\w.\[\"`])" + col + r"\s+(?:[^,;()]|\([^()]*\))*?\bMASKED\s+WITH\b", segment, re.I):
+            return True
+    return False
+
+
 def check_sql_defines(check, repo, names):
     """`path` is one .sql file, or a folder: then every .sql file under it is searched (each with comments stripped)."""
     rel = fill(check["path"], names)
@@ -581,6 +608,10 @@ def check_sql_defines(check, repo, names):
     missing = []
     for obj in check["objects"]:
         kind, name = obj["kind"], obj["name"]
+        if kind == "mask":
+            if not _mask_found(code, name):
+                missing.append("no MASKED WITH on %s in %s" % (name, rel))
+            continue
         pattern = SQL_KINDS[kind] + SQL_QUALIFIER + r"[\[\"`]?" + re.escape(name) + r"[\]\"`]?(?!\w)"
         if not re.search(pattern, with_strings if kind == "schema" else code, re.I):
             missing.append("no CREATE for %s %s in %s" % (kind, name, rel))
@@ -597,6 +628,11 @@ TMDL_PARTITION_RE = re.compile(r"^\s+partition\s+" + TMDL_NAME)
 TMDL_MODE_RE = re.compile(r"^\s+mode\s*:\s*(\w+)\s*$")
 TMDL_COLUMN_REF_RE = re.compile(r"^\s+(fromColumn|toColumn)\s*:\s*" + TMDL_NAME + r"\s*\.\s*" + TMDL_NAME + r"\s*$")
 TMDL_BOTH_RE = re.compile(r"^\s+crossFilteringBehavior\s*:\s*bothDirections\s*$", re.I)
+TMDL_ROLE_RE = re.compile(r"^role\s+" + TMDL_NAME + r"\s*$")
+TMDL_TABLE_PERMISSION_RE = re.compile(r"^\s+tablePermission\s+" + TMDL_NAME + r"\s*(=.*)?$")
+TMDL_FILTER_PROPERTY_RE = re.compile(r"^\s+filterExpression\s*[:=]")
+TMDL_COLUMN_PERMISSION_RE = re.compile(r"^\s+columnPermission\s+" + TMDL_NAME + r"\s*(?:=\s*(\w+))?\s*$")
+TMDL_METADATA_NONE_RE = re.compile(r"^\s+metadataPermission\s*[:=]\s*none\s*$", re.I)
 TMDL_FORMAT_HINT = "save the project in TMDL format (see M10-L02 Troubleshoot)"
 
 
@@ -619,9 +655,10 @@ def _indent(line):
 def tmdl_parse(texts):
     """A line-based reading of TMDL documents: tables (storage modes, refresh policy), measures, relationships
     and which tables and measures have a /// description."""
-    model = {"tables": {}, "measures": set(), "relationships": [], "described": set()}
+    model = {"tables": {}, "measures": set(), "relationships": [], "described": set(), "roles": {}}
     for text in texts:
-        table = rel = partition = None  # partition is (table key, indent of the partition line)
+        table = rel = partition = role = permission = None  # partition is (table key, indent of the partition line)
+        column_ols = None  # the "table[column]" of the columnPermission being read
         described = fenced = False
         for line in text.split("\n"):
             bare = line.strip()
@@ -639,7 +676,7 @@ def tmdl_parse(texts):
             if partition and _indent(line) <= partition[1]:
                 partition = None
             if _indent(line) == 0:
-                table = rel = None
+                table = rel = role = permission = column_ols = None
                 m = TMDL_TABLE_RE.match(line)
                 if m:
                     table = _tmdl_key(m.group(1))
@@ -649,6 +686,30 @@ def tmdl_parse(texts):
                 elif bare.startswith("relationship "):
                     rel = {"from": None, "to": None, "both": False}
                     model["relationships"].append(rel)
+                else:
+                    m = TMDL_ROLE_RE.match(line)
+                    if m:
+                        role = _tmdl_key(m.group(1))
+                        model["roles"].setdefault(role, {"filters": set(), "ols": set()})
+            elif role is not None:
+                m = TMDL_TABLE_PERMISSION_RE.match(line)
+                if m:
+                    permission, column_ols = _tmdl_key(m.group(1)), None
+                    if m.group(2) is not None:  # "tablePermission T = expression" (or "=" and the expression below)
+                        model["roles"][role]["filters"].add(permission)
+                elif TMDL_FILTER_PROPERTY_RE.match(line) and permission:
+                    model["roles"][role]["filters"].add(permission)
+                else:
+                    m = TMDL_COLUMN_PERMISSION_RE.match(line)
+                    if m and permission:
+                        column_ols = "%s[%s]" % (permission, _tmdl_key(m.group(1)))
+                        if m.group(2):
+                            if m.group(2).lower() == "none":
+                                model["roles"][role]["ols"].add(column_ols)
+                            column_ols = None
+                    elif permission and TMDL_METADATA_NONE_RE.match(line):
+                        # "metadataPermission: none" under a columnPermission (that column) or a tablePermission (the table)
+                        model["roles"][role]["ols"].add(column_ols or permission)
             elif rel is not None:
                 m = TMDL_COLUMN_REF_RE.match(line)
                 if m:
@@ -718,6 +779,28 @@ def _tmdl_problems(check, model):
         table = need_table(name)
         if table is not None and not table["policy"]:
             problems.append("%s has no refresh policy" % name)
+    roles = model["roles"]
+    for name in check.get("roles") or []:
+        if _tmdl_key(name) not in roles:
+            problems.append("no role %s" % name)
+    for name, wanted in (check.get("role_filters") or {}).items():
+        role = roles.get(_tmdl_key(name))
+        if role is None:
+            problems.append("no role %s" % name)
+            continue
+        for table in wanted:
+            if _tmdl_key(table) not in role["filters"]:
+                problems.append("role %s has no filter on %s" % (name, table))
+    for name, wanted in (check.get("ols") or {}).items():
+        role = roles.get(_tmdl_key(name))
+        if role is None:
+            problems.append("no role %s" % name)
+            continue
+        for target in wanted:
+            m = re.match(r"^(.*?)\s*\[(.*)\]\s*$", target)
+            key = "%s[%s]" % (_tmdl_key(m.group(1)), _tmdl_key(m.group(2))) if m else _tmdl_key(target)
+            if key not in role["ols"]:
+                problems.append("role %s does not hide %s" % (name, target))
     for name in check.get("described") or []:
         key = _tmdl_key(name)
         if key not in tables and key not in model["measures"]:

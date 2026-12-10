@@ -1,0 +1,653 @@
+---
+title: "Auditing"
+description: "Record who ran what on FreshMart's database, catch a refused attempt in the audit log, and turn the recording off again."
+sidebar:
+  order: 22
+lessonId: M13-L22
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "Free apart from a few small log files in your storage account, far below 1 rupee a month. The database is on the free tier. You turn auditing off before you finish, then check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.6" }
+prerequisites: [M13-L21]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will switch on a recording of everything run on FreshMart's database, let the test user try something they may not do, find that attempt in the record, and switch the recording off.
+- Why: FreshMart's rule is that every access to the database can be traced.
+- Time: about 23 minutes. Cost: close to nothing. Your SwiftShip turn: about 15 more minutes. Waiting about 5 minutes for the log, and the Paused check (at least 15 minutes later), are on top.
+:::
+
+**Why this matters:** a customer complains that someone looked up their phone number. Permissions say who **may** look. Only a record says who **did**.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Close to free.** The database is on the free tier. The log is a few small files in your storage account, far below 1 rupee a month. **Once you reach step 5, auditing is running. If you stop for any reason, do step 9 first** (it turns auditing off), then close VS Code. This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L21](/modules/m13-security/l21-column-encryption-with-database-keys/) done: the table `dbo.customer_contacts` in `{{SQL_DB}}`
+- both VS Code connections: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- your storage account `{{STORAGE}}` from M06, where you gave your work user the role **Storage Blob Data Contributor** ([M06-L02](/modules/m06-landing-zone/l02-access-with-your-entra-account/))
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+**[Auditing](/glossary/#auditing)** means the database server keeps a record of what happens: who signed in, what they ran, when, and whether it worked. That record is the [audit log](/glossary/#audit-log).
+
+<Flow id="m13-l22-audit-trail" />
+
+The server needs permission to write those files. It uses its **[managed identity](/glossary/#managed-identity)**, a sign-in Azure made for the server itself, so there is no storage key or password anywhere.
+
+You create all three files first. That way the script that turns auditing **off** is ready before anything is on.
+
+<Step id="create-on-script" title="1. Create the script that turns auditing on">
+
+In the VS Code Explorer, click **New File**, type `m13-security/scripts/22-turn-on-auditing.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/22-turn-on-auditing.ps1"
+# 22-turn-on-auditing.ps1 - writes the SQL server's audit log to your storage account, keeps it 7 days.
+# The server signs in to storage with its own identity (managed identity), so no storage key is used or stored.
+# Run it again any time: the role is not added twice and the settings are just set again.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$StorageAccount
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# The server's own identity (made in M07-L11; the repair command is in M12-L08).
+$principalId = az sql server show --resource-group $ResourceGroup --name $SqlServer --query identity.principalId --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $principalId) {
+    Write-Host "FAILED: the SQL server has no identity yet. See the Troubleshoot box in M13-L22."
+    exit 1
+}
+
+$storageId = az storage account show --resource-group $ResourceGroup --name $StorageAccount --query id --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $storageId) { Write-Host "FAILED: the storage account was not found."; exit 1 }
+
+# Permission to write blobs, on this one storage account only.
+$roleName = "Storage Blob Data Contributor"
+$existing = az role assignment list --assignee $principalId --scope $storageId --role $roleName --query "[0].id" --output tsv
+if (-not $existing) {
+    az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role $roleName --scope $storageId --output none
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the role was not given."; exit 1 }
+    Write-Host "GAVE    $roleName to the server's identity"
+}
+
+$subscriptionId = az account show --query id --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $subscriptionId) { Write-Host "FAILED: you are not signed in to Azure (az login)."; exit 1 }
+
+# The audit settings. isManagedIdentityInUse is what says "use the server's identity, not a key".
+$settings = @{
+    properties = @{
+        state                  = "Enabled"
+        storageEndpoint        = "https://$StorageAccount.blob.core.windows.net/"
+        isManagedIdentityInUse = $true
+        retentionDays          = 7
+        auditActionsAndGroups  = @("SUCCESSFUL_DATABASE_AUTHENTICATION_GROUP", "FAILED_DATABASE_AUTHENTICATION_GROUP", "BATCH_COMPLETED_GROUP")
+    }
+}
+$bodyFile = [System.IO.Path]::GetTempFileName()
+[System.IO.File]::WriteAllText($bodyFile, ($settings | ConvertTo-Json -Depth 5 -Compress), (New-Object System.Text.UTF8Encoding($false)))
+$uri = "https://management.azure.com/subscriptions/$subscriptionId/resourceGroups/$ResourceGroup/providers/Microsoft.Sql/servers/$SqlServer/auditingSettings/default?api-version=2021-11-01"
+az rest --method PUT --uri $uri --body "@$bodyFile" --output none
+$status = $LASTEXITCODE
+Remove-Item -Path $bodyFile -ErrorAction SilentlyContinue
+if ($status -ne 0) { Write-Host "FAILED: auditing was not turned on."; exit 1 }
+
+$state = az sql server audit-policy show --resource-group $ResourceGroup --name $SqlServer --query state --output tsv
+if ($state -ne "Enabled") {
+    Write-Host "FAILED: auditing says $state. Wait 2 minutes, so the new role can start working, then run this again."
+    exit 1
+}
+Write-Host "DONE: auditing is $state. The first log file can take a few minutes to appear."
+```
+
+Each `az` command is the [Azure CLI](/glossary/#azure-cli), Azure's command-line tool. In order:
+
+| Command | What it does here |
+|---|---|
+| `az sql server show` | reads your SQL server, and keeps only the ID of its identity |
+| `az storage account show` | reads your storage account, and keeps only its long ID |
+| `az role assignment list` | asks whether the server's identity already has the role |
+| `az role assignment create` | if not, gives it **Storage Blob Data Contributor** (may write files) on this one storage account |
+| `az account show` | reads which subscription you are in |
+| `az rest --method PUT` | sends the audit settings straight to Azure |
+| `az sql server audit-policy show` | reads the setting back, to check it really is on |
+
+The settings say: record sign-ins that worked, sign-ins that failed and every finished **batch** (a block of SQL sent in one go); write to your storage account; sign in as the server's identity; keep the files 7 days.
+
+You should now see: `22-turn-on-auditing.ps1` in the Explorer under `m13-security/scripts`, with no dot on its tab.
+
+</Step>
+
+<Step id="create-off-script" title="2. Create the script that turns auditing off">
+
+Click **New File** again, type `m13-security/scripts/22-turn-off-auditing.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/22-turn-off-auditing.ps1"
+# 22-turn-off-auditing.ps1 - stops the audit log and takes back the storage role. Do this when the lesson is finished.
+# Run it again any time: auditing that is already off stays off, and a role that is already gone is skipped.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$StorageAccount
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+az sql server audit-policy update --resource-group $ResourceGroup --name $SqlServer --state Disabled --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing was not turned off."; exit 1 }
+
+$state = az sql server audit-policy show --resource-group $ResourceGroup --name $SqlServer --query state --output tsv
+if ($state -ne "Disabled") { Write-Host "FAILED: auditing still says $state."; exit 1 }
+
+# Take back what the turn-on script gave: this one role, for the server's identity, on this one storage account.
+$principalId = az sql server show --resource-group $ResourceGroup --name $SqlServer --query identity.principalId --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the SQL server could not be read, so the role was not removed. Run this again."; exit 1 }
+
+# A server with no identity cannot hold a role, so there is nothing to remove.
+if ($principalId) {
+    $storageId = az storage account show --resource-group $ResourceGroup --name $StorageAccount --query id --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $storageId) { Write-Host "FAILED: auditing is off, but the storage account was not found, so the role was not removed."; exit 1 }
+
+    $roleName = "Storage Blob Data Contributor"
+    $existing = az role assignment list --assignee $principalId --scope $storageId --role $roleName --query "[0].id" --output tsv
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the roles could not be read. Run this again."; exit 1 }
+    if ($existing) {
+        az role assignment delete --assignee $principalId --role $roleName --scope $storageId --output none
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: auditing is off, but the role was not removed. Run this again."; exit 1 }
+        Write-Host "REMOVED $roleName from the server's identity"
+    }
+}
+
+Write-Host "DONE: auditing is Disabled."
+```
+
+The script switches auditing off, then takes back the permission the first script gave. In order:
+
+| Command | What it does here |
+|---|---|
+| `az sql server audit-policy update --state Disabled` | switches auditing off |
+| `az sql server audit-policy show` | reads the setting back, to check it really is off |
+| `az sql server show` | reads the ID of the server's identity |
+| `az storage account show` | reads the long ID of your storage account |
+| `az role assignment list` | asks whether the identity still has the role there |
+| `az role assignment delete` | removes **Storage Blob Data Contributor** from that identity, on this one storage account only, because a permission nobody is using should not stay |
+
+It says `DONE` only when auditing is off and the role is gone.
+
+You should now see: `22-turn-off-auditing.ps1` in the Explorer next to the first script.
+
+</Step>
+
+<Step id="create-read-query" title="3. Create the query that reads the log">
+
+Click **New File** again, type `m13-security/sql/checks/22-read-audit.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/checks/22-read-audit.sql"
+-- M13-L22 checks. Read only. Run in {{SQL_DB}} as the work user, a few minutes after the queries you want to see.
+-- The audit log is a set of files in the storage account. The address below ends at the server's folder,
+-- so it reads every audit file for this server, whichever folder inside it they land in.
+SELECT TOP (20)
+    event_time,
+    action_id,
+    succeeded,
+    server_principal_name,
+    statement
+FROM sys.fn_get_audit_file
+(
+    'https://{{STORAGE}}.blob.core.windows.net/sqldbauditlogs/{{SQL_SERVER}}/',
+    DEFAULT,
+    DEFAULT
+)
+WHERE statement LIKE N'%customer_contacts%'
+  AND statement NOT LIKE N'%fn_get_audit_file%' -- leave out this query itself
+ORDER BY event_time DESC;
+```
+
+- `sys.fn_get_audit_file` is a built-in function that opens audit files and returns them as rows. The first value is the web address where your server's files are. The two `DEFAULT`s mean "start from the first file, from the beginning".
+- `TOP (20)` and `ORDER BY event_time DESC` keep the 20 newest rows.
+- The first `LIKE` keeps rows whose SQL text mentions `customer_contacts`. The second leaves out this query itself.
+- `succeeded` is 1 when it worked and 0 when it did not. `action_id` is a short code for the kind of event.
+
+You should now see: `22-read-audit.sql` in the Explorer under `m13-security/sql/checks`, with no dot on its tab.
+
+</Step>
+
+<Step id="check-cli" title="4. Check who the Azure CLI is signed in as">
+
+Open **Terminal** > **New Terminal**, paste this and press **Enter**. It prints the account the Azure CLI is using.
+
+```powershell
+az account show --query user.name --output tsv
+```
+
+You should now see: your **work user's** name.
+
+</Step>
+
+<Troubleshoot>
+
+- `Please run 'az login'`, or a different name: run `az login` (it opens a sign-in page for the Azure CLI), choose the work user, then run step 4 again.
+
+</Troubleshoot>
+
+<Step id="turn-on" title="5. Turn auditing on">
+
+In the same terminal, paste this and press **Enter**.
+
+```powershell
+.\m13-security\scripts\22-turn-on-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -StorageAccount {{STORAGE}}
+```
+
+It runs your first script and hands it your three names.
+
+You should now see: `DONE: auditing is Enabled.` and a note that the first log file can take a few minutes. The first time, a `GAVE` line appears above it.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run step 5 again.
+- `the SQL server has no identity yet`: give it one with the command below, then run step 5 again. It asks Azure to make an identity for the server (`-i` means "assign an identity"). It is the same repair as in [M12-L08](/modules/m12-gen-ai/l08-the-databases-own-identity/).
+
+  ```powershell
+  az sql server update --resource-group {{RG}} --name {{SQL_SERVER}} -i --identity-type SystemAssigned
+  ```
+
+- `auditing was not turned on`, or `auditing says Disabled`: a new role can take about 2 minutes to start working. Wait, then run step 5 again. Nothing is added twice.
+- A message about `roleAssignments/write`: your account may not give roles. In [portal.azure.com](https://portal.azure.com), open your subscription, then **Access control (IAM)**, and check your work user has the **Owner** role. Then run step 5 again.
+- `the storage account was not found`: check the three names after the script. Fix them and run step 5 again.
+- Still failing after 10 minutes: do step 9 to make sure auditing is off, and stop there.
+
+</Troubleshoot>
+
+Give the server about a minute to start recording before you carry on.
+
+<Step id="work-queries" title="6. As the work user, run two queries">
+
+Click the **MSSQL** icon, right-click your **work** connection (not `test-user`), click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT customer_id, email
+FROM dbo.customer_contacts
+WHERE customer_id = 1;
+GO
+SELECT customer_id, phone
+FROM dbo.customer_contacts
+WHERE customer_id = 2;
+GO
+```
+
+It reads one customer's email, then another's phone number. `GO` splits them into two batches, so the log gets one row for each.
+
+You should now see: two small results, one row each.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once. Wait a minute and try again.
+- `Invalid object name`: the tab is on the wrong database. Open **New Query** from the connection for `{{SQL_DB}}`.
+- Cannot get a connection at all: do step 9 (turn auditing off) before you stop.
+
+</Troubleshoot>
+
+<Step id="test-denied" title="7. As the test user, try something you may not do">
+
+Right-click `test-user`, click **New Query**, sign in as the test user if asked, paste this and click **Run**.
+
+```sql
+SELECT ORIGINAL_LOGIN() AS signed_in_as;
+DELETE FROM dbo.customer_contacts WHERE customer_id = 0;
+```
+
+`ORIGINAL_LOGIN()` shows which account signed in. The second line tries to delete customer number 0. No such customer exists, so nothing could be lost even if it were allowed. It should not be: store managers may only read.
+
+You should now see: `signed_in_as` showing the **test user's** name, and red text saying the `DELETE` permission was denied on `customer_contacts`. The red text is the success here.
+
+</Step>
+
+<Troubleshoot>
+
+- `signed_in_as` shows your work user: this tab proves nothing. Close it, right-click `test-user`, click **Disconnect**, connect again choosing **Use another account** with the test user's name, and repeat this step. Still your work user? Do step 9 before you stop.
+- No `test-user` connection: do step 9 first (it turns auditing off). Make the connection again with steps 5 to 7 of [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/), then redo steps 5 to 9 here.
+- `Login failed`: right-click `test-user`, edit the connection, set **Database** to `{{SQL_DB}}` and connect again. Still failing? As the work user, open `16-entra-users.sql` from the Explorer and click **Run** (it creates the managers' database user and puts the group in `store_reader`). Then connect `test-user` again and repeat this step. If it still fails, do step 9 before you stop.
+- **No red text** (the delete was allowed): managers have more rights than they should. As the work user, right-click your work connection, click **New Query** and run `REVOKE DELETE ON dbo.customer_contacts FROM store_reader;` (it takes that right away from the role). Run this step again. Still allowed? In the `test-user` tab run `SELECT IS_MEMBER('db_owner');`. It says 1 if this account is in `db_owner`, the role that may do anything in the database. If 1, as the work user run `ALTER ROLE db_owner DROP MEMBER [{{MANAGERS_GROUP}}];` (it takes the group out of that role), reconnect `test-user` and repeat. If it says 0, or the delete is still allowed, as the work user run `DENY DELETE ON dbo.customer_contacts TO store_reader;` (`DENY` forbids it and beats any grant; leave it in place), reconnect and repeat. Whatever happens, then do step 9.
+
+</Troubleshoot>
+
+**Now wait about 5 minutes.** The server writes the log to storage a little after things happen. Stretch your legs, and leave VS Code open.
+
+<Step id="read-log" title="8. As the work user, read the audit log">
+
+In the Explorer, click `22-read-audit.sql`, then click **Run**. If asked for a connection, pick the **work** user's, with the database `{{SQL_DB}}`.
+
+You should now see: rows, newest first. Find the one whose `statement` contains `DELETE FROM dbo.customer_contacts`: its `succeeded` is **0** (it may show as `false`), and `server_principal_name` points at the test user. The work user's two reads show **1**. Times are in UTC (world standard time), so they differ from your clock.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows, or a message that the file or path is not a valid audit file: the log is not there yet. Wait 5 more minutes and click **Run** again.
+- A permission or authorization error naming the storage address: check the tab uses your **work** connection. If it does, your work user may lack a role that reads the files. Run these three lines in the terminal. They look up your own ID, look up the storage account's ID, and give you **Storage Blob Data Reader** (may read files, not change them) on that account. Wait 2 minutes, then run the query again. Still refused? Wait 5 more minutes, right-click your work connection, click **Disconnect**, connect again and run it once more. Still refused? Do step 9 now and write down the error.
+
+  ```powershell
+  $me = az ad signed-in-user show --query id --output tsv
+  $scope = az storage account show --name {{STORAGE}} --resource-group {{RG}} --query id --output tsv
+  az role assignment create --role "Storage Blob Data Reader" --assignee-object-id $me --assignee-principal-type User --scope $scope
+  ```
+
+- Rows appear, but not the `DELETE`: wait 2 minutes and run again. Still missing after 15 minutes? Run step 7 again, wait 5 minutes and read once more.
+- Nothing works after 20 minutes: **go to step 9 now.** Auditing must not be left on. Write down the error so you can raise it.
+
+</Troubleshoot>
+
+<Step id="turn-off" title="9. Turn auditing off">
+
+In the terminal, paste this and press **Enter**.
+
+```powershell
+.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -StorageAccount {{STORAGE}}
+```
+
+It runs your second script and hands it your three names. FreshMart's real system would keep auditing on. You turn it off because this is a practice database and nobody is going to watch the log.
+
+You should now see: a `REMOVED` line about the storage role, then `DONE: auditing is Disabled.` If you run it a second time, you see only the `DONE` line.
+
+</Step>
+
+<Troubleshoot>
+
+- `auditing was not turned off`, or `auditing still says Enabled`: run `az login`, choose the work user, and run step 9 again.
+- Still not off: use the website. In [portal.azure.com](https://portal.azure.com), search for `{{SQL_SERVER}}`, open the **server** (not the database), click **Auditing** under **Security**, set the auditing switch to **Off** and click **Save**.
+- A message starting `FAILED: auditing is off, but`: the recording has stopped, but the server may still hold the storage role. Check the three names after the script, run `az login` with the work user, then run step 9 again.
+
+</Troubleshoot>
+
+<Step id="commit" title="10. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L22: auditing on, read and off"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The scripts hold no key or password, so they are safe in Git. The log itself stays in storage.
+
+You should now see: `3 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="11. Close VS Code">
+
+Click **File** > **Exit**. If asked to save an unnamed query, click **Don't Save**. This ends every database connection.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Permissions already stop managers deleting contacts. What does auditing add?">
+
+Evidence. A permission decides what is allowed. The audit log shows what was actually tried, by whom and when, including the attempts that were refused.
+
+</QA>
+
+<QA q="Which account made the refused attempt, and why would the work user's view prove nothing?">
+
+The test user, through the `test-user` connection. The work user is the database's admin, so nothing it runs is refused. Its rows could never show whether the rule works.
+
+</QA>
+
+<QA q="How did the SQL server get permission to write into your storage account without a key?">
+
+It signed in with its managed identity, and that identity was given the role Storage Blob Data Contributor on that one storage account.
+
+</QA>
+
+<QA q="You find a row with `succeeded` equal to 0. What does it tell you?">
+
+Something was tried and did not work. Here the `statement` column shows a `DELETE` that the database refused. A real team would ask why that person tried it.
+
+</QA>
+
+<QA q="You ran the read query straight after the test and got nothing. Is auditing broken?">
+
+Probably not. The record reaches storage a little after the event. Wait a few minutes and run it again.
+
+</QA>
+
+<QA q="Does auditing stop anyone from doing anything?">
+
+No. It only records. Stopping people is the job of permissions, row-level security and encryption.
+
+</QA>
+
+<QA q="Why did you create the turn-off script before turning auditing on?">
+
+So that there is always a way back. Anything that keeps running is switched off in the same sitting, even if a later step fails.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. Waiting about 5 minutes for the log, and the Paused check, are extra.
+
+SwiftShip must be able to show who touched its customers' contact details, including a depot manager who tries to remove one.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip work to the wrong database. This cleanup deletes nothing.
+
+1. In the FreshMart terminal, look for the line `DONE: auditing is Disabled.` from step 9.
+
+   You should now see: that line. If you closed the terminal, open [portal.azure.com](https://portal.azure.com), open your FreshMart SQL **server**, click **Auditing** under **Security**, and check the switch is **Off**. If it is on, switch it off and click **Save**. If you skip this, FreshMart keeps writing log files.
+
+2. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+3. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart query against SwiftShip.
+
+4. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+5. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's resource group is `{{RG}}`, its server `{{SQL_SERVER}}`, its database `{{SQL_DB}}` and its storage account `{{STORAGE}}`. You need your SwiftShip `dbo.customer_contacts` table from M13-L19.
+
+- In the VS Code Explorer, click **New File** and type `m13-security/scripts/22-turn-on-auditing.ps1`. On this page, scroll up to the code box with that title in Stage 1, click its copy button (top right of the box), paste into your file and press **Ctrl+S**. Do the same for `m13-security/scripts/22-turn-off-auditing.ps1`. Save both before you turn anything on.
+- Create `m13-security/sql/checks/22-read-audit.sql`: a query that reads SwiftShip's audit files and shows the newest rows mentioning `customer_contacts`.
+- Check the Azure CLI is signed in as the work user, then turn auditing on for SwiftShip's server, writing to SwiftShip's storage account.
+- As the work user, on your work connection to SwiftShip's server and `{{SQL_DB}}`, read something from `dbo.customer_contacts`.
+- As the test user, on `test-user-ss`, first show which account is signed in. Then try something on `dbo.customer_contacts` that a depot manager may not do, and that could not harm any data even if it were allowed.
+- Wait, then as the work user, on your work connection, find the refused attempt in the log.
+- **Turn auditing off** with your turn-off script, which also removes the server's role on SwiftShip's storage account. Do this even if an earlier part failed.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: all three files saved, one log row for the test user's attempt showing it did not succeed, `DONE: auditing is Disabled.`, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The two scripts hold no company names. Think about what you typed after the file name when you ran them.
+- The read query does hold names. Scroll up to the code box titled `m13-security/sql/checks/22-read-audit.sql` in Stage 1 and look at the web address: which parts are names that change for SwiftShip?
+- Depot managers may read the table. Which other things can you do to a table? Think about which row could never exist.
+- If the script says the server has no identity, use the repair command under step 5, with SwiftShip's names (they are filled in above in the brief).
+- If reading the log is refused or finds nothing, the troubleshooting under step 8 applies, with SwiftShip's names.
+- If you are stuck anywhere after turning auditing on, turn it off first, then work out the problem. In the terminal run `.\m13-security\scripts\22-turn-off-auditing.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -StorageAccount {{STORAGE}}` (it runs your turn-off script on SwiftShip's server, and removes the server's role on SwiftShip's storage account). If it says running scripts is disabled, first run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (allows your scripts in this terminal only).
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L22: SwiftShip auditing"
+git push
+python check.py M13-L22
+```
+
+`check.py` only reads files on your laptop. It looks for your turn-off script and your read query.
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L22`.
+- [FAIL]: read the Next step line, save the file with the exact name in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database or Azure, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [auditing for Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/auditing-overview), [auditing using managed identity](https://learn.microsoft.com/en-us/azure/azure-sql/database/auditing-managed-identity), [the audit log format](https://learn.microsoft.com/en-us/azure/azure-sql/database/audit-log-format), [sys.fn_get_audit_file](https://learn.microsoft.com/en-us/sql/relational-databases/system-functions/sys-fn-get-audit-file-transact-sql) and [az sql server audit-policy](https://learn.microsoft.com/en-us/cli/azure/sql/server/audit-policy).
+
+- **Step 1, the turn-on script.** What: role plus settings in one file. Why: it can be reviewed and run again safely. Alternative: the portal's **Auditing** page, which gives the role for you but leaves no script.
+- **Step 2, the turn-off script.** What: the way back. Why: it exists before it is needed. Alternative: the switch in the portal.
+- **Step 3, the read query.** What: a saved question about the log. Why: you will ask it again. Alternative: open the log files in [SQL Server Management Studio](/glossary/#sql-server-management-studio-ssms).
+- **Step 4, check the account.** What: who the CLI is. Why: only an account that may give roles can run the next step. Alternative: run it and read the error.
+- **Step 5, turn it on.** What: the server's identity got a role, and recording started. Why: nothing is recorded before this. Alternative: auditing for one database only, instead of the whole server.
+- **Step 6, the work user's reads.** What: normal activity. Why: it gives the log successful rows to compare with. Alternative: any query on the table.
+- **Step 7, the refused delete.** What: an attempt that must fail. Why: refused attempts are what a security team looks for. Alternative: a read of a table the managers are denied, such as `dbo.customers`.
+- **Step 8, read the log.** What: the attempt, with a 0. Why: a log you never read has not been proven to work. Alternative: **View audit logs** in the portal.
+- **Step 9, turn it off.** What: recording stopped, and the server's storage role was removed. Why: course rule, anything that keeps running is switched off. Alternative: production leaves it on.
+- **Step 10, commit and push.** What: three files on GitHub. Why: the next person can repeat the setup. Alternative: keep them on one laptop.
+- **Step 11, close VS Code.** What: every connection ended. Why: an open one keeps the free database awake. Alternative: disconnect each by hand.
+
+### Server auditing and database auditing
+
+You turned on **server** auditing: it covers every database on `{{SQL_SERVER}}`, including ones added later. **Database** auditing covers one database, with its own settings. If both are on, both record.
+
+The log files are in your storage account, in a **container** (a top-level folder) called `sqldbauditlogs`, in folders named after the server and the database. Microsoft changed the folders inside in 2025: server audit files now go in a folder called `master`. Your query reads everything under the server's folder, so it works with either layout.
+
+### Where production sends the log
+
+A **[Log Analytics workspace](/glossary/#log-analytics-workspace)** is an Azure place that collects logs and lets you search them.
+
+FreshMart's live system would keep auditing **on all the time**, usually sending it to Log Analytics so people can search it and set alerts.
+
+<Compare id="m13-l22-where-audit-logs-go" />
+
+Two warnings for real projects:
+
+- The log stores the text of each query. If a query contains a customer's phone number, so does the log. Limit who can read it.
+- A sign-in with Microsoft Entra that **fails** does not appear in this log. Look in the Microsoft Entra admin center's sign-in logs.
+
+### The key you did not need
+
+The Azure CLI can also turn auditing on with `az sql server audit-policy update`. Its reference page shows that command with a **storage access key**, a master password for the whole storage account. Microsoft's managed identity page shows that passing an empty key makes it use the identity instead. Your script avoids the question: it sends the setting `isManagedIdentityInUse` with `az rest`, so no key is mentioned at all.
+
+### What stays behind
+
+- Auditing is **off**.
+- The log files stay in storage. You asked for 7 days.
+- The server's identity no longer has its **Storage Blob Data Contributor** role on `{{STORAGE}}`: the turn-off script removed it. The turn-on script gives it back next time. If you turned auditing off in the portal instead, run step 9 once to remove the role.
+
+Not confirmed on a real tenant:
+
+- that the refused `DELETE` appears with `succeeded` 0 (Microsoft Learn says batch events record whether they succeeded, but does not show a refused one)
+- what `server_principal_name` shows for someone who signs in through a group
+- that reading everything under the server's folder works, and how long the first file takes
+- whether the work user needs a Storage Blob Data role to read the files (Learn's function page names only a database permission)
+- that the 7-day clean-up still happens while auditing is off
+- the portal labels **Auditing**, **Security**, **Off** and **Save**, and the error wording
+- that turning auditing on with `az rest` and the server's identity works, and that `az sql server audit-policy update --state Disabled` then turns it off
+- that `az role assignment delete` then removes the server identity's storage role
+
+### How the exam asks about this
+
+DP-800 2.1.6 asks you to record database activity through auditing. These are original practice questions.
+
+<QA q="FreshMart must record activity on every database of one server, including databases created next month. What do you configure?">
+
+Server-level auditing. It applies to all databases on the server, old and new. Database-level auditing would have to be set on each one. [DP-800:2.1.6](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's audit must write to a storage account, and company rules forbid using storage access keys. What do you use?">
+
+Managed identity authentication for the storage target, with the server's identity given Storage Blob Data Contributor on the account. [DP-800:2.1.6](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart's security team wants to search audit events and raise an alert when many queries are refused. Which destination fits best?">
+
+A Log Analytics workspace. Storage is for keeping records cheaply, and Event Hubs is for passing them to another system. [DP-800:2.1.6](/exam-map/)
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.6 (record database activity through auditing). Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

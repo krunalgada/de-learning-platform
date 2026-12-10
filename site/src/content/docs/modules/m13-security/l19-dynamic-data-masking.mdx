@@ -1,0 +1,582 @@
+---
+title: "Dynamic data masking"
+description: "Let FreshMart's store managers read a contacts table while seeing disguised email addresses and phone numbers, then prove it as the test user."
+sidebar:
+  order: 19
+lessonId: M13-L19
+module: M13
+useCase: both
+estMinutes: 24
+costNote: "Free. The database is on the free tier; connecting wakes it and uses a few free monthly seconds. You close VS Code at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.2" }
+prerequisites: [M13-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add a table of FreshMart customers' contact details, and make the test user see **disguised** email addresses and phone numbers while you see the real ones.
+- Why: a store manager may need to check they have the right customer, without being able to copy everyone's contact details.
+- Time: about 24 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The Paused check comes at least 15 minutes later, on top.
+:::
+
+**Why this matters:** a customer rings a North store about a missing order. The manager needs to confirm the phone number ends in the right digits, not to see the whole thing.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You close VS Code in step 12, which ends every connection. **If you stop early, close VS Code first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L18](/modules/m13-security/l18-row-level-security-in-azure-sql/) done: the role `store_reader` in `{{SQL_DB}}`, with the group `{{MANAGERS_GROUP}}` in it
+- both VS Code connections: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+**[Dynamic data masking](/glossary/#dynamic-data-masking)** lets a person read a column but shows them a disguised value. The table still stores the real one. The disguise is added as the answer leaves the database. You did this once in the warehouse ([M13-L07](/modules/m13-security/l07-hide-a-column-mask-a-value/)).
+
+A **masking function** is the style of disguise. You use two:
+
+| Function | What it does | Customer 1's real value | What is shown |
+|---|---|---|---|
+| `email()` | keeps the first letter, hides the rest | `ben.1@example.com` | `bXXX@XXXX.com` |
+| `partial(0,"XXXXX XXX",3)` | keeps 0 characters at the start, adds `XXXXX XXX`, keeps the last 3 | `07700 900096` | `XXXXX XXX096` |
+
+The permission to see the real value is called **[UNMASK](/glossary/#unmask-permission)**. You can give it for **one column only**. In this lesson a new [database role](/glossary/#database-role), `customer_service`, gets it for `email` and nothing else. It has no members yet. It is ready for the day FreshMart's help desk needs real email addresses.
+
+<Compare id="m13-l19-mask-or-deny" />
+
+**Two accounts.** The **work user** connection makes every change. The `test-user` connection only looks. The work user is the database's admin, who is never masked, so testing with it proves nothing.
+
+<Step id="create-table-script" title="1. Create the table script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/19-contacts-table.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/19-contacts-table.sql"
+-- M13-L19. Run in {{SQL_DB}} as the work user. Safe to run twice.
+-- Contact details for the loyalty customers. The next script (customer_contacts.sql) fills it.
+IF OBJECT_ID(N'dbo.customer_contacts', N'U') IS NULL
+    CREATE TABLE dbo.customer_contacts
+    (
+        customer_id   int           NOT NULL,
+        email         nvarchar(256) NOT NULL,
+        phone         nvarchar(20)  NOT NULL,
+        date_of_birth date          NOT NULL,
+        member_number nvarchar(20)  NOT NULL,
+        CONSTRAINT pk_customer_contacts PRIMARY KEY CLUSTERED (customer_id),
+        CONSTRAINT fk_customer_contacts_customers FOREIGN KEY (customer_id) REFERENCES dbo.customers (customer_id)
+    );
+GO
+```
+
+It makes one row per customer: how to reach them, their birthday and their loyalty member number. The last line before `);` is a [foreign key](/glossary/#foreign-key), so every row must belong to a real customer. `IF OBJECT_ID(...) IS NULL` means "only if the table is not there yet".
+
+You should now see: `19-contacts-table.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+<Step id="download-seed" title="2. Save the contacts file into your folder">
+
+Right-click [customer_contacts.sql](/datasets/freshmart/sql/m13/customer_contacts.sql), click **Save link as**, and save it in `{{REPO}}` inside `m13-security\sql`.
+
+It is a ready-made script that fills the table with invented contact details. It skips rows that are already there.
+
+You should now see: `customer_contacts.sql` next to your table script in the VS Code Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+- Your browser shows the text instead of saving it: press **Ctrl+S** on that page and save it to the same folder.
+- The file is saved as `customer_contacts.sql.txt`: right-click it in the VS Code Explorer, click **Rename** and remove `.txt`.
+
+</Troubleshoot>
+
+<Step id="create-masks-script" title="3. Create the masks script">
+
+Click **New File** again, type `m13-security/sql/19-masks.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/19-masks.sql"
+-- M13-L19. Run in {{SQL_DB}} as the work user, after customer_contacts.sql. Safe to run twice.
+-- email() shows the first letter and a fixed ending. partial(0, "XXXXX XXX", 3) hides all but the last 3 characters.
+ALTER TABLE dbo.customer_contacts ALTER COLUMN email ADD MASKED WITH (FUNCTION = 'email()');
+ALTER TABLE dbo.customer_contacts ALTER COLUMN phone ADD MASKED WITH (FUNCTION = 'partial(0,"XXXXX XXX",3)');
+GO
+
+-- Store managers may read the table, and see masked values.
+GRANT SELECT ON dbo.customer_contacts TO store_reader;
+GO
+
+-- A second role, with no members yet: it shows how to let one group see one real column.
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'customer_service' AND type = 'R')
+    CREATE ROLE customer_service;
+GO
+
+GRANT UNMASK ON dbo.customer_contacts (email) TO customer_service;
+GO
+```
+
+Read it from the top:
+
+- `ALTER TABLE ... ALTER COLUMN ... ADD MASKED WITH` puts a disguise on a column that already exists. One line for `email`, one for `phone`.
+- `GRANT SELECT` lets `store_reader` read the table. A mask does not give or take access. It only changes what a reader sees.
+- `CREATE ROLE customer_service` makes the second role, if it is not there yet.
+- `GRANT UNMASK ... (email)` lets that role see real values in the `email` column only. The name in brackets is the column.
+
+You should now see: `19-masks.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+<Step id="connect-work" title="4. Connect as the work user">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection (the work user's, not `test-user`) and sign in if asked.
+
+You should now see: a green mark next to your work connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)), then connect again.
+
+</Troubleshoot>
+
+<Step id="run-table" title="5. Create the table">
+
+Open the tab `19-contacts-table.sql` and click **Run** (the play button above the editor). If asked for a connection, pick the work user's, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- Red text naming `dbo.customers`: the tab is on the wrong database. Change its connection to the work user with `{{SQL_DB}}` and run again.
+- A permission error: the tab is using `test-user`. Change its connection to the work user and run again.
+
+</Troubleshoot>
+
+<Step id="run-seed" title="6. Fill the table">
+
+Click `customer_contacts.sql` in the Explorer and click **Run**, using the same work user connection.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'dbo.customer_contacts'`: step 5 did not finish. Run `19-contacts-table.sql`, then run this file again.
+- A message about a `FOREIGN KEY` constraint: some customers are missing. Check the tab is on `{{SQL_DB}}`. Then right-click your work connection, click **New Query** and run `SELECT COUNT(*) FROM dbo.customers;`, which counts your customers. If it says 0, open [customers.sql](/datasets/freshmart/sql/customers.sql) in your browser (if it downloads instead, open the downloaded file in VS Code), press **Ctrl+A** then **Ctrl+C**, go back to the New Query tab, press **Ctrl+A** then **Ctrl+V**, click **Run**, then run `customer_contacts.sql` again. If it says more than 0 but less than 500, your M05 load is incomplete: run the count query in steps 18 to 20 of [M05-L10](/modules/m05-source-db/l10-loading-the-seed-data/) and finish that lesson's load, then run this file again.
+
+</Troubleshoot>
+
+Only you can read the new table so far: nobody has granted it to anyone.
+
+<Step id="run-masks" title="7. Add the masks and the permissions">
+
+Open the tab `19-masks.sql` and click **Run**, using the same work user connection.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+**Any red text:** the script may have granted the table without masking it. As the work user, right-click your work connection, click **New Query**, and run this first. It closes the table to managers until the masks work:
+
+```sql
+REVOKE SELECT ON dbo.customer_contacts FROM store_reader;
+```
+
+Then fix the cause and run the **whole** `19-masks.sql` again (it gives the permission back):
+
+- `Cannot find the user 'store_reader'` or `Cannot find the principal`: run your `16-entra-users.sql` and `17-grant-objects.sql` as the work user first.
+- `Cannot find the object` or `Invalid object name`: redo steps 5 and 6 on `{{SQL_DB}}`.
+- A permission error: the tab is using `test-user`. Change its connection to the work user.
+
+</Troubleshoot>
+
+<Step id="check-work" title="8. As the work user, read one customer">
+
+Right-click your **work** connection, click **New Query**, paste this and click **Run**. It reads customer 1's contact details.
+
+```sql
+SELECT customer_id, email, phone
+FROM dbo.customer_contacts
+WHERE customer_id = 1;
+```
+
+You should now see: the real values, `ben.1@example.com` and `07700 900096`. You are the admin, so no mask applies to you.
+
+</Step>
+
+<Troubleshoot>
+
+- A different name, such as `maya.1@example.com`: you saved the other company's file, which has the same file name. In this tab run `DELETE FROM dbo.customer_contacts;` (it empties only the new table, and the masks stay). Then delete your local `customer_contacts.sql`, redo step 2 with the link on this page, run it (step 6) and run this query again.
+- No rows: step 6 did not run in this database. Run `customer_contacts.sql` again.
+
+</Troubleshoot>
+
+Now look from the other side.
+
+<Step id="connect-test" title="9. Connect as the test user">
+
+In **Object Explorer**, click `test-user` and sign in as the test user if asked.
+
+You should now see: a green mark next to `test-user`.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser offers only your work account: choose **Use another account** and sign in with the test user's name and password from your password manager.
+- `Login failed for user '<token-identified principal>'`: right-click `test-user`, edit the connection, set **Database** to `{{SQL_DB}}` and connect again.
+- No `test-user` connection: make it again with steps 5 to 7 of [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/).
+
+</Troubleshoot>
+
+<Step id="read-masked" title="10. As the test user, read the same customer">
+
+Right-click `test-user`, click **New Query**, paste this and click **Run**. It asks the same question, and also shows who is asking.
+
+```sql
+SELECT ORIGINAL_LOGIN() AS signed_in_as, customer_id, email, phone
+FROM dbo.customer_contacts
+WHERE customer_id = 1;
+```
+
+You should now see: `signed_in_as` showing the **test user's** name, `email` as `bXXX@XXXX.com` and `phone` as `XXXXX XXX096`. Same row, same table, different view.
+
+</Step>
+
+<Troubleshoot>
+
+- `signed_in_as` shows your work user: this tab proves nothing. Close it and open **New Query** from `test-user`.
+- `The SELECT permission was denied`: run your whole `19-masks.sql` as the work user, check there is no red text, then rerun this query as the test user. Still denied? As the work user, open `16-entra-users.sql` from the Explorer and click **Run** (it puts the managers group back in `store_reader`). Then right-click `test-user`, click **Disconnect**, connect again and repeat this step.
+
+**The test user sees real values.** Right-click your **work** connection, click **New Query** and run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;` to close the table while you look. Then run items 1 to 3 in that same work user tab:
+
+1. Run this. It lists the masked columns, and must show `email` and `phone`.
+
+   ```sql
+   SELECT name, masking_function
+   FROM sys.masked_columns
+   WHERE object_id = OBJECT_ID(N'dbo.customer_contacts');
+   ```
+
+2. Run this. It lists everyone holding UNMASK, and must show only `customer_service`.
+
+   ```sql
+   SELECT USER_NAME(grantee_principal_id) AS holder,
+          class_desc,
+          OBJECT_NAME(major_id) AS table_name
+   FROM sys.database_permissions
+   WHERE permission_name = N'UNMASK';
+   ```
+
+   For any other holder, take it back with the line that matches `class_desc`, putting the holder's name in the brackets:
+
+   - `DATABASE`: `REVOKE UNMASK FROM [holder];`
+   - `SCHEMA`: `REVOKE UNMASK ON SCHEMA::dbo FROM [holder];`
+   - `OBJECT_OR_COLUMN`: `REVOKE UNMASK ON dbo.customer_contacts FROM [holder];`
+
+3. Run this. It lists the members of `customer_service`, and must return no rows.
+
+   ```sql
+   SELECT USER_NAME(member_principal_id) AS member
+   FROM sys.database_role_members
+   WHERE role_principal_id = DATABASE_PRINCIPAL_ID(N'customer_service');
+   ```
+
+   For any member listed: `ALTER ROLE customer_service DROP MEMBER [member];`
+
+4. Run your whole `19-masks.sql` as the work user (it grants the read again). If there is any red text, run the `REVOKE SELECT` line above again, and use the box under step 7 before going on. Then right-click `test-user`, click **Disconnect**, connect again and repeat this step.
+5. Still real? In the `test-user` tab, run `SELECT IS_MEMBER('db_owner');`. If it says **1**, the managers were made owners of the database, and owners are never masked. As the work user, run `ALTER ROLE db_owner DROP MEMBER [{{MANAGERS_GROUP}}];`, reconnect `test-user` and repeat this step. If it says **0**, or you still see real values after this, close the table again: as the work user, run `REVOKE SELECT ON dbo.customer_contacts FROM store_reader;`. Leave it closed, write down what you saw so you can raise it, and carry on to step 11.
+
+</Troubleshoot>
+
+<Step id="commit-scripts" title="11. Commit and push">
+
+Open **Terminal** > **New Terminal** and run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L19: dynamic data masking on customer contacts"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+These contact details are invented, so they can go in Git. A real customer list never does.
+
+You should now see: `3 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save your files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="12. Close VS Code">
+
+Click **File** > **Exit**. If asked to save an unnamed query, click **Don't Save**. Closing VS Code ends every database connection, so the database can go to sleep.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+The masks stay on. The managers can still read `date_of_birth` and `member_number` in full. You protect those in the next two lessons.
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account added the masks, which account tested them, and why does the work user's view prove nothing?">
+
+The work user added them. The test user, through the `test-user` connection, tested them. The work user is the database's admin, who always sees real values, so its view looks the same with or without a mask.
+
+</QA>
+
+<QA q="The test user sees `bXXX@XXXX.com`. What is stored in the table?">
+
+The real address, `ben.1@example.com`. The mask changes only the answer that goes to someone without UNMASK. The data is not changed.
+
+</QA>
+
+<QA q="The phone mask is partial, with 0, the text XXXXX XXX, and 3. What does it do to a phone number?">
+
+It keeps no characters from the start, shows `XXXXX XXX`, then keeps the last 3 characters. `07700 900096` becomes `XXXXX XXX096`.
+
+</QA>
+
+<QA q="You add a help desk worker to `customer_service` and give them SELECT on the table. What do they see?">
+
+Real email addresses and masked phone numbers. The role's UNMASK covers the `email` column only.
+
+</QA>
+
+<QA q="Does adding a mask let someone read a table they could not read before?">
+
+No. They still need SELECT. In this script the `GRANT SELECT` line gives the managers access, and the mask decides what they see in two of the columns.
+
+</QA>
+
+<QA q="Can the test user still search for a customer by their full phone number?">
+
+Yes. A `WHERE` compares the real stored value, even though the answer comes back masked. That also means someone can find a value by guessing it.
+
+</QA>
+
+<QA q="Why was the UNMASK permission given to a role and not to a person?">
+
+A role describes a job. When someone joins or leaves the help desk, you change who is in the role, and the permission stays as it is.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's depot managers sometimes need to confirm a customer's phone number. They must not see full email addresses or phone numbers. You use the same test user and the `depot_reader` role.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip script to the wrong database. This cleanup deletes nothing. FreshMart's masks stay on.
+
+1. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`.
+
+- Create the file `m13-security/sql/19-contacts-table.sql` using **New File** in the VS Code Explorer. It makes `dbo.customer_contacts` with `customer_id` (whole number, primary key, must exist in `dbo.customers`), `email`, `phone`, `date_of_birth` (a date) and `member_number`. The other three are text. No column may be empty. It must be safe to run twice.
+- Right-click [SwiftShip's customer_contacts.sql](/datasets/swiftship/sql/m13/customer_contacts.sql), click **Save link as**, and save it in `{{REPO}}` inside `m13-security\sql`.
+- Create the file `m13-security/sql/19-masks.sql`. In it:
+  - Mask `email` so a reader sees the first letter, then `XXX@XXXX.com`.
+  - Mask `phone` so a reader sees `XXXXX XXX`, then the last three digits.
+  - Let `depot_reader` read the table.
+  - Make a role `customer_service` with no members, and let it see real values in `email` only.
+- Run the three files as the work user, in that order.
+- As the work user, read one customer's row and note the real email and phone.
+- Connect with `test-user-ss`, right-click it, click **New Query** and read the same customer's `email` and `phone`.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: the three files saved in `m13-security/sql`, the work user seeing real values, the test user seeing both columns disguised, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your FreshMart files are the pattern. The tables have the same shape. Look for every name that belongs to FreshMart.
+- Look at the function table at the top of Stage 1: one function is made for email addresses, the other lets you choose what to keep at each end.
+- If you get red text from your masks script, run `REVOKE SELECT ON dbo.customer_contacts FROM depot_reader;` as the work user, fix the script, and run the whole of it again.
+- If the test user sees real values, check which connection the query tab belongs to.
+- If the test user is refused, check which role your script gave the read to.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L19: SwiftShip dynamic data masking"
+git push
+python check.py M13-L19
+```
+
+`check.py` only reads files on your laptop. It looks in `m13-security/sql` for the table and the two masks.
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L19`.
+- [FAIL]: read the Next step line, save the file with the exact names in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [dynamic data masking](https://learn.microsoft.com/en-us/sql/relational-databases/security/dynamic-data-masking) and [dynamic data masking in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/dynamic-data-masking-overview).
+
+- **Step 1, the table script.** What: the shape of the contacts table. Why: the table must exist before rows or masks can go on it. Alternative: write the masks inside `CREATE TABLE`, so the column is never unmasked.
+- **Step 2, the contacts file.** What: invented rows. Why: a mask is only visible on real-looking data. Alternative: type a few `INSERT` lines yourself.
+- **Step 3, the masks script.** What: two masks, one grant and one column-level UNMASK. Why: the whole rule can be read and reviewed in one file. Alternative: set masks by clicking in the Azure portal, which leaves no script behind.
+- **Step 4, the work user.** What: the admin connected. Why: adding a mask needs the permission `ALTER ANY MASK`, which the admin has. Alternative: give that permission to a security officer.
+- **Steps 5 and 6, create and fill.** What: the table got its rows. Why: nobody else can read it yet, so there is no unprotected moment. Alternative: load the rows after masking, which works too.
+- **Step 7, run the masks.** What: the disguise went on, then the read permission. Why: masking before granting means managers never see the real values. Alternative: run it from a deployment pipeline (M14), so a person approves it first.
+- **Step 8, the work user's read.** What: the real values. Why: without them you cannot tell a mask from odd data. Alternative: open the seed file and read the first row.
+- **Steps 9 and 10, the test user.** What: the same row, disguised. Why: a mask is only proven by someone it applies to. Alternative: `EXECUTE AS USER`, which pretends to be one database user. The test user has no user of its own, only the group's.
+- **Step 11, commit and push.** What: the scripts are on GitHub. Why: they record which columns are protected. Alternative: keep them on your laptop only, and risk losing them.
+- **Step 12, close VS Code.** What: every connection ended. Why: an open connection keeps the free database awake. Alternative: disconnect each connection and close each tab by hand.
+
+### Masking is not encryption
+
+**[Encryption](/glossary/#encryption)** scrambles the stored value, so that reading it needs a key. A mask scrambles nothing. The real number sits in the table, and every `WHERE` still uses it.
+
+So the test user could run this. **Read it, no need to run it.**
+
+```sql
+SELECT customer_id, phone
+FROM dbo.customer_contacts
+WHERE phone = N'07700 900096';
+```
+
+Customer 1 is in the answer. The phone column still reads `XXXXX XXX096`, but the match itself tells the manager that the guess was right.
+
+The mask even helps the guesser. It shows the last three digits, so there is less left to try. A short program could try the rest in minutes.
+
+| | Mask | Encryption |
+|---|---|---|
+| The stored value | real | scrambled |
+| Who can read the real value | anyone with UNMASK, and admins | only someone with the key |
+| Can a `WHERE` guess find it | yes | not without the key, or only in limited ways |
+| Effort to set up | one line per column | keys to create and look after |
+
+Use a mask to stop **accidental** exposure, such as a number on a screen someone walks past. Where someone must not be able to find the value out, use permissions or encryption. M13-L20 and M13-L21 encrypt `date_of_birth` and `member_number`.
+
+### UNMASK, from wide to narrow
+
+| Statement | Who sees real values where |
+|---|---|
+| `GRANT UNMASK TO customer_service` | every masked column in the database |
+| `GRANT UNMASK ON SCHEMA::dbo TO customer_service` | every masked column in `dbo` |
+| `GRANT UNMASK ON dbo.customer_contacts TO customer_service` | every masked column in this table |
+| `GRANT UNMASK ON dbo.customer_contacts (email) TO customer_service` | only `email` (what you ran) |
+
+The last one is [least privilege](/glossary/#least-privilege): the help desk gets the one column its job needs. UNMASK works only together with SELECT.
+
+### Two more things to know
+
+- **Copies keep what the copier sees.** If someone without UNMASK copies the rows into another table, the copy holds the disguised text. FreshMart's own copy jobs sign in as the admin, so a copy they made would hold real values and would need its own protection.
+- **Other functions.** `default()` hides the whole value (text becomes `xxxx`, numbers become 0). `random(1, 100)` shows a made-up number in a range.
+
+### How the exam asks about this
+
+DP-800 2.1.2 asks you to mask sensitive values for users without permission to see them. These are original practice questions.
+
+<QA q="FreshMart's help desk must see real email addresses but only the last digits of phone numbers. Both columns are masked, and the help desk can already read the table. What do you grant?">
+
+`GRANT UNMASK` on the `email` column only, to the help desk's role. A database-wide or table-wide UNMASK would show phone numbers too. [DP-800:2.1.2](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip masks a salary column. A user with SELECT runs a query with WHERE salary > 50000. What happens?">
+
+The query filters on the real values and returns the matching rows, with the salary shown masked. The user can learn salaries by narrowing the range, so a mask alone is not enough. [DP-800:2.1.2](/exam-map/)
+
+</QA>
+
+<QA q="A FreshMart developer connects as a member of db_owner and sees real phone numbers. Is the mask broken?">
+
+No. Members of `db_owner` may do everything in the database, and that includes seeing real values. Test a mask with an account that has only SELECT. [DP-800:2.1.2](/exam-map/)
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that running `19-masks.sql` a second time finishes without an error
+- that the test user's permissions through the group and `store_reader` apply on the next query
+- the wording of the error messages
+- the labels **New Query**, **Disconnect**, **Rename** and the way a saved connection is reconnected or edited in your version of the MSSQL extension
+- that closing VS Code ends every connection soon enough for the database to pause
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.2 (mask sensitive values for users without permission to see them). Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).

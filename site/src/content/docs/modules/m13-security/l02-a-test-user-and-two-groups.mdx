@@ -1,0 +1,515 @@
+---
+title: "A test user and two groups"
+description: Create a plain test user who plays a FreshMart store manager, then make two security groups with a script, so every later rule can be tested as a person who is not an administrator.
+sidebar:
+  order: 2
+lessonId: M13-L02
+module: M13
+useCase: both
+estMinutes: 25
+costNote: "Free. Users and groups in Microsoft Entra ID cost nothing, and this lesson touches no Azure resource that bills."
+lastVerified: 2026-12-09
+whereAmI: azure-foundations
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams: []
+prerequisites: [M13-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create one plain user, the **test user**, who plays a FreshMart store manager. Then a script makes two **security groups** (named lists of accounts) and puts one person in each.
+- Why: an administrator sees everything, so a rule tested as an administrator always looks like it works. You need someone who is not one.
+- Time: about 25 minutes. Cost: nothing. Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** in the next lessons FreshMart hides rows and columns from store managers. You can only prove a hidden thing is hidden by looking as a store manager.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+Users and groups in Microsoft Entra ID are free. Nothing in this lesson wakes the database or creates anything that bills.
+
+</CostNote>
+
+Two accounts will matter from now on:
+
+- the **work user** you made in [M01-L04](/setup/m01-l04-azure-account-and-work-user/): it builds and changes things;
+- the **test user** you make now: it only looks. It has no administrator [role](/glossary/#entra-role) at all.
+
+**The two-windows rule for all of M13.** Every change is made as the work user in your normal browser window. Every test is made as the test user in a **private window** (a browser window that keeps its sign-in separate from your normal one). You set that up in M13-L03. Never change a setting as the test user.
+
+**This lesson is the one exception.** Creating users and groups needs the administrator of your [tenant](/glossary/#tenant) (your own private space in [Microsoft Entra ID](/glossary/#microsoft-entra-id), the service that holds users and groups). That is your personal Microsoft account, because the work user cannot create users. So here you use the personal account, and at the end you sign the Azure CLI back in as the work user. Keep your password manager open.
+
+<Step id="open-users" title="1. Open the list of users">
+
+In your normal browser window, open [entra.microsoft.com](https://entra.microsoft.com), sign in with your personal Microsoft account if asked, then click **Entra ID** and **Users** in the left menu.
+
+You should now see: a page headed "Users" that lists your own account and the work user.
+
+</Step>
+
+<Step id="new-user" title="2. Start a new user">
+
+Click **New user**, then click **Create new user**.
+
+You should now see: a page headed "Create new user" with a **Basics** tab.
+
+</Step>
+
+<Troubleshoot>
+
+**New user** is greyed out, or you are told you lack permission: you are signed in with the wrong account. Sign out and sign in with the personal account that made the Azure free account. If the list is empty, click your picture at the top right, click **Switch directory** and choose **Default Directory**.
+
+</Troubleshoot>
+
+<Step id="fill-basics" title="3. Fill in the Basics tab">
+
+On this tab:
+
+- **User principal name**: type `{{TEST_USER}}` and leave the domain after the @ sign as it is. The **user principal name** (UPN) is the full sign-in name, such as `name@yourtenant.onmicrosoft.com`.
+- **Display name**: type `Test user (store manager)`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+You should now see: your test user name, an @ sign, a domain ending in `.onmicrosoft.com`, and a **Password** box holding a generated password.
+
+</Step>
+
+<Step id="save-name" title="4. Save the user name">
+
+In your password manager, make a new login named `Test user (store manager)`, then copy the full user principal name into it.
+
+You should now see: the full user name, with the @ and the domain, saved in the new login.
+
+</Step>
+
+<Step id="save-password" title="5. Save the generated password">
+
+Copy the generated password from the **Password** box into the same login. If the box hides it, use the small eye icon to show it.
+
+You should now see: the password saved next to the user name, and nowhere else.
+
+</Step>
+
+<Step id="review-create" title="6. Review, then create the user, with no role">
+
+Do not open the **Assignments** tab, because this user must get no role. Then:
+
+1. Click **Review + create**. You should now see: a summary page that lists the user name and display name, and no roles.
+2. Click **Create**. You should now see: a message that the user was created, and the test user in the Users list.
+
+</Step>
+
+<Troubleshoot>
+
+An error says the user name is already used, or has an invalid character: use only lowercase letters, digits, dots, underscores and hyphens before the @, change the part after the dot to your own initials, and click **Create** again.
+
+</Troubleshoot>
+
+Next, the groups. A **security group** is a named list of accounts. When a rule is given to the group, everyone in the list gets it. FreshMart's rule will be "store managers may read North's rows", given once to a group called `{{MANAGERS_GROUP}}`. When a manager changes jobs you move one name in and out of the list, and you never touch a rule. This is [least privilege](/glossary/#least-privilege) with a job title instead of a person: give each role only what its work needs.
+
+<Compare id="m13-l02-user-or-group" />
+
+You make the groups with a script, so you can run it again whenever you like. It makes two groups:
+
+- `{{MANAGERS_GROUP}}`, with the test user as its only member;
+- `{{DATA_OWNERS_GROUP}}`, with the work user as its only member. Later lessons let this group approve data as trustworthy.
+
+<Step id="open-folder" title="7. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...**, pick `{{REPO}}`, then click **Select Folder**.
+
+You should now see: `{{REPO}}` at the top of the Explorer panel.
+
+</Step>
+
+<Step id="new-file" title="8. Create the script file">
+
+Click **File** > **New File...**, type `m13-security/scripts/02-create-groups.ps1` in the box that appears, then press **Enter**. If VS Code asks where to save, choose `{{REPO}}`.
+
+You should now see: an empty tab named `02-create-groups.ps1`.
+
+</Step>
+
+<Step id="paste-script" title="9. Paste the group script">
+
+Paste this into the empty tab and press **Ctrl+S**.
+
+```powershell title="m13-security/scripts/02-create-groups.ps1"
+# 02-create-groups.ps1 - makes the two security groups and puts one person in each.
+# Run it again any time: a group that exists is not made twice, and a person is not added twice.
+param(
+    [Parameter(Mandatory = $true)][string]$ManagersGroup,
+    [Parameter(Mandatory = $true)][string]$DataOwnersGroup,
+    [string]$TestUser = "<your-test-user>",
+    [string]$WorkUser = "<your-work-user>"
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+if ($TestUser -like "<*" -or $WorkUser -like "<*") {
+    Write-Host "FAILED: replace <your-test-user> and <your-work-user> with the full user names (or pass -TestUser and -WorkUser)."
+    exit 1
+}
+
+$failed = $false
+
+function Add-GroupWithMember {
+    param([string]$GroupName, [string]$UserName)
+
+    # Does the group exist already?
+    $groupId = az ad group show --group $GroupName --query id --output tsv 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $groupId) {
+        $groupId = az ad group create --display-name $GroupName --mail-nickname $GroupName --query id --output tsv
+        if ($LASTEXITCODE -ne 0 -or -not $groupId) {
+            Write-Host "FAILED: the group $GroupName was not made."
+            $script:failed = $true
+            return
+        }
+        Write-Host "CREATED group $GroupName"
+    }
+    else {
+        Write-Host "EXISTS  group $GroupName"
+    }
+
+    # Is the person in it already?
+    $userId = az ad user show --id $UserName --query id --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $userId) {
+        Write-Host "FAILED: the user $UserName was not found in your tenant."
+        $script:failed = $true
+        return
+    }
+    $isMember = az ad group member check --group $GroupName --member-id $userId --query value --output tsv
+    if ($isMember -eq "true") {
+        Write-Host "EXISTS  $UserName is in $GroupName"
+        return
+    }
+    az ad group member add --group $GroupName --member-id $userId --output none
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAILED: $UserName was not added to $GroupName."
+        $script:failed = $true
+        return
+    }
+    Write-Host "ADDED   $UserName to $GroupName"
+}
+
+Add-GroupWithMember -GroupName $ManagersGroup -UserName $TestUser
+Add-GroupWithMember -GroupName $DataOwnersGroup -UserName $WorkUser
+
+if ($failed) { exit 1 }
+Write-Host "DONE: both groups are ready."
+```
+
+What it does, in order:
+
+- `param(...)` lists the values you pass in: two group names, and the two people.
+- It stops with `FAILED:` if `az` is missing or a person is still the `<...>` placeholder.
+- For each group, `az ad group show` asks whether it exists. `2>$null` throws away the error text it prints when the group is missing, because a missing group is the normal case here.
+- `$LASTEXITCODE` is a number PowerShell keeps for the last outside program: 0 means it worked, anything else means it failed. The script reads it after each `az` command, so a failure is caught instead of ignored.
+- Only if the group is missing, `az ad group create` makes it. `--display-name` is the name people see. `--mail-nickname` is a required short mail-style name that Entra stores with every group; the script reuses the group name, and no mail is ever sent.
+- `az ad user show` finds the person, `az ad group member check` asks whether they are in the group already, and `az ad group member add` adds them only if not. That is why you can run it twice.
+
+You should now see: the file in the Explorer, with no unsaved dot on its tab.
+
+</Step>
+
+<Step id="open-terminal" title="10. Open a terminal">
+
+A [terminal](/glossary/#terminal) is a window where you type commands. Click **Terminal** > **New Terminal**.
+
+You should now see: a path ending with `{{REPO}}`.
+
+</Step>
+
+<Step id="az-login-admin" title="11. Sign the Azure CLI in as your personal account">
+
+The script talks to Entra through the Azure CLI, and only the tenant administrator may create groups. `az login` opens a browser sign-in. Run it, then choose your **personal** Microsoft account, not the work user.
+
+```powershell
+az login
+```
+
+You should now see: the terminal print your subscriptions or ask you to pick one.
+
+</Step>
+
+<Step id="az-who" title="12. Check which account the CLI uses">
+
+`az account show` prints the current sign-in, and `--query user.name --output tsv` keeps only the user name as plain text.
+
+```powershell
+az account show --query user.name --output tsv
+```
+
+You should now see: your personal Microsoft account's email address, and not the work user's name.
+
+</Step>
+
+<Troubleshoot>
+
+- `az` is not recognized: close the terminal, open a new one and try again.
+- It shows the work user's name: run `az login` again and, in the sign-in window, choose **Use another account** and your personal account.
+
+</Troubleshoot>
+
+<Step id="set-names" title="13. Put the two user names in variables">
+
+A **variable** is a name that holds a value for the rest of this terminal window. Replace `<your-test-user>` with the test user's full name and `<your-work-user>` with the work user's full name, both from your password manager, then run:
+
+```powershell
+$test = "<your-test-user>"
+$work = "<your-work-user>"
+```
+
+You should now see: a new empty prompt and no error.
+
+</Step>
+
+<Step id="run-script" title="14. Run the script">
+
+```powershell
+.\m13-security\scripts\02-create-groups.ps1 -ManagersGroup {{MANAGERS_GROUP}} -DataOwnersGroup {{DATA_OWNERS_GROUP}} -TestUser $test -WorkUser $work
+```
+
+`.\` means "the file in this folder". Each `-Name value` fills one `param` of the script. Passing the names here keeps the file free of anyone's name, so you can commit it.
+
+You should now see: `CREATED group` and `ADDED` lines for both groups, then `DONE: both groups are ready.`
+
+</Step>
+
+<Troubleshoot>
+
+- "running scripts is disabled": run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this window only), then run step 14 again.
+- An `Insufficient privileges` message: the CLI is signed in as the wrong account. Do steps 11 and 12 again.
+- `FAILED: the user ... was not found`: a new user can take a minute to appear. Wait one minute and run step 14 again. If it still fails, check both variables for typos: each must be the full name with the @ and the domain.
+- Any other `FAILED:` line: read it, fix that one thing and run step 14 again. Nothing is made twice.
+
+</Troubleshoot>
+
+<Step id="check-members" title="15. Read each group's members back">
+
+Run these two lines:
+
+```powershell
+az ad group member list --group {{MANAGERS_GROUP}} --query "[].userPrincipalName" --output tsv
+az ad group member list --group {{DATA_OWNERS_GROUP}} --query "[].userPrincipalName" --output tsv
+```
+
+Each asks Azure for the people in one group and prints only their user names.
+
+You should now see: the test user's full name after the first line, and the work user's full name after the second.
+
+</Step>
+
+<Troubleshoot>
+
+A list is empty: a membership can take a few minutes to show. Wait two minutes and run the two lines again. Still empty: run step 14 again, which adds the missing person.
+
+</Troubleshoot>
+
+<Step id="az-login-work" title="16. Sign the Azure CLI back in as the work user">
+
+You are done with the exception. From now on the work user makes every change, so sign the CLI in as it again. Run `az login` and choose the work user.
+
+```powershell
+az login
+```
+
+You should now see: the terminal print your subscriptions, and `az account show --query user.name --output tsv` print the work user's name.
+
+</Step>
+
+<Troubleshoot>
+
+The sign-in window offers only your personal account: click **Use another account** and type the work user's full name and password from your password manager. If the work user sees no subscription, run `az login` once more and pick the subscription when asked.
+
+</Troubleshoot>
+
+You made two accounts and two groups. You have not signed in as the test user yet; the next lesson, M13-L03, does that.
+
+## Stage 2 — Check yourself
+
+<QA q="Why can you not test a hidden-column rule as the work user?">
+
+The work user is an administrator, so it sees everything. Its view would look fine even if the rule were broken, so it proves nothing.
+
+</QA>
+
+<QA q="Which account will you use from now on to prove a rule works, and which to change a setting?">
+
+The test user, in a private window, looks and proves. The work user, in the normal window, changes things. You never change a setting as the test user. This lesson was the one exception: the personal administrator account made the user and groups, then you signed back in as the work user.
+
+</QA>
+
+<QA q="Why does every rule go to the group and not to the test user?">
+
+A manager can change jobs. Then only the group membership changes and every rule stays as it is.
+
+</QA>
+
+<QA q="Why did you give the test user no role on the Assignments tab?">
+
+Least privilege: a store manager needs no administrator power, and a role would make the user see more than a real manager does.
+
+</QA>
+
+<QA q="Which command shows who is in a group, and what does it print?">
+
+`az ad group member list --group <name>`. With the `--query` part it prints only the members' user names.
+
+</QA>
+
+<QA q="You run the script a second time. What happens?">
+
+Nothing is made twice. It prints `EXISTS` lines, because the script checks first and only creates or adds what is missing.
+
+</QA>
+
+<QA q="Why is the test user's password kept only in the password manager?">
+
+A password in a project file ends up in Git history. Anyone who reads the history could sign in as that user.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip needs no new account. In SwiftShip the same test user plays a depot manager and the same work user owns the data. Your job: save the script in the SwiftShip folder, run it, and check the groups.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why. FreshMart's folder is still open. A new file you create now would land there by mistake. This cleanup only closes things. It deletes nothing.
+
+1. Close every editor tab (click its **x**).
+
+You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+2. Click **File** > **Close Folder**.
+
+You should now see: "NO FOLDER OPENED". If you skip this, your new files go into the FreshMart folder.
+
+3. In the terminal panel, click the small bin icon (**Kill Terminal**).
+
+You should now see: the terminal panel gone. If you skip this, the old terminal stays in the FreshMart folder, and a command you type there runs against it.
+
+4. Only if you pasted the test user's password anywhere other than your password manager (a note, an email): delete it there and empty the Recycle Bin.
+
+You should now see: the password nowhere except your password manager.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` (**File** > **Open Folder...**).
+
+- Open a terminal in this folder and sign the Azure CLI in as your personal Microsoft account (the tenant administrator): `az login`, then `az account show --query user.name --output tsv` to see who it is.
+- Create `m13-security/scripts/02-create-groups.ps1` in this folder. It makes the security groups `{{MANAGERS_GROUP}}` and `{{DATA_OWNERS_GROUP}}` if they are missing, and adds the test user to the first and the work user to the second if they are not members yet. Group names and the two people come in as values. It is safe to run twice, and it stops with a `FAILED:` line when `az` is missing or a person is not found.
+- Run it with the same four values you used in Stage 1. The groups already exist, so every line should start `EXISTS`, and nothing new is made.
+- Read both groups' members again with `az ad group member list`.
+- Create `m13-security/swiftship-accounts.md`. In your own words, say which account plays a SwiftShip depot manager, which account owns the data, and why no new account was needed.
+- Last, sign the Azure CLI back in as the work user (`az login`), so every later lesson works as the work user.
+
+Done looks like: the script saved at that path, both member lists showing one user each, the note saved, and the CLI signed in as the work user.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your Stage 1 file already does the job. Read it line by line before you copy it.
+- Both companies share the same accounts and groups, so the script's values are the same.
+- If a command says the user is not found, check the full name has the @ and the domain.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run this. It looks for your script file and changes nothing.
+
+```powershell
+python check.py M13-L02
+```
+
+You should now see: one line starting "[PASS]" and a last line "1 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L02`.
+- [FAIL]: read the Next step line, save the file in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see Entra, so tick these only after you looked yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [create users in Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-create-delete-users), [Microsoft Entra groups](https://learn.microsoft.com/en-us/entra/fundamentals/concept-learn-about-groups) and [az ad group member](https://learn.microsoft.com/en-us/cli/azure/ad/group/member).
+
+- **Step 1, the user list.** What: you opened the tenant's users as its administrator. Why: only that account may create users. Alternative: `az ad user create`, which needs a password typed into a command; the screen keeps it out of your shell history.
+- **Steps 1 to 3, user list, new user and Basics.** What: you gave the test user a name and a generated password. Why: a generated password is not weak or reused. The part after the @ is your tenant's own domain. Alternative: invite a real colleague as a guest, which a learner usually cannot do.
+- **Steps 4 to 5, saving the login.** What: the name and password went into the password manager. Why: the next lesson signs in with them. Alternative: none that is safe; a file or note risks Git history.
+- **Step 6, no role.** What: you skipped the Assignments tab, reviewed and created. Why: least privilege. A store manager needs no tenant power, and a role would make the test show more than a real manager sees. Alternative: none; a test user with a role is a wrong test.
+- **Steps 7 to 10, folder, file, paste, terminal.** What: the group setup is now a file in your repo. Why: you can review and rerun it. Alternative: create the groups by clicking in the Entra admin center, which leaves no record.
+- **Steps 11 to 12, the personal sign-in.** What: the CLI was signed in as the tenant administrator and you read back who it was. Why: creating groups needs that power, and the work user lacks it. Alternative: give the work user the Groups Administrator role, which hands out more power than this one-off needs.
+- **Step 13, variables.** What: the two names live in the terminal, not in the file. Why: the script file stays free of anyone's name. Alternative: edit the defaults inside the file, once.
+- **Step 14, run.** What: each group is made only if missing, and each person added only if missing. Why: a script you can rerun is a script you can trust after a failure.
+- **Step 15, read back.** What: you asked Azure, not the script. Why: a success message is a claim; the list is evidence. Alternative: open the group in the Entra admin center and click **Members**.
+- **Step 16, back to the work user.** What: the CLI signed in as the work user again. Why: every later change is made as the work user, so a forgotten personal sign-in would hide mistakes. Alternative: leave it signed in and remember, which people forget.
+
+### Group type and who owns it
+
+`az ad group create` makes a security group with assigned members, the kind Learn lists for managing access to shared resources. A Microsoft 365 group is for collaboration and mail. Groups that come from a company's on-premises directory or are mail-enabled are managed elsewhere, which is why a course tenant uses cloud-only groups. The account that creates a group becomes its owner.
+
+### Why membership takes a few minutes
+
+A membership change is true in Entra at once, but Fabric and Azure SQL read it when a person signs in or when their sign-in token is renewed. A rule given to the group can therefore look broken for a few minutes after a change. Later lessons state that wait where it matters.
+
+### How the exam asks about this
+
+This lesson teaches no exam skill. It prepares the identity side of the access skills in the next lessons.
+
+<QA q="FreshMart gives a Fabric permission to each of its store managers one by one. A manager moves to another region. What is the better design?">
+
+Give the permission once to a security group and move the manager between groups. Only membership changes, not the permission.
+
+</QA>
+
+<QA q="SwiftShip tests a new depot-level rule while signed in as its tenant administrator and sees all depots. Does the rule work?">
+
+Nothing is proved. An administrator sees everything. Test as a user who is a depot manager and holds no admin role.
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- the exact wording of the **New user** and **Create new user** buttons (the same labels as M01-L04, read on Learn on that lesson's date)
+- whether `az ad group create` needs the personal account to hold a Groups-creating role. By default users may create security groups, and the tenant administrator can in any case
+- how long a new user takes to be found by `az ad user show`
+
+## Exam links
+
+This lesson covers no exam skill. To see which lessons cover which skills, open the [Exam Map](/exam-map/).

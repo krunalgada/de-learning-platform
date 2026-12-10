@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-09 — Plan 13 merged (PR #15)",
-  phase: "v0 — Plans 1–13 merged (144 lessons, 115/179 exam skills); real Azure run (Parts A–I) and one lesson sign-off pending",
-  now: "Nothing running. Next build: Plan 14 (M13) plan session. Waiting on you: the real run (Parts A–I) and one lesson sign-off",
+  updated: "2026-12-10 — Plan 14 finished; pull request ready for your merge",
+  phase: "v0 — Plans 1–13 merged; Plan 14 (M13) built, pull request open (169 lessons, 134/179 exam skills); real Azure run (Parts A–J) and one lesson sign-off pending",
+  now: "Plan 14 is built and verified on feat/m13-security. Waiting on you: merge its pull request, rulings SG1–SG15 and P1–P26, the real run (Parts A–J) and one lesson sign-off. Next build: Plan 15 (M14) plan session (Opus, high)",
 
   kpis: [
     { label: "Plans merged", value: 13, of: 13 },
-    { label: "Lessons written (M00–M12)", value: 144, of: 144 },
-    { label: "Lessons run for real", value: 1, of: 144 },
+    { label: "Lessons written (M00–M13)", value: 169, of: 169 },
+    { label: "Lessons run for real", value: 1, of: 169 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 115, of: 179 },
-    { label: "Course modules with lessons", value: 13, of: 17 },
+    { label: "Exam skills taught so far", value: 134, of: 179 },
+    { label: "Course modules with lessons", value: 14, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -88,7 +88,7 @@ window.PROGRESS = {
       ["Write the plan (done)", "Opus 5.5"],
       ["T1 November increment data (200 orders, 521 lines; 150 shipments, 255 parcels)", "Sonnet 5.5"],
       ["T2 rubrics, coverage move (DP-600 2.2.3 to M08), Fabric name rule", "Sonnet 5.5"],
-      ["Lessons L01–L12 (three time splits ruled: L06, L09/L10, L11/L12)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["Lessons L01–L14 (three time splits ruled: L06, L09/L10, L11/L12)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["Opus whole-branch review + fix wave, verify, PR", "Opus 5.5"],
     ]},
     { id: "Plan 9", name: "M08 Transform: notebooks (PySpark, Spark SQL) and Dataflow Gen2 (15 lessons; 17 exam skills, 3 Learn modules)", status: "done", merge: "9bd9073 (PR #11)", tasks: [
@@ -130,6 +130,14 @@ window.PROGRESS = {
       ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
       ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+    ]},
+    { id: "Plan 14", name: "M13 Security and governance: workspace roles, sharing, warehouse and OneLake security, model RLS/OLS, endorsement, labels (walkthrough), Azure SQL security, auditing, API sign-in (25 lessons; 19 exam skills, 6 Learn modules)", status: "waiting", merge: "—", tasks: [
+      ["Write the plan (done, plan session; rulings SG1–SG15)", "Opus 5.5 (high)"],
+      ["T1 customer contacts data, m13-expected.json, R12/R13", "implementer (Sonnet 5.5)"],
+      ["T2 security T-SQL, warehouse scripts 13–16, role DAX, PowerShell, DAB config are tested code; security lint; check.py roles, masks, key kinds; tokens", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T4–T16 twenty-five lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T17 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
 
@@ -186,7 +194,10 @@ window.PROGRESS = {
     { item: "Real run Part E: M08-L01–L15 on the Fabric trial (notebooks, dataflows, pipeline, schedules); start a new trial if the first one has ended", kind: "Owner task", gate: "After Part D", status: "planned" },
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
-    { item: "M13–M16 security, CI/CD, monitoring, AI-assisted dev (M12 written as Plan 13)", kind: "Plan not written", gate: "—", status: "planned" },
+    { item: "Plan 14: M13 security and governance — 25 lessons built and verified; merge the pull request from feat/m13-security", kind: "Pull request open", gate: "Your merge", status: "waiting" },
+    { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
+    { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
+    { item: "M14–M16 CI/CD, monitoring, AI-assisted dev (M13 written as Plan 14)", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
@@ -217,6 +228,7 @@ window.PROGRESS = {
     { q: "Go-ahead for Plan 12 (M11 real-time) → You: write it (2026-12-07); plan written, rulings RT1–RT12 open to your override (RT5: KQL and time-window skills DP-700 2.3.4/2.3.5 move from M22 to M11; RT6: change event streaming with the server's managed identity instead of the CDC connector, which needs a SQL password)", why: "The next module", status: "done" },
     { q: "Go-ahead for Plan 13 (M12 Gen AI) → You: write it (2026-12-08); plan written, rulings G1–G14 open to your override (G2: Azure OpenAI needs pay-as-you-go from M12-L07 because free trials get 0 quota; L01–L06 and L18–L19 stay free; L21 deletes the resource)", why: "The next module", status: "done" },
     { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route → You: accept G2 now, add the free-trial fallback (shipped embeddings) later (2026-12-08)", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "done" },
+    { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access) → You: SG3 and SG13 agreed; add a paid-tier hands-on path after go-live (2026-12-09)", why: "The next module", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -226,6 +238,28 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-10", what: "Plan 14 finished: whole-branch review (Opus) and one fix wave (turning auditing off now also removes the server’s storage write role); full verify passes; handoff note with the Part J watch list; pull request opened" },
+    { when: "2026-12-10", what: "Plan 14: M13-L25 Network security (walkthrough) and module review written, reviewed PASS, committed; 5 glossary entries. All 25 M13 lessons are written" },
+    { when: "2026-12-10", what: "Plan 14 batch 12 done: M13-L23 API roles and the MCP endpoint and M13-L24 Entra sign-in for the API written, reviewed PASS, committed; DP-800 2.1.8 and one Learn module covered; 11 glossary entries; two API sign-in bugs fixed in the reference code (ruling P25). 1203 unit tests, build and link check pass" },
+    { when: "2026-12-10", what: "Plan 14 batch 11 done: M13-L21 Column encryption with database keys and M13-L22 Auditing written, reviewed PASS after one fix round each, committed; DP-800 2.1.6 covered; 4 glossary entries; audit read query and turn-on script fixed (ruling P24). 1198 unit tests, build and link check pass" },
+    { when: "2026-12-10", what: "Plan 14 batch 10 done: M13-L20 Always Encrypted written, reviewed, committed; DP-800 2.1.1 covered; 10 glossary entries; encryption script now stops on errors (ruling P23)" },
+    { when: "2026-12-10", what: "Plan 14 batch 10: M13-L19 Dynamic data masking written, reviewed PASS after one fix round, committed; DP-800 2.1.2 covered; 2 glossary entries" },
+    { when: "2026-12-10", what: "Plan 14 batch 9 done: M13-L18 Row-level security in Azure SQL written, reviewed, committed; DP-800 2.1.3 covered; 3 glossary entries; SwiftShip row check query fixed (ruling P22). 1191 unit tests, build and link check pass" },
+    { when: "2026-12-10", what: "Plan 14: M13-L17 Object permissions in Azure SQL written, reviewed, committed; DP-800 2.1.4 covered; 1 glossary entry" },
+    { when: "2026-12-10", what: "Plan 14 batch 8: M13-L15 Sensitivity labels (walkthrough) and M13-L16 Entra users and roles in Azure SQL written, reviewed, committed; DP-600 1.2.3, DP-700 1.3.5, DP-800 2.1.5 and one Learn module covered; 7 glossary entries (ruling P21)" },
+    { when: "2026-12-10", what: "Fixed: four sessions in a row printed the NEXT SESSION block without the one-click card. New Stop hook .claude/hooks/next-session-card.mjs sends such a session back to make it" },
+    { when: "2026-12-10", what: "Plan 14 batch 7: M13-L13 The admin portal (tour) and M13-L14 Endorse items written, reviewed, committed; DP-600 1.1.2, DP-700 1.3.6 and one Learn module covered; 8 glossary entries (ruling P20)" },
+    { when: "2026-12-10", what: "Plan 14 batch 6:M13-L11 Object-level security and test the role, M13-L12 The report through the test user's eyes written, reviewed, committed; DP-600 3.1.9 and 3.1.10 covered; 3 glossary entries (ruling P19)" },
+    { when: "2026-12-10", what: "Plan 14 batch 5: M13-L09 OneLake security and M13-L10 Dynamic row-level security in the model written, reviewed, committed; DP-600 3.1.9 covered, DP-700 1.3.3 gains L09; 5 glossary entries (ruling P18)" },
+    { when: "2026-12-09", what: "Plan 14 batch 4: M13-L07 Hide a column, mask a value and M13-L08 Row-level security in the warehouse written, reviewed, committed; DP-700 1.3.3 and 1.3.4 covered; 4 glossary entries (ruling P17)" },
+    { when: "2026-12-09", what: "Plan 14 batch 3: M13-L05 Share single items and M13-L06 Object permissions in the warehouse written, reviewed, committed; DP-600 1.2.2, DP-700 1.3.2 and 1.3.3 covered; 9 glossary entries (ruling P16)" },
+    { when: "2026-12-09", what: "Plan 14 batch 2: M13-L03 Sign in as the test user and M13-L04 Workspace roles written, reviewed, committed; DP-600 1.2.1 and DP-700 1.3.1 covered (ruling P15)" },
+    { when: "2026-12-09", what: "Plan 14 batch 1: M13-L01 Security for FreshMart and M13-L02 A test user and two groups written, reviewed, committed; rulings P12-P14 (lifecycle values, L02 stays one 16-step lesson, personal account makes the users)" },
+    { when: "2026-12-09", what: "Plan 14 Task 3 done (0b227f3): 25 M13 rubrics, SwiftShip answers, samples (broken sample fails only L18); review PASS. Branch pushed" },
+    { when: "2026-12-09", what: "Plan 14 Task 2 done (0bcd7e1): M13 reference SQL, role DAX, PowerShell and DAB config are tested code; security lint; check.py roles, masks, key kinds; 4 name tokens; review PASS" },
+    { when: "2026-12-09", what: "Plan 14 Task 1 done (9de9792): customer contacts seed for both companies, m13-expected.json, R12/R13 requirement packs; review PASS" },
+    { when: "2026-12-09", what: "Rulings SG3 (labels) and SG13 (networking) accepted by you as walkthroughs; a paid-tier hands-on path with a subscription questionnaire comes after go-live" },
+    { when: "2026-12-09", what: "Plan 14 written (plan session, Opus): M13 = 25 lessons, 19 exam skills + 6 Learn modules; a shared test user and two groups; security T-SQL, role DAX and API config become tested code; branch feat/m13-security" },
     { when: "2026-12-09", what: "PR #15 merged (Plan 13); after-merge steps no longer use git switch main" },
     { when: "2026-12-09", what: "Plan 13 finished: Opus branch review (no Critical), fix wave, records; pull request opened" },
     { when: "2026-12-09", what: "M12-L21 (deploy walkthrough and cleanup) written and reviewed (21 of 21 M12 lessons); M12 added to the sidebar" },

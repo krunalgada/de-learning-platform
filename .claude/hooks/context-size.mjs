@@ -42,7 +42,7 @@ try {
       ? "If the next phase is running a plan, use Sonnet + medium; keep Opus + high only for writing a plan."
       : "Next session: plan work = Opus + high; running a plan = Sonnet + medium.";
     console.log(JSON.stringify({
-      systemMessage: `Context is ${k}k tokens (cap 200k): ${level}. Update docs/status/progress-data.js, then open a new session and paste the "Next session" block. ${tip}`,
+      systemMessage: `Context is ${k}k tokens (cap 200k): ${level}. Update docs/status/progress-data.js, then start the next session from its card (or paste the "Next session" block if there is no card). ${tip}`,
     }));
   }
 } catch {

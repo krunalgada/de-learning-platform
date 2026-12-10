@@ -1,0 +1,51 @@
+title: How should FreshMart's data be reached over the network?
+options:
+  - id: public
+    name: Public address and firewall
+    summary: What you have today. The server and storage have addresses on the internet. The server's firewall lets in your own address and, with Allow Azure services, anything running in Azure.
+    goodFor:
+      - Learning and small test projects, at no extra cost
+      - Data that is fake or not sensitive, protected by sign-in
+    watchOut:
+      - Allow Azure services also lets other customers' Azure resources try to connect
+      - Only the sign-in stands between them and the data
+  - id: privateendpoint
+    name: Private endpoint
+    summary: A private address for one Azure resource inside your own virtual network. You can then shut the public address.
+    goodFor:
+      - A real database with customer data
+      - Companies that must keep data traffic off the public internet
+    watchOut:
+      - Billed for every hour it exists, plus the data that passes through
+      - The public address stays open until you deny it yourself
+      - Fabric pipelines need a virtual network data gateway to use it, which needs a paid capacity
+  - id: managed
+    name: Fabric managed private endpoint
+    summary: A private endpoint that Fabric creates and looks after for one workspace. The owner of the Azure resource approves it.
+    goodFor:
+      - Spark notebooks that must read a database or storage account that is closed to the internet
+    watchOut:
+      - Microsoft lists it for notebooks, Spark jobs, lakehouses and eventstreams, not for pipelines
+      - Shortcuts to storage cannot use it yet
+  - id: trusted
+    name: Trusted workspace access
+    summary: The storage firewall stays closed to the internet but names your Fabric workspace as allowed in.
+    goodFor:
+      - Keeping a lakehouse shortcut to storage working with the storage firewall on
+      - Pipelines that copy files from protected storage
+    watchOut:
+      - Needs a paid Fabric capacity, so it does not work on a trial
+      - It is for storage accounts only, not for a SQL database
+picker:
+  questions:
+    - id: need
+      text: What must reach the data?
+      answers:
+        - text: Only you and Fabric, on a free practice setup
+          points: { public: 4 }
+        - text: A pipeline copying from a database that must be closed to the internet
+          points: { privateendpoint: 4 }
+        - text: A Spark notebook reading a source that is closed to the internet
+          points: { managed: 4 }
+        - text: A lakehouse shortcut to storage that has its firewall on
+          points: { trusted: 4 }

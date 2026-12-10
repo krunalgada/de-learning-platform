@@ -1,0 +1,40 @@
+title: How should FreshMart's API know who is calling?
+options:
+  - id: unauthenticated
+    name: Unauthenticated
+    summary: The API checks nobody. Every caller gets the anonymous role. This is how you left it in M12.
+    goodFor:
+      - Data that really is public, such as a product list
+      - A first try on your own laptop
+    watchOut:
+      - Roles other than anonymous are never used
+      - Anyone who can reach the API gets everything anonymous may do
+  - id: simulator
+    name: Simulator
+    summary: The API believes whatever role the caller names in a header. Nothing is proven. It works only in development mode.
+    goodFor:
+      - Testing your role rules on your laptop before sign-in is set up
+    watchOut:
+      - Anyone can claim any role
+      - A request with no header counts as signed in
+      - Never use it for anything other people can reach
+  - id: entraid
+    name: EntraId
+    summary: The caller must send a token, a signed proof from Microsoft Entra of who they are. The API checks it.
+    goodFor:
+      - Any API that real people or real apps use
+      - FreshMart's test and production environments
+    watchOut:
+      - The API has to be registered in Entra first
+      - Each caller has to sign in and fetch a token
+picker:
+  questions:
+    - id: who
+      text: Who can reach this API?
+      answers:
+        - text: Only you, while you try out role rules
+          points: { simulator: 4 }
+        - text: Other people or apps, and some data is private
+          points: { entraid: 4 }
+        - text: Anyone, and every bit of the data is public
+          points: { unauthenticated: 4 }
