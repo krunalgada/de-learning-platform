@@ -1,0 +1,498 @@
+---
+title: "Object permissions in Azure SQL"
+description: "Let FreshMart's store_reader role read four tables in the Azure SQL database, forbid it the customers table, then check both results as the test user."
+sidebar:
+  order: 17
+lessonId: M13-L17
+module: M13
+useCase: both
+estMinutes: 23
+costNote: "Free. The database is on the free tier; connecting wakes it and uses a few free monthly seconds. You close VS Code at the end and check that the database shows Paused."
+lastVerified: 2026-12-09
+whereAmI: azure-sql
+lifecycle:
+  project: build
+  sdlc: implement
+  dataEngineering: null
+  reporting: secure
+exams:
+  - { exam: DP-800, skill: "2.1.4" }
+prerequisites: [M13-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let FreshMart's `store_reader` role read four tables, forbid it the customers table, then check both as the test user.
+- Why: in M13-L16 the test user could sign in and read nothing. Now it gets exactly what a store manager needs.
+- Time: about 23 minutes. Cost: nothing. Your SwiftShip turn: about 15 more minutes. The Paused check comes at least 15 minutes later, on top.
+:::
+
+**Why this matters:** a North store manager needs to see what was sold in the stores. They do not need the list of customers and their names.
+
+## Stage 1 — Follow along (FreshMart)
+
+<CostNote>
+
+**Free.** Connecting wakes the free database and uses some of its monthly free seconds. You close VS Code in step 12, which ends every connection. **If you stop early, close VS Code first.** This is the dev setup only. Test and prod come later, through pipelines with approvals (M14).
+
+</CostNote>
+
+You need:
+
+- [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/) done: the role `store_reader` in `{{SQL_DB}}`, with the group `{{MANAGERS_GROUP}}` in it
+- both VS Code connections from that lesson: yours (the work user) to `{{SQL_SERVER}}`, and `test-user`
+- your FreshMart folder `{{REPO}}` open in VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+An **object** is one thing inside a database: a table, a [view](/glossary/#view) or a [stored procedure](/glossary/#stored-procedure). An **object permission** is a [permission](/glossary/#permission) on one of them, such as reading the table `dbo.orders`.
+
+You met the three statements in the warehouse ([M13-L06](/modules/m13-security/l06-object-permissions-in-the-warehouse/)). They work the same way here:
+
+- **[GRANT](/glossary/#grant)** allows.
+- **[DENY](/glossary/#deny)** forbids, and beats a GRANT.
+- **[REVOKE](/glossary/#revoke)** takes back either one.
+
+`SELECT` is the permission to read. This time you give it to the [database role](/glossary/#database-role) `store_reader`, so whoever is in the role gets it.
+
+<Compare id="m13-l17-grant-deny-revoke" />
+
+**Two accounts.** The **work user** connection makes every change. The `test-user` connection only looks. The work user is the database's admin and can read everything, so testing with it proves nothing.
+
+<Step id="create-grants" title="1. Create the grants script">
+
+In the VS Code Explorer, click **New File**, type `m13-security/sql/17-grant-objects.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/17-grant-objects.sql"
+-- M13-L17. Run in {{SQL_DB}} as the work user. Safe to run twice: granting the same thing again changes nothing.
+-- The role may read what a store manager needs, and nothing else.
+GRANT SELECT ON dbo.stores TO store_reader;
+GRANT SELECT ON dbo.products TO store_reader;
+GRANT SELECT ON dbo.orders TO store_reader;
+GRANT SELECT ON dbo.order_lines TO store_reader;
+
+-- DENY always wins over GRANT. Customer names are not for store managers.
+DENY SELECT ON dbo.customers TO store_reader;
+```
+
+Each line reads like a sentence: allow (or forbid) reading, on this table, to this role. `dbo` is the [schema](/glossary/#schema) the tables live in.
+
+You should now see: `17-grant-objects.sql` in the Explorer under `m13-security/sql`, with no dot on its tab.
+
+</Step>
+
+<Step id="create-check" title="2. Create the permissions check">
+
+Click **New File** again, type `m13-security/sql/checks/17-permissions.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m13-security/sql/checks/17-permissions.sql"
+-- M13-L17 checks. Read only. What the store_reader role may and may not do, object by object.
+SELECT
+    pr.name AS role_name,
+    pe.state_desc AS decision,
+    pe.permission_name,
+    OBJECT_SCHEMA_NAME(pe.major_id) + N'.' + OBJECT_NAME(pe.major_id) AS object_name
+FROM sys.database_permissions AS pe
+INNER JOIN sys.database_principals AS pr ON pr.principal_id = pe.grantee_principal_id
+WHERE pr.name = N'store_reader'
+  AND pe.class = 1
+ORDER BY object_name, pe.permission_name;
+```
+
+It only reads. It asks the database what it has written down for the role:
+
+- `sys.database_permissions` is the database's list of every GRANT and DENY. `sys.database_principals` is its list of users and roles, which supplies the role's name.
+- `major_id` is the number of the table. `OBJECT_SCHEMA_NAME` and `OBJECT_NAME` turn that number back into a name such as `dbo.orders`.
+- `class = 1` keeps only permissions on objects and their columns.
+
+You should now see: `17-permissions.sql` in the Explorer under `m13-security/sql/checks`, with no dot on its tab.
+
+</Step>
+
+<Step id="connect-work" title="3. Connect as the work user">
+
+Click the **MSSQL** icon in the left bar, then click your `{{SQL_SERVER}}.database.windows.net` connection (the work user's, not `test-user`) and sign in if asked.
+
+You should now see: a green mark next to your work connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first connection after a pause can fail once while the database wakes up. Wait a minute and try again.
+- A message that your IP address is not allowed: add your address under **Set server firewall** ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="run-grants" title="4. Run the grants script">
+
+Open the tab `17-grant-objects.sql` and click **Run** (the play button above the editor). If asked for a connection, pick the work user's, with the database `{{SQL_DB}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find the user 'store_reader'`: the role is not in this database. Check the tab is connected to `{{SQL_DB}}`. If it is, run your `16-entra-users.sql` from M13-L16, then run this again.
+- `Cannot find the object`: wrong database, usually `master`. Pick the connection again with `{{SQL_DB}}`.
+- A permission error: the tab is using `test-user`. Change its connection to the work user and run again.
+
+</Troubleshoot>
+
+<Step id="run-check" title="5. Read the permissions back">
+
+Open the tab `17-permissions.sql` and click **Run**, using the same work user connection.
+
+You should now see: these rows, each with `store_reader` as the role and `SELECT` as the permission.
+
+| decision | object_name |
+|---|---|
+| DENY | dbo.customers |
+| GRANT | dbo.order_lines |
+| GRANT | dbo.orders |
+| GRANT | dbo.products |
+| GRANT | dbo.stores |
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: step 4 did not run in this database. Run it again.
+- An extra row you did not expect: something else was granted to the role. To take it back, run `REVOKE <permission_name> ON <object_name> FROM store_reader;` as the work user, using the words from that row. Then run `17-grant-objects.sql` again (on `dbo.customers` the REVOKE also removes your DENY) and rerun this check: you want exactly the five rows.
+
+</Troubleshoot>
+
+The database has recorded the rules. Now see whether they work for the person they are for.
+
+<Step id="close-work-tabs" title="6. Close every editor tab">
+
+Close every tab. Both scripts are saved, so you lose nothing. This matters because an open tab keeps its own connection, as the work user.
+
+You should now see: no editor tabs.
+
+</Step>
+
+<Step id="disconnect-work" title="7. Disconnect the work user">
+
+In **Object Explorer**, right-click your work connection and click **Disconnect**.
+
+You should now see: no green mark next to it.
+
+</Step>
+
+<Step id="connect-test" title="8. Connect as the test user">
+
+In **Object Explorer**, click `test-user` and sign in as the test user if asked.
+
+You should now see: a green mark next to `test-user` only.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser offers only your work account: choose **Use another account** and sign in with the test user's name and password from your password manager.
+- `Login failed for user '<token-identified principal>'`: the connection points at the wrong database. Right-click `test-user`, edit the connection and set **Database** to `{{SQL_DB}}`.
+- No `test-user` connection: make it again with steps 5 to 7 of [M13-L16](/modules/m13-security/l16-entra-users-and-roles-in-azure-sql/).
+
+</Troubleshoot>
+
+<Step id="read-orders" title="9. Read the orders as the test user">
+
+Right-click `test-user`, click **New Query**, paste this and click **Run**.
+
+```sql
+SELECT TOP (5) ORIGINAL_LOGIN() AS signed_in_as,
+       o.order_id, s.store_name, p.product_name, l.quantity
+FROM dbo.orders AS o
+INNER JOIN dbo.stores AS s ON s.store_id = o.store_id
+INNER JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+INNER JOIN dbo.products AS p ON p.product_id = l.product_id;
+```
+
+It joins all four tables you granted, so it works only if all four grants work. `TOP (5)` keeps the answer short, and `ORIGINAL_LOGIN()` shows who is asking.
+
+You should now see: five rows with store and product names, and `signed_in_as` showing the **test user's** name. In M13-L16 this account was refused.
+
+</Step>
+
+<Troubleshoot>
+
+- `signed_in_as` shows your work user: this tab proves nothing. Close it and open **New Query** from `test-user`.
+- `The SELECT permission was denied`: note the table in the message. Check step 5 listed a GRANT for it. If it did, right-click `test-user`, click **Disconnect**, connect again and rerun.
+
+</Troubleshoot>
+
+<Step id="read-customers" title="10. Try to read the customers">
+
+In the same `test-user` tab, select all, paste this over the old text and click **Run**. It asks for five customers as the test user, to prove the DENY works.
+
+```sql
+SELECT TOP (5) * FROM dbo.customers;
+```
+
+You should now see: red text saying **The SELECT permission was denied on the object 'customers'**. This error is the result you want.
+
+</Step>
+
+<Troubleshoot>
+
+- Customer rows appear: check who you are by running `SELECT ORIGINAL_LOGIN(), IS_MEMBER('db_owner');`, which shows your sign-in name and answers 1 if you are an owner of the database. The test user must show its own name and **0**.
+- It is the test user and rows still appear: connect as the work user and run `17-permissions.sql`. There must be a **DENY** row for `dbo.customers`. If it is missing, run `17-grant-objects.sql` again as the work user. Then close every tab, disconnect the work user, connect `test-user` and repeat this step.
+
+</Troubleshoot>
+
+<Step id="commit-scripts" title="11. Commit and push">
+
+Open **Terminal** > **New Terminal** and run these three commands one at a time:
+
+```powershell
+git add m13-security
+git commit -m "M13-L17: object permissions for store_reader"
+git push
+```
+
+- `git add m13-security` marks the new files in that folder for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub, away from your laptop.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save both files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it brings down the newer work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-vscode" title="12. Close VS Code">
+
+Click **File** > **Exit**. If asked to save the unnamed query, click **Don't Save**. Closing VS Code ends every database connection, so the database can go to sleep.
+
+You should now see: the VS Code window gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com). On **Overview**, **Status** should read **Paused**. If it says **Online**, something is still connected: close any tool that uses the database, wait 15 more minutes and refresh.
+
+## Stage 2 — Check yourself
+
+<QA q="Which account ran the grants, which account tested them, and why does the work user's own view prove nothing?">
+
+The work user ran the grants. The test user, through the `test-user` connection, tested them. The work user is the database's admin, who skips these permission checks, so it could read `dbo.customers` even with the DENY in place.
+
+</QA>
+
+<QA q="The test user can read `dbo.orders` but not `dbo.customers`. Which line of the script does each?">
+
+`GRANT SELECT ON dbo.orders TO store_reader` allows the first. `DENY SELECT ON dbo.customers TO store_reader` forbids the second.
+
+</QA>
+
+<QA q="`dbo.customers` was never granted, so it was already unreadable. What does the DENY add?">
+
+It keeps the table shut even if the same person later gets a GRANT on it from another role. Without the DENY, that GRANT would let them in.
+
+</QA>
+
+<QA q="What would `REVOKE SELECT ON dbo.orders FROM store_reader` do?">
+
+It takes the GRANT back. The role then has no opinion on the table, so the test user is refused unless another role allows it.
+
+</QA>
+
+<QA q="Why were the permissions given to `store_reader` and not to the test user?">
+
+A role describes a job. A new manager joins the group in Microsoft Entra, the group is already in the role, and nobody has to write another GRANT.
+
+</QA>
+
+<QA q="The test user can see `customer_id` in `dbo.orders`. Has the DENY failed?">
+
+No. The DENY is on the object `dbo.customers`. `customer_id` is a column of `dbo.orders`, which the role may read. It is a number, and the names behind it stay in the forbidden table.
+
+</QA>
+
+<QA q="The test user can run its queries. Why still run `17-permissions.sql`?">
+
+A test shows only what you tried. The check lists everything granted or denied to the role on objects, including anything given by mistake that you did not think to try.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's depot managers need to see depots, routes, shipments and parcels. They must never read the customers table. You use the same test user and the `depot_reader` role you made in M13-L16.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab or connection left over from FreshMart can send your SwiftShip script to the wrong database. This cleanup deletes nothing. FreshMart's permissions stay.
+
+1. Open VS Code and click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, the FreshMart database stays awake and uses up free seconds.
+
+2. Close every editor tab. If asked to save an unnamed query, click **Don't Save**.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script against SwiftShip.
+
+3. Click **File** > **Close Folder**. If no folder is open, **Close Folder** is not offered, so move on.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open the folder `{{REPO}}` in VS Code (**File** > **Open Folder...**). SwiftShip's server is `{{SQL_SERVER}}` and its database is `{{SQL_DB}}`.
+
+- Create the file `m13-security/sql/17-grant-objects.sql` using **New File** in the VS Code Explorer. In it, let `depot_reader` read the tables `depots`, `routes`, `shipments` and `parcels`, and forbid it from reading `customers`. All are in `dbo`.
+- Create the file `m13-security/sql/checks/17-permissions.sql`. It must only read, and list what `depot_reader` is granted and denied, table by table.
+- Run both as the work user. Then close every tab and disconnect the work user.
+- Connect with `test-user-ss`. Show that the test user can read each of the four tables and is refused on `customers`.
+- Close VS Code after you submit, and after at least 15 minutes check the database shows **Paused**.
+
+Done looks like: both files saved at those paths, four tables readable by the test user, `customers` refused, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Your two FreshMart files are the pattern. Look for every name that belongs to FreshMart, including inside the check.
+- One statement covers one table and one decision.
+- If the check returns no rows, look at the role name it filters on and the database it ran in.
+- A query like `SELECT TOP (1) *` from each table is enough to prove a read.
+- If `customers` can be read, check which connection the query tab belongs to.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` marks the new files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files:
+
+```powershell
+git add m13-security
+git commit -m "M13-L17: SwiftShip object permissions for depot_reader"
+git push
+python check.py M13-L17
+```
+
+`check.py` only reads files on your laptop. It looks for your two scripts.
+
+You should now see: two lines starting "[PASS]" and a last line "2 passed, 0 failed".
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M13-L17`.
+- [FAIL]: read the Next step line, save the file with the exact name in the place named, and run the check again.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these only after you looked at your own results.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-09: [permissions in the Database Engine](https://learn.microsoft.com/en-us/sql/relational-databases/security/permissions-database-engine), [DENY object permissions](https://learn.microsoft.com/en-us/sql/t-sql/statements/deny-object-permissions-transact-sql) and [sys.database_permissions](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-database-permissions-transact-sql).
+
+- **Step 1, the grants script.** What: four GRANTs and one DENY. Why: the whole rule for a store manager can be read in one file. Alternative: `GRANT SELECT ON SCHEMA::dbo` and deny the exceptions. That is shorter, but every new table is open until someone remembers to deny it.
+- **Step 2, the check script.** What: a read-only query on the database's permission list. Why: anyone can see the rules without changing them. Alternative: `sys.fn_my_permissions('dbo.orders', 'OBJECT')`, run as the test user, which lists what that user may do to one object.
+- **Step 3, the work user.** What: the admin connected. Why: giving permissions needs control over the object. Alternative: another user who has been given that control.
+- **Step 4, run the grants.** What: the database wrote the rules down. Why: nothing changes until the script runs. Alternative: run it from a deployment pipeline (M14), so a person approves it first.
+- **Step 5, read back.** What: you saw one DENY and four GRANTs. Why: a mistake is easier to spot in a list than in a failed query. Alternative: test every table as the user.
+- **Steps 6 and 7, close and disconnect the admin.** What: you ended the powerful sessions. Why: the easiest mistake is testing as yourself. Alternative: close VS Code and open it again.
+- **Step 8, the test user.** What: you came back in as a store manager. Why: a rule is only proven from the other side. Alternative: `EXECUTE AS USER`, which pretends to be one database user. The test user has no user of its own, only the group's.
+- **Step 9, the allowed read.** What: a join across the four tables. Why: too few permissions breaks the manager's work, so test the yes as well as the no. Alternative: one query for each table.
+- **Step 10, the refused read.** What: a permission error. Why: this is the proof that customers are protected. Alternative: read the DENY row from step 5, which shows the rule but not its effect.
+- **Step 11, commit and push.** What: both scripts are on GitHub. Why: they are the record of who may read what. Alternative: keep them on your laptop only, and risk losing them.
+- **Step 12, close VS Code.** What: every connection ended. Why: an open connection keeps the free database awake. Alternative: disconnect each connection and close each tab by hand.
+
+### How the database decides
+
+For the test user's query, the database collects every permission that reaches this person: through the group's database user, and through every role it is in. Then:
+
+1. Is there a **DENY**? Refuse.
+2. If not, is there a **GRANT**? Allow.
+3. Neither? Refuse.
+
+So a person starts with nothing, and one DENY outweighs any number of GRANTs. This is [least privilege](/glossary/#least-privilege) applied table by table.
+
+Three cases step around that list, and all three are worth knowing:
+
+- **The admin.** The `dbo` user, which is what the server's admin is, skips the check altogether.
+- **A column grant.** `GRANT SELECT ON dbo.customers (city) TO store_reader` would let the role read that one column, even with the table denied. Learn calls this an inconsistency kept so that old systems keep working. In `17-permissions.sql`, one shows up as a **GRANT** row for `dbo.customers`, which should have only a DENY row.
+- **[Ownership chaining](/glossary/#ownership-chaining).** When a view or stored procedure has the same owner as the tables it reads, the database checks your permission on the view or procedure only. It does not check the tables, so their DENY is never looked at.
+
+The last one matters for FreshMart. The procedure `dbo.usp_top_customers_by_region` from M05 returns customers' first names. A statement such as `GRANT EXECUTE ON OBJECT::dbo.usp_top_customers_by_region TO store_reader` (`EXECUTE` is the permission to run a procedure) would show managers those names despite the DENY. You did not run it. Before you grant a view or procedure, read what it returns.
+
+Used on purpose, the same behaviour is useful: you can let someone see a summary through a view while the tables behind it stay closed.
+
+### Beyond SELECT
+
+| Permission | Allows | FreshMart example |
+|---|---|---|
+| `SELECT` | reading rows | a manager reads `dbo.orders` |
+| `INSERT` | adding rows | the till program adds an order |
+| `UPDATE` | changing rows | head office changes a price in `dbo.products` |
+| `DELETE` | removing rows | removing an order entered by mistake |
+| `EXECUTE` | running a stored procedure | the till program runs `dbo.usp_place_order` |
+
+Store managers get only the first. All of these can be granted on one object or on a whole schema.
+
+Permissions here are about whole tables. The test user can still read the orders of every region. M13-L18 narrows that to North, row by row.
+
+### How the exam asks about this
+
+DP-800 2.1.4 asks you to grant and restrict permissions on individual database objects. These are original practice questions.
+
+<QA q="A FreshMart manager is in store_reader, which is denied SELECT on dbo.customers. They are also in a marketing role that is granted SELECT on it. Can they read the table?">
+
+No. A DENY beats a GRANT, whichever role each came from. [DP-800:2.1.4](/exam-map/)
+
+</QA>
+
+<QA q="SwiftShip's depot app must run one stored procedure that adds a shipment, but must not read or change the shipments table directly. What do you grant?">
+
+`EXECUTE` on that procedure only. Because the procedure and the table have the same owner, ownership chaining lets the procedure write the table without any permission on the table itself. [DP-800:2.1.4](/exam-map/)
+
+</QA>
+
+<QA q="FreshMart gave a role SELECT on dbo.products by mistake. It should go back to having no setting, without blocking anyone who gets the permission another way. Which statement?">
+
+`REVOKE SELECT ON dbo.products FROM` the role. `DENY` would block members even when another role allows them. [DP-800:2.1.4](/exam-map/)
+
+</QA>
+
+Not confirmed on a real tenant:
+
+- that the test user's permissions through the group and `store_reader` apply on the next query
+- the wording of the error messages
+- the labels **New Query**, **Disconnect** and the way a saved connection is reconnected or edited in your version of the MSSQL extension
+- that closing VS Code ends every connection soon enough for the database to pause
+
+## Exam links
+
+This lesson covers DP-800 skill 2.1.4 (grant and restrict permissions on individual database objects). Microsoft Learn has a matching module: [implement data security and compliance](https://learn.microsoft.com/en-us/training/modules/implement-data-security-compliance/). See the [Exam Map](/exam-map/).
