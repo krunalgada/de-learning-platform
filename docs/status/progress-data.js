@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-11 — Plan 15 run: lesson batch 2 done (M14-L03 to L05)",
+  updated: "2026-12-11 — Plan 15 run: lesson batch 3 done (M14-L06 to L08)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 5 of 21 lessons written and reviewed (M14-L01 to L05); next is batch 3 (M14-L06, L07)",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 8 of 22 lessons written and reviewed (M14-L01 to L08); next is batch 4 (M14-L09, L10)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -139,12 +139,12 @@ window.PROGRESS = {
       ["T4–T16 twenty-five lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T17 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 15", name: "M14 CI/CD: GitHub Actions CI and test deploys, database tests, drift, guardrails, Azure Pipelines release with approval, Fabric Git integration, variable library, deployment pipeline (21 lessons; 11 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 15", name: "M14 CI/CD: GitHub Actions CI and test deploys, database tests, drift, guardrails, Azure Pipelines release with approval, Fabric Git integration, variable library, deployment pipeline (22 lessons; 11 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session; rulings CD1–CD18)", "Opus 5.5 (high)"],
       ["T1 m14-expected.json, R14/R15 (done)", "implementer (Sonnet 5.5)"],
       ["T2 workflows, release pipeline, SQL tests, scripts and project changes are tested code; CI/CD lint; tokens (done)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty lessons in batches of two (batches 1–2 done, 5 of 21 lessons)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty-two lessons in batches (batches 1–3 done, 8 of 22 lessons)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -203,8 +203,8 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 21 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–5 of 14 done, 5 of 21 lessons", gate: "Run session (Sonnet)", status: "active" },
-    { item: "Real run Part K: M14-L01–L21 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
+    { item: "Plan 15: M14 CI/CD — 22 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–6 of 14 done, 8 of 22 lessons", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Real run Part K: M14-L01–L22 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
     { item: "M15–M16 monitoring, AI-assisted dev (M14 written as Plan 15)", kind: "Plan not written", gate: "—", status: "planned" },
@@ -239,7 +239,7 @@ window.PROGRESS = {
     { q: "Go-ahead for Plan 13 (M12 Gen AI) → You: write it (2026-12-08); plan written, rulings G1–G14 open to your override (G2: Azure OpenAI needs pay-as-you-go from M12-L07 because free trials get 0 quota; L01–L06 and L18–L19 stay free; L21 deletes the resource)", why: "The next module", status: "done" },
     { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route → You: accept G2 now, add the free-trial fallback (shipped embeddings) later (2026-12-08)", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "done" },
     { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access) → You: SG3 and SG13 agreed; add a paid-tier hands-on path after go-live (2026-12-09)", why: "The next module", status: "done" },
-    { q: "Plan 15 (M14 CI/CD) is written (2026-12-10); rulings CD1–CD18 open to your override. CD3: GitHub Actions does CI and test deploys, Azure DevOps does the production release, because GitHub Free can't enforce approvals on a private repository. CD16: the Azure DevOps lessons (L10–L13) need a pay-as-you-go subscription; free-trial learners read them as walkthroughs", why: "Decides how M14 is built; the run session starts from it", status: "waiting" },
+    { q: "Plan 15 (M14 CI/CD) is written (2026-12-10); rulings CD1–CD18 open to your override. CD3: GitHub Actions does CI and test deploys, Azure DevOps does the production release, because GitHub Free can't enforce approvals on a private repository. CD16: the Azure DevOps lessons (L12–L15) need a pay-as-you-go subscription; free-trial learners read them as walkthroughs", why: "Decides how M14 is built; the run session starts from it", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-11", what: "Plan 15 Task 6 done: M14-L06 (deploy identity with no secret), L07 (let it into the test database) and L08 (deploy to test on every merge) reviewed. L06 was split, so M14 now has 22 lessons (ruling P12); fixed the identity script for GitHub's new sign-in format (ruling P13)" },
     { when: "2026-12-11", what: "Plan 15 Task 5 done: M14-L03 (build on every pull request), L04 (unit tests) and L05 (negative and integration tests) reviewed. L04 was too long and was split, so M14 now has 21 lessons (ruling P11)" },
     { when: "2026-12-10", what: "Plan 15 Task 4 done: lesson batch 1, M14-L01 (CI/CD for FreshMart) and L02 (a test and a production database), both reviewed; M14 is in the sidebar" },
     { when: "2026-12-10", what: "Plan 15 Task 3 done: 20 M14 rubrics, SwiftShip answers and sample repos (reviewed)" },
