@@ -1,24 +1,31 @@
 lessonId: M14-L09
-title: "SwiftShip schema drift"
+title: "SwiftShip depot targets, shipped through the pipeline"
 checks:
-  - id: drift-index-in-project
+  - id: target-objects-defined
     type: sql_defines
     path: m05-source-db
     objects:
-      - { kind: index, name: ix_shipments_booked_ts }
+      - { kind: table, name: depot_targets }
+      - { kind: procedure, name: usp_set_depot_target }
     section: "M14-L09 Stage 3, brief"
-    label: "The hand-made index is now in the project"
-    hint: "Bring the object you added by hand into the project, with the name the brief gives, through a pull request."
-  - id: drift-notes-exist
+    label: "The new table and procedure are in the project"
+    hint: "Add one .sql file per new object to your project, using the names the brief gives."
+  - id: bad-month-test-exists
     type: file_exists
-    path: m14-cicd/drift-notes.md
+    path: m14-cicd/sql-tests/unit/05-set-depot-target-bad-month.sql
     section: "M14-L09 Stage 3, brief"
-    label: "drift-notes.md exists"
-    hint: "Write down what the drift check found and what you decided, in the m14-cicd folder."
+    label: "The unit test for a bad month exists"
+    hint: "Save the two new unit tests in m14-cicd/sql-tests/unit with the file names the brief gives."
+  - id: target-branch-merged
+    type: git_branch_merged
+    pattern: "feature/depot-targets"
+    section: "M14-L09 Stage 3, brief"
+    label: "The depot targets branch was merged"
+    hint: "Make the change on the branch the brief names, merge its pull request, then run git pull on main."
 selfCheck:
-  - id: drift-line
-    question: "Which line of the drift report named your hand-made change, and what was its first word?"
-    goodExample: "The FreshMart report said Drop for the index ix_orders_order_ts, because the database had it and the project did not"
-  - id: clean-after
-    question: "What did the drift check say after your pull request was deployed?"
-    goodExample: "It said CLEAN: the FreshMart test database matched the project again"
+  - id: both-runs-green
+    question: "Was the build green on the pull request, and the deploy-test job green after the merge?"
+    goodExample: "FreshMart: sql-ci was green on the pull request, and sql-cd went green a few minutes after I merged"
+  - id: row-in-test
+    question: "What did you read back after calling the new procedure in the test database?"
+    goodExample: "One row for FreshMart store 1, January 2027, with the target I passed in"

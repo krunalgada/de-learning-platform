@@ -99,12 +99,12 @@ const m13Files = (skip = []) =>
 
 // ... and so are the M14 CI/CD files. They live at their real paths: .github/, azure-pipelines/, m14-cicd/ and
 // fabric/ (what Fabric's Git integration writes). The model's TMDL has one source only, the M10 reference, so the
-// fabric/ copy of it is made here. The three new project objects arrive on the L08 feature branch.
+// fabric/ copy of it is made here. The three new project objects arrive on the L09 feature branch.
 const REFERENCE_SS = join(HERE, '..', 'reference', 'swiftship');
 const SQL_CD = '.github/workflows/sql-cd.yml';
 const M14_FOLDERS = ['.github', 'azure-pipelines', 'm14-cicd', 'fabric'];
 const M14_PROJECT_FILES = ['Tables/depot_targets.sql', 'Procedures/usp_set_depot_target.sql', 'Indexes/ix_shipments_booked_ts.sql'];
-// What the learner makes on the branch feature/depot-targets (L08), besides the table and the procedure.
+// What the learner makes on the branch feature/depot-targets (L09), besides the table and the procedure.
 const M14_BRANCH_FILES = [
   'm14-cicd/sql-tests/unit/04-set-depot-target.sql',
   'm14-cicd/sql-tests/unit/05-set-depot-target-bad-month.sql',
@@ -267,7 +267,7 @@ function buildGood(dir, { skip = [] } = {}) {
   // M13: the security notes, scripts and SQL are copies of the reference answer. (The M09 scripts 13-16, the model
   // role and the API config come with the M09, M10 and M12 copies above.)
   commit(dir, 'M13: add the SwiftShip security notes, scripts and SQL', m13Files());
-  // M14: the CI/CD files are copies of the reference answer. The L08 change is made on its own branch and merged.
+  // M14: the CI/CD files are copies of the reference answer. The L09 change is made on its own branch and merged.
   const cicd = m14Files(skip);
   const take = (names) => Object.fromEntries(names.map((f) => [f, cicd[f]]));
   commit(dir, 'M14: add the SwiftShip pipelines, tests, scripts and notes', take(Object.keys(cicd).filter((f) => !M14_BRANCH_FILES.includes(f))));
@@ -338,7 +338,7 @@ export async function buildSamples(outDir) {
   const brokenM14 = join(out, 'broken-m14');
   buildGood(good);
   buildBroken(broken);
-  // M14's broken repo is the good one without sql-cd.yml, so only M14-L07 fails. It cannot be `broken`: the L08
+  // M14's broken repo is the good one without sql-cd.yml, so only M14-L08 fails. It cannot be `broken`: the L09
   // check needs a merged feature branch, and `broken` must have none (the M02 planted mistakes).
   buildGood(brokenM14, { skip: [SQL_CD] });
   return { good, broken, brokenM14 };

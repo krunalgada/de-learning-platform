@@ -30,7 +30,7 @@ M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azu
 
 ## `broken-m14/`
 
-A copy of `good/` without `.github/workflows/sql-cd.yml`, so `python check.py M14` fails only `cd-workflow-deploys-safely` (M14-L07). It is separate from `broken/` because the M14-L08 check needs a merged feature branch, and `broken/` must have no merge at all.
+A copy of `good/` without `.github/workflows/sql-cd.yml`, so `python check.py M14` fails only `cd-workflow-deploys-safely` (M14-L08). It is separate from `broken/` because the M14-L09 check needs a merged feature branch, and `broken/` must have no merge at all.
 
 ## What the Git checks look for (plain English)
 
