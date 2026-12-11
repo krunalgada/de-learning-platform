@@ -1,0 +1,711 @@
+---
+title: "Deploy to test on every merge"
+description: Add a GitHub Actions workflow that publishes FreshMart's database project to the test database after every merge, runs the database tests there, and read its logs.
+sidebar:
+  order: 8
+lessonId: M14-L08
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. The run uses a few minutes of GitHub's free monthly allowance and wakes your free test database, which uses some free seconds. You end by disconnecting and checking it shows Paused."
+lastVerified: 2026-12-10
+whereAmI: git-repo
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.6" }
+  - { exam: DP-800, skill: "2.3.8" }
+prerequisites: [M14-L07]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add two files so that every merge puts FreshMart's database code into the **test** database and tests it there, with nobody doing it by hand.
+- Time: about 25 minutes, plus one wait of 2 to 5 minutes for the run. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 18 more minutes.
+:::
+
+**Why this matters:** FreshMart's test database is still empty. If someone has to remember to update it, one day they will forget, and the tests will check old code.
+
+## Stage 1 — Follow along (FreshMart)
+
+Your build makes a [dacpac](/glossary/#dacpac): one file that describes how the database should look. [SqlPackage](/glossary/#sqlpackage) is Microsoft's command-line tool that does things with that file. You tell it which **action** you want:
+
+| Action | In plain words | Changes the database? |
+|---|---|---|
+| **Publish** | make the database match the dacpac | **yes** |
+| **DeployReport** | list what a publish *would* change | no |
+| **Script** | write out the SQL a publish *would* run | no |
+| **Extract** | the other direction: make a dacpac from a database | no |
+
+Today you use **Publish**.
+
+You need:
+
+- the identity and GitHub secrets you set up earlier: `{{DEPLOY_ID}}`, its user in `{{SQL_DB_TEST}}`, and your three secrets (saved values that a workflow can use but nobody can read back)
+- your FreshMart folder `{{REPO}}`, and [github.com](https://github.com) signed in with your own account
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** The run uses a few minutes of your free [GitHub Actions](/glossary/#github-actions) allowance. It wakes the test database, which uses free [vCore seconds](/glossary/#vcore-second) (units of computing time).
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="make-branch" title="2. Make a branch from the latest main">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+git switch -c feature/cd-test
+```
+
+- `git switch main` moves you to your shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+- `git switch -c feature/cd-test` creates a new branch and moves you onto it.
+
+You should now see: `Switched to a new branch 'feature/cd-test'`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Start this step again.
+- `a branch named 'feature/cd-test' already exists`: run `git switch feature/cd-test` (moves you onto it) and carry on.
+
+</Troubleshoot>
+
+You ran your tests one file at a time. A computer needs one command that runs them all. This [script](/glossary/#script) does that, using **sqlcmd**, a command-line tool that runs a `.sql` file against a database.
+
+<Step id="create-runner" title="3. Create the test runner script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/scripts/run-sql-tests.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m14-cicd/scripts/run-sql-tests.ps1"
+# run-sql-tests.ps1 - runs every .sql test in a folder against one database, in name order.
+# It stops at the first test that fails and hands that failure back, so a pipeline turns red.
+# It signs in the way you are already signed in (az login), with no password.
+param(
+    [Parameter(Mandatory = $true)][string]$Server,
+    [Parameter(Mandatory = $true)][string]$Database,
+    [Parameter(Mandatory = $true)][string]$Folder
+)
+
+if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: sqlcmd was not found."
+    exit 1
+}
+# A short server name is enough: add the Azure ending.
+if ($Server -notlike "*.*") { $Server = "$Server.database.windows.net" }
+
+$files = @(Get-ChildItem -Path $Folder -Filter *.sql -ErrorAction SilentlyContinue | Sort-Object Name)
+if ($files.Count -eq 0) {
+    Write-Host "FAILED: no .sql tests in $Folder"
+    exit 1
+}
+
+foreach ($file in $files) {
+    Write-Host "RUN     $($file.Name)"
+    # -b: a SQL error becomes a failed command. -l 90: wait for a sleeping database to wake up.
+    sqlcmd -S "tcp:$Server,1433" -d $Database --authentication-method ActiveDirectoryDefault -l 90 -b -i $file.FullName
+    if ($LASTEXITCODE -ne 0) {
+        $code = $LASTEXITCODE
+        Write-Host "FAILED  $($file.Name)"
+        exit $code
+    }
+    Write-Host "PASSED  $($file.Name)"
+}
+Write-Host "DONE: $($files.Count) tests passed in $Database."
+exit 0
+```
+
+| Part | What it does |
+|---|---|
+| `param(...)` | asks for the server, the database and the folder of tests |
+| `Get-Command sqlcmd`, `Get-ChildItem` | stop early if sqlcmd is missing; list the `.sql` files in name order |
+| `-S`, `-d`, `-i` | which server (`tcp:` and `1433` are how to reach it), which database, which file |
+| `--authentication-method ActiveDirectoryDefault` | use whoever is already signed in, so there is no password |
+| `$LASTEXITCODE`, `exit` | the [exit code](/glossary/#exit-code): anything but 0 means failed, and turns the run red |
+
+You should now see: `run-sql-tests.ps1` under `m14-cicd/scripts`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then create it again from the empty space below the file list.
+
+</Troubleshoot>
+
+Now the [workflow](/glossary/#workflow). Its first [job](/glossary/#job), `build`, is the one you know from `sql-ci`. The new job, `deploy-test`, takes the dacpac, signs in to Azure, publishes and runs your tests.
+
+<Step id="create-workflow" title="4. Create the deploy workflow">
+
+Right-click the empty space below the file list, click **New File**, type `.github/workflows/sql-cd.yml` (it starts with a dot), press **Enter**, paste this and press **Ctrl+S**.
+
+```yaml title=".github/workflows/sql-cd.yml"
+# sql-cd: after every merge to main, builds the database project, deploys it to the TEST database
+# and runs the database tests there. It cannot reach production: its identity has no user there.
+name: sql-cd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'm05-source-db/**'
+      - 'm14-cicd/sql-tests/**'
+      - '.github/workflows/sql-cd.yml'
+
+permissions:
+  contents: read
+
+# One deployment at a time: a second merge waits for the first to finish.
+concurrency:
+  group: sql-cd
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install the .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build the database project
+        run: dotnet build m05-source-db/fm_source.sqlproj -c Release
+
+      - name: Keep the .dacpac
+        uses: actions/upload-artifact@v4
+        with:
+          name: dacpac
+          path: m05-source-db/bin/Release/fm_source.dacpac
+
+  deploy-test:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # lets this job ask GitHub for a short-lived token that Azure trusts
+      contents: read
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Fetch the .dacpac from the build job
+        uses: actions/download-artifact@v4
+        with:
+          name: dacpac
+          path: dacpac
+
+      - name: Sign in to Azure (no secret, only three ids)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
+
+      - name: Install SqlPackage
+        run: dotnet tool install -g microsoft.sqlpackage
+
+      - name: Publish to the test database
+        run: >
+          sqlpackage /Action:Publish
+          /SourceFile:dacpac/fm_source.dacpac
+          "/TargetConnectionString:Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Initial Catalog={{SQL_DB_TEST}};Authentication=Active Directory Default;Encrypt=True;"
+          /TargetTimeout:90
+          /p:BlockOnPossibleDataLoss=true
+
+      - name: Install sqlcmd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sqlcmd
+
+      - name: Run the unit tests in the test database
+        shell: pwsh
+        run: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "{{SQL_SERVER}}" -Database "{{SQL_DB_TEST}}" -Folder m14-cicd/sql-tests/unit
+
+      - name: Run the integration tests in the test database
+        shell: pwsh
+        run: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "{{SQL_SERVER}}" -Database "{{SQL_DB_TEST}}" -Folder m14-cicd/sql-tests/integration
+```
+
+You should now see: `sql-cd.yml` next to `sql-ci.yml` inside `.github/workflows`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file is not inside `.github/workflows` (check the dot and the **s**): drag it there in the Explorer. GitHub only looks in that folder.
+
+</Troubleshoot>
+
+The new lines, in plain words:
+
+| Line | What it does |
+|---|---|
+| `push:` with `branches: [main]` | **when**: something lands on `main`, which is what a merge does. `paths` means only if these files changed |
+| `concurrency:` | one run at a time. `cancel-in-progress: false` never stops a half-done deployment |
+| `needs: build` | start `deploy-test` only if `build` worked |
+| `id-token: write` | this job may ask GitHub for a short-lived proof of who it is |
+| `download-artifact` | fetch the dacpac that `build` kept. `@v4` and `@v2` are version numbers |
+| `azure/login@v2` | sign in as `{{DEPLOY_ID}}`, using that proof instead of a password |
+| `${{ secrets.AZURE_CLIENT_ID }}` | put your saved secret here. The `$` and double braces are GitHub's own, so leave them |
+| `allow-no-subscriptions: true` | carry on although this identity has no role in your Azure subscription. It only needs the database |
+| `dotnet tool install -g` | install SqlPackage on the [runner](/glossary/#runner). `-g` makes it usable from any folder |
+| `run: >` | the lines below are one long command |
+| `/SourceFile`, `/TargetConnectionString` | publish **this** file to **this** database. `Initial Catalog` is the database name, `Encrypt=True` scrambles the traffic |
+| `Authentication=Active Directory Default` | use the sign-in the job already has |
+| `/TargetTimeout:90` | wait up to 90 seconds, so a paused database can wake |
+| `/p:BlockOnPossibleDataLoss=true` | **stop** if the change would throw data away |
+| `run: \|` | run the lines below one after another |
+| `sudo apt-get update`, `install -y sqlcmd` | refresh the Linux list of software, then install sqlcmd. `sudo` means as administrator, `-y` answers yes |
+| `shell: pwsh` | run this line in PowerShell, with the server, database and test folder |
+
+<Step id="push-files" title="5. Commit both files and push the branch">
+
+Run these three commands one at a time.
+
+```powershell
+git add m14-cicd/scripts/run-sql-tests.ps1 .github/workflows/sql-cd.yml
+git commit -m "M14-L08: deploy to test on every merge"
+git push -u origin feature/cd-test
+```
+
+- `git add` picks your two new files for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push -u origin feature/cd-test` sends the branch to GitHub (`origin`). `-u` remembers the pairing.
+
+You should now see: `2 files changed`, then a line including `[new branch]`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`, or only `1 file changed`: save both files with **Ctrl+S** and run the three commands again.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="6. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: your new [pull request](/glossary/#pull-request). No `build` check appears, because `sql-ci` does not watch these two files.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click **Pull requests**, then **New pull request**, and set **compare** to `feature/cd-test`.
+
+</Troubleshoot>
+
+<Step id="merge-pr" title="7. Merge it">
+
+Click **Merge pull request**, then **Confirm merge**. This merge starts your first deployment.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="watch-run" title="8. Open the run">
+
+Click the **Actions** tab, click **sql-cd** in the left list, then click the newest run.
+
+You should now see: two boxes, `build` and `deploy-test`, each with a green tick.
+
+</Step>
+
+<Troubleshoot>
+
+**`deploy-test` is red?** Click it, open the step with the red cross, and match the message:
+
+- `Not all values are present`: a secret is missing or misspelled. Click **Settings** > **Secrets and variables** > **Actions** and check `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+- `No matching federated identity record`: Azure trusts a different name from the one GitHub sent. The error shows GitHub's, starting `repo:` and ending `:ref:refs/heads/main`. Paste that whole text over `<subject-from-error>` and run this in the VS Code terminal. It changes what Azure trusts.
+
+  ```powershell
+  az identity federated-credential update --resource-group {{RG}} --identity-name {{DEPLOY_ID}} --name github-main --issuer https://token.actions.githubusercontent.com --subject "<subject-from-error>" --audiences api://AzureADTokenExchange
+  ```
+
+  `--resource-group` and `--identity-name` say which identity, `--name github-main` picks the trust from M14-L06, `--issuer` is GitHub, `--subject` is who is trusted, `--audiences` says the token is meant for Azure.
+
+- `Login failed for user '<token-identified principal>'`: the test database has no user for the identity. In VS Code, connect to `{{SQL_DB_TEST}}` as in step 11, open `m14-cicd/sql/05-deploy-user.sql`, press **Ctrl+Shift+E** to run it, then disconnect.
+- A message saying a client with an IP address is not allowed: in [portal.azure.com](https://portal.azure.com), open the server `{{SQL_SERVER}}`, click **Networking**, tick **Allow Azure services and resources to access this server** and click **Save**.
+
+After any of those, open the run again and click **Re-run jobs** > **Re-run failed jobs**, then **Re-run jobs**.
+
+**A problem in a file** (`Missing objects: ...`, `Project file does not exist`, or no run at all) needs a new commit, because a re-run uses the old files:
+
+1. Run `git switch main`, `git pull`, then `git switch -c fix/cd` (a new branch from the latest `main`).
+2. Fix the file and save it. For `Missing objects`, the named object's `.sql` file in `m05-source-db` was never committed. For no run at all, paste the step 4 block again. If you fixed only `run-sql-tests.ps1`, also add an empty line at the end of `.github/workflows/sql-cd.yml` and save it, so the merge starts a run.
+3. Run `git status` (lists what changed), then `git add <file>` for each one (picks it).
+4. Run `git commit -m "Fix the deployment"` (saves it) and `git push -u origin fix/cd` (sends it).
+5. Open a pull request and merge it, as in steps 6 and 7. If you changed nothing under `m05-source-db`, `m14-cicd/sql-tests` or `sql-cd.yml`, the merge starts no run.
+</Troubleshoot>
+
+<Step id="read-publish" title="9. Read the publish log">
+
+Click `deploy-test`, then click the step **Publish to the test database** to open it.
+
+You should now see: lines such as `Creating Table [dbo].[stores]...`, and near the end `Successfully published database.`
+
+</Step>
+
+<Step id="read-tests" title="10. Read the test logs">
+
+1. Open the step **Run the unit tests in the test database**.
+2. Open the step **Run the integration tests in the test database**.
+
+You should now see: in each, a `PASS:` line and a `PASSED` line for every test file, then a line starting `DONE:` that ends with `{{SQL_DB_TEST}}.`
+
+</Step>
+
+Now look for yourself. You will only **read**: from now on, only the pipeline changes this database.
+
+Connecting can take about a minute while the database wakes.
+
+<Step id="connect-test" title="11. Connect to the test database">
+
+In VS Code, click the **MSSQL** icon, click **Add Connection**, fill in these four and click **Connect**:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your work user
+- **Database:** `{{SQL_DB_TEST}}`
+
+You should now see: a new connection with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking up. Wait a minute and click **Connect** again.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address.
+
+</Troubleshoot>
+
+<Step id="count-stores" title="12. Check the tables and the stores">
+
+Right-click the new connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+SELECT DB_NAME() AS database_name, COUNT(*) AS stores FROM dbo.stores;
+SELECT name FROM sys.tables ORDER BY name;
+```
+
+The first line shows which database you are in and counts the stores. The second lists its tables.
+
+You should now see: `{{SQL_DB_TEST}}` with **40** stores, then a list of tables including `customers`, `orders`, `products` and `stores`. You never typed any of them into this database.
+
+</Step>
+
+<Troubleshoot>
+
+**database_name** shows another database: right-click the query's connection, click **Disconnect**, and repeat step 11 with **Database** set to `{{SQL_DB_TEST}}`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="13. Close the query and disconnect">
+
+1. Close the query tab. If asked to save, click **Don't Save**.
+2. Right-click the test connection and click **Disconnect**.
+
+You should now see: no green mark.
+
+</Step>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="14. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection is still using it and no run is going, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: merge a database change, and a few minutes later the test database has it and has been tested.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between the `sql-ci` and `sql-cd` workflows?">
+
+`sql-ci` runs on a pull request and only builds. `sql-cd` runs after a merge into `main`: it builds, publishes to the test database and runs the tests there.
+
+</QA>
+
+<QA q="What does SqlPackage's Publish action do?">
+
+It compares the dacpac with the database and changes the database to match it.
+
+</QA>
+
+<QA q="You want to see what a publish would change, without changing anything. Which action?">
+
+DeployReport lists the changes. Script writes the SQL that would run.
+
+</QA>
+
+<QA q="Where is the password the workflow uses to reach the database?">
+
+There is none. GitHub gives the job a short-lived proof of who it is, Azure trusts it for your repository's `main` branch, and the three secrets are only ids.
+
+</QA>
+
+<QA q="What does `/p:BlockOnPossibleDataLoss=true` protect?">
+
+The rows already in the database. If a change would throw data away, the publish stops instead.
+
+</QA>
+
+<QA q="The unit tests fail in `deploy-test`. Has the publish already happened?">
+
+Yes. Tests run after the publish, so the test database has the change and the red run says it is not good enough to go further. That is what a test database is for.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes. The run (2-5 minutes) and the Paused check, at least 15 minutes later, are extra.
+
+SwiftShip's rule R15 needs the same: every merged database change lands in its test database and is tested there.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: anything left open from FreshMart can put your SwiftShip work in the wrong repository or database. This cleanup deletes nothing.
+
+1. In the VS Code terminal, run `git switch main` (moves you to the shared branch), then `git pull` (downloads the merge you made).
+
+   You should now see: a list of files that includes `sql-cd.yml`, or `Already up to date.` If you skip this, your FreshMart folder stays behind GitHub and your next change there can clash.
+
+2. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, FreshMart's database stays awake and uses up its free seconds.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's workflow by mistake.
+
+4. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+5. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Start a branch `feature/cd-test` from an up-to-date `main`.
+
+Create these two files in VS Code, inside `{{REPO}}`.
+
+**1. `m14-cicd/scripts/run-sql-tests.ps1`.** It holds no company names, so copy it from the code box with that title in Stage 1 (copy button, top right).
+
+**2. `.github/workflows/sql-cd.yml`.** It must:
+
+- run when a push to `main` changes the database project, the tests or the file itself, one run at a time
+- have a `build` job that builds `m05-source-db/ss_source.sqlproj` and keeps the dacpac
+- have a `deploy-test` job that starts only after `build`, and alone may ask for an identity token
+- sign in to Azure with your SwiftShip repository's three secrets, and no password
+- publish the dacpac to `{{SQL_DB_TEST}}` on `{{SQL_SERVER}}`, stopping on possible data loss
+- run the unit tests, then the integration tests, in `{{SQL_DB_TEST}}`
+- never name your production database
+
+Then:
+
+- Commit, push, open a pull request and merge it.
+- Wait for the run, and find the line that says the publish worked.
+- In VS Code, connect to `{{SQL_DB_TEST}}` and count the rows in `dbo.depots`. You should get 12.
+- Disconnect, then run `git switch main` and `git pull`.
+- After at least 15 minutes, check the SwiftShip test database shows **Paused**.
+
+Done looks like: a green `deploy-test` in SwiftShip's repository, 12 depots in its test database, and that database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the workflow in Stage 1. Look for every line that names FreshMart's project, its dacpac or a database.
+- To make the branch: `git switch main`, then `git pull`, then `git switch -c feature/cd-test` (creates the branch and moves you onto it).
+- To send your work, pick both files, save a snapshot, then push the branch:
+
+  ```powershell
+  git add m14-cicd/scripts/run-sql-tests.ps1 .github/workflows/sql-cd.yml
+  git commit -m "M14-L08: deploy SwiftShip to test on every merge"
+  git push -u origin feature/cd-test
+  ```
+
+- `No matching federated identity record`: Azure trusts a different name from the one GitHub sent. The error shows GitHub's, starting `repo:` and ending `:ref:refs/heads/main`. Paste that whole text over `<subject-from-error>` and run this in the VS Code terminal. It changes what Azure trusts. Then use **Re-run failed jobs** on the run page.
+
+  ```powershell
+  az identity federated-credential update --resource-group {{RG}} --identity-name {{DEPLOY_ID}} --name github-main --issuer https://token.actions.githubusercontent.com --subject "<subject-from-error>" --audiences api://AzureADTokenExchange
+  ```
+
+  `--name github-main` picks the trust you made for this identity, `--issuer` is GitHub, `--subject` is who is trusted, `--audiences` says the token is meant for Azure. `--resource-group` and `--identity-name` say which identity.
+
+- `Login failed for user`: connect to `{{SQL_DB_TEST}}`, open `m14-cicd/sql/05-deploy-user.sql` and run it with **Ctrl+Shift+E**.
+- To count: `SELECT DB_NAME() AS database_name, COUNT(*) AS depots FROM dbo.depots;`
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run:
+
+```powershell
+python check.py M14-L08
+```
+
+It reads your workflow file and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L08`.
+- `[FAIL]` saying the file is missing: run `git switch main` and `git pull`, then check again.
+- `[FAIL]` naming a pattern: compare that part of your file with the brief.
+
+</Troubleshoot>
+
+The check cannot see GitHub or Azure, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-10: [SqlPackage](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage), [signing in to Azure from GitHub Actions](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect), GitHub's [OpenID Connect reference](https://docs.github.com/en/actions/reference/security/oidc) and [re-running workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+
+- **Steps 1 and 2, folder and branch.** What: a new branch from the latest `main`. Why: even a pipeline change is reviewed in a pull request. Alternative: make the branch from the branch name at the bottom left of VS Code.
+- **Step 3, the test runner.** What: one command that runs a whole folder of tests. Why: a new test file is picked up with no change to the workflow. Alternative: one workflow step per test file, which you would have to remember to add.
+- **Step 4, the workflow.** What: you wrote down how to deploy. Why: it happens the same way every time, and the recipe is in Git. Alternative: publish from VS Code by hand, which nobody can check afterwards.
+- **Steps 5 to 7, push, pull request, merge.** What: the merge started the run. Why: `main` is the agreed version, so test should hold exactly that. Alternative: a button you press (`workflow_dispatch`), when a team wants to choose the moment.
+- **Step 8, the run.** What: you saw both jobs pass. Why: the first run proves the identity, the database user and the secrets work together. Alternative: GitHub emails you when a run fails.
+- **Step 9, publish log.** What: you saw each object created. Why: it is the record of what changed. Alternative: run DeployReport first and read it before publishing.
+- **Step 10, test logs.** What: the tests passed on the freshly published database. Why: a publish that works can still leave wrong behaviour. Alternative: run the files by hand, as in M14-L04.
+- **Steps 11 and 12, look in VS Code.** What: you saw the tables and the stores yourself. Why: the first time, check that the green tick means what you think. Alternative: trust the integration tests, which check the same.
+- **Steps 13 and 14, disconnect and Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### One merge, start to finish
+
+<Flow id="m14-l08-merge-to-test" />
+
+### Which SqlPackage action?
+
+<Compare id="m14-l08-sqlpackage-actions" />
+
+### Why publishing again is safe
+
+Publish does not run your files from top to bottom. It compares the dacpac with the database and changes only the differences. Run it twice and the second run finds nothing to change in the tables. The [post-deployment script](/glossary/#post-deployment-script) runs every time, which is why it is written to be safe to repeat.
+
+By default, publish also leaves alone anything in the database that the project does not mention. That is why the user you created for `{{DEPLOY_ID}}` survived.
+
+### Where the secrets are, and are not
+
+A [repository](/glossary/#repository) secret is stored by GitHub, handed to a run when it asks, and hidden with `***` if it would appear in a log. The three here are ids, not passwords: on their own they open nothing, because Azure also demands the proof that only your repository's `main` branch can get. Storing them as secrets still keeps them out of your files.
+
+If a pipeline ever does need a real password, it belongs in a secret store such as [Azure Key Vault](/glossary/#azure-key-vault), never in a file in Git.
+
+### What GitHub calls your repository
+
+Azure compares one line of text exactly. GitHub's older form is `repo:OWNER/REPOSITORY:ref:refs/heads/main`. GitHub's documentation says repositories created, renamed or moved after 15 July 2026 add a number to each name: `repo:OWNER@1234/REPOSITORY@5678:ref:refs/heads/main`. That is why the fix in step 8 tells you to copy the whole subject from the error.
+
+### If the sign-in method is refused
+
+If the publish step cannot use the job's sign-in, SqlPackage can be handed an [access token](/glossary/#access-token) (a short-lived key) instead. Replace the publish step with this, keeping the same spacing:
+
+```yaml
+      - name: Publish to the test database
+        run: |
+          TOKEN=$(az account get-access-token --resource https://database.windows.net/ --query accessToken --output tsv)
+          echo "::add-mask::$TOKEN"
+          sqlpackage /Action:Publish \
+            /SourceFile:dacpac/fm_source.dacpac \
+            "/TargetConnectionString:Server=tcp:{{SQL_SERVER}}.database.windows.net,1433;Initial Catalog={{SQL_DB_TEST}};Encrypt=True;" \
+            "/AccessToken:$TOKEN" \
+            /TargetTimeout:90 \
+            /p:BlockOnPossibleDataLoss=true
+```
+
+The first line asks the Azure CLI for a token for Azure SQL. The second tells GitHub to hide it in the log. Never print it.
+
+`$( )` saves the command's answer in `TOKEN`. `--resource` says what the token is for, `--query accessToken` picks only the token, `--output tsv` prints it as plain text. `/AccessToken` hands it to SqlPackage. A `\` at the end means the command continues on the next line.
+
+### Not confirmed on a real screen
+
+- the wording of the log lines in steps 9 and 10, and of the error messages in step 8
+- that `Authentication=Active Directory Default` and sqlcmd pick up the sign-in from `azure/login`
+- that `apt-get install -y sqlcmd` works on GitHub's Ubuntu runner without extra setup
+- that a re-run reads a secret you have just corrected
+- the portal labels **Networking** and **Allow Azure services and resources to access this server**
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skills 2.3.6 (store secrets safely for automated deployments) and 2.3.8 (change a database project and deploy the changes).
+
+<QA q="FreshMart's GitHub workflow must publish to Azure SQL. Security says no password may be stored anywhere. What do you set up? (DP-800 2.3.6)">
+
+A managed identity (or app registration) with a federated credential that trusts the repository's branch, the job permission `id-token: write`, `azure/login` with the client, tenant and subscription ids held as GitHub secrets, and a database user for the identity.
+
+</QA>
+
+<QA q="A SwiftShip developer puts the connection string, with a SQL user's password, straight into the workflow file in a private repository. What is wrong, and what is better? (DP-800 2.3.6)">
+
+Everyone who can read the repository, and its whole history, can read the password. Best is to have no password at all (federated sign-in). If one cannot be avoided, keep it in a GitHub secret or Azure Key Vault and change the exposed one.
+
+</QA>
+
+<QA q="FreshMart changes a column in its database project. The deployment must fail rather than delete data. Which tool and setting? (DP-800 2.3.8)">
+
+Publish the dacpac with SqlPackage and `/p:BlockOnPossibleDataLoss=true`. The publish stops if the change could lose data.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 2.3.6, together with the identity and GitHub secrets you set up earlier, and part of skill 2.3.8: deploying a database project automatically. The next lesson changes the project and ships the change. See the [Exam Map](/exam-map/). Microsoft's [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish) page lists every publish setting.

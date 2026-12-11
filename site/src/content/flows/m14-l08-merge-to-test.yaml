@@ -1,0 +1,32 @@
+title: "One FreshMart merge reaching the test database"
+nodes:
+  - { id: merge, label: "Merge to main", x: 80, y: 50 }
+  - { id: build, label: "build job", x: 260, y: 50 }
+  - { id: dacpac, label: "dacpac artifact", x: 440, y: 50 }
+  - { id: deploy, label: "deploy-test job", x: 440, y: 160 }
+  - { id: azure, label: "Azure sign-in", x: 260, y: 160 }
+  - { id: testdb, label: "Test database", x: 80, y: 160 }
+edges:
+  - { from: merge, to: build }
+  - { from: build, to: dacpac }
+  - { from: dacpac, to: deploy }
+  - { from: deploy, to: azure }
+  - { from: azure, to: testdb }
+steps:
+  - narration: "You merge a pull request that changes FreshMart's database project. The sql-cd workflow starts."
+    highlight: [merge]
+  - narration: "The build job builds the project on a fresh runner."
+    highlight: [merge, build]
+    token: { from: merge, to: build }
+  - narration: "It keeps fm_source.dacpac as an artifact."
+    highlight: [build, dacpac]
+    token: { from: build, to: dacpac }
+  - narration: "The deploy-test job starts on another runner and fetches that same file."
+    highlight: [dacpac, deploy]
+    token: { from: dacpac, to: deploy }
+  - narration: "The job shows Azure a short-lived proof from GitHub and signs in as the deploy identity. No password."
+    highlight: [deploy, azure]
+    token: { from: deploy, to: azure }
+  - narration: "SqlPackage publishes the dacpac to the test database. Then the unit and integration tests run there."
+    highlight: [azure, testdb]
+    token: { from: azure, to: testdb }
