@@ -567,6 +567,14 @@ describe('20 and 23 are checked by reading them (no Azure CLI, no SQL module her
   });
 });
 
+// A fake GitHub CLI: notes each call, then prints the subject prefix the test asks for.
+const FAKE_GH = String.raw`
+import { appendFileSync } from 'node:fs';
+appendFileSync(process.env.FAKE_AZ_DIR + '/gh-calls.txt', process.argv.slice(2).join(' ') + '\n');
+if (process.env.FAKE_GH_PREFIX === 'FAIL') process.exit(1);
+console.log(process.env.FAKE_GH_PREFIX ?? '');
+`;
+
 describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
   const M14 = join(REF, 'freshmart', 'm14-cicd', 'scripts');
   const newDir = () => {
@@ -576,11 +584,14 @@ describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
     writeFileSync(join(bin, 'fake-az.mjs'), FAKE_AZ);
     writeFileSync(join(dir, 'az-calls.txt'), '');
     fakeTool(bin, 'az', 'fake-az.mjs');
+    writeFileSync(join(bin, 'fake-gh.mjs'), FAKE_GH);
+    writeFileSync(join(dir, 'gh-calls.txt'), '');
+    fakeTool(bin, 'gh', 'fake-gh.mjs');
     return dir;
   };
-  function run(dir: string, script: string, args: string[], fail = '') {
+  function run(dir: string, script: string, args: string[], fail = '', ghPrefix = 'repo:octo@111/fm-data-platform@222') {
     const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
-    const env = { ...process.env, [pathKey]: join(dir, 'fakebin') + delimiter + (process.env[pathKey] ?? ''), FAKE_AZ_DIR: dir, FAKE_AZ_FAIL: fail };
+    const env = { ...process.env, [pathKey]: join(dir, 'fakebin') + delimiter + (process.env[pathKey] ?? ''), FAKE_AZ_DIR: dir, FAKE_AZ_FAIL: fail, FAKE_GH_PREFIX: ghPrefix };
     const lines = () => readFileSync(join(dir, 'az-calls.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
     const before = lines().length;
     const r = spawnSync(shell, ['-NoProfile', '-File', join(M14, script), ...args], { encoding: 'utf8', env });
@@ -623,7 +634,8 @@ describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
     expect(first.status, first.out).toBe(0);
     expect(first.commands).toEqual([...MAKE, 'account show', 'account show']);
     expect(first.calls[3]).toContain('--issuer https://token.actions.githubusercontent.com');
-    expect(first.calls[3]).toContain('--subject repo:octo/fm-data-platform:ref:refs/heads/main');
+    expect(first.calls[3]).toContain('--subject repo:octo@111/fm-data-platform@222:ref:refs/heads/main');
+    expect(readFileSync(join(dir, 'gh-calls.txt'), 'utf8')).toContain('api repos/octo/fm-data-platform/actions/oidc/customization/sub --jq .sub_claim_prefix');
     expect(first.calls[3]).toContain('--audiences api://AzureADTokenExchange');
     expect(first.out).toContain('client-7777');
     expect(first.out).toContain('tenant-3333');
@@ -634,7 +646,7 @@ describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
   });
   it('05 corrects the subject when the GitHub user was typed wrong the first time', { timeout: 90_000 }, () => {
     const dir = newDir();
-    run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'typo']);
+    run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'typo'], '', 'repo:typo@9/fm-data-platform@222');
     const r = run(dir, '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo']);
     expect(r.status, r.out).toBe(0);
     expect(r.commands).toEqual([...LOOK, 'identity federated-credential update', 'account show', 'account show']);
@@ -644,6 +656,17 @@ describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
     expect(r.status).toBe(1);
     expect(r.commands).toEqual([]);
     expect(r.out).toContain('<your-github-user>');
+  });
+  it('05 uses the plain name when GitHub gives no prefix (an older repository)', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo'], '', '');
+    expect(r.status, r.out).toBe(0);
+    expect(r.calls[3]).toContain('--subject repo:octo/fm-data-platform:ref:refs/heads/main');
+  });
+  it('05 stops before any Azure call when GitHub does not answer', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo'], '', 'FAIL');
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual([]);
+    expect(r.out).toContain('gh auth login');
   });
   it('05 stops when the identity cannot be made', { timeout: 60_000 }, () => {
     const r = run(newDir(), '05-create-deploy-identity.ps1', [...DEPLOY, '-GitHubUser', 'octo'], 'identity create');
