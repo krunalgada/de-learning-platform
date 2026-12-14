@@ -1,0 +1,647 @@
+---
+title: "Change the model through a pull request"
+description: Check what depends on FreshMart's semantic model, add one measure on a branch, merge it through a pull request and update the dev workspace from Git.
+sidebar:
+  order: 23
+lessonId: M14-L23
+module: M14
+useCase: both
+estMinutes: 24
+costNote: "Free. Impact analysis, a pull request and an update from Git add no charge. No Azure database is woken and nothing starts running. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: semantic-model
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-600, skill: "1.3.4" }
+  - { exam: DP-600, skill: "1.3.1" }
+  - { exam: DP-700, skill: "1.2.1" }
+prerequisites: [M14-L22]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will check what depends on FreshMart's model, add one [measure](/glossary/#measure) on a branch, and bring it into the dev workspace through a pull request.
+- Time: about 24 minutes. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says every report change goes through a pull request. A model change can also break reports, so you look first.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L22 done: the workspace `{{WORKSPACE}}` is connected to `main` and `fabric/`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- your normal browser, signed in to GitHub
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** You read screens, change one text file and copy it into the workspace. No database is woken.
+
+</CostNote>
+
+### Words for this lesson
+
+- A **[semantic model](/glossary/#semantic-model)** is the layer that names the tables and holds the calculations. FreshMart's is `sm_sales`.
+- A **[measure](/glossary/#measure)** is a named calculation in that model, written in [DAX](/glossary/#dax) (the model's formula language).
+- A **[downstream item](/glossary/#downstream-item)** is anything built on top of another item. The report `rep_sales` is downstream of `sm_sales`.
+- **[Impact analysis](/glossary/#impact-analysis)** is Fabric's list of the downstream items, so you know what a change could break.
+- **[TMDL](/glossary/#tmdl)** is the plain-text format of the model files, one file per table.
+
+Here are three ways to change a model. You use the first.
+
+<Compare id="m14-l23-ways-to-change-a-model" />
+
+### Look before you change
+
+<Step id="check-in-step" title="1. Check the workspace has nothing waiting">
+
+In the Fabric window (your work user), open `{{WORKSPACE}}` and select **Source control** at the top.
+
+You should now see: the **Source control** panel with an empty **Changes** list, and no number on the icon.
+
+</Step>
+
+**Source control** is the panel that compares the workspace with your Git branch.
+
+<Troubleshoot>
+
+- Items are listed under **Changes**: tick them, type the message `M14-L23: save earlier work` and select **Commit**. This saves them to Git before you change anything.
+- Items are listed under **Updates**, with **Changes** empty: Git is ahead. Select **Update all**, then **Update**.
+- Git operations fail: your token ran out after 30 days. Renew it as in M14-L20.
+
+</Troubleshoot>
+
+<Step id="open-impact" title="2. Open impact analysis for the model">
+
+Close the panel, select **Lineage view** near the top of the workspace, and then the **impact analysis** button on the `sm_sales` card.
+
+You should now see: a side pane for `sm_sales`, with tabs **Child items** and **All downstream items**. On **Child items**, note the names listed; you write them down in step 7.
+
+</Step>
+
+**[Lineage view](/glossary/#lineage-view)** draws every item in the workspace and how data flows between them. A **child item** is built directly on the model.
+
+<Troubleshoot>
+
+- No button on the card: open the workspace list, select `sm_sales` to open its details page, and choose **Impact analysis** or **Lineage** there.
+- Two cards look alike: pick `sm_sales`, not `sm_sales_large`.
+
+</Troubleshoot>
+
+<Step id="read-downstream" title="3. See everything downstream, by workspace">
+
+Select **All downstream items**, then the **Browse by workspace** icon.
+
+You should now see: the affected items grouped under your workspace, with `rep_sales` among them, and a **Notify contacts** button.
+
+</Step>
+
+Note the number of items.
+
+<Troubleshoot>
+
+- `rep_sales` is missing: check you opened `sm_sales` in `{{WORKSPACE}}`.
+- Items show as **Limited access**: they are in places you cannot open. Count them anyway.
+
+</Troubleshoot>
+
+**Notify contacts** would email the contact lists of the affected workspaces. You only read its box: **do not send** anything.
+
+<Step id="read-notify" title="4. Look at Notify contacts, then close it">
+
+Select **Notify contacts**, read the box, then close it without sending.
+
+You should now see: the side pane again; nothing was sent.
+
+</Step>
+
+### Make the change on a branch
+
+<Step id="make-branch" title="5. Make a feature branch">
+
+In VS Code, choose **File**, **Open Folder**, pick `{{REPO}}`, then **Terminal**, **New Terminal**, and run:
+
+```powershell
+git switch main
+git pull
+git switch -c feature/average-basket
+```
+
+You should now see: `Switched to a new branch 'feature/average-basket'`.
+
+</Step>
+
+- `git switch main` moves you to the shared [branch](/glossary/#branch).
+- `git pull` downloads what Fabric and you put on GitHub earlier.
+- `git switch -c` creates a [feature branch](/glossary/#feature-branch) and moves you onto it, so `main` stays untouched.
+
+<Troubleshoot>
+
+- `a branch named 'feature/average-basket' already exists`: you are still on `main`. First open `Sales.tmdl` on `main`. If `Average basket` is already there, your change is merged: skip to step 14. If not, run `git switch feature/average-basket` (moves you onto that branch) and carry on.
+- `would be overwritten`: run `git status` (lists changed files), then finish that earlier lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="create-notes" title="6. Create the notes file">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/impact-notes.md` and press **Enter**.
+
+You should now see: an empty tab named `impact-notes.md`.
+
+</Step>
+
+<Step id="write-notes" title="7. Write down what you found">
+
+Paste the text below, fill in the blanks and press **Ctrl+S**.
+
+```markdown
+# FreshMart impact analysis (M14-L23)
+
+Item looked at before the change: the semantic model sm_sales.
+
+- Directly built on it:
+- All downstream items (number):
+- Other workspaces affected:
+- Who would be told (I read Notify contacts and did not send it):
+
+The change only adds a measure, so nothing downstream uses it yet.
+```
+
+You should now see: your answers in the file, with no dot on its tab.
+
+</Step>
+
+Adding a measure is low risk. Renaming or deleting one would break every visual that uses it.
+
+The new measure, as a DAX formula, is below. The course repository keeps it at this path. You do not need to create that file.
+
+```dax title="m14-cicd/fabric/average-basket.dax"
+Average basket = DIVIDE([Sales amount], [Order count])
+```
+
+It is the money taken divided by the number of orders. `DIVIDE` returns a blank, not an error, when there are no orders.
+
+<Step id="paste-measure" title="8. Paste the measure into the Sales file">
+
+In the Explorer, open `fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl`, click on the empty line just above the first measure (above its `///` line), and paste:
+
+```text
+/// Sales amount divided by the number of orders: what one shopping basket is worth on average.
+measure 'Average basket' = DIVIDE([Sales amount], [Order count])
+formatString: £#,0.00
+```
+
+You should now see: the three new lines above the older measures.
+
+</Step>
+
+- The `///` line is the measure's **description**, shown to people who use the model.
+- `measure` names it and gives the formula.
+- `formatString` shows the number as pounds with two decimals.
+
+<Troubleshoot>
+
+- No empty line there: click at the end of the line above and press **Enter** first.
+- No `Sales.tmdl`: run `git pull` again. If it is still missing, the workspace was not synced in M14-L20.
+
+</Troubleshoot>
+
+<Step id="show-whitespace" title="9. Show the tabs">
+
+Choose **View**, **Appearance**, **Render Whitespace**.
+
+You should now see: faint arrows at the start of the indented lines.
+
+</Step>
+
+<Step id="fix-tabs" title="10. Line up the tabs and save">
+
+Make each new line start with the tabs below, using **Tab** to add and **Backspace** to remove, and press **Ctrl+S**.
+
+| Line | Tabs before the text |
+|---|---|
+| `///` | 1 |
+| `measure` | 1 |
+| `formatString` | 2 |
+
+You should now see: your lines lined up with the older measures, with one arrow per tab, and no dot on the tab name.
+
+</Step>
+
+TMDL uses tabs to show what belongs to what. The `formatString` line sits one step further in because it belongs to the measure.
+
+<Troubleshoot>
+
+Dots appear instead of arrows at the start of a line: those are spaces. Delete them and press **Tab**.
+
+</Troubleshoot>
+
+### Send it through a pull request
+
+<Step id="push-branch" title="11. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/impact-notes.md fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl
+git commit -m "M14-L23: add the Average basket measure"
+git push -u origin feature/average-basket
+```
+
+You should now see: `2 files changed`, then a line including `[new branch]`.
+
+</Step>
+
+- `git add` picks only your two files.
+- `git commit -m` saves them as one snapshot with your message.
+- `git push -u origin` sends the branch to GitHub. `-u` remembers the link.
+
+<Troubleshoot>
+
+- `1 file changed`: save the other file, then run the three commands again.
+- A warning about **LF** and **CRLF**: this is about line endings and is harmless.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="12. Open the pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check **base** says `main`, and click **Create pull request**.
+
+You should now see: the [pull request](/glossary/#pull-request) with your checklist, and a **Files changed** tab.
+
+</Step>
+
+Open **Files changed**. The green lines should be your new measure and your notes. The `sql-ci` check does not run, because you changed no database files.
+
+<Troubleshoot>
+
+- No banner: click **Pull requests**, **New pull request**, and set **compare** to `feature/average-basket`.
+- The whole of `Sales.tmdl` shows as changed: the line endings changed. In VS Code, select **CRLF** or **LF** at the bottom right, pick the other one, save, then run `git add fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl`, `git commit -m "M14-L23: fix line endings"` and `git push` (each marks, saves and sends the fix).
+
+</Troubleshoot>
+
+<Step id="merge-pr" title="13. Merge it">
+
+Click **Merge pull request** (merge commit), then **Confirm merge**.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+<Troubleshoot>
+
+The button says **Squash and merge** or **Rebase and merge**: click the small arrow beside it and choose **Create a merge commit**.
+
+</Troubleshoot>
+
+### Bring it into the workspace
+
+The workspace still has the old model. **Update all** copies the newer files from Git into the workspace. Do not edit anything in `{{WORKSPACE}}` before you run it.
+
+<Step id="update-all" title="14. Update the workspace from Git">
+
+In the Fabric window (your work user), in `{{WORKSPACE}}`, select **Source control**, then **Updates**, then **Update all**, and confirm with **Update**.
+
+You should now see: the **Updates** list empty, and `sm_sales` showing **Synced**.
+
+</Step>
+
+<Troubleshoot>
+
+An error about XMLA or write permission: set the [XMLA endpoint](/glossary/#xmla-endpoint) to **Read Write** (as in M13-L10, step 1), run **Update all**, then set it back to **Read Only**.
+
+</Troubleshoot>
+
+<Troubleshoot>
+
+**Conflict** shown, or a **Resolve Conflicts** button: the model was also edited in the workspace.
+
+1. If that edit was a mistake, select **Resolve Conflicts** and choose **Accept incoming changes**. The workspace edit is lost.
+2. If you need the edit, do not choose yet. Open the compare view and note the edit, then choose **Accept incoming changes** and make it again through a new branch.
+
+</Troubleshoot>
+
+<Troubleshoot>
+
+The update fails with a message about indentation or `Sales.tmdl`: the file has a tab mistake. The workspace keeps the old model, so fix it on a new branch.
+
+1. Run `git switch main` then `git pull` (move to the shared branch and download the merge).
+2. Run `git switch -c fix/average-basket` (a new branch for the fix).
+3. Fix the tabs as in step 10 and save.
+4. Run `git add fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl` (pick the file).
+5. Run `git commit -m "M14-L23: fix the tabs"` (save it).
+6. Run `git push -u origin fix/average-basket` (send it).
+7. Open a pull request, merge it, then select **Update all** again.
+
+</Troubleshoot>
+
+<Troubleshoot>
+
+`sm_sales` shows **Uncommitted changes** after the update: Fabric may tidy the file, for example by adding a `lineageTag` (an ID it gives each object). Tick it under **Changes**, type `M14-L23: Fabric tidy-up` and select **Commit**.
+
+</Troubleshoot>
+
+<Step id="see-measure" title="15. See the measure in the web">
+
+In the workspace list, open the **...** menu beside `sm_sales`, select **Open semantic model**, expand the `Sales` table and select `Average basket`.
+
+You should now see: `Average basket` under `Sales`, with its formula `DIVIDE([Sales amount], [Order count])`, in **Viewing** mode.
+
+</Step>
+
+Stay in **Viewing** mode. In **Editing** mode, the web saves every change at once.
+
+<Troubleshoot>
+
+- The menu says **Open data model**: it is the same screen. Still do not switch to Editing.
+- The measure is missing: check the **Updates** list is empty, then reload the page.
+
+</Troubleshoot>
+
+<Step id="check-role" title="16. Check the role members">
+
+In the Fabric window (your work user), back in the workspace, open the **...** menu beside `sm_sales`, select **Security** and select `Store manager`.
+
+You should now see: `{{MANAGERS_GROUP}}` listed under **Members**.
+
+</Step>
+
+Role members live in the service, not in Git, so check them after any change to the model.
+
+<Troubleshoot>
+
+- The group is missing: type `{{MANAGERS_GROUP}}` in the **Members** box, select **Add**, then **Save**.
+- No **Security** item or no role: you have not saved a `Store manager` role (M13-L10). If you skipped M13, skip this step.
+
+</Troubleshoot>
+
+<Step id="pull-main" title="17. Bring your laptop up to date">
+
+In VS Code's terminal, run:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Switched to branch 'main'`, then your measure's file in the list of updated files.
+
+</Step>
+
+`git switch main` leaves the feature branch. `git pull` downloads the merge you made on GitHub.
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: run `git status` (lists changed files) and commit them on your branch first.
+
+</Troubleshoot>
+
+What you have now: a new measure in `sm_sales`, reviewed in a pull request, and the same model in Git and in the dev workspace.
+
+## Stage 2 — Check yourself
+
+<QA q="What does impact analysis show for a semantic model?">
+
+The items built on it, directly or further down, grouped by type or by workspace.
+
+</QA>
+
+<QA q="Why look at impact before adding a measure?">
+
+A change can break downstream items. Adding a measure is low risk, but renaming or removing one breaks the visuals that use it.
+
+</QA>
+
+<QA q="What would Notify contacts do, and did you send it?">
+
+It would email the contact lists of the affected workspaces about your change. You did not send it.
+
+</QA>
+
+<QA q="What does git switch -c feature/average-basket do, and why?">
+
+It makes a new branch and moves you onto it, so the change stays apart from `main` until a pull request is merged.
+
+</QA>
+
+<QA q="The pull request is merged, but the model in the workspace has no new measure. What is missing?">
+
+**Update all** in the workspace's **Source control**. Merging changes Git only.
+
+</QA>
+
+<QA q="Why should you not edit the workspace model before Update all?">
+
+The same item would differ in both places, which is a **Conflict** to resolve, and one side's edit can be lost.
+
+</QA>
+
+<QA q="Why check the role members after updating the model?">
+
+Members of a model role live in the service, not in the Git files. A quick look shows the managers group is still listed.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not build on top of them. You delete nothing, and nothing costs money. If you skip it, you may hit a conflict in the workspace, or commit unrelated work with your change.
+
+1. In Fabric (work user), open the workspace `{{WORKSPACE}}` and select **Source control**.
+
+   You should now see: an empty **Changes** list. If items are listed, tick them, type `M14-L23: save earlier work` and select **Commit**.
+2. Look at the **Updates** list.
+
+   You should now see: nothing listed. If items are there, select **Update all**, then **Update**.
+3. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+4. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+5. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+6. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of updated files.
+7. Run `git branch --list feature/parcels-per-shipment` (shows that branch if you made it before).
+
+   You should now see: nothing printed, unless you tried this before.
+
+<Troubleshoot>
+
+- Step 7 prints the branch name: open `fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl`. If `Parcels per shipment` is there, your change is already merged, so just check it. If not, run `git switch feature/parcels-per-shipment` (move onto that branch) and continue your work there.
+- Lines appear in step 4: they are unfinished work from an earlier lesson. Finish that lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs the same route for a model change. As your work user:
+
+- Before changing anything, open impact analysis for the semantic model `sm_parcels` in `{{WORKSPACE}}`. Look at all downstream items by workspace, and read **Notify contacts** without sending.
+- In your SwiftShip repo, create `m14-cicd/impact-notes.md` with the same kind of note you made for FreshMart. Right-click the empty space below the file list, click **New File**, type that path and press **Enter**.
+- On a branch `feature/parcels-per-shipment`, add a measure named `Parcels per shipment`: the number of parcels divided by the number of shipments, using the model's own measures, safe when there are none.
+- Give it the number format `#,0.00` and a `///` description line.
+- It goes in `fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl`, above the first measure. Check the tabs.
+- Send it through a pull request, merge it, and run **Update all** in the workspace.
+- Check the role `Depot manager` still lists `{{MANAGERS_GROUP}}` as a member (skip this if you skipped M13).
+- Look at the measure in **Viewing** mode only; **Editing** saves at once.
+
+Done looks like: the merged pull request, the measure in the web model view, and your repo on `main` with both files.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Impact analysis starts from **Lineage view**, or the model's details page.
+- Branch: `git switch -c feature/parcels-per-shipment`.
+- The file's tabs: description and `measure` one tab, `formatString` two tabs.
+- Look at how FreshMart's measure is built: one count divided by another, with a safe division.
+- To send it: `git add` your two files, `git commit -m "..."` with a message, then `git push -u origin feature/parcels-per-shipment`.
+- The workspace does not change until **Source control** > **Updates** > **Update all**.
+
+</details>
+
+<details>
+<summary>Hint: the update shows a conflict or an error</summary>
+
+- A conflict: if your workspace edit was a mistake, choose **Accept incoming changes**. That discards it.
+- A tab error: run `git switch main`, `git pull`, then `git switch -c fix/parcels-per-shipment`. Fix the file, save it, then run `git add fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl`, `git commit -m "M14-L23: fix the tabs"` and `git push -u origin fix/parcels-per-shipment`. Merge the pull request and update again.
+
+</details>
+
+### How to submit
+
+1. In VS Code's terminal, in your SwiftShip repo, run `git switch main` (move to the shared branch).
+
+   You should now see: `Switched to branch 'main'` or `Already on 'main'`.
+2. Run `git pull` (download your merge).
+
+   You should now see: a list of updated files, or `Already up to date.`.
+3. Run the check script:
+
+   ```powershell
+   python check.py M14-L23
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L23` instead.
+
+   You should now see: two `[PASS]` lines, then `2 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   - `[FAIL]` on the measure: check the merge happened and you are on `main`, then run `git pull` again. The description line must sit directly above `measure`.
+   - `[FAIL]` on the notes: check the path `m14-cicd/impact-notes.md`, save, and send it through a branch and pull request as you did the measure.
+
+   </Troubleshoot>
+
+The script reads only your files. It cannot see Fabric, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [impact analysis](https://learn.microsoft.com/en-us/fabric/governance/impact-analysis), [semantic model impact analysis](https://learn.microsoft.com/en-us/power-bi/collaborate-share/service-dataset-impact-analysis), [lineage](https://learn.microsoft.com/en-us/fabric/governance/lineage), [update from Git](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started), [conflicts](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/conflict-resolution) and [editing models on the web](https://learn.microsoft.com/en-us/power-bi/transform-model/service-edit-data-models) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- where **Lineage view** and the impact button sit, and the label **Browse by workspace**
+- that the web menu says **Open semantic model**, and what you see in Viewing mode when you select a measure
+- that **Update all** works for the model with the XMLA endpoint on Read Only
+- whether Fabric adds a `lineageTag` after the update, and shows **Uncommitted changes**
+- the wording of an update error for bad tabs
+- the file name `Sales.tmdl` and its layout in your own export
+
+The steps:
+
+- **Step 1, check the workspace.** What: looked for unsaved changes. Why: a change on both sides becomes a conflict. Alternative: the **Git status** column.
+- **Steps 2 and 3, impact analysis.** What: listed what depends on the model. Why: you learn who is affected before you change anything. Alternative: follow the lines in **Lineage view** by eye.
+- **Step 4, Notify contacts.** What: read the message box without sending. Why: you know how to warn people when a change could affect them. Alternative: tell the owners in a chat or an email.
+- **Step 5, branch.** What: made `feature/average-basket`. Why: `main` changes only through a pull request. Alternative: **Source Control** in VS Code, which can create branches.
+- **Steps 6 and 7, notes.** What: wrote down the findings. Why: a reviewer can see you checked. Alternative: the pull request description.
+- **Steps 8 to 10, the measure.** What: added three lines of TMDL. Why: text is easy to review. Alternative: the web editor or Desktop, as in the comparison.
+- **Step 11, commit and push.** What: sent the branch. Why: GitHub needs it for a pull request. Alternative: VS Code's **Publish Branch** button.
+- **Steps 12 and 13, pull request and merge.** What: reviewed and merged. Why: this is the record of the change. Alternative: ask a teammate to approve before merging.
+- **Step 14, Update all.** What: copied Git into the workspace. Why: merging alone changes nothing in Fabric. Alternative: a deployment from a program, using Fabric's REST API.
+- **Step 15, look.** What: saw the measure. Why: a green update does not show your measure is right. Alternative: add it to a report card.
+- **Step 16, role members.** What: checked the group. Why: members are not in Git. Alternative: **Test as role**.
+- **Step 17, pull.** What: brought `main` to your laptop. Why: your next branch must start from the newest files. Alternative: clone again.
+
+### Impact analysis in more detail
+
+- **Child items** are one step away. **All downstream items** follow the chain further.
+- The model's own impact pane also shows report viewers and views. Those help you decide who to warn.
+- You need write permission on the item to run it.
+- Impact analysis lists what **could** be affected. It does not say what **will** break.
+
+### The route of the change
+
+<Flow id="m14-l23-model-change-route" />
+
+### How a team does this, and branch out
+
+- Each developer usually has their own workspace and feature branch. They try the change there, then open a pull request.
+- **Branch out** makes that second workspace and branch for you. This course does not use it: it copies every item, including real-time and mirroring items that would start running.
+- The shared dev workspace then runs **Update all** after each merge, as you did.
+- A team would also require a second person to approve the pull request, which a free private repository cannot enforce (M14-L12).
+
+### How the exam asks about this
+
+Original practice questions on DP-600 skills 1.3.4 and 1.3.1 and DP-700 skill 1.2.1.
+
+<QA q="SwiftShip wants to rename a measure. What should be done first to find the reports it could break? (DP-600 1.3.4)">
+
+Run impact analysis on the semantic model and check the downstream items, then warn the owners, for example with **Notify contacts**.
+
+</QA>
+
+<QA q="A FreshMart model is stored in Git. A colleague merged a change, but the workspace still shows the old version. What must happen? (DP-700 1.2.1)">
+
+Update the workspace from Git, with **Update all** in **Source control**.
+
+</QA>
+
+<QA q="SwiftShip wants model changes reviewed before they reach the shared workspace. What should the developer do? (DP-600 1.3.1)">
+
+Change the TMDL on a feature branch, open a pull request, merge it after review, then update the workspace from Git.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 skills 1.3.4 (find downstream impact) and 1.3.1 (configure version control), and DP-700 skill 1.2.1 (configure version control). See the [Exam Map](/exam-map/). Good next reading: [impact analysis](https://learn.microsoft.com/en-us/fabric/governance/impact-analysis).

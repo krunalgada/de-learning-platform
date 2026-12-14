@@ -473,3 +473,8 @@ later on GitHub as a *pull request*.
 - `git fetch origin` downloaded the latest work from GitHub without changing any file here.
 - `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `cfcf09a`). "ff-only" means: only move forward, never invent a merge.
 - Batch 8: `git add` + `git commit` saved L20, then the renumbering after the L21 split, then L21, L22 and this note. `git push origin HEAD:feat/m14-cicd` sends those snapshots to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-14 (run session: Plan 15 batch 9)
+- `git fetch origin` downloads the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moves this worktree branch forward to the tip of the plan branch; `--ff-only` refuses if it would need a real merge.
+- Batch 9: `git add <files>` picks exactly the files of one lesson; `git commit -m "..."` saves them as one snapshot, so each lesson can be undone on its own.
