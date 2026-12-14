@@ -1,0 +1,465 @@
+---
+title: "Azure DevOps: organization, project, free tier"
+description: Create your Azure DevOps organization and a private FreshMart release project, link billing to pay-as-you-go, and check the one free pipeline job.
+sidebar:
+  order: 13
+lessonId: M14-L13
+module: M14
+useCase: both
+estMinutes: 21
+costNote: "Free. An organization, a private project and one Microsoft-hosted pipeline job are in Azure DevOps' free tier. Billing is linked to your pay-as-you-go subscription, but the free tier costs nothing and you buy nothing."
+lastVerified: 2026-12-14
+whereAmI: laptop
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M14-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create your Azure DevOps organization and a private project for FreshMart's releases, then check you have one free pipeline job.
+- Time: about 21 minutes. Cost: nothing.
+- Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** FreshMart's production database must change only after a named person approves it ([R14](/use-cases/freshmart/requirements/)). Azure DevOps is where that approval will live, and today you set up its home.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your **work user**, the account you built FreshMart's Azure resources with (M01)
+- your FreshMart folder `{{REPO}}` on your laptop, with VS Code
+- a [pay-as-you-go](/glossary/#pay-as-you-go) subscription (step 2 checks it)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Words you need today:
+
+- **[Azure DevOps](/glossary/#azure-devops)** is Microsoft's online service for planning, code and automatic pipelines.
+- An **[organization](/glossary/#azure-devops-organization)** is your own space in it. It holds your projects.
+- A **[project](/glossary/#azure-devops-project)** is a box inside the organization for one piece of work, with its own pipelines.
+- A **[pipeline](/glossary/#pipeline)** is a list of steps that runs by itself. **[Azure Pipelines](/glossary/#azure-pipelines)** is the part of Azure DevOps that runs them.
+- An **[agent](/glossary/#agent-azure-pipelines)** is the computer that does the pipeline's work. A **Microsoft-hosted** agent is one Microsoft lends you.
+- A **[parallel job](/glossary/#parallel-job)** is the right to run one pipeline job at a time.
+- A **directory** (your Microsoft Entra **tenant**) is the list of sign-in accounts your work user belongs to.
+
+<CostNote>
+
+**Free.** The [free tier](https://learn.microsoft.com/en-us/azure/devops/pipelines/licensing/concurrent-jobs) gives a private project one Microsoft-hosted job (up to 60 minutes per run, 1,800 minutes a month). You never buy a parallel job in this course.
+
+To get it, Azure DevOps must have a subscription to bill. Extra users or extra jobs would be billed there, so you add none. Your [budget](/glossary/#budget) from M04 still warns you by email.
+
+</CostNote>
+
+:::note[No pay-as-you-go subscription?]
+Azure DevOps does not accept the Azure free trial for billing. If step 2 shows a line that does not start with `PayAsYouGo` or `Pay-as-you-go` (for example `FreeTrial`, `AzureForStudents` or `MSDN`), create nothing in Azure DevOps. Read M14-L13 to L16 as walkthroughs, and still do steps 1, 8, 9 and 10. Do not upgrade just for this lesson.
+:::
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="check-subscription" title="2. Check what kind of subscription you have">
+
+Run this line. It only reads.
+
+```powershell
+az rest --method get --url "https://management.azure.com/subscriptions/{subscriptionId}?api-version=2022-12-01" --query subscriptionPolicies.quotaId --output tsv
+```
+
+- `az rest` sends one request to Azure with your sign-in. `--method get` means read.
+- `--url` is the address to ask. Type `{subscriptionId}` exactly as shown: the [Azure CLI](/glossary/#azure-cli) puts your own subscription's number there. `api-version` picks the version of the address.
+- `--query` keeps one value, the **quotaId**, a code for the kind of subscription. `--output tsv` prints it as plain text.
+
+You should now see: one line, such as `PayAsYouGo_2014-09-01` or `Pay-as-you-go_2014-09-01`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Please run 'az login'`: run `az login` (it opens a browser so you can sign in), choose your work user, then repeat this step.
+- A line starting with anything else, such as `FreeTrial`: follow the note above step 1.
+- A different subscription than you meant: `az account list --output table` lists yours, and `az account set --subscription "your subscription name"` picks one.
+
+</Troubleshoot>
+
+<Step id="sign-in-devops" title="3. Sign in to Azure DevOps">
+
+In your web browser, go to [dev.azure.com](https://dev.azure.com) and sign in with your **work user**.
+
+You should now see: an Azure DevOps page with your work user's name or initials at the top right.
+
+</Step>
+
+<Troubleshoot>
+
+- It signs you in with your personal account: open a new private window (**Ctrl+Shift+N** in Edge and Chrome), go to the same address and sign in with the work user. Keep using that window for steps 4 to 7.
+- You see an advert page instead: click **Sign in to Azure DevOps**.
+- A short page asks for your name, country or agreement: fill it in and click **Continue**.
+
+</Troubleshoot>
+
+<Step id="create-organization" title="4. Create your organization">
+
+Click **New organization** (it may say **Create new organization**), fill in this one screen and click **Continue**.
+
+- Name: `{{DEVOPS_ORG}}`
+- Where your projects are hosted: the area nearest to your Azure region
+- Azure subscription for billing: your pay-as-you-go subscription
+
+You should now see: your new organization, with `{{DEVOPS_ORG}}` in the web address. Because you used a work user, it is connected to your directory.
+
+</Step>
+
+<Troubleshoot>
+
+- The name is already taken: add two digits to the end, and type the new name for `DEVOPS_ORG` on the My Names page.
+- Your subscription is not in the list: check that you signed in as the work user, which has the **Contributor** role on it. Then sign out of [portal.azure.com](https://portal.azure.com), sign in again and retry.
+- It asks you to type characters from a picture: type them and click **Continue**.
+
+</Troubleshoot>
+
+<Step id="create-project" title="5. Create the FreshMart release project">
+
+On your organization's home page, click **New project**, fill in this one screen and click **Create**.
+
+- Project name: `{{DEVOPS_PROJECT}}`
+- Visibility: **Private** (only people you add can see it)
+
+Leave the other fields as they are.
+
+You should now see: the project's welcome page, with `{{DEVOPS_PROJECT}}` in the web address.
+
+</Step>
+
+<Troubleshoot>
+
+- The organization asked for a project name right after step 4: that is the same screen. Type `{{DEVOPS_PROJECT}}`, keep it **Private** and create it.
+- There is no **Visibility** choice: new projects are private. Carry on.
+- No **New project** button: click the **Azure DevOps** logo at the top left to go to the organization's home page.
+
+</Troubleshoot>
+
+<Step id="check-billing" title="6. Open the Billing page">
+
+Click **Organization settings** (bottom left), then **Billing**.
+
+You should now see: the Billing page, naming your pay-as-you-go subscription.
+
+</Step>
+
+<Troubleshoot>
+
+- A **Set up billing** button instead: click it, choose your pay-as-you-go subscription and click **Save**. It is free until you buy something.
+- No **Organization settings**: you are not on your organization. Go to `https://dev.azure.com/` followed by `{{DEVOPS_ORG}}`.
+
+</Troubleshoot>
+
+<Step id="check-parallel-jobs" title="7. Check your free pipeline job">
+
+In the same left menu, under **Pipelines**, click **Parallel jobs**. Read it, and do not click any purchase button.
+
+You should now see: under **Private projects**, a **Microsoft-hosted** entry showing **1** free parallel job.
+
+</Step>
+
+<Troubleshoot>
+
+- It shows **0**: the free job appears once billing is linked. Check step 6, wait 30 minutes and refresh the page.
+- A paid quantity above 0: click **Change**, set the Microsoft-hosted paid number back to **0** and click **Save**.
+
+</Troubleshoot>
+
+<Step id="update-main" title="8. Get the latest main">
+
+Back in the VS Code terminal, run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+- `git switch main` moves you to the shared [branch](/glossary/#branch), where the note belongs.
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one) and `git commit -m "Save earlier work"` (saves it). Start this step again.
+- A text editor opens asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="9. Write down what you set up">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/devops-setup.md`, press **Enter**, paste this and press **Ctrl+S**.
+
+```text
+# FreshMart Azure DevOps set-up
+
+Organization: {{DEVOPS_ORG}}
+Project: {{DEVOPS_PROJECT}} (private)
+Billing: linked to the pay-as-you-go subscription
+Parallel jobs: one free Microsoft-hosted job. None bought.
+
+No ids, keys or passwords go in this file.
+```
+
+If you are reading along without pay-as-you-go, replace the four lines from `Organization:` to `Parallel jobs:` with `Walkthrough only: free trial subscription.`
+
+You should now see: `devops-setup.md` under `m14-cicd`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m14-cicd` in the Explorer.
+
+</Troubleshoot>
+
+<Step id="push-note" title="10. Commit and push the note">
+
+Run these three commands one at a time.
+
+```powershell
+git add m14-cicd/devops-setup.md
+git commit -m "M14-L13: Azure DevOps set-up note"
+git push
+```
+
+- `git add` picks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot with a message.
+- `git push` copies it to GitHub, so it exists away from your laptop.
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+You woke no database today, so there is no Paused check.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between an Azure DevOps organization and a project?">
+
+The organization is your whole space, with its billing and pipeline jobs. A project is one box inside it, with its own pipelines. FreshMart and SwiftShip share one organization and have a project each.
+
+</QA>
+
+<QA q="Why link a subscription for billing if you pay nothing?">
+
+Azure DevOps grants the free Microsoft-hosted job to private projects only once billing is linked. Anything extra would be charged to that subscription.
+
+</QA>
+
+<QA q="What does one parallel job let you do?">
+
+Run one pipeline job at a time. A second job waits in a queue until the first one ends.
+
+</QA>
+
+<QA q="What is an agent?">
+
+The computer that does a pipeline's work. A Microsoft-hosted agent is lent by Microsoft and is fresh for each job.
+
+</QA>
+
+<QA q="Why is FreshMart's project private?">
+
+It will describe how FreshMart releases to production. Only people you add should see that.
+
+</QA>
+
+<QA q="A colleague says: `az rest` showed `FreeTrial`, so I will buy a parallel job to get around it. What is wrong?">
+
+Azure DevOps cannot bill a free trial, so there is nothing to buy with. Read the next lessons as walkthroughs. Upgrading is a personal choice, not something a lesson requires.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip needs its own release project in the same organization, because [R15](/use-cases/swiftship/requirements/) asks for an approval before anything reaches production.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a FreshMart folder left open can put your SwiftShip note in the wrong repository. This cleanup deletes nothing and nothing costs money.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git status` (shows your branch and any files Git has not saved).
+
+   You should now see: `On branch main` and `nothing to commit`. If it names another branch, run `git switch main` (moves you to the shared branch). If you skip this, your next FreshMart work starts from the wrong branch.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+3. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Get the latest `main` first.
+
+- In the organization `{{DEVOPS_ORG}}`, create a second, private project `{{DEVOPS_PROJECT}}`. Do not create a second organization.
+- Look at **Billing** and **Parallel jobs**. Work out whether the new project needs anything of its own.
+- Create the file `m14-cicd/devops-setup.md` in VS Code. It says which organization and project SwiftShip uses, whether the project is private, what billing is linked, and how many free jobs there are and who shares them. No ids.
+- Commit and push the file.
+
+Without pay-as-you-go, create nothing in Azure DevOps. Write the file with the plan and the words walkthrough only.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Click the **Azure DevOps** logo at the top left to get back to the organization's home page, then **New project**.
+- The organization name stays the same. Only the project name changes.
+- Billing and parallel jobs sit under **Organization settings**. Ask yourself whether a setting at that level belongs to one project or to all of them.
+- To get the latest work: `git switch main` (moves to the shared branch), then `git pull` (downloads what GitHub has).
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/devops-setup.md
+   git commit -m "M14-L13: SwiftShip Azure DevOps set-up note"
+   git push
+   ```
+
+   - `git add` marks your note for the next commit.
+   - `git commit -m "..."` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M14-L13
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere.
+
+   You should now see: a `[PASS]` line for `devops-setup.md`.
+
+   <Troubleshoot>
+
+   `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L13`.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [create an organization](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/create-organization), [create a project](https://learn.microsoft.com/en-us/azure/devops/organizations/projects/create-project), [set up billing](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/set-up-billing-for-your-organization-vs), [billing FAQs](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/billing-faq) and [parallel jobs](https://learn.microsoft.com/en-us/azure/devops/pipelines/licensing/concurrent-jobs).
+
+Unconfirmed on a real screen:
+
+- the first-visit pages after sign-in, and whether they create a project for you
+- the labels on the organization form, and whether the button says **New organization** or **Create new organization**
+- whether a **Visibility** choice is still shown for a new project
+- the exact wording of the Billing and Parallel jobs pages, and how soon the free job appears
+
+### Why each Stage 1 step was there
+
+- **Step 1, open the folder.** What: opened the project and a terminal. Why: the note belongs beside the code it describes. Alternative: a separate document, which drifts away from the code.
+- **Step 2, check the subscription.** What: read the code for your kind of subscription. Why: Azure DevOps cannot bill a free trial, so you find out before creating anything. Alternative: in the Azure portal, open **Subscriptions** and your subscription, and read its offer.
+- **Step 3, sign in.** What: signed in as the work user. Why: an organization made with a work account is connected to that account's directory, the same one as your subscription. Alternative: a personal Microsoft account, whose organization would not be in that directory.
+- **Step 4, organization.** What: made your own space and chose who pays. Why: everything in Azure DevOps lives in an organization. Alternative: join one your employer already has.
+- **Step 5, project.** What: a private box for FreshMart's releases. Why: it keeps FreshMart and SwiftShip pipelines, approvals and connections apart. Alternative: one project for both, which mixes their permissions.
+- **Step 6, billing.** What: confirmed the linked subscription. Why: it unlocks the free job. Alternative: the self-hosted agent below, which needs no Microsoft-hosted job.
+- **Step 7, parallel jobs.** What: saw one free Microsoft-hosted job. Why: without it a pipeline cannot run on Microsoft's computers. Alternative: buy a job, which costs money every month.
+- **Steps 8 to 10, the note.** What: recorded the set-up and pushed it. Why: anyone can see how releases are set up, without any secret. Alternative: screenshots, which are harder to search and may show ids.
+
+### Organization, project, and what is shared
+
+```mermaid
+flowchart TB
+  O["Organization: billing and parallel jobs"] --> F["FreshMart project: its pipelines"]
+  O --> S["SwiftShip project: its pipelines"]
+```
+
+The one free job belongs to the organization. If FreshMart and SwiftShip both release at the same moment, one waits.
+
+Azure DevOps also creates a [resource group](/glossary/#resource-group) in your subscription for the billing link, with a name starting `VisualStudioOnline-`. Leave it alone.
+
+### Which computer runs the pipeline
+
+<Compare id="m14-l13-agent-choice" />
+
+Azure DevOps also gives one free self-hosted job, which needs no billing link, so it is an option without pay-as-you-go. To use it you register an agent: you download the agent program, run its setup on your computer and sign it in to your organization. The course does not do this.
+
+### How the exam asks about this
+
+This lesson counts no skill. The questions below prepare you for DP-800 2.3.9, taught in M14-L12, L15 and L16.
+
+<QA q="DP-800 2.3.9: FreshMart created an organization and a private project, but its first pipeline run would not start on a Microsoft-hosted agent. What is the likely cause?">
+
+No free parallel job: billing is not linked to a subscription that Azure DevOps accepts, or the free job has not appeared yet.
+
+</QA>
+
+<QA q="DP-800 2.3.9: SwiftShip and FreshMart share an organization with one free job. A SwiftShip release starts while a FreshMart pipeline job is running. What happens?">
+
+It waits in the queue. Parallel jobs are shared by all projects in the organization.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no counted skill. It prepares the ground for DP-800 2.3.6 (M14-L14) and 2.3.9 (M14-L15 and L16; guardrails on GitHub were M14-L12). See the [Exam Map](/exam-map/).
