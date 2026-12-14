@@ -528,7 +528,9 @@ describe('M14 rubrics and samples', () => {
     for (const folder of ['.github', 'azure-pipelines', 'm14-cicd', 'fabric']) {
       const names = walk(join(swiftship, folder));
       expect(names.length, folder).toBeGreaterThan(0);
-      for (const f of names) expect(readFileSync(join(good, folder, f), 'utf8'), f).toBe(readFileSync(join(swiftship, folder, f), 'utf8'));
+      // CODEOWNERS is the one file the sample learner edits: their own user replaces the placeholder (L12).
+      const answer = (f: string) => readFileSync(join(swiftship, folder, f), 'utf8').replaceAll('<your-github-user>', f === 'CODEOWNERS' ? 'sample-learner' : '<your-github-user>');
+      for (const f of names) expect(readFileSync(join(good, folder, f), 'utf8'), f).toBe(answer(f));
     }
     const table = join('sm_parcels.SemanticModel', 'definition', 'tables', 'Parcels.tmdl');
     expect(readFileSync(join(good, 'fabric', table), 'utf8')).toBe(readFileSync(join(swiftship, 'm10-semantic-model', table), 'utf8'));

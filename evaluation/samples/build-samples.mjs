@@ -116,6 +116,8 @@ const m14Files = (skip = []) => {
   );
   const model = 'sm_parcels.SemanticModel/definition';
   for (const f of walkFiles(join(REFERENCE_SM, model))) files[`fabric/${model}/${f}`] = readFileSync(join(REFERENCE_SM, model, f), 'utf8');
+  // The learner types their own GitHub user over the placeholder (L12), and check.py fails if they did not.
+  files['.github/CODEOWNERS'] = files['.github/CODEOWNERS'].replaceAll('<your-github-user>', 'sample-learner');
   for (const f of skip) delete files[f];
   return files;
 };
