@@ -384,6 +384,7 @@ if (line.startsWith('ad group show')) {
   if (!state.federated) { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); }
   out(state.federated);
 } else if (line.startsWith('identity federated-credential create') || line.startsWith('identity federated-credential update')) { state.federated = arg('--subject'); save();
+} else if (line.startsWith('group show')) { out('/subscriptions/sub-4444/resourceGroups/' + arg('--name'));
 } else if (line.startsWith('identity show')) {
   if (!state.identity) { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); }
   out('client-7777');
@@ -674,17 +675,45 @@ describePs('M14 Azure scripts against a fake az, under %s', (_name, shell) => {
     expect(r.commands).toEqual(['identity show', 'identity create']);
   });
 
+  const ROLE = ['identity show', 'group show', 'role assignment list'];
+  const IDS = ['account show', 'account show', 'account show'];
+
   it('11 makes the release identity from the issuer and subject; a second run makes nothing', { timeout: 90_000 }, () => {
     const dir = newDir();
     const first = run(dir, '11-create-release-identity.ps1', RELEASE);
     expect(first.status, first.out).toBe(0);
-    expect(first.commands).toEqual([...MAKE, 'account show', 'account show', 'account show']);
-    expect(first.calls[3]).toContain('--issuer https://issuer.example/v2.0');
-    expect(first.calls[3]).toContain('--subject sc://org/project/sc-sql-prod');
-    expect(first.calls[3]).toContain('--audiences api://AzureADTokenExchange');
+    expect(first.commands).toEqual(['identity show', 'identity create', ...ROLE, 'role assignment create', 'identity federated-credential show', 'identity federated-credential create', ...IDS]);
+    const credential = first.calls.find((c) => c.startsWith('identity federated-credential create'))!;
+    expect(credential).toContain('--issuer https://issuer.example/v2.0');
+    expect(credential).toContain('--subject sc://org/project/sc-sql-prod');
+    expect(credential).toContain('--audiences api://AzureADTokenExchange');
     const second = run(dir, '11-create-release-identity.ps1', RELEASE);
     expect(second.status, second.out).toBe(0);
-    expect(second.commands).toEqual([...LOOK, 'account show', 'account show', 'account show']);
+    expect(second.commands).toEqual(['identity show', ...ROLE, 'identity federated-credential show', ...IDS]);
+  });
+  it('11 run without issuer and subject, then with them: the two-run path', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    const first = run(dir, '11-create-release-identity.ps1', RELEASE.slice(0, 4));
+    expect(first.status, first.out).toBe(0);
+    expect(first.commands).toEqual(['identity show', 'identity create', ...ROLE, 'role assignment create', ...IDS]);
+    const role = first.calls.find((c) => c.startsWith('role assignment create'))!;
+    expect(role).toContain('--assignee-principal-type ServicePrincipal --role Reader --scope /subscriptions/sub-4444/resourceGroups/rg-x');
+    expect(first.out).toContain('client-7777');
+    expect(first.out).toContain('NEXT:');
+    const second = run(dir, '11-create-release-identity.ps1', RELEASE);
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual(['identity show', ...ROLE, 'identity federated-credential show', 'identity federated-credential create', ...IDS]);
+    expect(second.out).not.toContain('NEXT:');
+  });
+  it('11 refuses an issuer without a subject, before any call', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '11-create-release-identity.ps1', RELEASE.slice(0, 6));
+    expect(r.status).toBe(1);
+    expect(r.commands).toEqual([]);
+  });
+  it('11 stops when the Reader role cannot be given', { timeout: 60_000 }, () => {
+    const r = run(newDir(), '11-create-release-identity.ps1', RELEASE, 'role assignment create');
+    expect(r.status).toBe(1);
+    expect(r.commands).not.toContain('identity federated-credential create');
   });
   it('11 stops when the federated credential cannot be made', { timeout: 60_000 }, () => {
     const r = run(newDir(), '11-create-release-identity.ps1', RELEASE, 'federated-credential create');

@@ -507,7 +507,6 @@ describe('M14 rubrics and samples', () => {
       'M14-L09': ['sql_defines', 'file_exists', 'git_branch_merged'],
       'M14-L11': ['sql_defines', 'file_exists'],
       'M14-L12': ['text_has', 'file_exists'],
-      'M14-L14': ['file_exists', 'file_exists'],
       'M14-L15': ['text_has'],
       'M14-L16': ['text_has'],
       'M14-L17': ['text_has'],
