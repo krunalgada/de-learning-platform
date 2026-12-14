@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-14 — Plan 15 run: batch 8 done (M14-L20 to L22)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 22 of 26 lessons written and reviewed (M14-L01 to L22); next is batch 9 (M14-L23 change the model through a pull request, L24 deployment pipeline)",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 22 of 27 lessons written and reviewed (M14-L01 to L22); next is batch 9 (M14-L23 change the model through a pull request, L24 deployment pipeline)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -204,7 +204,7 @@ window.PROGRESS = {
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
     { item: "Plan 15: M14 CI/CD — 26 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–11 of 14 done, 22 of 26 lessons", gate: "Run session (Sonnet)", status: "active" },
-    { item: "Real run Part K: M14-L01–L26 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
+    { item: "Real run Part K: M14-L01–L27 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
     { item: "M15–M16 monitoring, AI-assisted dev (M14 written as Plan 15)", kind: "Plan not written", gate: "—", status: "planned" },

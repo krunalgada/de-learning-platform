@@ -485,7 +485,7 @@ describe('M13 rubrics and samples', () => {
 });
 
 describe('M14 rubrics and samples', () => {
-  const ids = Array.from({ length: 26 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
+  const ids = Array.from({ length: 27 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
