@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-14 — Plan 15 run: batch 6 done (M14-L14 to L16)",
+  updated: "2026-12-14 — Plan 15 run: batch 7 in progress (M14-L17 done)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 16 of 24 lessons written and reviewed (M14-L01 to L16); next is batch 7 (M14-L17, L18) in a new Sonnet session",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 17 of 25 lessons written and reviewed (M14-L01 to L17); now writing M14-L18 (release to production) and reviewing M14-L19",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -203,8 +203,8 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 24 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–6 of 14 done, 16 of 24 lessons", gate: "Run session (Sonnet)", status: "active" },
-    { item: "Real run Part K: M14-L01–L24 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
+    { item: "Plan 15: M14 CI/CD — 25 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–6 of 14 done, 17 of 25 lessons", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Real run Part K: M14-L01–L25 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
     { item: "M15–M16 monitoring, AI-assisted dev (M14 written as Plan 15)", kind: "Plan not written", gate: "—", status: "planned" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-14", what: "Plan 15: M14-L17 (build the release pipeline) reviewed and committed. It was too long (about 36 minutes) and was split, so M14 now has 25 lessons (ruling P21)" },
     { when: "2026-12-14", what: "Plan 15: M14-L14 (release identity), L15 (release users in production and test) and L16 (approvals and branch control) reviewed; L14 was split, so M14 has 24 lessons (ruling P17)" },
     { when: "2026-12-14", what: "Plan 15: M14-L12 (guardrails on GitHub) and L13 (Azure DevOps organization and project) reviewed; full verify passed" },
     { when: "2026-12-14", what: "Plan 15: M14-L10 (find drift) and L11 (bring the drift into the project) reviewed and committed" },

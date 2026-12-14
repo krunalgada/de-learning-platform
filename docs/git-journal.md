@@ -460,3 +460,9 @@ later on GitHub as a *pull request*.
 - For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
 - Batch 5: `git commit` saved L12 and L13 one commit each, then the progress page and this journal. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
 - Batch 6: `git commit` saved the L13 fix, L14, the renumbering with L16, and L15, then `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-14 — Plan 15 run session 6 (M14 lessons from L17)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `d46789b`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.

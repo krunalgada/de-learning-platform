@@ -67,12 +67,12 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
   (SG3, SG13). Real-run Part J is M13-L01–L25. See
   `docs/handoff/2026-12-10-after-plan-14.md`.
-- **Plan 15 (written, branch `feat/m14-cicd`):** M14 CI/CD ×20, 11 exam
+- **Plan 15 (written, branch `feat/m14-cicd`):** M14 CI/CD ×25, 11 exam
   skills + 3 Learn modules (145 of 179 when done). Rulings CD1–CD18 are in
   `docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md`: GitHub Actions does
   CI and test deploys, Azure DevOps the production release with an approval
   (CD3); one identity per environment, no secrets (CD4); Fabric Git on the dev
-  workspace only, never branch out (CD13). Real-run Part K is M14-L01–L20.
+  workspace only, never branch out (CD13). Real-run Part K is M14-L01–L25.
 - **Next:** a Plan 15 run session (Sonnet, medium) executes the plan.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
@@ -315,7 +315,7 @@ Writers must get these right the first time; `lesson-author` and
   - One managed identity per environment with federated credentials, no secrets anywhere (CD4): `{{DEPLOY_ID}}` has a user in test only; `{{RELEASE_ID}}` is `db_owner` in prod and read-only in test.
   - Every publish has `/p:BlockOnPossibleDataLoss=true`; `DropObjectsNotInSource` appears only in `drift-check.ps1`, which only reports. Only the read-only tests (`m14-cicd/sql-tests/integration/`) run in production.
   - Unit tests work inside `BEGIN TRAN` … `ROLLBACK`, throw 50100 (50101 for a negative test) and read prices, never assume them.
-  - Fabric: never branch out hands-on; from M14-L15 `fabric/` is the model's home; deployments are selective (never the real-time items, the mirrored database or `sm_sales_large`).
+  - Fabric: never branch out hands-on; from M14-L20 `fabric/` is the model's home; deployments are selective (never the real-time items, the mirrored database or `sm_sales_large`).
   - Workflows, `release.yml`, `CODEOWNERS`, the PR template (`text` fences), SQL tests and scripts are tested code (`cicd.test.ts`, `lesson-code-sync.test.ts`).
 - **What M14 leaves behind (Plan 15; M15 onward must respect it):**
   - `fabric/` is the home of workspace items; later model edits go branch, pull request, then **Update all** in the dev workspace.
