@@ -1,0 +1,542 @@
+---
+title: "Connect the workspace to Git"
+description: Make a narrow GitHub token, connect FreshMart's dev workspace to the fabric folder of your repository, read the Git status and pull the item definitions to your laptop.
+sidebar:
+  order: 20
+lessonId: M14-L20
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. A GitHub token and Fabric Git integration add no charge. You create nothing in Azure, wake no database and start nothing that keeps running. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: git-repo
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "1.2.1" }
+  - { exam: DP-600, skill: "1.3.1" }
+prerequisites: [M14-L19]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make a GitHub token for one repository, connect FreshMart's dev workspace to the folder `fabric/`, and pull the files to your laptop.
+- Time: about 25 minutes, plus a few minutes for the first sync. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says every report change goes through a pull request. That needs FreshMart's Fabric items to exist as files in your repository first.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L19 done, at least 15 minutes ago, so the GitHub switch you turned on is working
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- your normal browser, signed in to GitHub with your own account
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** [Git integration](/glossary/#git-integration) (the link between a workspace and a repository) saves text files only. No database is woken and nothing starts running.
+
+</CostNote>
+
+### First, what a token is
+
+Fabric has to write to your GitHub repository for you. It must not get your GitHub password.
+
+- A **[personal access token](/glossary/#personal-access-token)** is a long secret code that a program uses instead of your password. You decide what it may do, and you can cancel it at any time.
+- A **[fine-grained token](/glossary/#fine-grained-token)** is the narrow kind: chosen repositories, chosen permissions and an end date.
+- **Contents** is the GitHub permission for reading and changing the files in a repository.
+
+<Compare id="m14-l20-token-types" />
+
+FreshMart's token reaches **one repository**, can change only its contents, and stops working after **30 days**.
+
+Treat it like a password. You paste it into Fabric's form and **nowhere else**: not a file, not a chat, not a note.
+
+### Get the repository ready
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer, with a folder `m14-cicd`.
+
+</Step>
+
+<Step id="update-main" title="2. Bring main up to date">
+
+Choose **Terminal**, **New Terminal**, and run:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already up to date.` or a list of updated files, and **no** folder named `fabric` in the Explorer.
+
+</Step>
+
+`git switch main` moves you to the shared [branch](/glossary/#branch), the one Fabric will write to. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+Fabric must connect to an **empty** folder. An empty or missing `fabric` folder is fine, because Fabric creates it.
+
+<Troubleshoot>
+
+- A folder `fabric` is there already with files in it, and the workspace is **not** connected to Git: it is from an earlier try. If you have not started M14-L21, remove it with `git rm -r -q fabric` (deletes the folder, `-r` with everything inside, `-q` quietly), `git commit -m "M14-L20: clear old fabric folder"` (records that; `-m` gives the message in quotes) and `git push` (sends it to GitHub).
+- `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+### Make the token on GitHub
+
+<Step id="open-token-page" title="3. Open the new token page">
+
+In your **normal** browser on GitHub, select your profile picture, then **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens**, then **Generate new token**.
+
+You should now see: a form headed **New fine-grained personal access token**.
+
+</Step>
+
+<Troubleshoot>
+
+- GitHub asks for your password or a code from your phone: enter it. It is checking that it is you.
+- No **Developer settings**: it is at the very bottom of the left menu on the **Settings** page.
+
+</Troubleshoot>
+
+<Step id="generate-token" title="4. Fill in the form">
+
+Fill in the form:
+
+- **Token name**: `fabric-{{PROJECT}}`
+- **Expiration**: **30 days**
+- **Resource owner**: your own user name
+- **Repository access**: **Only select repositories**, then pick `{{REPO}}`
+- **Permissions**, under **Repository permissions** (there may be an **Add permissions** button): **Contents**, set to **Read and write**
+- select **Generate token**, and confirm if a box asks
+
+You should now see: your new token, a long code of letters and numbers, with a copy button beside it.
+
+</Step>
+
+**Metadata** (the repository's name and basic facts) is added by GitHub as read-only. That is normal. Add no other permission.
+
+<Step id="copy-token" title="5. Copy the token">
+
+Select the **copy** button beside the token. Then copy nothing else until step 7 is done.
+
+You should now see: a tick or a "Copied" message.
+
+</Step>
+
+<Troubleshoot>
+
+- You left the page before copying: GitHub shows a token **only once**. On the list, open `fabric-{{PROJECT}}`, select **Regenerate token**, and copy the new one.
+- **Name has already been taken**: an older token exists. Delete it on the list, then start again at step 3.
+
+</Troubleshoot>
+
+### Connect the workspace
+
+<Step id="open-git-settings" title="6. Open the Git settings of the dev workspace">
+
+In the Fabric window (your work user), open the workspace `{{WORKSPACE}}`, then select **Workspace settings** > **Git integration**.
+
+You should now see: a choice of Git providers, **Azure DevOps** and **GitHub**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Git integration** entry: check the workspace is `{{WORKSPACE}}` and you are its **Admin**.
+- **GitHub** is greyed out or missing: the tenant switch from M14-L19 step 5 is off, or changed under 15 minutes ago. Check it, wait, then reload the page.
+
+</Troubleshoot>
+
+In the next step, replace `<your-github-user>` with your GitHub user name. The URL is the address of your repository on GitHub.
+
+<Step id="add-account" title="7. Add your GitHub account">
+
+Select **GitHub**, then **Add account**, and fill in the form:
+
+- **Display name**: `github-{{PROJECT}}`
+- **Personal access token**: press **Ctrl+V**
+- **Repository URL**: `https://github.com/<your-github-user>/{{REPO}}`
+- select **Add** (your screen may say **Connect**)
+
+You should now see: your account `github-{{PROJECT}}` connected, and boxes for the repository, **Branch** and **Git folder**.
+
+</Step>
+
+<Troubleshoot>
+
+- You see only a list of accounts: select `github-{{PROJECT}}`, then **Connect**.
+- **Invalid token** or "not found": the token or URL is wrong. Check the URL's spelling, then regenerate the token on GitHub and paste it again.
+
+</Troubleshoot>
+
+<Step id="clear-clipboard" title="8. Clear the token from the clipboard">
+
+Double-click the word `main` on this page and press **Ctrl+C**.
+
+You should now see: `main` highlighted. **Ctrl+V** would now paste `main`, not the token.
+
+</Step>
+
+Windows can also keep a clipboard history. Press **Win+V**: if it shows a list of copied things, select **Clear all**. If it offers to turn history on, leave it off and press **Esc**.
+
+<Step id="connect-and-sync" title="9. Choose the branch and folder, then sync">
+
+Fill in the three boxes:
+
+- **Repository URL** (probably filled already): `https://github.com/<your-github-user>/{{REPO}}`
+- **Branch**: `main`
+- **Git folder**: `fabric` (no slash)
+- select **Connect and sync**
+
+You should now see: a progress message while items are being saved to Git.
+
+</Step>
+
+To **sync** is to make the two sides the same. Fabric now copies **every supported item** in the workspace into `fabric/`, in a [commit](/glossary/#commit) made for you.
+
+Wait for the first sync to finish (a few minutes).
+
+<Troubleshoot>
+
+- A box asks **which direction** to sync: the folder is not empty. Do **not** pick one, because updating from Git can overwrite your workspace. Cancel, or choose **Disconnect workspace** in the same settings page, then remove the old folder as in the box after step 2. Then do step 6, select your account `github-{{PROJECT}}` and **Connect**, and do step 9 again.
+- An error names two items with the **same name**: Git cannot save both. Rename the spare one in the workspace (three dots, **Settings**), then sync again.
+- An error mentions **sensitivity labels**: the tenant setting **Users can export workspace items with applied sensitivity labels to Git repositories** must be on, or the label removed.
+
+</Troubleshoot>
+
+### Look at the result
+
+<Step id="read-git-status" title="10. Read the Git status column">
+
+Close the settings pane and look at the item list of `{{WORKSPACE}}`.
+
+You should now see: a **Git status** column, where `sm_sales` and `rep_sales` show **Synced**.
+
+</Step>
+
+| Status | Meaning |
+|---|---|
+| **Synced** | the workspace and Git are the same |
+| **Uncommitted changes** | changed in the workspace, not yet in Git |
+| **Update required** | changed in Git, not yet in the workspace |
+| **Conflict** | changed in both places |
+| **Unsupported item** | Git cannot store it, so Fabric leaves it alone |
+
+The **Source control** icon at the top of the workspace counts how many items differ. **0** means all in step.
+
+<Troubleshoot>
+
+- Some items show **Uncommitted changes** straight after the first sync: open **Source control**, tick them on the **Changes** list and select **Commit**. That saves the workspace's version to Git. Never pick an update here.
+- Do **not** select **Branch out to another workspace**. It builds a new workspace from every item, which can start your streams and mirroring.
+
+</Troubleshoot>
+
+<Step id="pull-fabric" title="11. Pull the files to your laptop">
+
+In the VS Code terminal, run:
+
+```powershell
+git pull
+```
+
+You should now see: a list of new files whose paths start with `fabric/`.
+
+</Step>
+
+`git pull` downloads the commit Fabric made on GitHub, so your laptop matches.
+
+<Troubleshoot>
+
+- `Already up to date.`: the sync is not finished, or it failed. Look at the status in Fabric, then run it again.
+- `Filename too long`: run `git config core.longpaths true` (it lets Git in this folder handle very long file paths), then `git pull` again.
+
+</Troubleshoot>
+
+<Step id="open-model-folder" title="12. Look inside the model's folder">
+
+In the Explorer, open `fabric`, then `sm_sales.SemanticModel`.
+
+You should now see: a file `definition.pbism`, a folder `definition` and a file `.platform`.
+
+</Step>
+
+- Each item has its own folder, named **name.type**, such as `rep_sales.Report`.
+- `definition` holds the model as [TMDL](/glossary/#tmdl) files (plain text, one per table).
+- `.platform` holds the item's name, type and a fixed ID that links the folder to the item. Never edit it.
+- You see **definitions**, not data. No sales rows are in Git.
+
+### The model has a new home
+
+From today, `fabric/` is the home of every item saved from the workspace, including `sm_sales` and `rep_sales`.
+
+- `m10-semantic-model/` stays as the history of M10 to M13. **Do not edit or publish from it again**: that would replace the newer workspace copy.
+- To change a report later, open `fabric/rep_sales.Report/definition.pbir` in Desktop.
+- To change the model, edit its TMDL in `fabric/` on a branch. M14-L22 does this.
+
+What you have now: the dev workspace connected to `main` and `fabric/`, and the same files on your laptop.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a personal access token?">
+
+A secret code a program uses instead of your password. You choose what it may do, and you can cancel it.
+
+</QA>
+
+<QA q="What can FreshMart's token do, and for how long?">
+
+It can read and change the contents of the one repository `{{REPO}}`, for 30 days.
+
+</QA>
+
+<QA q="Where do you paste the token, and where must it never go?">
+
+You paste it into Fabric's form. It must never go into a file, a note or a chat.
+
+</QA>
+
+<QA q="Why must the Git folder be empty when you first connect?">
+
+If both sides hold content, Fabric asks which side wins, and the other is overwritten. With an empty folder, the workspace is simply copied to Git.
+
+</QA>
+
+<QA q="What does Git status Synced mean, and what does Uncommitted changes mean?">
+
+**Synced** means the workspace and the branch hold the same definition. **Uncommitted changes** means the workspace has an edit that Git does not have yet.
+
+</QA>
+
+<QA q="After connecting, where is the semantic model edited from?">
+
+In the workspace or in `fabric/` in Git. The older `m10-semantic-model/` folder is history only.
+
+</QA>
+
+<QA q="Why do you not branch out in this course?">
+
+Branching out builds a new workspace from all the items, including real-time and mirroring items that would start running.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+You check for leftovers from an earlier try. Nothing costs money. If you skip this, Fabric may ask which side should overwrite the other, and an old token stays usable until it expires.
+
+1. In Fabric (work user), open `{{WORKSPACE}}`, then **Workspace settings** > **Git integration**.
+
+   You should now see: the provider choice (not connected), or the repository it is connected to.
+2. Only if it is connected to the wrong repository or folder, select **Disconnect workspace**, then **Disconnect**. This removes the link only. Your items and your GitHub files stay.
+
+   You should now see: the provider choice. If it is already connected to `{{REPO}}`, `main` and `fabric`, keep it, do items 5 to 8 below, then go to How to submit.
+3. In your normal browser, open GitHub **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens**.
+
+   You should now see: your token list, with FreshMart's token. Leave that one alone.
+4. If a token named `fabric-{{PROJECT}}` is listed from an earlier try, select **Delete** beside `fabric-{{PROJECT}}`, then confirm. Its value cannot be seen again, so a new one is safer.
+
+   You should now see: no token with that name.
+5. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+7. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of updated files.
+9. Look for a folder named `fabric` in the Explorer.
+
+   You should now see: none, or one left by an earlier try.
+10. Only if `fabric` exists, the workspace is **not** connected, and you have not started M14-L21, remove it. Its files are copies of workspace items, and Git history keeps them. Run these three commands one at a time:
+
+    ```powershell
+    git rm -r -q fabric
+    git commit -m "M14-L20: clear old fabric folder"
+    git push
+    ```
+
+    `git rm -r -q` deletes the folder and all inside it (`-r`) without listing each file (`-q`). `git commit -m` records that (`-m` gives the message in quotes), and `git push` sends it to GitHub.
+
+    You should now see: a `delete mode` or `files changed` summary, then a line ending `main -> main`.
+
+<Troubleshoot>
+
+- Lines appear in step 6: finish the commit step of the lesson they belong to first.
+- A text editor opens during `git pull`: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs SwiftShip's items in Git.
+
+- Make a **second** fine-grained token named `fabric-{{PROJECT}}`. It reaches only `{{REPO}}`, has Contents read and write, and expires in 30 days.
+- Copy it, paste it only into Fabric's form, never into a file, note or chat. Afterwards copy any harmless word, so the token leaves the clipboard.
+- Add it to Fabric under a new display name, `github-{{PROJECT}}`. If `github-{{PROJECT}}` is already listed, choose **Add account** and give it the same name with `-2`.
+- Connect the SwiftShip workspace `{{WORKSPACE}}` to the branch `main` and the folder `fabric`.
+- Read the **Git status** column, then pull so `fabric/` is on your laptop.
+
+Done looks like: your semantic model's folder `sm_parcels.SemanticModel` is inside `fabric/` on your laptop. You commit nothing yourself.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Token page: GitHub **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**. Choose **Only select repositories**.
+- Fabric offers your FreshMart account first. It can only reach FreshMart's repository, so choose **Add account**.
+- The connection lives under **Workspace settings** > **Git integration**, then **Connect and sync**.
+- If Fabric asks which direction to sync, the folder is not empty. Pick nothing and return to the cleanup.
+- The laptop gets the files with `git pull`.
+
+</details>
+
+### How to submit
+
+1. In VS Code's terminal, in your SwiftShip repo, run:
+
+   ```powershell
+   git pull
+   python check.py M14-L20
+   ```
+
+   `git pull` downloads Fabric's commit. `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L20` instead.
+
+   You should now see: a `[PASS]` line about your semantic model, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   - `[FAIL]`: in Fabric, check the sync finished and the Git folder is `fabric`. Then run both commands again.
+   - `Please commit your changes or stash them`: you edited a file that Fabric also changed. Run `git status` to see which file, and ask yourself whether you meant to edit it before going on.
+
+   </Troubleshoot>
+
+The script reads only your files. It cannot see Fabric or GitHub, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [Get started with Git integration](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started), [Git integration process](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-integration-process), [Git source code format](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/source-code-format), [supported items](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/intro-to-git-integration) and [GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- the GitHub form's **Add permissions** button, the confirm box and the copy button
+- the Fabric button on the account form (**Add** or **Connect**), and where **Workspace settings** sits
+- that no items show **Uncommitted changes** after the first sync
+- how long the first sync takes with your number of items
+- that your model is saved as a `definition` folder (TMDL)
+- how to swap in a renewed token on a connected workspace
+- whether Git on your laptop needs the long path setting
+
+The steps:
+
+- **Steps 1 and 2, the repo.** What: opened it, pulled `main` and checked for no `fabric`. Why: Fabric needs an empty folder, and you avoid an overwrite. Alternative: **Source Control** in VS Code, with **Pull** in its menu.
+- **Step 3, the token page.** What: started a new token. Why: Fabric cannot use your password. Alternative: a classic token, which is far too wide.
+- **Step 4, the form.** What: limited the token to one repository, one permission and 30 days. Why: if it leaks, the damage is small and ends by itself. Alternative: a shorter expiry.
+- **Step 5, copy.** What: took the only copy. Why: GitHub never shows it again. Alternative: regenerate if you lose it.
+- **Step 6, Git settings.** What: opened the workspace's connection page. Why: only a workspace **Admin** can connect. Alternative: Fabric's Git REST API (a way for a program to ask Fabric to connect).
+- **Step 7, the account.** What: gave Fabric the token. Why: the connection is per person, so a colleague adds their own. Alternative: Azure DevOps, which signs in with your Microsoft account and no token.
+- **Step 8, the clipboard.** What: replaced the token with a harmless word. Why: a later paste cannot leak it. Alternative: restart the laptop, which empties the clipboard (not the saved history).
+- **Step 9, branch and folder.** What: chose `main` and `fabric`. Why: one folder keeps Fabric's files apart from your SQL, pipeline and workflow files. Alternative: the repository root, which would mix them.
+- **Step 10, Git status.** What: read the column. Why: it tells you which side is ahead before you act. Alternative: the **Source control** panel.
+- **Step 11, pull.** What: downloaded Fabric's commit. Why: your laptop was behind GitHub. Alternative: clone the repository again.
+- **Step 12, the folder.** What: read what was saved. Why: you will edit these files in M14-L22. Alternative: view them on GitHub.
+
+### The first sync in one picture
+
+<Flow id="m14-l20-first-sync" />
+
+### Renewing the token
+
+Git operations in Fabric fail once the 30 days end. Your files and items are not harmed.
+
+<Troubleshoot>
+
+**Git operations fail after 30 days**
+
+1. On GitHub, open the token `fabric-{{PROJECT}}` and select **Regenerate token**.
+2. In Fabric, add the account again with the new token and a new display name, such as `github-{{PROJECT}}-2`, then select it. Look under **Source control** (account details) or **Workspace settings** > **Git integration**.
+
+</Troubleshoot>
+
+To stop Fabric reaching GitHub at once, delete the token on GitHub. To remove the link, use **Disconnect workspace**: the items and files both stay.
+
+### Branch out, and how a team works
+
+- **Branch out** creates a new branch and a second workspace holding the items, so one person can change them without touching the shared workspace. Then they open a pull request.
+- A team gives each developer their own workspace like this. The shared dev workspace then runs **Update all** (take the newest branch content) after each merge.
+- FreshMart has one person, so you edit in the dev workspace for items built on screens, and use a branch and pull request for text changes (M14-L22).
+- Because Fabric commits straight to `main` here, do not require pull requests for this branch without a plan. M14-L12 explained why.
+
+### What is not in Git
+
+- Table data, files in the lakehouse and refresh history.
+- Items marked **Unsupported item**.
+- Members of the model role `Store manager`, which live in the service.
+
+### How the exam asks about this
+
+Original practice questions on DP-700 skill 1.2.1 and DP-600 skill 1.3.1 (configure version control for a workspace).
+
+<QA q="SwiftShip wants a workspace connected to a GitHub repository. Which workspace role must the person connecting have? (DP-700 1.2.1)">
+
+**Admin**. After that, Members and Contributors can commit and update, if their Git access allows.
+
+</QA>
+
+<QA q="A FreshMart analyst must give Fabric access to only one GitHub repository, to commit item definitions. What should they create? (DP-600 1.3.1)">
+
+A fine-grained personal access token limited to that repository, with Contents read and write.
+
+</QA>
+
+<QA q="A SwiftShip workspace and its branch both changed the same report. What Git status appears, and what must happen first? (DP-600 1.3.1)">
+
+**Conflict**. It must be resolved, by choosing or merging one version, before the workspace can update.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.1 and DP-600 skill 1.3.1 (configure version control). See the [Exam Map](/exam-map/). Good next reading: [Get started with Git integration](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started).
