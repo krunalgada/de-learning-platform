@@ -485,12 +485,11 @@ describe('M13 rubrics and samples', () => {
 });
 
 describe('M14 rubrics and samples', () => {
-  // M14-L18 (Release to production, ruling P21) is not written yet; add it here with its rubric.
-  const ids = Array.from({ length: 25 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`).filter((id) => id !== 'M14-L18');
+  const ids = Array.from({ length: 25 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
-  it('all written M14 lessons have a rubric with checks and a self-check', () => {
+  it('all M14 lessons have a rubric with checks and a self-check', () => {
     for (const id of ids) {
       expect(rubrics[id], id).toBeDefined();
       expect(rubrics[id].checks.length, id).toBeGreaterThan(0);

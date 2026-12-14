@@ -1,0 +1,577 @@
+---
+title: "Release to production"
+description: Run FreshMart's release pipeline, read what it will change, approve it, and check the production database after it.
+sidebar:
+  order: 18
+lessonId: M14-L18
+module: M14
+useCase: both
+estMinutes: 23
+costNote: "Free. The run uses a few minutes of your free pipeline allowance and wakes your free test and production databases, which uses some free seconds. You end by checking both show Paused."
+lastVerified: 2026-12-14
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.8" }
+  - { exam: DP-800, skill: "2.3.9" }
+prerequisites: [M14-L17]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run FreshMart's release, read what it will change, approve it and check production.
+- Time: about 23 minutes. The pipeline waits and the Paused checks (at least 15 minutes later) are on top. Cost: nothing.
+- Your SwiftShip turn: about 18 more minutes.
+:::
+
+**Why this matters:** FreshMart's production database is still empty, and [R14](/use-cases/freshmart/requirements/) says it changes only after a named person, today you, approves.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- the `release` pipeline in your Azure DevOps project `{{DEVOPS_PROJECT}}`, saved and never run (M14-L17)
+- the `prod` environment with its approval, and `sc-sql-prod` (M14-L16)
+- your databases `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` on the server `{{SQL_SERVER}}`
+- your **work user**, your own GitHub account and VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** The run wakes both free databases. **If you stop early, do steps 15 and 16 later.** A run waiting for approval can be left until tomorrow.
+
+</CostNote>
+
+:::note[Reading along without pay-as-you-go?]
+You have no release pipeline. Read Stage 1 and answer Stage 2. Your production database stays empty.
+:::
+
+### Words for today
+
+| Word | Plain meaning |
+|---|---|
+| [Run](/glossary/#pipeline-run) | one start of the pipeline |
+| [Stage](/glossary/#stage-pipeline) | one big part of the run, such as `CheckProd` |
+| [Log](/glossary/#log) | the text each step writes while it works |
+| [Artifact](/glossary/#artifact) | a file the run keeps, for a later stage or a person |
+| [Deploy report](/glossary/#deploy-report) | the list of what a publish would change. Making it changes nothing |
+| [Pipeline permission](/glossary/#pipeline-permission) | your one-time yes that this pipeline may use a protected thing, such as `sc-sql-prod` |
+| [Approval](/glossary/#approval) | the check where a named person must say yes, every run |
+| [Dacpac](/glossary/#dacpac) | one file that describes how your database should look |
+| [Integration test](/glossary/#integration-test) | a check, run in a real database, that the objects and reference rows are there |
+| [Publish](/glossary/#publish) | change a database so it matches the dacpac |
+| [Drift](/glossary/#schema-drift) | a database that no longer matches the project |
+| [Environment](/glossary/#azure-devops-environment) | a named target a pipeline deploys to, such as `prod` |
+
+Here is the run you are about to start.
+
+<Flow id="m14-l17-release-run" />
+
+<Step id="check-cd" title="1. Check that test is up to date">
+
+On GitHub, open your `{{REPO}}` repository, click the **Actions** tab, click `sql-cd` on the left and look at the newest run.
+
+You should now see: a green tick beside it.
+
+</Step>
+
+<Troubleshoot>
+
+- The run is still going (a yellow circle): wait until it finishes (2-5 minutes).
+- A red cross: open the run, then its failed job, and read the last lines. Click **Re-run jobs** > **Re-run failed jobs**. Do not release until it is green.
+
+</Troubleshoot>
+
+<Step id="run-pipeline" title="2. Start the release">
+
+As your work user, open `https://dev.azure.com/{{DEVOPS_ORG}}/{{DEVOPS_PROJECT}}`, click **Pipelines**, click `release`, click **Run pipeline**, leave the branch as `main` and click **Run**.
+
+You should now see: a page for the new run, with the stages `Build`, `VerifyTest`, `CheckProd` and `Prod`.
+
+</Step>
+
+<Troubleshoot>
+
+- The run stays queued for many minutes: under **Organization settings** > **Parallel jobs**, check that a free Microsoft-hosted job is shown (M14-L13).
+- `No hosted parallelism has been purchased or granted`: the same check. Once the free job shows, run the pipeline again.
+
+</Troubleshoot>
+
+After a minute or two the run stops and says it needs permission.
+
+<Step id="permit" title="3. Permit the pipeline to use the production connection">
+
+On the run's page, click **View** in the message that says the pipeline needs permission, click **Permit** beside `sc-sql-prod`, then confirm with **Permit**.
+
+This is asked once for this pipeline. You chose not to open the connection to all pipelines in M14-L14.
+
+You should now see: the message gone, and `VerifyTest` starting.
+
+</Step>
+
+<Troubleshoot>
+
+- No message and `VerifyTest` is already running: the permission is already given. Carry on.
+- `Build` is red: open it and read the red lines. Fix the project through a pull request, wait for a green `sql-cd`, then start a new run.
+
+</Troubleshoot>
+
+Wait for the run to reach the approval (2-5 minutes).
+
+<Step id="read-verify" title="4. Read the test drift check">
+
+Click the `VerifyTest` stage, then click the step **Test runs exactly this code**.
+
+You should now see: a log ending `CLEAN: ... matches the project.` and a green tick. Test runs exactly what you are releasing.
+
+</Step>
+
+<Troubleshoot>
+
+- `DRIFT:` lines: test does not match this code. Wait for a green `deploy-test` on GitHub, go back to the run and click **Rerun failed jobs** (at the top of the run's page).
+- Still `DRIFT:` with a `Drop` line after a green `deploy-test`? Test holds an object made by hand, and `sql-cd` never removes it.
+  - If somebody needs it, bring it into the project: use the numbered actions under step 6, connecting to `{{SQL_DB_TEST}}`.
+  - If nobody needs it, delete it in test:
+    1. In VS Code, connect to `{{SQL_DB_TEST}}` as your work user (**MSSQL** icon, **Add Connection**).
+    2. Right-click the connection and click **New Query**.
+    3. Type the line that fits the `Drop` line, with its names in place of the `<...>` parts: `DROP VIEW <name>;`, `DROP PROCEDURE <name>;`, `DROP FUNCTION <name>;`, `DROP TABLE <name>;` or `DROP INDEX <index> ON <table>;`. `DROP` deletes that object, and a table's rows go with it.
+    4. Check that the tab is connected to `{{SQL_DB_TEST}}`, then press **Ctrl+Shift+E**.
+    5. Go back to the run and click **Rerun failed jobs**.
+- A time-out: the database was still waking. Click **Rerun failed jobs**.
+- `Login failed` or a permission error: the release identity has no user in test. Do M14-L15, then **Rerun failed jobs**.
+
+</Troubleshoot>
+
+<Step id="read-test-run" title="5. Read the test run in test">
+
+Click the step **Integration tests in test**.
+
+You should now see: `PASSED` for each test file, then a line starting `DONE:`, and a green tick.
+
+</Step>
+
+<Troubleshoot>
+
+A `FAILED` line: read the message above it. A time-out means the database was waking, so click **Rerun failed jobs**. A missing object or a wrong count means test is behind: wait for a green `sql-cd`, then rerun.
+
+</Troubleshoot>
+
+<Step id="read-check" title="6. Read the CheckProd log">
+
+Go back to the run's page, click the `CheckProd` stage and click the step **Nothing was added to production by hand**.
+
+Each `Create` line names something production does not have yet.
+
+You should now see: `Create` lines, then a line starting `OK: nothing in` that says changes are waiting to be released.
+
+</Step>
+
+<Troubleshoot>
+
+- `DRIFT:` with a `Drop` line: production holds an object your project does not, so someone added it by hand. The failed stage means `Prod` is skipped. Do not delete the object. Bring it into the project:
+  1. In VS Code, connect to `{{SQL_DB_PROD}}` as your work user. In the **MSSQL** panel, find the object, right-click it and click **Script as Create**. Only read and copy: run nothing in production.
+  2. Open your `{{REPO}}` folder. Run these one at a time in the terminal (**Terminal** > **New Terminal**):
+     - `git switch main` moves you to your main branch.
+     - `git pull` downloads the newest work.
+     - `git switch -c feature/keep-object` makes a new branch and moves you onto it.
+  3. Right-click the matching folder under `m05-source-db` (`Tables`, `Views`, `Procedures`, `Functions` or `Indexes`), click **New File** and name it `<name>.sql`, with the object's name.
+  4. Paste the script and press **Ctrl+S**.
+  5. Run these one at a time:
+     - `git add m05-source-db` picks the new file.
+     - `git commit -m "Keep the object found in the database"` saves a snapshot with that message.
+     - `git push -u origin feature/keep-object` sends the branch to GitHub. `-u` remembers where.
+  6. On GitHub, open a pull request and merge it.
+  7. Wait for a green `sql-cd`, then start a new run (step 2).
+- A login error: redo the production script of M14-L15, then **Rerun failed jobs**.
+
+</Troubleshoot>
+
+<Step id="download-report" title="7. Download the deploy report">
+
+Go back to the run's **Summary** tab, click the link that ends in **published**, open `prod-deploy-report`, then use the three dots beside `prod-deploy-report.xml` to **Download artifacts**.
+
+You should now see: `prod-deploy-report.xml` in your **Downloads** folder.
+
+</Step>
+
+<Troubleshoot>
+
+- No **published** link: `CheckProd` has not finished. Wait a minute and refresh the page.
+- You got a `.zip` file: right-click it, choose **Extract All** and open the folder.
+
+</Troubleshoot>
+
+<Step id="read-report" title="8. Read the report before you approve">
+
+In VS Code, click **File** > **Open File...** and open `prod-deploy-report.xml` from **Downloads**.
+
+It is [XML](/glossary/#xml): text in named tags. Each `Operation Name="..."` says what would happen, and each `Item` under it names one object.
+
+- `Create` is expected today, because production is empty.
+- `Drop` would mean something is removed. Do not approve one you did not expect.
+
+You should now see: an `Operation Name="Create"` part, with items such as `[dbo].[stores]` and `[dbo].[store_targets]`.
+
+</Step>
+
+<Troubleshoot>
+
+The file is one very long line: press **Alt+Z** to wrap it.
+
+</Troubleshoot>
+
+<Step id="approve" title="9. Approve the release">
+
+Go back to the run's page, click **Review** in the message about the `Prod` stage, type `Read the deploy report` as the comment and click **Approve**.
+
+You should now see: the `Prod` stage starting.
+
+</Step>
+
+<Troubleshoot>
+
+- The message asks for **permission** first: click **View**, then **Permit** beside `prod`. Then click **Review**.
+- No **Review** button: you are not signed in as the approver. Sign in as your work user.
+- The report worried you: click **Reject** instead. Production does not change.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-publish" title="10. Read the publish log">
+
+Click the `Prod` stage and click the step **Publish to production**.
+
+You should now see: lines such as `Creating Table [dbo].[stores]...`, and near the end `Successfully published database.`
+
+</Step>
+
+<Troubleshoot>
+
+The step is red with a time-out: the database was waking. Click **Rerun failed jobs**, and approve again if asked. A publish compares first, so running it again is safe.
+
+</Troubleshoot>
+
+<Step id="read-prod-tests" title="11. Read the production test log">
+
+Click the step **Integration tests in production (they only read)**.
+
+You should now see: `PASSED` for each test file, then a line starting `DONE:`, and a green tick on the `Prod` stage.
+
+</Step>
+
+<Troubleshoot>
+
+`Expected 40 stores` or `Missing objects`: the publish did not finish. Read step 10's log, fix the cause and click **Rerun failed jobs**.
+
+</Troubleshoot>
+
+Now look for yourself. Reading production changes nothing.
+
+<Step id="connect-prod" title="12. Connect to the production database">
+
+In VS Code, click the **MSSQL** icon, click **Add Connection** (or pick the saved production one), fill in these four and click **Connect**:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your work user
+- **Database:** `{{SQL_DB_PROD}}`
+
+You should now see: a connection for `{{SQL_DB_PROD}}` with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking. Wait a minute and click **Connect** again.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address.
+
+</Troubleshoot>
+
+<Step id="query-prod" title="13. Count the reference rows">
+
+Right-click that connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+SELECT DB_NAME() AS database_name,
+       (SELECT COUNT(*) FROM dbo.stores) AS stores,
+       (SELECT COUNT(*) FROM dbo.products) AS products;
+```
+
+It only reads. It shows the database name and how many stores and products it holds.
+
+You should now see: `{{SQL_DB_PROD}}`, `40` stores and `120` products.
+
+</Step>
+
+<Troubleshoot>
+
+`Invalid object name`: you are connected to the wrong database, or the publish did not finish. Check `database_name` with `SELECT DB_NAME();`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="14. Disconnect">
+
+In the **MSSQL** panel, right-click each connection with a green mark and click **Disconnect**.
+
+You should now see: no green mark.
+
+</Step>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-test" title="15. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-prod" title="16. Check the production database is Paused">
+
+In the portal, open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection or portal query editor is using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between the Permit you clicked and the approval?">
+
+**Permit** let this pipeline use `sc-sql-prod`, once. The approval is asked in every run, before the `Prod` stage.
+
+</QA>
+
+<QA q="The run is waiting at Prod. What has changed in production?">
+
+Nothing. The stages before it only compared, reported and tested test.
+
+</QA>
+
+<QA q="Why did the first report list everything as a Create?">
+
+Production was empty, so every object in the project was missing from it.
+
+</QA>
+
+<QA q="What would the next release's report list, if only one procedure changed?">
+
+Only that change, not the objects production already has.
+
+</QA>
+
+<QA q="VerifyTest says DRIFT just after you merged. What is the likely reason?">
+
+`sql-cd` has not finished deploying to test. Wait for the green run, then **Rerun failed jobs**.
+
+</QA>
+
+<QA q="Why do only the integration tests run in production?">
+
+They only read. Unit tests write rows and roll them back, and production runs no tests that write.
+
+</QA>
+
+<QA q="You see a `Drop` in the report that you did not expect. What do you do?">
+
+Do not approve. Click **Reject** and find out why, because production would lose that object.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes. The pipeline waits and the Paused checks (at least 15 minutes later) are extra.
+
+[R15](/use-cases/swiftship/requirements/) asks SwiftShip for the same: production changes only after a named person approves.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a FreshMart tab, connection or downloaded file left around can make you approve or check the wrong company's work. Nothing here deletes anything in Azure, and nothing costs money.
+
+1. In the **MSSQL** panel, right-click any green connection and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, you may query FreshMart, and its database stays awake.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may read FreshMart's report as SwiftShip's.
+
+3. In **Downloads**, right-click `prod-deploy-report.xml` and click **Delete**. It is only a copy; the run keeps the real one.
+
+   You should now see: no such file in **Downloads**. If you skip this, the next download gets a different name and you may open the old one.
+
+4. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+5. If a folder is open, click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your note lands in the FreshMart folder.
+
+6. In the browser, close every Azure DevOps tab.
+
+   You should now see: no tab with the FreshMart project. If you skip this, you may start FreshMart's release again.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Run `git switch main` (moves to your main branch), then `git pull` (downloads the newest work).
+
+- Check that SwiftShip's newest `sql-cd` run is green.
+- In SwiftShip's project `{{DEVOPS_PROJECT}}`, run the `release` pipeline and let it use `sc-sql-prod`.
+- Read the `VerifyTest` and `CheckProd` logs, download the deploy report and read it before you approve.
+- Approve, then read the publish log and the production test log.
+- Check production with a query that only reads: it should hold 12 depots and 30 routes.
+- Create `m14-cicd/release-notes.md` in your SwiftShip folder: right-click the empty space below the file list, click **New File** and type that path. Record who approved, some objects the report listed and why, and how the production tests ended. No ids.
+- Commit and push the file. Disconnect, and after at least 15 minutes check both SwiftShip databases show **Paused**.
+
+Without pay-as-you-go, run nothing. Write the file with the plan and the words walkthrough only.
+
+Done looks like: a green run with your approval, the two counts in `{{SQL_DB_PROD}}`, your note on GitHub, both databases **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- **Run pipeline** is on the pipeline's own page, under **Pipelines**.
+- The message with **View** is the permission. The message with **Review** is the approval.
+- `DRIFT:` in `VerifyTest` usually means `sql-cd` had not finished. Wait for it, then **Rerun failed jobs**.
+- Still a `Drop` line after a green `sql-cd`? Test holds an object made by hand. If it is needed, add its script to `m05-source-db` on a branch and merge a pull request. If nobody needs it, delete it in `{{SQL_DB_TEST}}` with the matching `DROP` statement (a dropped table loses its rows). Then **Rerun failed jobs**.
+- The report is under the **published** link on the run's **Summary** tab.
+- To count, connect with server `{{SQL_SERVER}}.database.windows.net`, authentication **Microsoft Entra ID - Universal with MFA** and database `{{SQL_DB_PROD}}`, then run:
+
+  ```sql
+  SELECT DB_NAME() AS database_name,
+         (SELECT COUNT(*) FROM dbo.depots) AS depots,
+         (SELECT COUNT(*) FROM dbo.routes) AS routes;
+  ```
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time.
+
+```powershell
+git add m14-cicd/release-notes.md
+git commit -m "M14-L18: SwiftShip release notes"
+git push
+python check.py M14-L18
+```
+
+`git add` picks your note, `git commit` saves a snapshot, `git push` copies it to GitHub, and `check.py` looks for the file and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L18`.
+- `[FAIL]`: check the file's path and name, then run the check again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+The script cannot see Azure DevOps or your database, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals), [pipeline resource security](https://learn.microsoft.com/en-us/azure/devops/pipelines/security/resources), [pipeline artifacts](https://learn.microsoft.com/en-us/azure/devops/pipelines/artifacts/pipeline-artifacts) and [SqlPackage deploy report](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-deploy-drift-report). The Microsoft Learn module for this topic is [Implement CI/CD by using SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/).
+
+Unconfirmed on a real screen:
+
+- the permission message and its **View** and **Permit** buttons, and whether `prod` asks for permission too
+- the **Script as Create** menu label in VS Code
+- the labels **Run pipeline**, **Review**, **Approve**, **Reject** and **Rerun failed jobs**
+- the **published** link, the three dots and **Download artifacts**
+- whether a rerun of `Prod` asks for approval again
+- the wording of the publish log, and that the Microsoft Linux computer builds and publishes as written
+
+### Why each Stage 1 step was there
+
+- **Step 1, check test.** What: looked at the newest `sql-cd` run. Why: the release requires test to run the same code. Alternative: let `VerifyTest` find out, several minutes later.
+- **Step 2, run.** What: started the release by hand. Why: a person decides when production changes. Alternative: a trigger on `main`, which would still wait at the approval.
+- **Step 3, permit.** What: let this pipeline use the connection. Why: a new pipeline cannot borrow a production sign-in silently. Alternative: open the connection to all pipelines, which is less safe.
+- **Step 4, drift check.** What: saw that test matches the dacpac. Why: it proves test runs exactly this code. Alternative: trust the green tick, and miss what it checked.
+- **Step 5, tests in test.** What: saw the integration tests pass in test. Why: proof that this very code was tested. Alternative: rely on the earlier `sql-cd` run alone.
+- **Step 6, CheckProd log.** What: saw that nothing was added by hand. Why: a surprise in production should stop a release. Alternative: the drift check on your laptop, which proves less.
+- **Steps 7 and 8, the report.** What: read the change list. Why: an approval without reading is only a click. Alternative: a deploy script, which shows the SQL itself and takes longer to read.
+- **Step 9, approve.** What: said yes, with a comment. Why: R14, and the run records who said it. Alternative: **Reject**.
+- **Steps 10 and 11, the logs.** What: watched the publish and the tests. Why: a release is done when production is checked. Alternative: read only the stage ticks.
+- **Steps 12 and 13, count.** What: read two counts in production. Why: your own eyes, with a query that changes nothing. Alternative: the portal's query editor.
+- **Step 14, disconnect.** What: let go of the databases. Why: an open connection stops it pausing. Alternative: close VS Code.
+- **Steps 15 and 16, Paused.** What: both databases asleep. Why: awake time uses free seconds. Alternative: watch the free amount on the **Overview** page.
+
+### Where the approval is kept
+
+The run shows who approved and the comment. **Pipelines** > **Environments** > `prod` lists what was deployed there, run by run. That is the record R14 asks for. Here one person starts and approves; a team would use two.
+
+### What CheckProd does not catch
+
+`CheckProd` runs the drift check with `-DropsOnly`, because an empty or older production database has things waiting to be created or altered.
+
+- An object **edited** by hand in production looks like a waiting change. It is not caught, and the publish writes over it.
+- A release that **removes** an object shows as a Drop, so the check blocks it. A team would handle that as a reviewed exception.
+- A publish does not delete objects that are only in the database unless it is asked to, and this pipeline does not ask.
+
+### When a release goes wrong
+
+To [fix forward](/glossary/#fix-forward) means to correct the code and release again. Running an old run again is not a way back: `VerifyTest` demands that test match that old file, and test has moved on.
+
+<Compare id="m14-l18-after-a-bad-release" />
+
+### How the exam asks about this
+
+<QA q="DP-800 2.3.8: SwiftShip's approver wants to know what a release will change before approving. What should the pipeline produce?">
+
+A deploy report (SqlPackage DeployReport), kept as an artifact.
+
+</QA>
+
+<QA q="DP-800 2.3.9: FreshMart needs a recorded, named decision before production changes. Which feature?">
+
+An approval check on the `prod` environment that the deployment job targets.
+
+</QA>
+
+<QA q="DP-800 2.3.9: A new SwiftShip pipeline stops and asks for permission to use a production service connection. Why?">
+
+The connection is not open to all pipelines, so someone with rights must permit this one.
+
+</QA>
+
+## Exam links
+
+- **DP-800 2.3.8** Change a database project and deploy the changes (here: released to production from one tested build).
+- **DP-800 2.3.9** Set deployment guardrails such as approvals and code owners (here: the approval holding a real release).
+
+See the [Exam Map](/exam-map/).
