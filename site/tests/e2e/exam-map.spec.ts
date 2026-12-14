@@ -19,8 +19,8 @@ test('each exam has real skills and no coming-soon text', async ({ page }) => {
 
 test('DP-700 skill rows show status, module name and Learn links', async ({ page }) => {
   await page.goto(PAGE);
-  // M07 (Plan 8) covered DP-700 1.1.x, so the planned example is a later skill.
-  const planned = page.locator('[id="DP-700-1.2.1"]');
+  // M07 and M14 covered DP-700 1.x, so the planned example is an M15 skill.
+  const planned = page.locator('[id="DP-700-3.1.1"]');
   await expect(planned).toContainText('Planned');
   await expect(planned).toContainText(/M\d\d — \S/);
   const learn = planned.getByRole('link').first();
