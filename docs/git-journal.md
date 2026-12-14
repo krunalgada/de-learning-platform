@@ -458,3 +458,4 @@ later on GitHub as a *pull request*.
 - `git fetch origin` downloaded the latest work from GitHub without changing any file here.
 - `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `f3eb09e`). "ff-only" means: only move forward, never invent a merge.
 - For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 5: `git commit` saved L12 and L13 one commit each, then the progress page and this journal. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
