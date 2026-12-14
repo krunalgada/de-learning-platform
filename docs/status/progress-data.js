@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-14 — Plan 15 run: batch 8 done (M14-L20 to L22)",
+  updated: "2026-12-15 — Plan 15 run: batch 9 done (M14-L23, L24)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 22 of 27 lessons written and reviewed (M14-L01 to L22); next is batch 9 (M14-L23 change the model through a pull request, L24 deployment pipeline)",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 24 of 27 lessons written and reviewed (M14-L01 to L24); next is batch 10 (M14-L25 point test at its own warehouse, L26 promote to production), then L27 and the finish task",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
