@@ -485,11 +485,11 @@ describe('M13 rubrics and samples', () => {
 });
 
 describe('M14 rubrics and samples', () => {
-  const ids = Array.from({ length: 22 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
+  const ids = Array.from({ length: 23 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
-  it('all twenty-two M14 lessons have a rubric with checks and a self-check', () => {
+  it('all twenty-three M14 lessons have a rubric with checks and a self-check', () => {
     for (const id of ids) {
       expect(rubrics[id], id).toBeDefined();
       expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
@@ -505,14 +505,14 @@ describe('M14 rubrics and samples', () => {
       'M14-L05': ['file_exists', 'file_exists'],
       'M14-L08': ['text_has'],
       'M14-L09': ['sql_defines', 'file_exists', 'git_branch_merged'],
-      'M14-L10': ['sql_defines', 'file_exists'],
-      'M14-L11': ['text_has', 'file_exists'],
-      'M14-L13': ['file_exists', 'file_exists'],
-      'M14-L14': ['text_has'],
+      'M14-L11': ['sql_defines', 'file_exists'],
+      'M14-L12': ['text_has', 'file_exists'],
+      'M14-L14': ['file_exists', 'file_exists'],
       'M14-L15': ['text_has'],
       'M14-L16': ['text_has'],
-      'M14-L18': ['file_exists', 'file_exists'],
-      'M14-L19': ['tmdl_defines', 'file_exists'],
+      'M14-L17': ['text_has'],
+      'M14-L19': ['file_exists', 'file_exists'],
+      'M14-L20': ['tmdl_defines', 'file_exists'],
     };
     for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
   });

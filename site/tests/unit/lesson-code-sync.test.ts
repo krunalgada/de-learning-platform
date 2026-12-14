@@ -622,7 +622,7 @@ describe('M14 blocks under .github/, azure-pipelines/, m14-cicd/ and m05-source-
     expect(m14Problems([f], ref, stages)).toEqual({ problems: [], checked: 6 });
   });
   it('fails a block that differs and one with no reference file', () => {
-    const f = lesson('bad.mdx', 'M14-L11', fence('text', '.github/CODEOWNERS', '* @someone'), fence('yaml', '.github/workflows/nope.yml', 'x'));
+    const f = lesson('bad.mdx', 'M14-L12', fence('text', '.github/CODEOWNERS', '* @someone'), fence('yaml', '.github/workflows/nope.yml', 'x'));
     const p = m14Problems([f], ref, stages).problems.join(' ');
     expect(p).toContain('block differs from CODEOWNERS');
     expect(p).toContain('no reference file workflows/nope.yml');
