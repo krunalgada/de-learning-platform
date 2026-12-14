@@ -445,3 +445,10 @@ later on GitHub as a *pull request*.
 - `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `28af98c`). "ff-only" means: only move forward, never invent a merge.
 - For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
 - Batch 3: `git commit` saved the renumbering after the L06 split, then L06, L08 and L07 one commit each, then the progress page and this journal. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-11 — Plan 15 run session 4 (M14 lessons from L09)
+
+- `git fetch` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `8bfb7da`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- A system restart blanked this branch's pointer and the staged-file list. The saved snapshots were intact, so the pointer was set back to the last commit (`938420d`) and `git read-tree HEAD` rebuilt the list without touching any file.
