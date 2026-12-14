@@ -1,0 +1,498 @@
+---
+title: Environments, approvals and branch control
+description: Create FreshMart's test and production environments in Azure DevOps, require an approval for production, and allow only main to use the production connection.
+sidebar:
+  order: 15
+lessonId: M14-L16
+module: M14
+useCase: both
+estMinutes: 20
+costNote: "Free. Environments, approvals and checks are part of Azure DevOps' free tier for your private project. You create nothing in Azure and wake no database."
+lastVerified: 2026-12-14
+whereAmI: laptop
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.9" }
+prerequisites: [M14-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create FreshMart's `test` and `prod` environments, make `prod` wait for your approval, and let only `main` use the production connection.
+- Time: about 20 minutes. Cost: nothing.
+- Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** [R14](/use-cases/freshmart/requirements/) says production changes only after a named person approves. Today you build that stop, before there is a release to stop.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your **work user** (M01)
+- your Azure DevOps project `{{DEVOPS_PROJECT}}` (M14-L13)
+- the connection `sc-sql-prod` in that project (M14-L14)
+- your FreshMart folder `{{REPO}}` on your laptop, with VS Code
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Words you need today:
+
+- A **[pipeline](/glossary/#pipeline)** is a list of steps that runs by itself. A **stage** is one part of it, such as "publish to production". One start of the pipeline is a **run**.
+- A **[service connection](/glossary/#service-connection)** is the saved sign-in a pipeline uses to reach Azure. FreshMart's is `sc-sql-prod`.
+- An **[Azure DevOps environment](/glossary/#azure-devops-environment)** is a named target that a pipeline deploys to, such as `prod`. It keeps a history of what was deployed there. It is not a server or a database.
+- A **[check](/glossary/#pipeline-check)** is a condition that must pass before a stage may use something protected.
+- An **[approval](/glossary/#approval)** is a check where a named person must say yes.
+- **[Branch control](/glossary/#branch-control)** is a check that only lets code from an allowed [branch](/glossary/#branch) through.
+
+<CostNote>
+
+**Free.** Environments and checks cost nothing in your private Azure DevOps project. Today you start no pipeline run and wake no database.
+
+</CostNote>
+
+:::note[Reading along without pay-as-you-go?]
+If your `m14-cicd/devops-setup.md` says `Walkthrough only`, you have no Azure DevOps project. Do steps 1, 2, 10 and 11, and read steps 3 to 9.
+:::
+
+<Step id="open-folder" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="update-main" title="2. Get your latest work">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+- `git switch main` moves you to the shared branch, where the note belongs.
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run these four commands one at a time.
+  - `git add -A` picks every changed and new file.
+  - `git commit -m "Save my work"` saves them as one snapshot with that message.
+  - `git switch main` moves you to the shared branch.
+  - `git pull --no-rebase --no-edit` downloads GitHub's commits and joins them with yours, without opening an editor.
+- A text editor opens asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="open-project" title="3. Open the FreshMart project in Azure DevOps">
+
+In your browser, signed in as your **work user**, go to `https://dev.azure.com/` followed by `{{DEVOPS_ORG}}`, then click the project `{{DEVOPS_PROJECT}}`.
+
+You should now see: the project's page, with `{{DEVOPS_PROJECT}}` in the web address.
+
+</Step>
+
+<Troubleshoot>
+
+You see your personal account or no project: open a private window (**Ctrl+Shift+N** in Edge and Chrome), sign in with the work user and repeat this step. Keep that window for steps 4 to 9.
+
+</Troubleshoot>
+
+<Step id="create-test-environment" title="4. Create the test environment">
+
+In the left menu, click **Pipelines** > **Environments** > **Create environment**, fill in this one screen and click **Create**.
+
+- Name: `test`
+- Description: `FreshMart test`
+- Resource: **None** (the environment is only a name, with no servers inside)
+
+You should now see: the `test` environment's page.
+
+</Step>
+
+<Troubleshoot>
+
+- The button says **New environment**: it is the same button. It changes name once a project has an environment.
+- `Access denied ... needs Create permissions`: you are signed in as the wrong account. Sign in with the work user, who made the project.
+
+</Troubleshoot>
+
+<Step id="create-prod-environment" title="5. Create the production environment">
+
+In the left menu, click **Environments** again, then **New environment**, fill in this one screen and click **Create**.
+
+- Name: `prod` (the release pipeline looks for exactly this name)
+- Description: `FreshMart production`
+- Resource: **None**
+
+You should now see: the `prod` environment's page.
+
+</Step>
+
+<Troubleshoot>
+
+You typed another name, such as `Production`: on that environment's page click the three dots at the top right, choose **Delete**, confirm, and repeat this step. Nothing has used it yet, so nothing is lost.
+
+</Troubleshoot>
+
+<Step id="add-approval" title="6. Make prod wait for your approval">
+
+On the `prod` page, open **Approvals and checks**, click **+**, choose **Approvals** and click **Next**. Fill in this one screen and click **Create**.
+
+- Approvers: your work user
+- Instructions to approvers: `Read the deploy report first.`
+- **Allow approvers to approve their own runs**: ticked (it may sit under **Advanced**)
+- Timeout: leave it as it is (how long the run waits for an answer)
+
+The **deploy report** is the list of changes a release will make, which you read in M14-L17.
+
+You are the only person on FreshMart. With that box unticked, you could start a release and never be allowed to approve it.
+
+You should now see: an **Approvals** line in the list of checks on `prod`.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Approvals and checks** tab: click the three dots at the top right of the `prod` page and choose **Approvals and checks**.
+- Your name does not appear: type the first letters of the work user's sign-in address and wait for the list.
+
+</Troubleshoot>
+
+<Step id="open-connection" title="7. Open the production connection">
+
+Click **Project settings** (bottom left), then under **Pipelines** click **Service connections**, and click `sc-sql-prod`.
+
+You should now see: the page for `sc-sql-prod`, with an **Edit** button.
+
+</Step>
+
+<Troubleshoot>
+
+`sc-sql-prod` is not there: check that the project name in the web address is `{{DEVOPS_PROJECT}}`. If the connection was never made, finish M14-L14 first.
+
+</Troubleshoot>
+
+<Step id="add-branch-control" title="8. Allow only main to use the connection">
+
+Open **Approvals and checks** (a tab, or under the three dots beside **Edit**), click **+**, choose **Branch control** and click **Next**. Fill in this one screen and click **Create**.
+
+- Allowed branches: `refs/heads/main` (Git's full name for the branch `main`)
+- **Verify branch protection**: unticked
+
+That box asks whether the branch has an enforced rule. Your private repository on GitHub Free has none (M14-L12), so leave it off.
+
+You should now see: a **Branch control** line in the list of checks on `sc-sql-prod`.
+
+</Step>
+
+<Troubleshoot>
+
+- **Branch control** is not in the list: click **Show all** or scroll the list of checks.
+- You ticked **Verify branch protection** by mistake: open the check from the list, untick it and save.
+
+</Troubleshoot>
+
+<Step id="list-environments" title="9. Check both environments are listed">
+
+In the left menu, click **Pipelines** > **Environments**.
+
+You should now see: `test` and `prod` in the list.
+
+</Step>
+
+<Step id="write-note" title="10. Add the environments to your note">
+
+In VS Code, open `m14-cicd/devops-setup.md`, click at the end of the last line, press **Enter** twice and paste this.
+
+```text
+## Environments and checks
+
+- test: environment with no checks.
+- prod: environment with an Approvals check. Approver: my work user. I may approve my own run (team of one).
+- sc-sql-prod: Branch control check. Allowed branch: refs/heads/main. "Verify branch protection" is off.
+```
+
+Reading along only? After pasting, add the line `Walkthrough only: this is the plan, nothing was created.` under the heading, before you press **Ctrl+S**.
+
+Press **Ctrl+S**.
+
+You should now see: the new heading in the file, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file does not exist: right-click the empty space below the file list, click **New File**, type `m14-cicd/devops-setup.md`, press **Enter** and paste the text there.
+
+</Troubleshoot>
+
+<Step id="push-note" title="11. Commit and push the note">
+
+Run these three commands one at a time.
+
+```powershell
+git add m14-cicd/devops-setup.md
+git commit -m "M14-L16: production environment checks"
+git push
+```
+
+- `git add` picks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot with a message.
+- `git push` copies it to GitHub.
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+You woke no database today, so there is no Paused check.
+
+## Stage 2 — Check yourself
+
+<QA q="What is an Azure DevOps environment?">
+
+A named target that a pipeline deploys to, with a history of deployments. It is a name you can protect, not a server or a database.
+
+</QA>
+
+<QA q="Where does the pipeline's YAML file (the text file that lists its steps) say that `prod` needs an approval?">
+
+Nowhere. Checks are set in the website, so editing the file cannot change or delete a check. But removing the line that targets `prod` means that stage no longer meets the approval. Read every change to the pipeline file in its pull request.
+
+</QA>
+
+<QA q="A colleague starts the release from a branch that was never merged. What stops it?">
+
+Branch control on `sc-sql-prod`: only `refs/heads/main` is allowed, so the stage fails.
+
+</QA>
+
+<QA q="Why is the branch rule on the connection and the approval on the environment?">
+
+Every stage that signs in to Azure uses `sc-sql-prod`, so the branch rule covers them all. The approval belongs to the one moment production changes, which is the stage that targets `prod`.
+
+</QA>
+
+<QA q="What does `test` protect?">
+
+Nothing: it has no checks. An environment alone stops nothing; a check does.
+
+</QA>
+
+<QA q="FreshMart hires a second data engineer. What would you change?">
+
+Add them as an approver and untick **Allow approvers to approve their own runs**, so the person who starts a release cannot be the one who approves it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+[R15](/use-cases/swiftship/requirements/) asks the same of SwiftShip: a named person approves before production changes.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a FreshMart folder or browser tab left open makes it easy to set up the wrong company's project. This cleanup deletes nothing and nothing costs money.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git status` (shows your branch and any files Git has not saved).
+
+   You should now see: `On branch main` and `nothing to commit`. If it lists changed files, run `git add -A` (picks them), `git commit -m "Save FreshMart work"` (saves them), then `git push` (copies them to GitHub). If it names another branch, run `git switch main` (moves you to the shared branch). If you skip this, your next FreshMart work starts from the wrong branch.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's note by mistake.
+
+3. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, you may write in the FreshMart folder.
+
+5. In the browser, close every Azure DevOps tab.
+
+   You should now see: no tab with the FreshMart project. If you skip this, you may add SwiftShip's checks to FreshMart.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Get the latest `main` first. In the browser, open the SwiftShip project `{{DEVOPS_PROJECT}}` as your work user.
+
+- Create the environments `test` and `prod`. `test` gets no checks.
+- Make `prod` wait for an approval from you, and allow you to approve your own run.
+- Make SwiftShip's `sc-sql-prod` connection usable only from the branch `main`.
+- In `m14-cicd/devops-setup.md` (create it in VS Code if it is missing), add a part that records both environments and each check, and where each check sits. Use the words `prod`, `Approval` and `Branch control`. No ids.
+- Commit and push the file.
+
+Without pay-as-you-go, create nothing in Azure DevOps. Record the plan with the words walkthrough only.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Environments are under **Pipelines** in the left menu of the project.
+- Both kinds of thing have an **Approvals and checks** page. Ask which one only the production publish uses, and which one every sign-in to Azure uses.
+- Service connections are under **Project settings**.
+- A branch rule wants Git's full branch name, which starts with `refs/heads/`.
+- To get the latest work: `git switch main` (moves to the shared branch), then `git pull` (downloads what GitHub has).
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/devops-setup.md
+   git commit -m "M14-L16: SwiftShip production environment checks"
+   git push
+   ```
+
+   - `git add` marks your note for the next commit.
+   - `git commit -m "..."` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M14-L16
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere.
+
+   You should now see: a `[PASS]` line for `devops-setup.md`.
+
+   <Troubleshoot>
+
+   `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L16`.
+
+   </Troubleshoot>
+
+The script only reads your note. It cannot see Azure DevOps, so tick the rest yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals) and [environments](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/environments).
+
+Unconfirmed on a real screen:
+
+- the labels **Create environment** and **New environment**, and the **Resource** choice on that screen
+- how you delete an environment
+- whether **Allow approvers to approve their own runs** sits under **Advanced**, and whether it starts ticked
+- whether **Approvals and checks** is a tab or a menu item on each page
+- whether **Verify branch protection** starts ticked, and how GitHub branches are reported if it is
+
+### Why each Stage 1 step was there
+
+- **Step 1, open the folder.** What: opened the project and a terminal. Why: the note belongs beside the code. Alternative: keep it in a separate document, which drifts away from the code.
+- **Step 2, latest work.** What: downloaded the newest work. Why: the note grows on top of what you wrote before. Alternative: edit on GitHub's website, then pull later.
+- **Step 3, open the project.** What: chose FreshMart's project. Why: environments and checks belong to one project. Alternative: the organization page, then the project from its list.
+- **Step 4, `test`.** What: a named target with no checks. Why: it shows the difference a check makes. Your pipeline does not deploy to it, because GitHub Actions deploys your test database (M14-L08). A team that released from Azure Pipelines would put its test stage here.
+- **Step 5, `prod`.** What: the production target. Why: a release refers to it by name. Alternative: let the pipeline create it on first use. It would then start with no approval, and in some cases the run fails instead of creating it.
+- **Step 6, approval.** What: a person must say yes. Why: R14. Alternative: an approver group, where one member's yes is enough.
+- **Step 7, the connection.** What: opened the saved production sign-in. Why: whoever can use it can reach production. Alternative: open the connection from its web address, if you have bookmarked it.
+- **Step 8, branch control.** What: only `main` passes. Why: by team habit, code reaches `main` through a pull request. GitHub Free does not enforce it. Alternative: put the rule on `prod`, which would leave the earlier stages free to sign in from any branch.
+- **Step 9, the list.** What: saw both environments. Why: each environment's history later shows what was deployed there. Alternative: read the run list, which mixes every stage.
+- **Steps 10 and 11, the note.** What: recorded the set-up. Why: checks live in a website, so your repository has no other record of them. Alternative: screenshots.
+
+### Where the checks sit
+
+In this picture a **stage** is one part of the pipeline, and `sc-sql-prod` is the production sign-in.
+
+```mermaid
+flowchart LR
+  B["Branch control on sc-sql-prod"] --> C["Stages that sign in to Azure"]
+  A["Approval on prod"] --> P["Stage that publishes to production"]
+```
+
+A stage waits until the checks on everything it uses have passed. Branch control is answered first, so a run from the wrong branch fails without asking anyone.
+
+A check guards its resource for every pipeline that uses it, not just one file.
+
+### The other checks
+
+<Compare id="m14-l16-approval-types" />
+
+There is also the **required template** check: a run fails unless its pipeline is built from a shared YAML file (a template) that someone else controls. Large teams use it so that no release leaves out a safety step.
+
+### What these checks do not do
+
+- They do not stop someone publishing from their own laptop with database rights. Only the team rule forbids it: nobody publishes to production by hand.
+- The `prod` approval does not cover a stage that stops naming `prod`.
+- A person who administers the environment or connection can change or remove a check, and may be offered **Bypass check**. So give that role to few people.
+- You approving yourself is a pause to read, not a second opinion.
+- The first run of a new pipeline also asks you to permit it to use `sc-sql-prod` and `prod`. That permission is separate from a check; you meet it in M14-L17.
+
+### How the exam asks about this
+
+<QA q="DP-800 2.3.9: FreshMart wants a named person to approve every production database release, and a developer must not be able to remove the step by editing the pipeline file. What do you configure?">
+
+An approvals check on the service connection the production publish must use. It is managed outside the YAML. An environment approval holds only stages that name that environment.
+
+</QA>
+
+<QA q="DP-800 2.3.9: SwiftShip must make sure only code from `main` can use its production connection. Which check, and on what?">
+
+Branch control on the service connection, with `refs/heads/main` as the allowed branch.
+
+</QA>
+
+<QA q="DP-800 2.3.9: Two FreshMart releases must never change the production database at the same moment. Which check helps?">
+
+Exclusive lock: it lets one run at a time use the protected resource.
+
+</QA>
+
+## Exam links
+
+- **DP-800 2.3.9** Set deployment guardrails such as approvals and code owners (guardrails on GitHub were M14-L12; the release that meets these checks is M14-L17).
+
+See the [Exam Map](/exam-map/).

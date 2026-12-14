@@ -1,4 +1,4 @@
-# SwiftShip deployment notes (M14-L21)
+# SwiftShip deployment notes (M14-L22)
 
 Deployment pipeline: dp_parcels. Stages: Development (ws-ss-dev), Test (ws-ss-test), Production (ws-ss-prod).
 
