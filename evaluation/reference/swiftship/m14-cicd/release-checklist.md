@@ -1,4 +1,4 @@
-# SwiftShip Fabric release checklist (M14-L24)
+# SwiftShip Fabric release checklist (M14-L25)
 
 Filled in before pressing Deploy from Test to Production.
 

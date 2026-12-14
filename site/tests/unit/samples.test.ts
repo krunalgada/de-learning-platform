@@ -485,7 +485,7 @@ describe('M13 rubrics and samples', () => {
 });
 
 describe('M14 rubrics and samples', () => {
-  const ids = Array.from({ length: 25 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
+  const ids = Array.from({ length: 26 }, (_, i) => `M14-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
@@ -510,8 +510,7 @@ describe('M14 rubrics and samples', () => {
       'M14-L16': ['text_has'],
       'M14-L17': ['text_has'],
       'M14-L19': ['text_has'],
-      'M14-L21': ['file_exists', 'file_exists'],
-      'M14-L22': ['tmdl_defines', 'file_exists'],
+      'M14-L23': ['tmdl_defines', 'file_exists'],
     };
     for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
   });
