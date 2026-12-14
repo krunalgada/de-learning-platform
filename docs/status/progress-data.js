@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-14 — Plan 15 run: M14-L09 done; L10 being split",
+  updated: "2026-12-14 — Plan 15 run: batch 4 done (M14-L09 to L11)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 9 of 23 lessons written and reviewed (M14-L01 to L09); next is M14-L10 and L11 (the drift lesson, split in two)",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 11 of 23 lessons written and reviewed (M14-L01 to L11); next is batch 5 (M14-L12, L13)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -144,7 +144,7 @@ window.PROGRESS = {
       ["T1 m14-expected.json, R14/R15 (done)", "implementer (Sonnet 5.5)"],
       ["T2 workflows, release pipeline, SQL tests, scripts and project changes are tested code; CI/CD lint; tokens (done)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty-three lessons in batches (9 of 23 lessons done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty-three lessons in batches (11 of 23 lessons done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -203,7 +203,7 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 23 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–6 of 14 done, 9 of 23 lessons", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Plan 15: M14 CI/CD — 23 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: Tasks 1–6 of 14 done, 11 of 23 lessons", gate: "Run session (Sonnet)", status: "active" },
     { item: "Real run Part K: M14-L01–L23 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-14", what: "Plan 15: M14-L10 (find drift) and L11 (bring the drift into the project) reviewed and committed" },
     { when: "2026-12-14", what: "Plan 15: M14-L09 (change the project and ship it) reviewed and committed. M14-L10 was too long (about 33 minutes) and is being split, so M14 now has 23 lessons (ruling P14). A system restart blanked two Git record files; nothing was lost and they are repaired" },
     { when: "2026-12-11", what: "Plan 15 Task 6 done: M14-L06 (deploy identity with no secret), L07 (let it into the test database) and L08 (deploy to test on every merge) reviewed. L06 was split, so M14 now has 22 lessons (ruling P12); fixed the identity script for GitHub's new sign-in format (ruling P13)" },
     { when: "2026-12-11", what: "Plan 15 Task 5 done: M14-L03 (build on every pull request), L04 (unit tests) and L05 (negative and integration tests) reviewed. L04 was too long and was split, so M14 now has 21 lessons (ruling P11)" },
