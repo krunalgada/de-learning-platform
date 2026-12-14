@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-15", what: "Plan 15: M14-L24 (deployment pipeline, dev to test) reviewed and committed; split, so M14 has 27 lessons (ruling P24)" },
     { when: "2026-12-15", what: "Plan 15: M14-L23 (change the model through a pull request) reviewed and committed" },
     { when: "2026-12-14", what: "Plan 15: M14-L21 (variable library) and L22 (one pipeline, three databases) reviewed and committed; L21 was split, so M14 has 26 lessons (ruling P22)" },
     { when: "2026-12-14", what: "Plan 15: M14-L20 (connect the workspace to Git) reviewed and committed" },

@@ -1,0 +1,520 @@
+---
+title: "A deployment pipeline: dev to test"
+description: Build FreshMart's deployment pipeline, copy chosen Fabric items from dev to test, switch the value set and see what still points at dev.
+sidebar:
+  order: 24
+lessonId: M14-L24
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. A deployment pipeline and copied items on the Fabric trial add no charge. The test free database is woken for a moment and checked for Paused at the end. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: power-bi
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-700, skill: "1.2.3" }
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L23]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will copy FreshMart's report, data pipeline, lakehouse and warehouse from dev to test, and check what each copy reads.
+- Time: about 25 minutes, plus a few minutes for the deployment and a Paused check at least 15 minutes later. Your SwiftShip turn: about 16 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says changes are tested on a test copy before managers see them. Today FreshMart's test workspace is still empty.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L23 done: your model change is in `{{WORKSPACE}}`
+- the empty workspaces `{{WORKSPACE_TEST}}` and `{{WORKSPACE_PROD}}` from M14-L19
+- `vl_sources` with its `test` value set, and `pl_source_check` (M14-L21 and M14-L22)
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** Deploying copies item definitions on the trial. Running `pl_source_check` wakes the free test database for a moment and uses a few free [vCore seconds](/glossary/#vcore-second). The last step checks that it sleeps again.
+
+</CostNote>
+
+### Words first
+
+- A **[deployment pipeline](/glossary/#deployment-pipeline)** copies Fabric [items](/glossary/#item) from one workspace to the next. It is not the data pipeline `pl_source_check`.
+- A **stage** is one place in that line, such as Test. Each stage holds one workspace.
+- To **[deploy](/glossary/#deploy)** is to copy the definitions of items (how they are built) into the next stage. Data is not copied.
+- **[Item pairing](/glossary/#item-pairing)** is the link between an item and its copy, so the next deployment overwrites the copy.
+- A **[value set](/glossary/#value-set)** is one set of values in `vl_sources`. Each workspace chooses which one is active.
+- A **[semantic model](/glossary/#semantic-model)** is what a report reads. FreshMart's is `sm_sales`.
+
+<Flow id="m14-l24-deploy-and-bind" />
+
+### Build the deployment pipeline
+
+<Step id="new-pipeline" title="1. Name the deployment pipeline">
+
+In Fabric, select **Workspaces** > **Deployment pipelines** > **New pipeline** (it may read **Create pipeline**), type the name `dp_sales`, and select **Next**.
+
+You should now see: a screen listing three stages, **Development**, **Test** and **Production**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Deployment pipelines** button: it is at the bottom of the **Workspaces** list. Check you are your work user.
+- A message asks you to start a free trial licence: accept the free one. Do not buy anything.
+
+</Troubleshoot>
+
+<Step id="create-stages" title="2. Keep the three stages">
+
+Leave the three stage names as they are and select **Create** (it may read **Create and continue**).
+
+You should now see: `dp_sales` with three empty stages.
+
+</Step>
+
+The number and names of stages cannot be changed later.
+
+<Step id="assign-dev" title="3. Put the dev workspace in Development">
+
+In the **Development** stage, open the list **Add content to this stage**, pick `{{WORKSPACE}}` and select **Assign**.
+
+You should now see: the items of `{{WORKSPACE}}` listed in the Development stage.
+
+</Step>
+
+<Step id="assign-test" title="4. Put the test workspace in Test">
+
+In the **Test** stage, open **Add content to this stage**, pick `{{WORKSPACE_TEST}}` and select **Assign**.
+
+You should now see: `{{WORKSPACE_TEST}}` shown on the Test stage, with no items.
+
+</Step>
+
+<Step id="assign-prod" title="5. Put the production workspace in Production">
+
+In the **Production** stage, open **Add content to this stage**, pick `{{WORKSPACE_PROD}}` and select **Assign**.
+
+You should now see: `{{WORKSPACE_PROD}}` shown on the Production stage, with no items. It stays empty today.
+
+</Step>
+
+<Troubleshoot>
+
+- A workspace is missing from the list: you must be its **Admin**, it must be on the trial [capacity](/glossary/#capacity), and it must not be in another deployment pipeline.
+- You assigned the wrong workspace: on that stage select the three dots, **Unassign workspace**, **Unassign**. Nothing in the workspace is deleted. Then assign the right one.
+
+</Troubleshoot>
+
+### Choose what to copy
+
+<Compare id="m14-l24-deploy-choices" />
+
+FreshMart picks a **[selective deployment](/glossary/#selective-deployment)**. Your dev workspace also holds real-time items, the mirrored database and `sm_sales_large`, which keep running or need their own refresh rules.
+
+<Step id="open-test-stage" title="6. Open the Test stage">
+
+Select the **Test** stage, and check the **Deploy from** list shows **Development**.
+
+You should now see: a list of the dev items, each marked **Only in source** (it exists in dev and not yet in test).
+
+</Step>
+
+<Troubleshoot>
+
+No **Deploy from** list: you may have the older screen. There, the **Deploy to test** button sits on the Development stage, and **Show more** lists the items to tick.
+
+</Troubleshoot>
+
+<Step id="tick-items" title="7. Tick the four items">
+
+Tick these four, and nothing else:
+
+- `rep_sales` (report)
+- `pl_source_check` (data pipeline)
+- `{{LAKEHOUSE}}` (lakehouse)
+- `{{WAREHOUSE}}` (warehouse)
+
+You should now see: four items selected.
+
+</Step>
+
+You tick the lakehouse and warehouse yourself: the warehouse's load code reads the lakehouse, and Fabric may not spot that link.
+
+<Step id="select-related" title="8. Add what they depend on">
+
+Select **Select related**.
+
+You should now see: `sm_sales` and `vl_sources` ticked as well. The view may change to a flat list of all items.
+
+</Step>
+
+**Select related** adds the items your choice needs. A report cannot work without its model.
+
+<Troubleshoot>
+
+- `sm_sales` or `vl_sources` is not ticked: tick it yourself.
+- A real-time item, the mirrored database or `sm_sales_large` is ticked: untick it.
+- The ticks disappeared when the view changed: tick the four items again in this view, then select **Select related**.
+
+</Troubleshoot>
+
+<Step id="deploy" title="9. Deploy to test">
+
+Select **Deploy**, open **Add a note**, type `M14-L24: first copy to test`, and select **Deploy** in the pop-up.
+
+You should now see: the pop-up close and the Test stage show that a deployment is running.
+
+</Step>
+
+Wait for the deployment to finish (a few minutes).
+
+<Step id="check-deployment" title="10. Check what arrived">
+
+Look at the list on the **Test** stage.
+
+You should now see: `rep_sales`, `pl_source_check`, `{{LAKEHOUSE}}`, `{{WAREHOUSE}}`, `sm_sales` and `vl_sources` marked **Same as source**. Other dev items still say **Only in source**, which is right.
+
+</Step>
+
+<Troubleshoot>
+
+- Something failed: open the deployment history (the clock-like icon), select this deployment and read the error. Items that depend on a failed item are skipped; finished items are not undone.
+- The error names a missing lakehouse table: the test lakehouse is empty, and the warehouse may refer to tables it lacks. Write the error down. Tick `pl_source_check`, `vl_sources`, `sm_sales` and `rep_sales` only, select **Deploy**, and carry on. The warehouse stays missing in test; keep your error note for M14-L25.
+- A timeout or a busy-capacity message: wait a few minutes, tick only the failed items and **Deploy** again.
+
+</Troubleshoot>
+
+### Set up and test the copy
+
+<Step id="activate-test-set" title="11. Make the test value set active">
+
+Open the workspace `{{WORKSPACE_TEST}}`, open `vl_sources`, select the three dots beside the **test** column and choose **Set as active**.
+
+You should now see: the **test** column marked as active.
+
+</Step>
+
+A new workspace starts on the default value set, which points at dev. A deployment never changes which set is active.
+
+<Step id="save-test-library" title="12. Save the library">
+
+Select **Save**, and confirm if asked.
+
+You should now see: **test** still marked active, with no unsaved mark.
+
+</Step>
+
+<Step id="run-test-pipeline" title="13. Run the pipeline in test">
+
+Still in `{{WORKSPACE_TEST}}`, open `pl_source_check` and select **Run** on the **Home** tab.
+
+You should now see: a run in the **Output** tab with status **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- `not currently available` or a time-out: the test database was asleep. Wait a minute and select **Run** again.
+- A connection or permission error: open **Manage connections and gateways** and check `{{SQL_DB_TEST}}` is there for your work user.
+
+</Troubleshoot>
+
+<Step id="read-test-output" title="14. Read the answer">
+
+In the **Output** tab, select the output button beside the Lookup run.
+
+You should now see: `firstRow` with `database_name` equal to `{{SQL_DB_TEST}}` and `stores` equal to **40**.
+
+</Step>
+
+<Troubleshoot>
+
+`database_name` is `{{SQL_DB}}`: the `test` set is not active or not saved. Redo steps 11 and 12, then run again.
+
+</Troubleshoot>
+
+### See what the model reads
+
+**[Lineage view](/glossary/#lineage-view)** is a drawing of the items in a workspace and what feeds each one.
+
+<Step id="test-lineage" title="15. Open the lineage view of test">
+
+Open `{{WORKSPACE_TEST}}`, select **Lineage view** at the top of the workspace, and find the `sm_sales` card.
+
+You should now see: the source feeding `sm_sales` is the warehouse labelled with the **dev** workspace, `{{WORKSPACE}}`, not the test warehouse.
+
+</Step>
+
+**This is not a mistake of yours.** Fabric usually re-points a copy at its neighbour in the same stage; this is called **[autobinding](/glossary/#autobinding)**. It does not do so for a [Direct Lake](/glossary/#direct-lake) (it reads the warehouse's stored files directly, without importing a copy) model such as `sm_sales`.
+
+So do not show the test report to anyone as a test yet: it can show **dev** data. **M14-L25 fixes this.**
+
+<Troubleshoot>
+
+- You cannot tell which workspace the source is in: select the arrow at the bottom corner of the `sm_sales` card to highlight its links. A card from another workspace shows that workspace's name.
+- It already shows the test warehouse: note that in your own words. M14-L25 still shows you how to set the connection on purpose.
+
+</Troubleshoot>
+
+### Check the test database sleeps
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="16. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: an awake database uses up its monthly free seconds. Check that no pipeline run or VS Code connection is still using it, wait 15 more minutes and refresh.
+
+</Troubleshoot>
+
+What you have now: `dp_sales` with three stages, and FreshMart's chosen items in test. `pl_source_check` reads the test database. The model still reads the dev warehouse. Production is empty, and nothing is scheduled.
+
+## Stage 2 — Check yourself
+
+<QA q="What does a deployment pipeline copy, and what does it not copy?">
+
+It copies item definitions, such as tables' layouts, reports and pipelines. It does not copy data.
+
+</QA>
+
+<QA q="Why did you tick items instead of deploying everything?">
+
+The dev workspace also holds items that keep running or need their own refresh rules. Only what was ticked is copied.
+
+</QA>
+
+<QA q="What does Select related do?">
+
+It ticks the items your selection depends on, such as the model behind a report.
+
+</QA>
+
+<QA q="Why did you set test as the active value set, and why does it stay after the next deployment?">
+
+A new workspace starts on the default set, which points at dev. The active choice belongs to the workspace, so deployments do not change it.
+
+</QA>
+
+<QA q="What proved that the test pipeline read the test database?">
+
+The Lookup returned `database_name` equal to the test database's name. A green run alone would not prove it.
+
+</QA>
+
+<QA q="The test lineage view shows sm_sales reading the dev warehouse. Why?">
+
+`sm_sales` is a Direct Lake model. Fabric does not autobind those, so the copy keeps the old connection.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 16 more minutes, plus the deployment wait and a Paused check at least 15 minutes later.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not make things twice. You delete nothing, and nothing costs money. If you skip it, you may build a second deployment pipeline that cannot take your workspaces.
+
+1. In Fabric (work user), select **Workspaces** > **Deployment pipelines**.
+
+   You should now see: the list of deployment pipelines. FreshMart's `dp_sales` is there; leave it alone.
+2. Look for `dp_parcels`. If it is listed, open it and keep it.
+
+   You should now see: either no `dp_parcels`, or its stages with whatever you finished before.
+3. Open the workspace `{{WORKSPACE_TEST}}`.
+
+   You should now see: no items, or items from an earlier try. Keep them: a new deployment overwrites paired items.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+6. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 5: they are unfinished work. Run `git add <file>` (picks each listed file), `git commit -m "Finish earlier work"` (saves it) and `git push` (sends it to GitHub).
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs a test copy. As your work user:
+
+- Make the deployment pipeline `dp_parcels` with three stages, and assign `{{WORKSPACE}}`, `{{WORKSPACE_TEST}}` and `{{WORKSPACE_PROD}}`.
+- Deploy to test only `rep_parcels`, `pl_source_check`, `{{LAKEHOUSE}}`, `{{WAREHOUSE}}` and what they depend on. No real-time items, no mirrored database, no `sm_parcels_large`.
+- In test, make the value set `test` active, select **Save**, run `pl_source_check` (you should get `{{SQL_DB_TEST}}` and **12** depots), and check in the lineage view what `sm_parcels` reads.
+- In your SwiftShip repo, write `m14-cicd/deployment-notes.md`: what you deployed, what you left out, and what you checked in test. To create it, right-click the empty space below the file list, click **New File**, type `m14-cicd/deployment-notes.md` and press **Enter**.
+
+Done looks like: the deployment finished, a **Succeeded** run in test, your note committed and pushed, and the SwiftShip test database **Paused** afterwards.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Deployment pipelines are under **Workspaces**. A stage takes a workspace from **Add content to this stage**.
+- On the Test stage, tick your items, then use **Select related**.
+- A new workspace uses the default value set. Change it in `vl_sources` itself, then **Save**.
+- The lineage view is at the top of a workspace. A card from another workspace shows that workspace's name.
+- If the warehouse fails on a missing table, write the error down, then tick only `pl_source_check`, `vl_sources`, `sm_parcels` and `rep_parcels` and **Deploy**.
+
+</details>
+
+### How to submit
+
+1. Save the note with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/deployment-notes.md
+   git commit -m "M14-L24: SwiftShip deployment notes"
+   git push
+   ```
+
+   - `git add` marks only your note for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+   </Troubleshoot>
+
+3. Run the check script:
+
+   ```powershell
+   python check.py M14-L24
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L24` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: check the folder and file name, save, then run the three commands in step 2 again.
+
+   </Troubleshoot>
+
+4. Wait at least 15 minutes, then in the portal read **Status** on `{{SQL_DB_TEST}}`.
+
+   You should now see: **Paused**. If it says **Online**, stop anything using it, wait 15 more minutes and refresh.
+
+The script reads only your files. It cannot see Fabric or your databases, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [get started with deployment pipelines](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/get-started-with-deployment-pipelines), [assign a workspace](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/assign-pipeline), [deploy content](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/deploy-content), [compare stages](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/compare-pipeline-content), [the deployment process](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/understand-the-deployment-process), [variable libraries in CI/CD](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-cicd) and [lineage](https://learn.microsoft.com/en-us/fabric/governance/lineage) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- the screen labels. Microsoft marks the new deployment pipeline screens as preview, and the older screens differ
+- whether **Select related** brings `sm_sales` and `vl_sources`, and whether it would bring the lakehouse
+- whether the warehouse deploys while the test lakehouse has no tables
+- how the lineage view draws a Direct Lake model's source in another workspace
+- whether a free trial licence is enough to create a deployment pipeline on your tenant
+- what `rep_sales` shows in test before M14-L25
+
+The steps:
+
+- **Steps 1 and 2, the deployment pipeline.** What: made `dp_sales` with three stages. Why: it records which workspace follows which. Alternative: a Git branch per stage.
+- **Steps 3 to 5, the workspaces.** What: assigned the three workspaces. Why: you made them in M14-L19, so the pipeline should use them, not create new ones. Alternative: deploy into an empty stage and let Fabric create the workspace.
+- **Steps 6 to 8, choosing.** What: ticked items and their dependencies. Why: only release what you mean to. Alternative: deploy everything.
+- **Step 9, deploy.** What: copied the definitions, with a note. Why: the note shows up in the deployment history. Alternative: the deployment pipelines programming interface.
+- **Step 10, the check.** What: compared test with dev. Why: a finished deployment can still have skipped items. Alternative: read the deployment history.
+- **Steps 11 and 12, the value set.** What: told test to use test values, and saved. Why: a new workspace uses the default. Alternative: edit each item by hand, which the next deployment overwrites.
+- **Steps 13 and 14, the run.** What: asked which database answered. Why: proof beats a green tick. Alternative: **Preview data**.
+- **Step 15, lineage.** What: saw what the copied model reads. Why: a copy can still point at dev. Alternative: read the connection text in the model's definition.
+- **Step 16, Paused check.** What: confirmed the database sleeps. Why: an awake database uses up its monthly free seconds. Alternative: none that is free.
+
+### Deployment rules
+
+A **deployment rule** is a setting saved on a stage that swaps one value in an item each time it is deployed there. A **parameter** is a named setting in a model, such as which warehouse to read, that can be changed without editing its tables. Rules exist for only some item types: for example a semantic model's parameters, or a notebook's [default lakehouse](/glossary/#default-lakehouse).
+
+They cannot be made on the first stage, and you must own the item. M14-L25 gives `sm_sales` a parameter and a rule, so test's model reads test's warehouse.
+
+### What stays behind
+
+Besides data, a deployment does not copy permissions, workspace settings or a model's role members. So the `Store manager` role in test has no members, and nobody gains access just because you deployed.
+
+The test lakehouse and warehouse hold no FreshMart rows. Filling them needs a test copy of the source data, which this course does not build.
+
+Production has no approval button here. It is guarded by who has rights: only you are **Admin** on `{{WORKSPACE_PROD}}` and on `dp_sales`.
+
+### How the exam asks about this
+
+Original practice questions on DP-700 skill 1.2.3 (move Fabric content between environments with deployment pipelines) and DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip wants to move one report, and only what it needs, from test to production. What should the team do? (DP-700 1.2.3)">
+
+Use a selective deployment: tick the report, use **Select related** to add only what it needs, check the list and deploy.
+
+</QA>
+
+<QA q="FreshMart deploys a Direct Lake model to test and it still reads the dev warehouse. What should the team configure? (DP-700 1.2.3)">
+
+A parameter in the model for the source, and a deployment parameter rule on the test stage, then deploy again.
+
+</QA>
+
+<QA q="After SwiftShip's first deployment, the test data pipeline reads the dev database. The variable library has a test value set. What is missing? (DP-600 1.3.3)">
+
+The test workspace still uses the default value set. Make `test` active there and save.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.3 and DP-600 skill 1.3.3. See the [Exam Map](/exam-map/). Good next reading: [the deployment process](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/understand-the-deployment-process).
