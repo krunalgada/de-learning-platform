@@ -7,5 +7,5 @@ Filled in before pressing Deploy from Test to Production.
 - [x] rep_parcels opened in test without errors
 - [x] Released by: sample learner. Date: 10 December 2026
 
-After the deployment: the active value set of vl_sources in ws-ss-prod is prod, pl_source_check returned
-sqldb-ss-prod, and the deployment history has a row for this release.
+After the deployment: the deployment history has a row for this release. Production is not ready yet: the
+model and vl_sources still need their production settings (M14-L27), so nothing is run there.
