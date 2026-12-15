@@ -1,0 +1,51 @@
+title: "Which service tier would FreshMart's database run on?"
+options:
+  - id: dtu
+    name: "DTU model (Basic, Standard, Premium)"
+    summary: One bundled number, the DTU, stands for a blend of CPU, memory and disk speed. You pick a bundle and do not choose the cores yourself.
+    goodFor:
+      - A small, steady database where a fixed monthly bundle is easy to explain
+      - Teams who do not want to think about cores and memory
+    watchOut:
+      - You cannot see or choose the cores, so it is harder to compare with a laptop or an on-premises server
+      - It has fewer choices and lower top limits than the vCore model, which is the one Microsoft recommends for new databases
+  - id: general-purpose
+    name: "General Purpose (vCore)"
+    summary: The default vCore tier. Data files sit on remote storage that Azure keeps safe, and there is one copy of the database engine running. The free database uses this tier.
+    goodFor:
+      - Most everyday workloads, such as FreshMart's source database
+      - Keeping the price low
+    watchOut:
+      - Storage is slower than in Business Critical, so very disk-heavy work takes longer
+      - It has no read scale-out replica (an extra read-only copy for reports)
+  - id: business-critical
+    name: "Business Critical (vCore)"
+    summary: The database engine and its files sit on fast local disks, and Azure keeps three more copies running. One of those copies can answer read-only queries.
+    goodFor:
+      - Busy tills where every millisecond of storage speed counts
+      - Running FreshMart's reports on the spare copy (read scale-out), so they never slow the tills
+    watchOut:
+      - It costs much more than General Purpose for the same cores, because of the extra copies
+      - It is more than a small chain needs
+  - id: hyperscale
+    name: "Hyperscale (vCore)"
+    summary: Compute and storage are separate and each can grow on its own. It handles very large databases and can have several read-only copies.
+    goodFor:
+      - A database that may grow far beyond what General Purpose allows
+      - Many reports reading at once from several read-only copies
+    watchOut:
+      - It is built for scale FreshMart does not have yet
+      - Moving a free database to Hyperscale leaves the free offer for good
+picker:
+  questions:
+    - id: need
+      text: What does the database need most?
+      answers:
+        - text: Low cost for an ordinary workload
+          points: { general-purpose: 3 }
+        - text: Reports that never slow the tills, on a spare read-only copy
+          points: { business-critical: 3, hyperscale: 2 }
+        - text: Room to grow far past what the other tiers allow
+          points: { hyperscale: 3 }
+        - text: A simple fixed bundle with no core counts
+          points: { dtu: 3 }

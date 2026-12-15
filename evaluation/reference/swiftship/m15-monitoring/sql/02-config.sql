@@ -1,5 +1,5 @@
 -- 02-config.sql: read the size of your database and how busy it was. It only reads; it changes nothing.
--- Run each SELECT on its own (select the lines, then Run).
+-- You can run all four together: they only read.
 
 -- 1. Which service tier and compute size is this database on?
 SELECT
