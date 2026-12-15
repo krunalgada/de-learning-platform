@@ -839,6 +839,16 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 - **P17 Minors parked from the Task 2 review.** (a) L11 Troubleshoot covers a soft-deleted workspace name conflict (recover or pick a new `{{LOG_WORKSPACE}}`); (b) L21 Troubleshoot covers Kusto rejecting the `ParseTillEvents` alter; add to Part L watch list; (c) L08 must not claim `08-window-b-snapshot.sql` proves a frozen picture; (d) the SwiftShip unit test joins `cicd.test.ts` in Task 3.
 
+**Task 3 (task review PASS after one fix wave):**
+
+- **P18 RESOLVED (fix wave).** The plan contradicted its own table: L17-L21 all read `incident-log.md`, so deleting the file failed five checks. The table stays; the sample changed. `broken-m15` now keeps the log but drops only the `## L17` pipeline entry, so only L17 fails (L18-L21 entries name no pipeline).
+- **P19 SwiftShip "penny" is +1 km.** `routes.distance_km` is an int, so `+ 0.01` would change nothing. `08-window-a.sql` adds 1 to route 1 inside the rolled-back transaction; the lint takes the allowed change as a parameter, and nothing else in `sql/` may add to `distance_km`.
+- **P20 SwiftShip unit test counts the change, not an absolute value.** There are no prices in SwiftShip, and the dev data may hold late shipments already, so the test runs the report before and after inserting two late delivered shipments (routes 1 and 28, parcels 2.0 and 3.0 kg) and expects +1 on each route.
+- **P21 Names.** Stream table `bronze.van_pings`, gold table `gold.daily_route_shipments`, vacuumed `silver.shipments`; check query `21-null-lat.kql` (latitude is the wrong-type field of the GPS bad scenario, run id `M15-L20`); compare queries use `status contains "deliver"` vs `has "delivered"`; warehouse rewrite compares `rpt.v_parcels` for depot_id 9 with the narrow `dim.depot` + `fact.parcels` join (natural key only); L24 tuning note names `df_silver_reference` (the SwiftShip twin of FreshMart's L24 dataflow); statistics are `st_parcels_<column>`.
+- **P22 L23 SwiftShip notebook.** `nb_silver_parcel_shipments` is the twin of `nb_silver_sales_lines`; the SwiftShip answer drops its `parcels.count()`. No stage snapshot (only FreshMart code is quoted by lessons).
+- **P23 BPA fix mirrors P4.** Same rule on `Parcels` hidden keys: date_key, depot_key, route_key, customer_key, shipment_id, parcel_id. Still UNCONFIRMED against the current `BPARules.json`, as in P4.
+- **P24 `broken-m15` is a copy of `good` plus a commit**, not a full rebuild (saves a minute per test run).
+
 ## Execution record
 
 (Filled in by Task 20.)

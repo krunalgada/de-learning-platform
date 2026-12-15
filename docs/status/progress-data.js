@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-15 — Plan 16 run: Tasks 1-2 done (tested monitoring code, lint, LOG_WORKSPACE)",
+  updated: "2026-12-15 — Plan 16 run: Tasks 1-3 done (rubrics, SwiftShip answers, samples)",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 31 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: Task 3 (rubrics, SwiftShip answers, samples) next; then lesson batches",
+  now: "Plan 16 run session: lesson batch 1 (M15-L01, L02) next",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-15", what: "Plan 16 Task 3 done: 31 M15 rubrics, SwiftShip answers, samples (broken sample fails only L17); rulings P18-P24 recorded" },
     { when: "2026-12-15", what: "Plan 16 Task 2 done: M15 reference code, monitoring.test.ts lint, LOG_WORKSPACE token; provisional rulings P1-P17 recorded in the plan (task review PASS)" },
     { when: "2026-12-15", what: "Plan 16 Task 1 done: simulators gain --scenario bad, m15-expected.json, requirements R16/R17 (task review PASS)" },
     { when: "2026-12-15", what: "Plan 16 written (plan session, Opus): M15 = 31 lessons, 24 exam skills + 3 Learn modules; Azure SQL tuning first, then Fabric watch, break-and-fix and tuning; every break undone in the same lesson; branch feat/m15-monitoring" },
