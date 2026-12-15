@@ -1,0 +1,542 @@
+---
+title: "Find the slow queries with DMVs"
+description: Ask the database which statements read the most data, read its missing index suggestions, and learn why the course does not follow a suggestion blindly.
+sidebar:
+  order: 4
+lessonId: M15-L04
+module: M15
+useCase: both
+estMinutes: 23
+costNote: "Free. Two read-only scripts wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You disconnect at the end so it pauses. Nothing is created, changed or deleted."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.3" }
+prerequisites: [M15-L03]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will ask FreshMart's database which statements read the most data, find the slow report in that list, and read what the database thinks is a missing index.
+- Time: about 23 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. Both scripts only read. You create no index and you disconnect at the end.
+:::
+
+**Why this matters:** in L03 you knew which report was slow, because you ran it yourself. On a real day nobody tells you. The data team has to ask the database "what is working hardest?" and get a ranked list. That list is how you find the slow query before the managers complain.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, and the saved connection from M05-L03, signed in as your work user
+- the file `m15-monitoring/sql/03-plan.sql` from L03
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+Four short terms. Each is explained once here and again in Stage 4.
+
+- A **DMV** (dynamic management view) is a read-only table that the database fills in itself, with facts about how it is running right now. You query it with a normal `SELECT`.
+- The **plan cache** is the memory where the database keeps the plan it worked out for each statement, so it does not have to work it out again. It also keeps running totals for each plan: how often it ran and how much data it read. A **plan** is the list of steps the database chose for a statement (you read one in L03).
+- A **logical read** is one data page read from memory. You met it in L03. A statement with many logical reads does a lot of work.
+- A **missing index suggestion** is the database saying "a query I ran would have been faster with an [index](/glossary/#index) on these columns". It is a guess made from the queries it has seen. It is not an order.
+
+### What you are about to do
+
+The list in the plan cache starts empty each time the database wakes. So you first make FreshMart's slow report run, then ask for the ranked list. You change nothing.
+
+<CostNote>
+
+**Free.** The scripts wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open connection keeps it awake and keeps using them, so step 8 disconnects. If you skip step 8, the database stays awake and the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never change test or production by hand (M14).
+
+</CostNote>
+
+### Create the first script
+
+<Step id="create-top" title="1. Create the script file with this content">
+
+In VS Code, in the Explorer, make a new file named `m15-monitoring/sql/04-top-queries.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below into it, then press **Ctrl+S**. It only reads. A line starting `--` is a comment, which SQL ignores.
+
+- `sys.dm_exec_query_stats` is the DMV with the running totals for each cached statement.
+- `sys.dm_exec_sql_text(...)` is a function that turns a statement's handle (a number the database uses to find it) into its text.
+- `CROSS APPLY` runs that function once for each row of the first DMV, so every statement gets its text beside it.
+- `WHERE st.dbid = DB_ID()` keeps only statements that ran in this database.
+- `ORDER BY qs.total_logical_reads DESC` with `TOP (10)` puts the 10 statements that read the most data first.
+- The `SUBSTRING(...)` cuts out just the one statement from a longer batch or procedure. It looks long, and you can leave it alone.
+
+```sql title="m15-monitoring/sql/04-top-queries.sql"
+-- 04-top-queries.sql: the 10 statements that read the most data since the plan cache was last emptied.
+-- The plan cache is the memory where the database keeps the plan it made for each statement.
+-- Read only. Numbers here start again from zero when the database pauses or restarts.
+SELECT TOP (10)
+    qs.execution_count,
+    qs.total_logical_reads,
+    qs.total_logical_reads / qs.execution_count AS avg_logical_reads,
+    qs.total_elapsed_time / 1000 AS total_elapsed_ms,
+    OBJECT_NAME(st.objectid, st.dbid) AS object_name,
+    SUBSTRING(
+        st.text,
+        (qs.statement_start_offset / 2) + 1,
+        ((CASE qs.statement_end_offset WHEN -1 THEN DATALENGTH(st.text) ELSE qs.statement_end_offset END
+          - qs.statement_start_offset) / 2) + 1) AS statement_text
+FROM sys.dm_exec_query_stats AS qs
+CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS st
+WHERE st.dbid = DB_ID()
+ORDER BY qs.total_logical_reads DESC;
+```
+
+You should now see: the script in the editor, a tab `04-top-queries.sql` inside the folder `sql` next to `03-plan.sql`, and no dot beside the tab name.
+
+</Step>
+
+### Fill the plan cache
+
+<Step id="run-plan" title="2. Open 03-plan.sql and run it once">
+
+Open the tab `03-plan.sql` from L03 and press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. If the database is paused, this wakes it. You do not need the actual plan today: if **Enable Actual Plan** is highlighted, click it to switch it off.
+
+You should now see: in the **Results** pane, five customers from the North region with their total spend, and in the **Messages** tab a line per table that starts with `Table`. The **Enable Actual Plan** button is not highlighted.
+
+</Step>
+
+Wait until the first run finishes. After a pause it can take about a minute.
+
+<Troubleshoot>
+
+- A message says your IP address is not allowed: your address changed. Click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The first attempt fails once while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- Nothing happens and no list of connections opens: click inside the script, then press **Ctrl+Shift+E** again. The extension runs only the file you are looking at.
+- `Could not find stored procedure 'dbo.usp_top_customers_by_region'`: the connection points at the wrong database. Disconnect (step 8), edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+
+</Troubleshoot>
+
+<Step id="run-plan-again" title="3. Run the report two more times">
+
+Press **Ctrl+Shift+E** in the `03-plan.sql` tab, wait for it to finish, then press **Ctrl+Shift+E** once more. Each run adds to the plan cache's totals for the report, so it has run three times in all.
+
+You should now see: the same five North customers in the **Results** pane after each run.
+
+</Step>
+
+### Ask for the ranked list
+
+<Step id="run-top" title="4. Run the top-queries script">
+
+Click the tab `04-top-queries.sql` and press **Ctrl+Shift+E**. Use the same connection as in step 2. The database stays awake, so this is quick.
+
+You should now see: a **Results** pane with the columns `execution_count`, `total_logical_reads`, `avg_logical_reads`, `total_elapsed_ms`, `object_name` and `statement_text`, and up to 10 rows.
+
+</Step>
+
+<Troubleshoot>
+
+- `The user does not have permission to perform this action` (or a message naming `VIEW DATABASE STATE`): sign in as the work user that owns the database, the account you used in M05-L03. Reading these views needs that permission.
+- Very few rows, or none of your report: the database paused or restarted between step 3 and now, and the cache was emptied. Run steps 2 and 3 again, then this step.
+
+</Troubleshoot>
+
+<Step id="read-top" title="5. Read the ranked list">
+
+The rows are ranked by `total_logical_reads`, biggest first. Read it in two passes. The numbers belong to your database, so do not compare them with a friend's.
+
+- **Find your report.** Look down `object_name` for `usp_top_customers_by_region`. One row is one statement inside that procedure.
+
+  You should now see: at least one row with `object_name` equal to `usp_top_customers_by_region`, high in the list, and a `statement_text` that holds a `SELECT` with a second `SELECT` inside it. That is a **correlated subquery**: a `SELECT` inside a `SELECT` that runs again for every row of the outer query (here, once for each customer). It is what you saw in L03.
+- **Read the counts.** `execution_count` is how many times the statement ran, `total_logical_reads` is all the data pages it read across those runs, and `avg_logical_reads` is one run's share.
+
+  You should now see: `execution_count` of at least 3 on that row, because you ran the report three times, and an `avg_logical_reads` that is large compared with most other rows.
+
+</Step>
+
+<Troubleshoot>
+
+- Other rows show `NULL` in `object_name`: those are loose statements, not inside a procedure, such as this very script. Ignore them.
+- Your report is not in the first 10: other statements read more. Run steps 2 and 3 a few more times, then step 4 again. The ranking is by total, so more runs lift it.
+
+</Troubleshoot>
+
+### Read the missing index suggestions
+
+<Step id="create-missing" title="6. Create the second script file with this content">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/04-missing-indexes.sql`. Paste the script below into it, then press **Ctrl+S**. It only reads.
+
+- The three `sys.dm_db_missing_index_...` views are DMVs. One lists the suggested columns, one groups suggestions, and one holds how often each would have been used.
+- `WHERE mid.database_id = DB_ID()` keeps only this database.
+- `ORDER BY ...` puts the suggestion with the biggest guessed benefit first. The database multiplies how costly the query was, how much it thinks the index would save, and how often it was used.
+
+```sql title="m15-monitoring/sql/04-missing-indexes.sql"
+-- 04-missing-indexes.sql: indexes the database thinks would have helped. These are suggestions only.
+-- Read them, then decide. Never create one just because it is listed: M14 stops releases that remove an object.
+SELECT TOP (10)
+    mid.statement AS table_name,
+    mid.equality_columns,
+    mid.inequality_columns,
+    mid.included_columns,
+    migs.user_seeks,
+    migs.avg_total_user_cost,
+    migs.avg_user_impact
+FROM sys.dm_db_missing_index_groups AS mig
+JOIN sys.dm_db_missing_index_group_stats AS migs ON migs.group_handle = mig.index_group_handle
+JOIN sys.dm_db_missing_index_details AS mid ON mid.index_handle = mig.index_handle
+WHERE mid.database_id = DB_ID()
+ORDER BY migs.avg_total_user_cost * migs.avg_user_impact * (migs.user_seeks + migs.user_scans) DESC;
+```
+
+You should now see: the script in the editor, a tab `04-missing-indexes.sql` inside the folder `sql`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="run-missing" title="7. Run the missing-index script">
+
+Press **Ctrl+Shift+E** with this tab in front, on the same connection.
+
+You should now see: a **Results** pane with the columns `table_name`, `equality_columns`, `inequality_columns`, `included_columns`, `user_seeks`, `avg_total_user_cost` and `avg_user_impact`. It may have rows, or it may be empty with just the column names.
+
+</Step>
+
+Read what you got. If there are rows:
+
+- `table_name` is the table the database wants an index on.
+- `equality_columns` are columns the query compared with `=`. `inequality_columns` are columns it compared with `<`, `>` or similar. `included_columns` are extra columns it wanted stored inside the index.
+- `user_seeks` is how many times a query would have used the index.
+- `avg_user_impact` is the database's guess, as a percentage, of how much cheaper those queries would get.
+
+If the list is empty, that is a real answer: the database has seen no query it would have helped. The rest of this lesson still applies.
+
+<Troubleshoot>
+
+- The table is empty: nothing was suggested for the queries since the database woke. That is normal and not an error.
+- A row names a table you know, such as `orders`, with columns you already have an index for: that is the reason for the next section.
+
+</Troubleshoot>
+
+### Why the course does not follow the suggestion
+
+You now have a list that looks like a to-do list: "create this index". Do not. Here is why, in FreshMart's own terms.
+
+- The database made the suggestion from one statement at a time. It does not stop to ask whether an index you already have is close enough. FreshMart's `dbo.orders` already has `ix_orders_customer_id` and `dbo.order_lines` already has `ix_order_lines_product_id`. A new index with the same first column and a few extra columns would be a near-duplicate.
+- Every index costs something. Each new order must be written into the table and into every index on it, and each index takes space.
+- In this course the database is changed only through the project and the pipelines (M14). An index added by hand is drift, which M14-L10 found and brought back.
+- An index that is in the project is hard to take back. The release check `drift-check.ps1 -DropsOnly` blocks any release that would remove an object, so a near-duplicate index could stay for ever.
+- The slow report is slow for another reason. Its plan from L03 does the same sum again and again, once for each customer. Fixing that query is cheaper and safer than adding an index. You do it in L06.
+
+Here are the three things you could do with a suggestion:
+
+<Compare id="m15-l04-missing-index-choices" />
+
+In short: **read it, write it down, and look at the query first.** An index is the right answer sometimes, but only after someone has proven it in dev and the team has agreed. FreshMart's existing two are enough.
+
+### Finish
+
+<Step id="disconnect" title="8. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item (not **Disconnect**) the next time you right-click.
+
+</Step>
+
+<Step id="git-add" title="9. Mark both files for the next snapshot">
+
+Open the terminal with **Terminal**, **New Terminal**, and run this command. `git add` marks only these two files, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/sql/04-top-queries.sql m15-monitoring/sql/04-missing-indexes.sql
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="10. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L04: FreshMart top queries and missing index scripts"
+```
+
+You should now see: `2 files changed`.
+
+</Step>
+
+<Step id="git-push" title="11. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+These are read-only scripts, so they go straight to `main`. They deploy nothing, because `sql-cd.yml` only fires for changes under `m05-source-db/`. A change to a database never goes this way: it goes through a pull request, as in M14.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check both file names, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save both files with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**. Paused means no compute and no free seconds used. A paused database also forgets its plan cache, so the list you just read is gone: that is why the scripts are saved.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a way to ask the database for its hardest-working statements, the slow report found in that list, and a reason for leaving the missing index suggestion alone.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a DMV, and why is it safe to query one?">
+
+A dynamic management view is a read-only table the database fills in itself with facts about how it is running. You read it with a normal `SELECT`. It changes nothing in your data, so asking costs nothing and breaks nothing. Reading one needs the permission `VIEW DATABASE STATE`.
+
+</QA>
+
+<QA q="You ran the report three times, then ran 04-top-queries.sql. What does execution_count show for the report's statements, and why?">
+
+At least 3, because the plan cache counts every run of a cached statement. It started from zero when the database woke, so your three runs are most of what it holds.
+
+</QA>
+
+<QA q="Next morning you run 04-top-queries.sql again and the list looks different, or is nearly empty. Why?">
+
+The database paused overnight, and a pause empties the plan cache. The totals start again from zero. To see a longer history you would need something that stores it on disk, which is Query Store (a database feature that stores plans and run statistics on disk, taught next in L05).
+
+</QA>
+
+<QA q="The list is ranked by total_logical_reads. A statement with a small avg_logical_reads can still be near the top. How?">
+
+The total is the average multiplied by how often it ran. A cheap statement that runs very often can add up to more than an expensive one that runs rarely. Look at both columns before you decide what to fix.
+
+</QA>
+
+<QA q="The missing index list shows an index on dbo.orders. Why does the course not just create it?">
+
+The database makes each suggestion from one statement at a time and may not weigh an index you already have, so it can be a near-duplicate of `ix_orders_customer_id`. Every index slows writes and takes space. An index added by hand is drift, and one added through the project can never be removed later, because `drift-check.ps1 -DropsOnly` blocks a release that drops an object. The slow report's real problem is its query shape, which you fix in L06.
+
+</QA>
+
+<QA q="When is creating an index the right answer?">
+
+When someone has proven in dev that it makes the real query faster, checked it is not a near-duplicate of an index that exists, and the team has agreed to ship it through a pull request and the pipelines. Even then, it is a decision, not a reflex.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart work in a safe state before you start. You delete nothing. You only check that nothing is still connected to FreshMart's database, because an open connection keeps it awake and uses up its free seconds. If you skip it, FreshMart's database stays awake and the free seconds run out early.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark next to the FreshMart server.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder, so SwiftShip's files do not land in it.
+
+   You should now see: the left panel says "NO FOLDER OPENED".
+
+<Troubleshoot>
+
+- `Close Folder` asks to save: a FreshMart file has unsaved changes. Choose **Save**, then finish the FreshMart commit in Stage 1 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's slow report is `dbo.usp_late_shipments_by_depot`. Find it in the plan cache and read the missing index list, exactly as you did for FreshMart. Change nothing in the database.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Then:
+
+- Create the file `m15-monitoring/sql/04-top-queries.sql` in your SwiftShip repo `{{REPO}}`. It holds the same read-only script as Stage 1 (copy it from there).
+- Create the file `m15-monitoring/sql/04-missing-indexes.sql` in the same repo, with the other script from Stage 1.
+- Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Run your `m15-monitoring/sql/03-plan.sql` three times, then run `04-top-queries.sql`. The report to find is `usp_late_shipments_by_depot`.
+- Run `04-missing-indexes.sql` and read what it lists.
+- Add a short entry to `m15-monitoring/tuning-notes.md` (the file you started in L03) that says:
+  - where `usp_late_shipments_by_depot` ranked in the list by logical reads
+  - what the missing index list showed, even if it was empty
+  - why you did not create an index
+- Disconnect from the database, then commit and push the three files.
+
+Done looks like: the three files are committed and pushed, no index was created, and after at least 15 minutes the portal shows `{{SQL_DB}}` as **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The scripts are the same ones. Only the connection changes: it must point at SwiftShip's server and database.
+- If the report is not near the top, run `03-plan.sql` a few more times and run `04-top-queries.sql` again.
+- If `usp_late_shipments_by_depot` shows an `object_name` row, its `statement_text` holds a `SELECT` inside another `SELECT`. That is the correlated subquery from L03.
+- For the reason in your note, think about what M14 does when a release would remove an object.
+- Your notes file is for you and your team. Write the reasons in your own words.
+
+</details>
+
+### How to submit
+
+1. Disconnect from the database. In the **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+2. Save all three files with **Ctrl+S**.
+
+   You should now see: no dot beside the tab names.
+3. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m15-monitoring/sql/04-top-queries.sql m15-monitoring/sql/04-missing-indexes.sql m15-monitoring/tuning-notes.md
+   git commit -m "M15-L04: SwiftShip top queries and missing index notes"
+   git push
+   ```
+
+   - `git add` marks your three files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `3 files changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save all three files, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M15-L04
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere and does not connect to your database. If `python` opens the Microsoft Store, type `py check.py M15-L04` instead.
+
+   You should now see: a `[PASS]` line for `04-top-queries.sql`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+5. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes, and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about the views were read on [sys.dm_exec_query_stats](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-query-stats-transact-sql?view=azuresqldb-current), [sys.dm_db_missing_index_details](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-db-missing-index-details-transact-sql?view=azuresqldb-current) and [Tune nonclustered indexes with missing index suggestions](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/tune-nonclustered-missing-index-suggestions?view=azuresqldb-current) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- that the report's statements rank in the first 10 rows after three runs on the real data, and the exact `object_name` rows you see
+- whether the missing index list has any rows for the report's queries, or is empty
+- that the mssql **Results** pane shows these column names, and the shortcut **Ctrl+Shift+E** with its connection list
+- that a pause of the free database empties the plan cache (the docs say plan rows live as long as the plan; the pause behaviour is expected, not read)
+- the Azure portal word **Paused** on the **Overview** page
+
+Steps:
+
+- **Step 1, the top-queries file.** What: created and saved a read-only script. Why: a saved script is repeatable, and the plan cache empties on every pause, so you can run it again at a busy time. Alternative: paste it into a new query tab each time, which leaves nothing to commit.
+- **Steps 2 and 3, run the report three times.** What: ran `03-plan.sql` so the plan cache holds the report. Why: the cache starts empty after a pause, so there is nothing to rank until something has run. Alternative: wait for real use, which is what a live database gives you.
+- **Steps 4 and 5, run and read.** What: asked for the 10 statements with the most logical reads and found the report. Why: logical reads are a steady measure of work. Elapsed time changes with whatever else the database was doing. Alternative: rank by CPU (`total_worker_time`) or by elapsed time, which find slightly different statements.
+- **Steps 6 and 7, the missing index script.** What: read the suggestions. Why: you should know what the database thinks, even if you do not act. Alternative: Query Store (L05) shows suggestions with history.
+- **Step 8, disconnect.** What: ended the session. Why: an open connection keeps the free database awake and uses free seconds. Alternative: closing VS Code ends the session too.
+- **Steps 9 to 11, add, commit, push.** What: stored the two files on GitHub. Why: they survive your laptop and are dated. Alternative: the **Source Control** view in VS Code.
+
+### DMVs in plain words
+
+A **dynamic management view** is a table the engine keeps up to date as it works. It is not stored data. Two groups matter today:
+
+- **Execution views** (`sys.dm_exec_...`) tell you about statements that have run. They are filled while the plan is in the cache and lost when it leaves.
+- **Missing index views** (`sys.dm_db_missing_index_...`) tell you what the query optimizer (the part that picks the plan) would have liked. They are updated when a query is optimized and not saved. They go when the database restarts.
+
+Reading both needs the `VIEW DATABASE STATE` permission on the database.
+
+### What "logical reads" means and why it ranks the list
+
+A logical read is one data page taken from memory. A page is the small block (8 KB) the database reads in one go. Counting pages is better than counting seconds, because the count does not change with how busy the database was. If a query reads many more pages than the table holds, it is reading the same pages again and again, which is what the correlated subquery in the FreshMart report does.
+
+### Why the plan cache loses its history
+
+Plan cache rows live as long as the plan does. A pause, a restart, or a plan pushed out when memory is needed removes them. So this view answers "what is hard at work now?". It does not answer "what was slow last Tuesday?". Query Store (a database feature that stores plans and run statistics on disk), taught in L05, keeps that history inside the database.
+
+### The missing index suggestion, read with care
+
+The suggestion is a clue, not a to-do. Microsoft's own guidance is to combine suggestions with each other and with the indexes that exist before creating anything, and it lists limits of the feature. Three common problems:
+
+- It may suggest an index close to one you already have.
+- It looks at one query at a time, not at the cost to writes.
+- Its guessed saving is not a promise.
+
+**The course's decision:** FreshMart and SwiftShip keep the indexes they have. They fix the query. The course did not skip this because indexes are bad. It skipped it because of the release rule: `drift-check.ps1 -DropsOnly` stops a release that removes an object, so an index you add today cannot be taken back by a normal release.
+
+If a team did decide an index was right, the safe route is the same as any change: a branch, a new index in the project, a pull request, the tests, and the release with approval (M14).
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.3](/exam-map/), find and fix slow queries.
+
+<QA q="DP-800 2.2.3: SwiftShip's depot report is slow. Which view lists the cached statements with the most logical reads, and what do you join to it to see the SQL text?">
+
+`sys.dm_exec_query_stats` has the running totals for each cached statement, including `total_logical_reads`. You join it with `sys.dm_exec_sql_text(sql_handle)` through `CROSS APPLY` to get the text.
+
+</QA>
+
+<QA q="DP-800 2.2.3: you restart the database and the plan cache DMVs look empty. Where do you find what ran before?">
+
+The plan cache is lost on a restart or pause. Query Store keeps runtime statistics and plans inside the database, so it survives, which is why the module turns to it next.
+
+</QA>
+
+<QA q="DP-800 2.2.3: the missing index DMV suggests an index on shipments. What should you check before you create it?">
+
+Whether an existing index already covers most of those columns, whether the suggestion helps the queries that matter, and what it costs writes and space. You should also test it on a copy of the data. Microsoft advises combining suggestions with each other and with existing indexes.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.3](/exam-map/): find slow queries with dynamic management views. Microsoft's [sys.dm_exec_query_stats](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-query-stats-transact-sql?view=azuresqldb-current) and [Tune nonclustered indexes with missing index suggestions](https://learn.microsoft.com/en-us/sql/relational-databases/indexes/tune-nonclustered-missing-index-suggestions?view=azuresqldb-current) pages explain the views. See the [Exam Map](/exam-map/).

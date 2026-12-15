@@ -1,0 +1,41 @@
+title: "The database lists a missing index. What should FreshMart do?"
+options:
+  - id: create-now
+    name: Create the suggested index straight away
+    summary: Copy the suggestion into a CREATE INDEX statement and run it on the database.
+    goodFor:
+      - A real emergency on a database nobody else shares, when a person has already proven the index helps
+    watchOut:
+      - It is a hand edit to the database, so the pipelines would later report it as drift
+      - Every index makes writes a little slower and takes space, and the suggestion can be close to an index that already exists
+      - Once it is in the project, a release that removes it is blocked, so it is hard to take back
+  - id: fix-query
+    name: Read the suggestion, then look at the query first
+    summary: Treat the suggestion as a clue. Read the plan, check the indexes you already have, and fix the shape of the query if that is the real cause.
+    goodFor:
+      - A slow report whose plan shows work repeated for every customer or route
+      - Keeping the number of indexes small
+      - A change you can test in dev and ship through the pull request and the pipelines
+    watchOut:
+      - It takes more thought than pasting a statement
+      - You have to prove the new query gives the same answer
+  - id: write-down
+    name: Write it down and wait
+    summary: Record the suggestion with the date and which query raised it, and change nothing yet.
+    goodFor:
+      - A suggestion that appears once and then never again
+      - Collecting evidence over a busy week before deciding
+    watchOut:
+      - The list is emptied when the database pauses or restarts, so write it down before it goes
+      - Waiting for ever leaves a slow report slow
+picker:
+  questions:
+    - id: situation
+      text: What is true about the slow report?
+      answers:
+        - text: Its plan shows the same work repeated again and again, once for each customer
+          points: { fix-query: 3 }
+        - text: I only saw the suggestion once, and I am not sure the query matters
+          points: { write-down: 3 }
+        - text: A person has already proven in dev that this index helps, and the team approved it
+          points: { create-now: 3 }
