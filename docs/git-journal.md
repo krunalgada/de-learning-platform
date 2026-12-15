@@ -479,3 +479,7 @@ later on GitHub as a *pull request*.
 - `git merge --ff-only origin/feat/m14-cicd` moves this worktree branch forward to the tip of the plan branch; `--ff-only` refuses if it would need a real merge.
 - Batch 9: `git add <files>` picks exactly the files of one lesson; `git commit -m "..."` saves them as one snapshot, so each lesson can be undone on its own.
 - Batch 9: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sent the new commits to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-15 (run session 9: Plan 15 batch 10)
+- `git fetch origin` downloaded the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `deae6f2`); `--ff-only` refuses if it would need a real merge.

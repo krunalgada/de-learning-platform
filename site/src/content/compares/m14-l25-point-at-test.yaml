@@ -1,0 +1,42 @@
+title: "How should FreshMart point the test model at the test warehouse?"
+options:
+  - id: rule
+    name: Parameters and a parameter rule
+    summary: The model reads its ids from two parameters, and a rule on the Test stage swaps them at each deployment. FreshMart's choice.
+    goodFor:
+      - A Direct Lake model that reads OneLake
+      - Each stage keeping its own source after every deployment
+    watchOut:
+      - The model needs a change in Git first
+      - A rule applies only at the next deployment
+  - id: hand
+    name: Edit the test model by hand
+    summary: You change the source in the test workspace's copy of the model.
+    goodFor:
+      - A throwaway experiment
+    watchOut:
+      - The next deployment overwrites your edit
+      - Nothing in Git says what you changed
+  - id: datasource
+    name: A data source rule
+    summary: A rule that swaps a whole data source, such as a SQL server, on a stage.
+    goodFor:
+      - Models that read a source type the rule supports, such as a SQL endpoint
+    watchOut:
+      - Microsoft says a model that reads OneLake gets no data source rule
+picker:
+  questions:
+    - id: source
+      text: What does the model read?
+      answers:
+        - text: OneLake files, as Direct Lake on OneLake does
+          points: { rule: 4 }
+        - text: A SQL server or endpoint
+          points: { datasource: 3 }
+    - id: lasting
+      text: Must the setting survive the next deployment?
+      answers:
+        - text: Yes, every time
+          points: { rule: 2, datasource: 2 }
+        - text: No, this is a one-off experiment
+          points: { hand: 3 }

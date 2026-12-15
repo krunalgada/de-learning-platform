@@ -15,5 +15,14 @@ their own refresh rules.
 - In ws-ss-test I set the active value set of vl_sources to test.
 - pl_source_check ran and database_name was sqldb-ss-test.
 - The lineage view shows the test model still reading the warehouse in ws-ss-dev. A Direct Lake model is not
-  re-pointed by a deployment, so the test report is not tested yet. M14-L25 fixes this.
+  re-pointed by a deployment, so the test report was not tested yet (fixed in M14-L25, below).
 - A deployment copies definitions, not data.
+
+## Test model (M14-L25)
+
+- sm_parcels now builds its OneLake address from two text parameters, WorkspaceId and WarehouseId. Their
+  values in Git are the ws-ss-dev ids. The change went through a pull request and Update all.
+- On the Test stage of dp_parcels I added two parameter rules for sm_parcels with the ws-ss-test workspace id
+  and warehouse id, then deployed sm_parcels again and refreshed it.
+- The lineage view of ws-ss-test shows sm_parcels reading the warehouse in ws-ss-test.
+- rep_parcels opens with blank visuals: test holds definitions, not data.

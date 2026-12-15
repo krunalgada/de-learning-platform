@@ -1,0 +1,639 @@
+---
+title: "Point test's model at test's warehouse"
+description: Give FreshMart's semantic model two parameters, add rules on the Test stage and deploy again, so the test report reads the test warehouse.
+sidebar:
+  order: 25
+lessonId: M14-L25
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. Parameters, deployment rules and a deployment on the Fabric trial add no charge. No Azure SQL database is woken and nothing starts running. Needs a live Fabric trial."
+lastVerified: 2026-12-15
+whereAmI: power-bi
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-700, skill: "1.2.3" }
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L24]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart's model two settings for its warehouse, set test values for them in the deployment pipeline, and deploy again.
+- Time: about 25 minutes, plus two short deployment waits. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says changes are tested on a test copy. In M14-L24 you saw that the test model still reads the **dev** warehouse, so the test report tests nothing.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L24 done: `dp_sales` exists, and `sm_sales` and `rep_sales` are in `{{WORKSPACE_TEST}}`
+- your [repository](/glossary/#repository) `{{REPO}}` on your laptop, VS Code and GitHub in your normal browser
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- Notepad, and your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** It changes one text file and deploys item definitions on the trial. No Azure SQL database is woken, so there is no Paused check today.
+
+</CostNote>
+
+### Words first
+
+- The model reads a warehouse's stored files directly ([Direct Lake](/glossary/#direct-lake)). Where it reads them from is written in a few lines of **[M](/glossary/#m-power-query-formula-language)**, the Power Query language, in the file `expressions.tmdl`.
+- That address holds two **ids**: long codes of letters, numbers and dashes. One names a workspace, one names a warehouse.
+- A **[parameter](/glossary/#power-query-parameter)** is a named value the address can use instead of a typed-in id.
+- A **[parameter rule](/glossary/#parameter-rule)** is a setting on a stage that gives a parameter a different value each time the model is deployed there.
+
+<Compare id="m14-l25-point-at-test" />
+
+<Flow id="m14-l25-rule-then-deploy" />
+
+### Add the two parameters
+
+<Step id="make-branch" title="1. Make a feature branch">
+
+In VS Code, choose **File**, **Open Folder**, pick `{{REPO}}`, then **Terminal**, **New Terminal**, and run these commands one at a time:
+
+```powershell
+git switch main
+git pull
+git switch -c feature/test-connection
+```
+
+You should now see: `Switched to a new branch 'feature/test-connection'`.
+
+</Step>
+
+- `git switch main` moves you to the shared [branch](/glossary/#branch).
+- `git pull` downloads what is new on GitHub.
+- `git switch -c` makes a [feature branch](/glossary/#feature-branch) and moves you onto it, so `main` stays untouched.
+
+<Troubleshoot>
+
+- `a branch named 'feature/test-connection' already exists`: run `git switch feature/test-connection` (moves you onto it). If the parameters are already in the file in step 2, carry on from step 5.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="open-expressions" title="2. Open the model's address file">
+
+In the Explorer, open `fabric/sm_sales.SemanticModel/definition/expressions.tmdl`.
+
+You should now see: an `expression` with a `Source =` line that holds `AzureStorage.DataLake(` and a web address ending in two ids, separated by `/`.
+
+</Step>
+
+The first id after `onelake.dfs.fabric.microsoft.com/` is the **dev workspace id**. The second is the **dev warehouse id**.
+
+<Troubleshoot>
+
+- The line says `Sql.Database`: the model reads through SQL, not OneLake. Check you opened `sm_sales` and not another model.
+- No `fabric` folder: you are not in `{{REPO}}`, or you skipped M14-L20.
+
+</Troubleshoot>
+
+<Step id="paste-parameters" title="3. Add the two parameters at the bottom">
+
+Click at the very end of the file, press **Enter** twice, and paste:
+
+```text
+expression WorkspaceId = "<workspace-id>" meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]
+
+expression WarehouseId = "<warehouse-id>" meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]
+```
+
+You should now see: two lines, each starting at the far left with the word `expression`.
+
+</Step>
+
+- `expression WorkspaceId = "..."` names a value and stores it.
+- The part in `meta [...]` marks it as a parameter: it is one (`IsParameterQuery`), it must have a value (`IsParameterQueryRequired`), and it is text (`Type`). A rule can only change text parameters.
+
+<Troubleshoot>
+
+The new lines start further right than the first `expression` line: delete the spaces or tabs in front of them.
+
+</Troubleshoot>
+
+<Step id="move-ids" title="4. Put the dev ids into the parameters">
+
+Copy the first id from the `Source =` line over `<workspace-id>`, and the second id over `<warehouse-id>`.
+
+You should now see: each parameter holds one id inside its quotes, with no `<` or `>` left.
+
+</Step>
+
+Dev keeps its own ids as the normal values. Only the Test stage changes them.
+
+<Step id="edit-source" title="5. Use the parameters in the address">
+
+In the `Source =` line, replace the whole quoted web address (both quote marks included) with this, then press **Ctrl+S**:
+
+```text
+"https://onelake.dfs.fabric.microsoft.com/" & WorkspaceId & "/" & WarehouseId
+```
+
+You should now see: a `Source =` line with `& WorkspaceId &` in it, the rest of the line unchanged, and no dot on the tab name.
+
+</Step>
+
+`&` joins pieces of text, so the address is built from the two parameters. Leave the expression's name, the tabs and everything after the address as they were.
+
+### Send it through a pull request
+
+<Step id="push-branch" title="6. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add fabric/sm_sales.SemanticModel/definition/expressions.tmdl
+git commit -m "M14-L25: parameters for the model's warehouse"
+git push -u origin feature/test-connection
+```
+
+You should now see: `1 file changed`, then a line including `[new branch]`.
+
+</Step>
+
+- `git add` picks only that file for the next commit.
+- `git commit -m` saves it as one snapshot with your message.
+- `git push -u origin` sends the branch to GitHub. `-u` remembers the link.
+
+<Troubleshoot>
+
+- `nothing to commit`: you did not save. Press **Ctrl+S**, then run the three commands again.
+- A warning about **LF** and **CRLF**: this is about line endings and is harmless.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="7. Open the pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check **base** says `main`, and click **Create pull request**.
+
+You should now see: the [pull request](/glossary/#pull-request), with green lines for your two parameters under **Files changed**.
+
+</Step>
+
+<Troubleshoot>
+
+No banner: click **Pull requests**, **New pull request**, and set **compare** to `feature/test-connection`.
+
+</Troubleshoot>
+
+<Step id="merge-pr" title="8. Merge it">
+
+Click **Merge pull request** (merge commit), then **Confirm merge**.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+<Troubleshoot>
+
+The button says **Squash and merge** or **Rebase and merge**: click the small arrow beside it and choose **Create a merge commit**.
+
+</Troubleshoot>
+
+<Step id="update-all" title="9. Update the dev workspace from Git">
+
+In Fabric (work user), open `{{WORKSPACE}}`, select **Source control**, then **Updates**, then **Update all**, and confirm with **Update**.
+
+You should now see: the **Updates** list empty, and `sm_sales` marked **Synced**.
+
+</Step>
+
+<Troubleshoot>
+
+- An error about XMLA or write permission: set the [XMLA endpoint](/glossary/#xmla-endpoint) to **Read Write** (as in M13-L10, step 1), run **Update all**, then set it back to **Read Only**.
+- A **Conflict**: the model was edited in the workspace. If that edit was a mistake, choose **Resolve Conflicts**, then **Accept incoming changes**. It discards the workspace edit.
+- The update fails about `expressions.tmdl`: the workspace keeps the old model. Run `git switch main` and `git pull` (move to the shared branch and download the merge), then `git switch -c fix/test-connection` (a new branch for the fix). Fix the line and save. Run `git add fabric/sm_sales.SemanticModel/definition/expressions.tmdl`, `git commit -m "M14-L25: fix the expression"` and `git push -u origin fix/test-connection` (mark, save, send). Merge the pull request, then **Update all** again.
+- `sm_sales` shows **Uncommitted changes** afterwards: Fabric may tidy the file. Tick it under **Changes**, type `M14-L25: Fabric tidy-up` and select **Commit**.
+- `rep_sales` in dev shows an error: in the workspace list, select the refresh icon (**Refresh now**) on `sm_sales`.
+
+</Troubleshoot>
+
+### Point the test stage at the test warehouse
+
+Dev now has the parameters. The test copy does not yet, and a rule can only be made for a parameter that the test copy has.
+
+<Step id="first-deploy" title="10. Deploy the model to test">
+
+Open **Workspaces** > **Deployment pipelines** > `dp_sales`, select the **Test** stage, tick only `sm_sales`, select **Deploy**, and confirm with **Deploy**.
+
+You should now see: the deployment running on the Test stage.
+
+</Step>
+
+Wait for the deployment to finish (a few minutes).
+
+<Troubleshoot>
+
+The deployment fails: open the deployment history (the clock-like icon) and read the error. Check the merge and **Update all** happened in dev.
+
+</Troubleshoot>
+
+<Step id="open-test-warehouse" title="11. Open the test warehouse">
+
+Open `{{WORKSPACE_TEST}}` and open `{{WAREHOUSE}}`.
+
+You should now see: the test warehouse, with `groups/` and `warehouses/` in the browser's address bar.
+
+</Step>
+
+<Troubleshoot>
+
+**No `{{WAREHOUSE}}` in `{{WORKSPACE_TEST}}`** (M14-L24's deployment failed on a missing lakehouse table): lend the test lakehouse the tables for one deployment, without copying any data.
+
+1. In `{{WORKSPACE_TEST}}`, open `{{LAKEHOUSE}}`, right-click **Tables** and select **New schema shortcut** (a [shortcut](/glossary/#shortcut) points at data stored elsewhere).
+2. Choose **Microsoft OneLake**, pick `{{LAKEHOUSE}}` in `{{WORKSPACE}}`, select **Next**, and keep the sign-in method as it is if asked.
+3. Expand **Tables**, tick `silver`, select **Next**, then **Create**. If a `silver` schema is already there, right-click it and use **New table shortcut** the same way to add the tables the error named.
+4. In `dp_sales`, on the **Test** stage, tick `{{WAREHOUSE}}` and select **Deploy**. Wait for it to finish.
+5. Back in the test lakehouse, right-click the `silver` shortcut itself and select **Delete**. If you made table shortcuts, do this for each of those shortcuts instead.
+6. **Never delete a table or a file inside a shortcut.** That deletes the dev data.
+
+Test holds no data again. Now do step 11. If the warehouse still fails, remove the shortcut as in point 5, write the error down and stop here: your pull request is done, and there is no test warehouse to point at.
+
+</Troubleshoot>
+
+<Step id="copy-test-ids" title="12. Copy the test ids">
+
+In the address bar, copy into Notepad the id after `groups/` and the id after `warehouses/`.
+
+You should now see: two ids in Notepad, both different from the dev ones in `expressions.tmdl`. Label the first **test workspace** and the second **test warehouse**.
+
+</Step>
+
+<Troubleshoot>
+
+- Use the warehouse's own address, not the address of a [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+- The address shows different words: use the id after the workspace part and the id after the warehouse part.
+
+</Troubleshoot>
+
+A **deployment rule** is a saved swap on a stage. It changes nothing until the next deployment.
+
+<Step id="add-workspace-rule" title="13. Add the WorkspaceId rule">
+
+In `dp_sales`, on the **Test** stage, select **Deployment rules**, select `sm_sales`, expand **Parameter rules**, select **Add rule**, pick `WorkspaceId` and type the test workspace id.
+
+You should now see: one rule for `WorkspaceId`, holding the test workspace id.
+
+</Step>
+
+<Troubleshoot>
+
+- **Deployment rules** is greyed out or missing: you must be the owner of the test `sm_sales`. It is the one you deployed. Check you are your work user.
+- The parameters are not listed: the first deployment (step 10) did not finish. Wait, then close and reopen the pane.
+
+</Troubleshoot>
+
+<Step id="add-warehouse-rule" title="14. Add the WarehouseId rule and save">
+
+Select **Add rule** again, pick `WarehouseId`, type the test warehouse id, then look for **Save** or **Done** and select it. Close the pane, reopen it, and check both rules are listed.
+
+You should now see: two rules for `sm_sales`, one for each parameter.
+
+</Step>
+
+<Troubleshoot>
+
+A rule is missing when you reopen the pane: add it again and look for a **Save** or **Done** button before you close.
+
+</Troubleshoot>
+
+<Step id="second-deploy" title="15. Deploy again">
+
+Select the **Test** stage, tick `sm_sales`, select **Deploy**, and confirm with **Deploy**.
+
+You should now see: the deployment running.
+
+</Step>
+
+Wait for the deployment to finish (a few minutes).
+
+`sm_sales` may read **Different from source** even after it: the two ids differ on purpose.
+
+<Troubleshoot>
+
+The deployment fails and names a rule: a parameter was renamed or removed in the model. Delete that rule, add it again and **Deploy**.
+
+</Troubleshoot>
+
+<Step id="refresh-test" title="16. Refresh the test model">
+
+In the `{{WORKSPACE_TEST}}` list, hover over `sm_sales` and select its refresh icon (**Refresh now**).
+
+You should now see: the refresh end without a warning icon.
+
+</Step>
+
+<Troubleshoot>
+
+A message that source tables do not exist or access was denied: the test warehouse lacks a table, or the ids are swapped. Check both rules, **Deploy** again, and refresh.
+
+</Troubleshoot>
+
+<Step id="test-lineage" title="17. Check the lineage view of test">
+
+In `{{WORKSPACE_TEST}}`, select **Lineage view** and find the `sm_sales` card.
+
+You should now see: its source is the warehouse of `{{WORKSPACE_TEST}}`, not of `{{WORKSPACE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+It still shows the dev workspace: open the rules and read the two ids back, fix them, **Deploy** again and reload the page.
+
+</Troubleshoot>
+
+<Step id="open-report" title="18. Open the report in test">
+
+In `{{WORKSPACE_TEST}}`, open `rep_sales`.
+
+You should now see: the report opens. We expect blank visuals (not yet checked on a real screen); FreshMart numbers would mean it still reads dev.
+
+</Step>
+
+A deployment copies how items are built, not their data, so the test warehouse has no FreshMart rows.
+
+<Troubleshoot>
+
+- A visual shows numbers: the model still reads dev. Repeat the lineage check in step 17.
+- A visual shows an error about a table: refresh the model again (step 16).
+
+</Troubleshoot>
+
+The test model has a `Store manager` role with no members, because members are not copied. You are the workspace **Admin**, so you still see everything.
+
+<Step id="pull-main" title="19. Bring your laptop up to date">
+
+In VS Code's terminal, run these two commands one at a time:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Switched to branch 'main'`, then `expressions.tmdl` in the list of updated files.
+
+</Step>
+
+`git switch main` leaves the feature branch. `git pull` downloads the merge you made on GitHub.
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: run `git status` (lists changed files) and commit them on your branch first.
+
+</Troubleshoot>
+
+What you have now: `sm_sales` with two parameters, in Git, in dev, and in test reading the test warehouse through two saved rules. Production is still empty, and nothing is scheduled.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the test model read the dev warehouse after M14-L24?">
+
+It reads OneLake files through an address with typed-in ids. A deployment pipeline does not re-point such a Direct Lake model, so the copy kept the dev ids.
+
+</QA>
+
+<QA q="Why did you write the ids as parameters?">
+
+A rule can change a parameter's value per stage. It cannot change an id typed into the middle of the address.
+
+</QA>
+
+<QA q="Why did the model need a first deployment before you could add rules?">
+
+The Test stage offers rules for the parameters its copy of the model has.
+
+</QA>
+
+<QA q="You saved the rules but did not deploy. What does the test model read?">
+
+Still the dev warehouse. Rules take effect only at the next deployment to that stage.
+
+</QA>
+
+<QA q="What does git switch -c feature/test-connection do, and why?">
+
+It makes a new branch and moves you onto it, so `main` changes only through a pull request.
+
+</QA>
+
+<QA q="The test report shows blank visuals. Is something broken?">
+
+Not necessarily. Test has no FreshMart rows, because deployment copies definitions. The lineage view shows the source is the test warehouse.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus two deployment waits.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not build on them. You delete nothing, and nothing costs money. If you skip it, you may make a second branch or add a parameter twice.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+3. Run `git switch main` (move to the shared branch), then `git pull` (download what GitHub has).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of files.
+4. Open `fabric/sm_parcels.SemanticModel/definition/expressions.tmdl` and look for `WorkspaceId`.
+
+   You should now see: no `WorkspaceId`, unless an earlier try was already merged.
+5. In Fabric (work user), open `dp_parcels`, select the **Test** stage, then **Deployment rules**, and select `sm_parcels`.
+
+   You should now see: no rules. Close the pane. If rules are there, keep them for the brief.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work. Run `git add <file>` (picks each file), `git commit -m "Finish earlier work"` (saves it) and `git push` (sends it).
+- `WorkspaceId` is already there: the model change is merged. Start the brief at **Update all** in the dev workspace.
+- Later, `git switch -c feature/test-connection` says the branch already exists: run `git switch feature/test-connection` (moves you onto that branch) and continue.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs a real test copy. As your work user:
+
+- Make the SwiftShip test model `sm_parcels` read the test warehouse, with text parameters named `WorkspaceId` and `WarehouseId`, on a branch `feature/test-connection`.
+- Send it through a pull request, run **Update all** in `{{WORKSPACE}}`, deploy `sm_parcels` to test in `dp_parcels`, add the rules on the **Test** stage, and deploy again.
+- Refresh the test model, check the lineage view, and open `rep_parcels` in test.
+- Add a section headed `## Test model (M14-L25)` to `m14-cicd/deployment-notes.md`: the two parameters, the rules on the Test stage, what the lineage view shows, and what the report shows and why. It is the file from M14-L24.
+- If that file is missing, right-click the empty space below the file list, click **New File**, type `m14-cicd/deployment-notes.md` and press **Enter**.
+
+Done looks like: the merged pull request, test lineage showing the test warehouse, and your note on `main`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The address is in `expressions.tmdl`. The first id is the workspace, the second the warehouse.
+- A parameter is its own `expression` line at the far left, with `meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]`.
+- Join text with `&`.
+- Branch: `git switch -c feature/test-connection`. Send: `git add` the file, `git commit -m "..."`, `git push -u origin feature/test-connection`.
+- Deploy before adding rules, and again after.
+- The test ids are in the test warehouse's browser address.
+
+</details>
+
+<details>
+<summary>Hint: there is no warehouse in your test workspace</summary>
+
+Its tables are missing from the test lakehouse.
+
+1. In `{{WORKSPACE_TEST}}`, open `{{LAKEHOUSE}}`, right-click **Tables** and select **New schema shortcut**.
+2. Choose **Microsoft OneLake**, pick `{{LAKEHOUSE}}` in `{{WORKSPACE}}`, select **Next**, and keep the sign-in method if asked.
+3. Expand **Tables**, tick `silver`, select **Next**, then **Create**. If a `silver` schema is already there, right-click it and use **New table shortcut** for the tables the error named.
+4. In `dp_parcels`, on the **Test** stage, tick `{{WAREHOUSE}}`, select **Deploy** and wait.
+5. In the test lakehouse, right-click the `silver` shortcut itself (or each table shortcut you made) and select **Delete**.
+
+**Never delete a table or a file inside a shortcut.** That deletes the dev data.
+
+</details>
+
+### How to submit
+
+1. Save the note with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. Start on `main`. In the terminal, run `git switch main` then `git pull` (move to the shared branch and download your merge).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+3. Run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/deployment-notes.md
+   git commit -m "M14-L25: SwiftShip test model notes"
+   git push
+   ```
+
+   - `git add` marks only your note.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs it up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+   </Troubleshoot>
+
+4. Run the check script:
+
+   ```powershell
+   python check.py M14-L25
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L25` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: check the folder and file name, save, then run the three commands in step 3 again.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. Open it and check your own `## Test model (M14-L25)` section is there. The script cannot see Fabric, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [develop Direct Lake semantic models](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop) (the parameter pattern), [create deployment rules](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules), [the deployment process](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/understand-the-deployment-process), [Direct Lake security](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-security-integration) and [create a OneLake shortcut](https://learn.microsoft.com/en-us/fabric/onelake/shortcuts/create-onelake-shortcut) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the labels **Deployment rules**, **Parameter rules**, **Add rule**, **Save** and **Done** in your deployment pipeline screen (Microsoft marks the new screens as preview)
+- the `groups/` and `warehouses/` parts of a warehouse's browser address
+- the layout of `expressions.tmdl` in your own export, and whether Fabric adds a `lineageTag` to the parameters
+- that **Update all** works for this change with the XMLA endpoint on Read Only
+- the label **Refresh now**, and what a Direct Lake refresh shows for empty tables
+- whether `rep_sales` shows blanks, not errors, over the empty test warehouse
+- the shortcut recovery, including whether a later lakehouse deployment keeps the shortcut
+- that the deployment pipeline accepts a model whose source address is built from parameters
+
+The steps:
+
+- **Step 1, branch.** What: made `feature/test-connection`. Why: `main` changes only through a pull request. Alternative: VS Code's **Source Control** panel.
+- **Steps 2 to 5, parameters.** What: turned two ids into parameters. Why: rules change parameters. Alternative: one parameter holding the whole address, with one rule.
+- **Steps 6 to 8, pull request.** What: reviewed and merged. Why: a record of the change. Alternative: none, because the model lives in Git.
+- **Step 9, Update all.** What: brought Git into dev. Why: merging alone changes nothing in Fabric. Alternative: a deployment from a program.
+- **Step 10, first deploy.** What: gave test the parameters. Why: a rule needs them there. Alternative: none.
+- **Steps 11 and 12, ids.** What: found the test ids. Why: the rules need them. Alternative: read them from the workspace and warehouse settings, if your screen shows them.
+- **Steps 13 and 14, rules.** What: saved the swaps. Why: the next deployment must not restore dev ids. Alternative: edit the test copy, which gets overwritten.
+- **Step 15, second deploy.** What: applied the rules. Why: rules act only then. Alternative: none.
+- **Step 16, refresh.** What: framed (re-read the table file list for) the model on the new source. Why: it makes a bad id or a missing table show up now. Alternative: wait for the automatic update.
+- **Steps 17 and 18, checks.** What: saw the source and opened the report. Why: proof beats a finished deployment. Alternative: read the parameter values in the model settings.
+- **Step 19, pull.** What: brought `main` to your laptop. Why: your next branch must start from the newest files. Alternative: clone again.
+
+### What the rules do not do
+
+- They do not create tables or give anyone access. The test warehouse must already have the tables the model names.
+- Permissions, role members and data are not deployed. To test the `Store manager` role in test, add members under the test model's **Security**.
+- The production stage needs its own rules: deploy once, add the rules, then deploy again. M14-L26 does it.
+
+### How the exam asks about this
+
+Original practice questions on DP-700 skill 1.2.3 (move Fabric content between environments with deployment pipelines) and DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip's Direct Lake on OneLake model in test still reads dev data. Which two things fix it? (DP-700 1.2.3)">
+
+Text parameters in the model's source expression, and parameter rules on the test stage, followed by another deployment.
+
+</QA>
+
+<QA q="FreshMart's team saved a deployment rule, but the target still has the old value. Why? (DP-600 1.3.3)">
+
+Rules take effect only the next time content is deployed to that stage.
+
+</QA>
+
+<QA q="Can a FreshMart deployment rule be created on the development stage? (DP-600 1.3.3)">
+
+No. Rules are made on later stages, such as test and production, and by the item's owner.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.3 and DP-600 skill 1.3.3. See the [Exam Map](/exam-map/). Good next reading: [create deployment rules](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules).
