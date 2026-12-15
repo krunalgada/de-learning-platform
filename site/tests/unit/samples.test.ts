@@ -604,17 +604,14 @@ describe('M15 rubrics and samples', () => {
     expect(merges).toContain("Merge branch 'perf/late-shipments'");
     expect(merges).toContain("Merge branch 'perf/model-bpa'");
   });
-  it('the broken sample lacks only the incident log, so only the five checks that read it fail', () => {
-    expect(existsSync(join(brokenM15, 'm15-monitoring', 'incident-log.md'))).toBe(false);
-    expect(existsSync(join(brokenM15, 'm15-monitoring', 'tuning-notes.md'))).toBe(true);
+  it('the broken sample lacks only the pipeline entry of the incident log, so only L17 fails', () => {
+    const log = readFileSync(join(brokenM15, 'm15-monitoring', 'incident-log.md'), 'utf8');
+    expect(log).not.toContain('pl_bronze_to_gold');
+    expect(log).toContain('nb_gold_daily_routes');
     const r = py(['M15'], brokenM15);
     expect(r.code).toBe(1);
     expect(failLine(r.out, 'M15-L17', 'incident-names-pipeline'), r.out).toBe(true);
-    expect(fails(r.out).length, r.out).toBe(5); // L17 to L21 each read incident-log.md; nothing else fails
-    for (const [l, id] of [['M15-L18', 'incident-names-notebook'], ['M15-L19', 'incident-names-dataflow'], ['M15-L20', 'incident-names-eventstream'], ['M15-L21', 'incident-names-ingestion-failures']]) {
-      expect(failLine(r.out, l, id), r.out).toBe(true);
-    }
-    expect(r.out).toContain('[PASS] ' + label('M15-L21', 'parse-function-restored'));
+    expect(fails(r.out).length, r.out).toBe(1); // L17 is the only M15 failure
   }, 60_000);
 });
 

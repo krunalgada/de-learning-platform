@@ -1,4 +1,4 @@
-// Builds sample learner repos (a good one, a broken one, and the good one without sql-cd.yml or without the M15 incident log) with real Git history.
+// Builds sample learner repos (a good one, a broken one, and the good one without sql-cd.yml or without the pipeline entry of the M15 incident log) with real Git history.
 // Used by tests and by humans: node evaluation/samples/build-samples.mjs <outDir>
 import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -369,12 +369,17 @@ export async function buildSamples(outDir) {
   // M14's broken repo is the good one without sql-cd.yml, so only M14-L08 fails. It cannot be `broken`: the L09
   // check needs a merged feature branch, and `broken` must have none (the M02 planted mistakes).
   buildGood(brokenM14, { skip: [SQL_CD] });
-  // M15's broken repo is the good one without the incident log (a copy, with its history, and one more commit).
+  // M15's broken repo is the good one without the pipeline entry (L17) of the incident log: a copy, with its history,
+  // and one more commit. The L18-L21 entries stay and name no pipeline, so only L17 fails.
   const brokenM15 = join(out, 'broken-m15');
   rmSync(brokenM15, { recursive: true, force: true });
   cpSync(good, brokenM15, { recursive: true });
-  git(brokenM15, ['rm', '-q', M15 + 'incident-log.md']);
-  git(brokenM15, ['commit', '-q', '-m', 'Remove the incident log']);
+  const logPath = join(brokenM15, M15 + 'incident-log.md');
+  const log = readFileSync(logPath, 'utf8');
+  const trimmed = log.replace(/## L17: pl_bronze_to_gold failed[\s\S]*?(?=## L18)/, '');
+  if (trimmed === log) throw new Error('the L17 incident entry was not found');
+  writeFileSync(logPath, trimmed, 'utf8');
+  git(brokenM15, ['commit', '-q', '-am', 'Drop the pipeline incident entry']);
   return { good, broken, brokenM14, brokenM15 };
 }
 
