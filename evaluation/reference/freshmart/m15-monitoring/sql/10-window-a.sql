@@ -10,7 +10,7 @@ UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 1;
 -- Part 2 (only after Window B part 1): touch product 2. It waits for Window B, and Window B soon waits for you: a deadlock.
 UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 2;
 
--- Part 3: one window is told "error 1205" and is rolled back by the database. In both windows run this. It is safe either way.
+-- Part 3: one window is told "error 1205" and is rolled back by the database. Window B has the same part 3. It is safe either way.
 IF @@TRANCOUNT > 0 ROLLBACK TRAN;
 SET LOCK_TIMEOUT -1;
 SELECT @@TRANCOUNT AS open_transactions_in_window_a; -- must be 0
