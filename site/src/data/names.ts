@@ -14,7 +14,15 @@ export type DerivedToken =
   | 'TEST_USER'
   | 'MANAGERS_GROUP'
   | 'DATA_OWNERS_GROUP'
-  | 'API_APP';
+  | 'API_APP'
+  | 'SQL_DB_TEST'
+  | 'SQL_DB_PROD'
+  | 'WORKSPACE_TEST'
+  | 'WORKSPACE_PROD'
+  | 'DEPLOY_ID'
+  | 'RELEASE_ID'
+  | 'DEVOPS_ORG'
+  | 'DEVOPS_PROJECT';
 export type Token = BaseToken | DerivedToken;
 
 export const BASE_DEFAULTS: Record<BaseToken, string> = {
@@ -40,6 +48,14 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
   MANAGERS_GROUP: 'sg-managers-{{ENV}}',
   DATA_OWNERS_GROUP: 'sg-data-owners-{{ENV}}',
   API_APP: 'api-{{PROJECT}}-{{ENV}}',
+  SQL_DB_TEST: 'sqldb-{{PROJECT}}-test',
+  SQL_DB_PROD: 'sqldb-{{PROJECT}}-prod',
+  WORKSPACE_TEST: 'ws-{{PROJECT}}-test',
+  WORKSPACE_PROD: 'ws-{{PROJECT}}-prod',
+  DEPLOY_ID: 'id-{{PROJECT}}-deploy-test',
+  RELEASE_ID: 'id-{{PROJECT}}-release-prod',
+  DEVOPS_ORG: '{{LEARNER}}-learning',
+  DEVOPS_PROJECT: '{{PROJECT}}-release',
 };
 
 export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
@@ -62,10 +78,19 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   MANAGERS_GROUP: { label: 'Security group for managers', help: 'Letters, digits, underscore and hyphen; starts with a letter or digit.' },
   DATA_OWNERS_GROUP: { label: 'Security group for data owners', help: 'Letters, digits, underscore and hyphen; starts with a letter or digit.' },
   API_APP: { label: 'App registration for the data API', help: 'Letters, digits, space, dot, underscore, hyphen (1-120 characters).' },
+  SQL_DB_TEST: { label: 'Test SQL database', help: 'Database on the SQL server (1-128 characters).' },
+  SQL_DB_PROD: { label: 'Production SQL database', help: 'Database on the SQL server (1-128 characters).' },
+  WORKSPACE_TEST: { label: 'Test Fabric workspace', help: 'Workspace name (1-128 characters).' },
+  WORKSPACE_PROD: { label: 'Production Fabric workspace', help: 'Workspace name (1-128 characters).' },
+  DEPLOY_ID: { label: 'Identity GitHub uses to deploy to test', help: '3-128 letters, digits, underscore and hyphen; starts with a letter or digit.' },
+  RELEASE_ID: { label: 'Identity Azure DevOps uses to release to production', help: '3-128 letters, digits, underscore and hyphen; starts with a letter or digit.' },
+  DEVOPS_ORG: { label: 'Azure DevOps organization', help: 'Unique across Azure DevOps; letters, digits and hyphens, up to 50 characters.' },
+  DEVOPS_PROJECT: { label: 'Azure DevOps project', help: 'Letters, digits, space, hyphen and underscore, up to 64 characters.' },
 };
 
 export const ALL_TOKENS: Token[] = [
   'LEARNER', 'PROJECT', 'SS_PROJECT', 'ENV', 'REGION',
   'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'AOAI', 'REPO',
   'TEST_USER', 'MANAGERS_GROUP', 'DATA_OWNERS_GROUP', 'API_APP',
+  'SQL_DB_TEST', 'SQL_DB_PROD', 'WORKSPACE_TEST', 'WORKSPACE_PROD', 'DEPLOY_ID', 'RELEASE_ID', 'DEVOPS_ORG', 'DEVOPS_PROJECT',
 ];

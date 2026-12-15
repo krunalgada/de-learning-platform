@@ -73,6 +73,10 @@ const PATTERN_RULES: Partial<Record<Token, [RegExp, string]>> = {
   MANAGERS_GROUP: [/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/, 'letters, digits, _ and -, starting with a letter or digit'],
   DATA_OWNERS_GROUP: [/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/, 'letters, digits, _ and -, starting with a letter or digit'],
   API_APP: [/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,119}$/, '1-120 characters: letters, digits, space, . _ -'],
+  DEPLOY_ID: [/^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/, '3-128 letters, digits, _ and -, starting with a letter or digit'],
+  RELEASE_ID: [/^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/, '3-128 letters, digits, _ and -, starting with a letter or digit'],
+  DEVOPS_ORG: [/^[A-Za-z0-9]([A-Za-z0-9-]{0,48}[A-Za-z0-9])?$/, '1-50 letters, digits and hyphens, not starting or ending with a hyphen'],
+  DEVOPS_PROJECT: [/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/, '1-64 characters: letters, digits, space, _ -'],
 };
 
 /** Returns an error message naming the rule, or null if valid. */
@@ -86,7 +90,7 @@ export function validateName(token: Token, value: string): string | null {
       return 'SQL_SERVER must be 1-63 lowercase letters, digits and single hyphens, not starting or ending with a hyphen';
     }
   }
-  if (token === 'SQL_DB' || token === 'WORKSPACE') {
+  if (['SQL_DB', 'SQL_DB_TEST', 'SQL_DB_PROD', 'WORKSPACE', 'WORKSPACE_TEST', 'WORKSPACE_PROD'].includes(token)) {
     if (value.trim() === '' || value.length > 128) return `${token} must be 1-128 characters and not blank`;
   }
   return null;

@@ -1,0 +1,601 @@
+---
+title: "Let the release identity into production and test"
+description: Give FreshMart's release identity a user in production, where it can change things, and in test, where it can only look.
+sidebar:
+  order: 15
+lessonId: M14-L15
+module: M14
+useCase: both
+estMinutes: 22
+costNote: "Free. Database users cost nothing. Connecting wakes your free test and production databases, which uses some free seconds. You disconnect and end by checking both show Paused."
+lastVerified: 2026-12-14
+whereAmI: azure-foundations
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.6" }
+prerequisites: [M14-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let FreshMart's release identity into **production** (it may change things) and into **test** (it may only look).
+- Time: about 22 minutes. The Paused checks (at least 15 minutes later) are on top. Cost: nothing.
+- Your SwiftShip turn: about 12 more minutes.
+:::
+
+**Why this matters:** Azure Pipelines can already sign in as FreshMart's release identity, but neither database will let it in.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- the [managed identity](/glossary/#managed-identity) `{{RELEASE_ID}}` (an account for a program, with no password), from M14-L14
+- your databases `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` on the server `{{SQL_SERVER}}`, from M14-L02
+- your FreshMart folder `{{REPO}}`
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** Connecting wakes each free database and uses some of its free seconds. You disconnect in step 12. **If you stop early, disconnect first.**
+
+</CostNote>
+
+### What it gets, and why
+
+| Database | What the identity gets | Why |
+|---|---|---|
+| `{{SQL_DB_PROD}}` | the role `db_owner` | a release creates and changes tables, views and procedures there |
+| `{{SQL_DB_TEST}}` | the role [`db_datareader`](/glossary/#db_datareader) and the permission [`VIEW DEFINITION`](/glossary/#view-definition) | before a release, the pipeline compares test with your code and runs tests that only read |
+
+- A [database user](/glossary/#database-user) is the database's own record that someone, or some program, may come in.
+- A [database role](/glossary/#database-role) is a named bundle of permissions. `db_owner` may do everything in that one database. `db_datareader` may read every table and view.
+- A [permission](/glossary/#permission) is one thing an account may do. `VIEW DEFINITION` means it may read how objects are built, for example a procedure's code.
+
+GitHub's identity `{{DEPLOY_ID}}` keeps its user in test only. It gets none in production.
+
+<Compare id="m14-l15-test-access" />
+
+:::caution[The one time you touch production by hand]
+Production changes only through an approved release. But no release can happen until the release identity may sign in. So you, the server's admin, run one script by hand. It is a **one-time access grant, not a publish**: it changes no table and no row. Run nothing else there.
+:::
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="update-main" title="2. Get your latest work">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+`git switch main` moves you to your main branch. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: you have changes that Git has not saved yet. Run these one at a time:
+
+- `git add -A` picks every changed file.
+- `git commit -m "Save my work"` saves them as a snapshot.
+- `git switch main` moves you to your main branch.
+- `git pull --no-rebase --no-edit` downloads GitHub's work and merges (joins) it with yours. `--no-rebase` chooses merging, and `--no-edit` accepts the ready-made message.
+
+</Troubleshoot>
+
+<Step id="script-prod" title="3. Create the production script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql/11-release-user-prod.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql/11-release-user-prod.sql"
+-- Lets Azure DevOps release to the PRODUCTION database. Run it in {{SQL_DB_PROD}} only.
+IF DB_NAME() <> N'{{SQL_DB_PROD}}' THROW 50200, N'Wrong database. Connect to {{SQL_DB_PROD}} and run this again.', 1;
+
+IF USER_ID(N'{{RELEASE_ID}}') IS NULL
+    CREATE USER [{{RELEASE_ID}}] FROM EXTERNAL PROVIDER;
+
+-- db_owner: the release creates and changes tables, views and procedures.
+ALTER ROLE db_owner ADD MEMBER [{{RELEASE_ID}}];
+```
+
+| Line | What it does |
+|---|---|
+| `IF DB_NAME() <> ... THROW` | a guard: `DB_NAME()` is the database you are in. If it is not production, stop with an error (50200 is a number we chose) |
+| `IF USER_ID(...) IS NULL` | create the user only if it is not there yet, so running twice is safe |
+| `CREATE USER ... FROM EXTERNAL PROVIDER` | make a user that [Microsoft Entra](/glossary/#microsoft-entra-id) (Microsoft's sign-in service) checks. No password |
+| `ALTER ROLE db_owner ADD MEMBER` | put that user in the `db_owner` role |
+| `N'...'` | marks text that may hold any language's letters |
+
+You should now see: `11-release-user-prod.sql` in the Explorer under `m14-cicd/sql`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then create it again from the empty space below the file list.
+
+</Troubleshoot>
+
+<Step id="script-test" title="4. Create the test script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql/11-release-user-test.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql/11-release-user-test.sql"
+-- Lets Azure DevOps LOOK at the TEST database before a release. Run it in {{SQL_DB_TEST}} only.
+IF DB_NAME() <> N'{{SQL_DB_TEST}}' THROW 50200, N'Wrong database. Connect to {{SQL_DB_TEST}} and run this again.', 1;
+
+IF USER_ID(N'{{RELEASE_ID}}') IS NULL
+    CREATE USER [{{RELEASE_ID}}] FROM EXTERNAL PROVIDER;
+
+-- It may read rows, and read how objects are defined (to compare them). It may change nothing.
+ALTER ROLE db_datareader ADD MEMBER [{{RELEASE_ID}}];
+GRANT VIEW DEFINITION TO [{{RELEASE_ID}}];
+```
+
+The guard and the `CREATE USER` work as before. The last two lines differ:
+
+- `ALTER ROLE db_datareader ADD MEMBER` lets it read rows.
+- [`GRANT`](/glossary/#grant) `VIEW DEFINITION TO` gives it the permission to read how objects are built.
+
+You should now see: both `11-release-user-` files under `m14-cicd/sql`, with no dots on their tabs.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then create it again from the empty space below the file list.
+
+</Troubleshoot>
+
+A sleeping database takes about a minute to wake up.
+
+<Step id="connect-prod" title="5. Connect to the production database">
+
+Click the **MSSQL** icon, click **Add Connection**, fill in these four and click **Connect**:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your work user
+- **Database:** `{{SQL_DB_PROD}}`
+
+You should now see: a connection for `{{SQL_DB_PROD}}` with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking up. Wait a minute and click **Connect** again.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address, as in [M05-L03](/modules/m05-source-db/l03-connect-and-pause/).
+
+</Troubleshoot>
+
+<Step id="run-prod" title="6. Run the production script">
+
+Click the `11-release-user-prod.sql` tab and press **Ctrl+Shift+E**. If VS Code asks for a connection, pick the one for `{{SQL_DB_PROD}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Wrong database. Connect to ...`: the guard worked, and nothing changed. With the tab open, press **Ctrl+Shift+P**, type `MS SQL: Connect`, press **Enter**, pick the database named in the message, then press **Ctrl+Shift+E** again.
+- `Principal '...' could not be found`: the name does not match your identity. Search for `{{RELEASE_ID}}` in [portal.azure.com](https://portal.azure.com). If it is there, it may be very new: wait two minutes and run again.
+- An error saying Microsoft Entra could not look the name up (often numbered `33134`): create the user from its id number instead.
+  1. In the terminal, run `az identity show --resource-group {{RG}} --name {{RELEASE_ID}} --query clientId --output tsv`. It prints the identity's client id (which identity it is). `--resource-group` says where to look, `--name` which identity, `--query clientId` picks that value, `--output tsv` prints plain text. If it asks you to sign in, run `az login` (it opens a browser so you can sign in) and choose your work user.
+  2. Right-click the connection for the database you are setting up and click **New Query**. Paste this, put the id in place of `<client-id>` and press **Ctrl+Shift+E**. It turns the id into the form the database stores, called a SID.
+
+     ```sql
+     SELECT DB_NAME() AS database_name,
+            CONVERT(varchar(40), CONVERT(varbinary(16), CONVERT(uniqueidentifier, '<client-id>')), 1) AS sid;
+     ```
+
+  3. Check **database_name**. Then replace the text in that tab with this, put the **sid** value (it starts `0x`) in place of `<sid>`, and run it. `TYPE = E` says it is an account that Microsoft Entra checks.
+
+     ```sql
+     CREATE USER [{{RELEASE_ID}}] WITH SID = <sid>, TYPE = E;
+     ```
+
+  4. Run the script file again. It skips the user, which now exists, and does the rest.
+
+</Troubleshoot>
+
+<Step id="check-prod" title="7. Check the production role">
+
+Right-click the `{{SQL_DB_PROD}}` connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+SELECT DB_NAME() AS database_name, r.name AS role_name
+FROM sys.database_role_members AS rm
+INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+WHERE m.name = N'{{RELEASE_ID}}';
+```
+
+It only reads. `sys.database_principals` is the database's list of users and roles, and `sys.database_role_members` says who is in which role.
+
+You should now see: one row, `{{SQL_DB_PROD}}` and `db_owner`.
+
+</Step>
+
+<Troubleshoot>
+
+No row: step 6 did not finish. Run `11-release-user-prod.sql` again and read the message.
+
+</Troubleshoot>
+
+<Step id="connect-test" title="8. Connect to the test database">
+
+In the **MSSQL** panel, click **Add Connection**, fill in the same four values as in step 5 but with **Database** `{{SQL_DB_TEST}}`, and click **Connect**.
+
+You should now see: a connection for `{{SQL_DB_TEST}}` with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- A connection for the test database is already in the list: click it instead of adding another.
+- The first try fails: the database is waking up. Wait a minute and try again.
+
+</Troubleshoot>
+
+<Step id="run-test" title="9. Run the test script">
+
+Click the `11-release-user-test.sql` tab and press **Ctrl+Shift+E**. If VS Code asks for a connection, pick the one for `{{SQL_DB_TEST}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Wrong database. Connect to ...`: nothing changed. Press **Ctrl+Shift+P**, type `MS SQL: Connect`, press **Enter**, pick the `{{SQL_DB_TEST}}` connection, then press **Ctrl+Shift+E** again.
+- A name lookup error (`33134`): follow the id number route in the Troubleshoot box under step 6, using the test connection.
+
+</Troubleshoot>
+
+<Step id="check-test" title="10. Check the test role and permission">
+
+Right-click the `{{SQL_DB_TEST}}` connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+SELECT DB_NAME() AS database_name, r.name AS role_name
+FROM sys.database_role_members AS rm
+INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+WHERE m.name = N'{{RELEASE_ID}}';
+
+SELECT p.permission_name
+FROM sys.database_permissions AS p
+INNER JOIN sys.database_principals AS m ON m.principal_id = p.grantee_principal_id
+WHERE m.name = N'{{RELEASE_ID}}' AND p.class_desc = N'DATABASE'
+ORDER BY p.permission_name;
+```
+
+The first part lists its roles. The second lists permissions given to it directly on the whole database (`sys.database_permissions`).
+
+You should now see: two result tables. The first has one row, `{{SQL_DB_TEST}}` and `db_datareader`. The second has `CONNECT` (it came with the user) and `VIEW DEFINITION`.
+
+</Step>
+
+<Troubleshoot>
+
+A `db_owner` row here: the identity can change test, which it should not. In a new query on the test connection, run `ALTER ROLE db_owner DROP MEMBER [{{RELEASE_ID}}];` (it takes the identity out of that role), then run this check again.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="11. Close the query tabs">
+
+Close every editor tab. If asked to save a query, click **Don't Save**.
+
+You should now see: no tabs.
+
+</Step>
+
+<Step id="disconnect" title="12. Disconnect">
+
+Click the **MSSQL** icon, then right-click each connection with a green mark and click **Disconnect**.
+
+You should now see: no green mark.
+
+</Step>
+
+<Step id="commit" title="13. Commit and push the two scripts">
+
+In the VS Code terminal, run these three commands one at a time.
+
+```powershell
+git add m14-cicd/sql/11-release-user-prod.sql m14-cicd/sql/11-release-user-test.sql
+git commit -m "M14-L15: database users for the release identity"
+git push
+```
+
+- `git add` picks these two files for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub. These files start no GitHub workflow.
+
+The files hold no id and no password.
+
+You should now see: `2 files changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save both files with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's newer work and merges it with yours, accepting the ready-made message), then `git push`.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-test" title="14. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-prod" title="15. Check the production database is Paused">
+
+In the portal, open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection or portal query editor is using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What may `{{RELEASE_ID}}` do in production, and what in test?">
+
+In production it is `db_owner`, so it can create and change objects. In test it can only read rows and read how objects are built.
+
+</QA>
+
+<QA q="Why does a release identity need to look at test at all?">
+
+Before a release, the pipeline checks that test runs exactly the code being released, and runs tests there that only read.
+
+</QA>
+
+<QA q="What does `VIEW DEFINITION` add that `db_datareader` does not?">
+
+`db_datareader` reads rows. `VIEW DEFINITION` lets it read how objects are built, such as a procedure's code, so it can compare them.
+
+</QA>
+
+<QA q="You run the production script while connected to test. What happens?">
+
+The first line sees the wrong database name, raises error 50200 and stops. Nothing changes.
+
+</QA>
+
+<QA q="Why is it fine to run one script in production by hand, this once?">
+
+It only lets the release identity in. It changes no table and no row, and no release could happen without it.
+
+</QA>
+
+<QA q="Which identity has a user in production, GitHub's or Azure DevOps'?">
+
+Only Azure DevOps' `{{RELEASE_ID}}`. GitHub's `{{DEPLOY_ID}}` has a user in test only.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes. The Paused checks are extra, at least 15 minutes later.
+
+SwiftShip's release identity `{{RELEASE_ID}}` needs the same two ways in: production, where it releases, and test, where it only looks.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab, connection or terminal left over from FreshMart can send your SwiftShip work to the FreshMart folder or database. This cleanup deletes nothing.
+
+1. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, you may run a script on a FreshMart database, and an awake database uses up its free seconds.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may run a FreshMart script by mistake.
+
+3. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Run `git switch main` (moves you to your main branch), then `git pull` (downloads anything newer from GitHub).
+
+- Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql/11-release-user-prod.sql`. It must refuse to run anywhere but `{{SQL_DB_PROD}}`, create a user for `{{RELEASE_ID}}` with no password (only if missing), and put it in `db_owner`.
+- Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql/11-release-user-test.sql`. It must refuse to run anywhere but `{{SQL_DB_TEST}}`, create the same user (only if missing), and let it read rows and object definitions, nothing more.
+- Connect to each database on `{{SQL_SERVER}}` as your work user, run its file, and check what the identity has. In production, run nothing else.
+- Close every tab, disconnect, then commit both files and push.
+- After at least 15 minutes, check both SwiftShip databases show **Paused**.
+
+<Troubleshoot>
+
+- First try fails: wait a minute, click **Connect** again.
+- IP address message: click **Add Firewall Rule**, your own address only.
+- `Wrong database`: nothing changed; press **Ctrl+Shift+P**, type `MS SQL: Connect`, press **Enter**, pick the database named, run again.
+
+</Troubleshoot>
+
+Done looks like: `db_owner` in SwiftShip production; `db_datareader` and `VIEW DEFINITION` in SwiftShip test; both files on GitHub; both databases **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the two FreshMart scripts in Stage 1, and change every database name and identity name, including those inside the messages.
+- To connect: **MSSQL** icon > **Add Connection**, with server `{{SQL_SERVER}}.database.windows.net`, authentication **Microsoft Entra ID - Universal with MFA** and the database name. Run a file with **Ctrl+Shift+E**.
+- To check, run this in a new query on each database. It only reads, and lists the identity's roles, then its database permissions:
+
+  ```sql
+  SELECT DB_NAME() AS database_name, r.name AS role_name
+  FROM sys.database_role_members AS rm
+  INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+  INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+  WHERE m.name = N'{{RELEASE_ID}}';
+
+  SELECT p.permission_name
+  FROM sys.database_permissions AS p
+  INNER JOIN sys.database_principals AS m ON m.principal_id = p.grantee_principal_id
+  WHERE m.name = N'{{RELEASE_ID}}' AND p.class_desc = N'DATABASE';
+  ```
+
+- If creating the user fails with error `33134` (Microsoft Entra could not look the name up), create it from its client id (which identity it is):
+  1. In the terminal, run this. `--resource-group` says where to look, `--name` which identity, `--query clientId` picks the client id, and `--output tsv` prints plain text.
+
+     ```powershell
+     az identity show --resource-group {{RG}} --name {{RELEASE_ID}} --query clientId --output tsv
+     ```
+
+  2. In a new query on that database, paste this, put the id in place of `<client-id>` and run it. It turns the id into the form the database stores, called a SID.
+
+     ```sql
+     SELECT DB_NAME() AS database_name,
+            CONVERT(varchar(40), CONVERT(varbinary(16), CONVERT(uniqueidentifier, '<client-id>')), 1) AS sid;
+     ```
+
+  3. Check **database_name**. Replace the text with this, put the **sid** value (it starts `0x`) in place of `<sid>`, and run it. `TYPE = E` says it is an account that Microsoft Entra checks.
+
+     ```sql
+     CREATE USER [{{RELEASE_ID}}] WITH SID = <sid>, TYPE = E;
+     ```
+
+  4. Run your script file again. It skips the user and does the rest.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` picks the two files, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files.
+
+```powershell
+git add m14-cicd/sql/11-release-user-prod.sql m14-cicd/sql/11-release-user-test.sql
+git commit -m "M14-L15: SwiftShip database users for the release identity"
+git push
+python check.py M14-L15
+```
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L15`.
+- `[FAIL]`: check the production file has exactly the name and folder in the brief, then run the check again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's newer work and merges it with yours, accepting the ready-made message), then `git push`.
+
+</Troubleshoot>
+
+The check only sees files on your laptop, so tick these after looking at Azure yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [create Microsoft Entra users for programs](https://learn.microsoft.com/en-us/azure/azure-sql/database/authentication-aad-service-principal-tutorial), [database permissions](https://learn.microsoft.com/en-us/sql/t-sql/statements/grant-database-permissions-transact-sql) and [SqlPackage deploy report](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-deploy-drift-report).
+
+Unconfirmed on a real screen:
+
+- whether `db_datareader` plus `VIEW DEFINITION` is enough for SqlPackage to make its deploy report on test
+- that your work user can create these users with `FROM EXTERNAL PROVIDER` with no extra Entra role
+- the wording of the SQL error messages, and the error number `33134`
+- the VS Code labels **Add Connection**, **New Query** and **MS SQL: Connect**
+
+### Why each Stage 1 step was there
+
+- **Steps 1 and 2, folder and pull.** What: started from the latest `main`. Why: the push at the end is refused if your copy is behind. Alternative: **Sync Changes** in VS Code.
+- **Step 3, production script.** What: the access written as SQL. Why: anyone can read it in Git and see who was let in. Alternative: type it into a query tab, which leaves no record.
+- **Step 4, test script.** What: a smaller set of rights for test. Why: the pipeline only needs to look there. Alternative: the choices in the Compare above.
+- **Step 5, connect to production.** What: signed in as the admin. Why: a database user is created from inside its own database. Alternative: the portal's query editor.
+- **Step 6, run it.** What: the identity got in. Why: signing in to Azure opens no database by itself. Alternative: create the user from its id number, as in the Troubleshoot box.
+- **Step 7, check.** What: read the role back. Why: "completed successfully" does not say who got what. Alternative: **Security** > **Users** in Object Explorer, which shows the user but is slower for roles.
+- **Steps 8 and 9, test.** What: the same identity, in test, with less. Why: rights are set per database. Alternative: the portal's query editor.
+- **Step 10, check.** What: read role and permission. Why: a `GRANT` is not a role, so it needs its own query. Alternative: the same two queries in the portal's query editor.
+- **Step 11, close the tabs.** What: closed the query tabs without saving them. Why: they were only for checking. Alternative: keep them open, at the risk of running one again by mistake.
+- **Step 12, disconnect.** What: let both databases go idle. Why: they cannot pause while you hold them awake. Alternative: close VS Code.
+- **Step 13, commit.** What: the scripts are on GitHub. Why: who may touch production is part of the project. Alternative: keep them on one laptop, where they can be lost.
+- **Steps 14 and 15, Paused.** What: both went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### Who can reach what
+
+<Flow id="m14-l15-who-gets-in" />
+
+This is [least privilege](/glossary/#least-privilege): each identity gets only what its job needs, only where it needs it. A mistake in the GitHub workflow cannot reach production, because production has no user for GitHub's identity.
+
+`db_owner` in production is a lot of power. It is what a publish needs in practice, so the other guard is **when** it is used: only by a release that someone approves, which you set up next.
+
+### Will a release remove these users?
+
+No. A publish does not remove users or role members that are missing from your project, unless someone asks it to. The course's drift check also leaves users, roles and permissions out of its comparison, on purpose, because each database has its own.
+
+### How the exam asks about this
+
+Original practice questions for DP-800 skill 2.3.6 (store secrets safely for automated deployments).
+
+<QA q="DP-800 2.3.6: FreshMart's release pipeline signs in with workload identity federation but the publish fails to log in to the production database. What is missing, and what must not be added?">
+
+A database user for the release identity, with a role that can publish. Do not add a password or a SQL login.
+
+</QA>
+
+<QA q="DP-800 2.3.6: SwiftShip's pipeline must compare its test database with the code, without being able to change test. What do you give its identity there?">
+
+A database user in `db_datareader` with `GRANT VIEW DEFINITION`, and no write role.
+
+</QA>
+
+<QA q="DP-800 2.3.6: A teammate wants one identity with `db_owner` in every database, to keep the scripts short. What is the risk?">
+
+One mistake, or one stolen sign-in, then reaches production from any pipeline. Separate identities with only the rights each job needs keep the damage to one place.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.6, storing secrets safely for automated deployments. See it on the [Exam Map](/exam-map/).

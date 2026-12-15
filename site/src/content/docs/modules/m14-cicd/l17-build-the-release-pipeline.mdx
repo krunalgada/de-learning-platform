@@ -1,0 +1,662 @@
+---
+title: "Build the release pipeline"
+description: Add FreshMart's release pipeline file through a pull request, then create the pipeline in Azure DevOps and give it access to one GitHub repository only.
+sidebar:
+  order: 17
+lessonId: M14-L17
+module: M14
+useCase: both
+estMinutes: 24
+costNote: "Free. Creating a pipeline costs nothing and nothing runs in this lesson, so no database is woken and no pipeline minutes are used."
+lastVerified: 2026-12-14
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.8" }
+prerequisites: [M14-L16]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add the file that describes FreshMart's production release, then create that pipeline in Azure DevOps without running it.
+- Time: about 24 minutes. Cost: nothing.
+- Your SwiftShip turn: about 14 more minutes.
+:::
+
+**Why this matters:** [R14](/use-cases/freshmart/requirements/) says production changes only after a named person approves. The stop is built (M14-L16). Today you build the release that has to pass through it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- your FreshMart folder `{{REPO}}`, with `m05-source-db/fm_source.sqlproj`, `m14-cicd/scripts/drift-check.ps1`, `m14-cicd/scripts/run-sql-tests.ps1` and `m14-cicd/sql-tests/integration` on `main`
+- your Azure DevOps project `{{DEVOPS_PROJECT}}`, with `sc-sql-prod` and the environment `prod` (M14-L14 and M14-L16)
+- [github.com](https://github.com) signed in with your own GitHub account, and Azure DevOps with your **work user**
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** Today you create a pipeline and do not run it. No database is woken.
+
+</CostNote>
+
+:::note[Reading along without pay-as-you-go?]
+You have no Azure DevOps project. Do steps 1 to 6 (the file belongs in your repository anyway) and read steps 7 to 11.
+:::
+
+### Words for today
+
+| Word | Plain meaning |
+|---|---|
+| [Pipeline](/glossary/#pipeline) and run | a list of steps that runs by itself, and one start of it |
+| [Stage](/glossary/#stage-pipeline) | one big part of a pipeline. A later stage can wait for an earlier one |
+| [Job](/glossary/#job) | a group of steps that run on one computer |
+| [Service connection](/glossary/#service-connection) | the saved sign-in a pipeline uses to reach Azure |
+| [Environment](/glossary/#azure-devops-environment) | a named target a pipeline deploys to, such as `prod` |
+| [Approval](/glossary/#approval) | a check where a named person must say yes |
+| [Branch control](/glossary/#branch-control) | a check that only lets code from an allowed branch through |
+| [Deployment job](/glossary/#deployment-job) | a job that targets an environment, so that environment's checks apply |
+| [Artifact](/glossary/#artifact) | a file a run keeps, for a later stage or a person |
+| [Dacpac](/glossary/#dacpac) | one file that describes how your database should look |
+| [Deploy report](/glossary/#deploy-report) | a list of what a publish would change. Making it changes nothing |
+| [Drift](/glossary/#schema-drift) | a database that no longer matches your project (M14-L10) |
+| [GitHub App](/glossary/#github-app) | an add-on you install on GitHub, so another service can use the repositories you pick |
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="make-branch" title="2. Make a branch from the latest main">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+git switch -c feature/release-pipeline
+```
+
+- `git switch main` moves you to your shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+- `git switch -c feature/release-pipeline` creates a new branch and moves you onto it.
+
+You should now see: `Switched to a new branch 'feature/release-pipeline'`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Start this step again.
+- `divergent branches`: run `git pull --no-rebase --no-edit` (downloads GitHub's work and joins it with yours, accepting the ready-made message).
+- `a branch named 'feature/release-pipeline' already exists`: run `git switch feature/release-pipeline` (moves you onto it) and carry on.
+
+</Troubleshoot>
+
+The release has four stages. Each one starts only if the one before it worked.
+
+```mermaid
+flowchart LR
+  B["Build: make the dacpac"] --> T["VerifyTest: test matches, tests pass"]
+  T --> C["CheckProd: list what will change"]
+  C --> P["Prod: approval, then publish and test"]
+```
+
+<Step id="create-file" title="3. Create the release file">
+
+Right-click the empty space below the file list, click **New File**, type `azure-pipelines/release.yml`, press **Enter**, paste this and press **Ctrl+S**.
+
+```yaml title="azure-pipelines/release.yml"
+# release: the only way a database change reaches production.
+# You start it by hand, after sql-cd is green. It builds, checks that test already runs exactly this
+# code, looks at production, and then waits for a person to approve before it publishes.
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+# Names, not secrets.
+variables:
+  sqlServer: '{{SQL_SERVER}}'
+  testDatabase: '{{SQL_DB_TEST}}'
+  prodDatabase: '{{SQL_DB_PROD}}'
+
+stages:
+  - stage: Build
+    jobs:
+      - job: build
+        steps:
+          - script: dotnet build m05-source-db/fm_source.sqlproj -c Release
+            displayName: Build the database project
+          - publish: m05-source-db/bin/Release/fm_source.dacpac
+            artifact: dacpac
+            displayName: Keep the .dacpac
+
+  # Test must already match this code, so the tests GitHub ran there were tests of this release.
+  - stage: VerifyTest
+    dependsOn: Build
+    jobs:
+      - job: verify
+        steps:
+          - checkout: self
+          - download: current
+            artifact: dacpac
+          - bash: |
+              dotnet tool install -g microsoft.sqlpackage
+              echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+            displayName: Install SqlPackage
+          - bash: |
+              sudo apt-get update
+              sudo apt-get install -y sqlcmd
+            displayName: Install sqlcmd
+          - task: AzureCLI@2
+            displayName: Test runs exactly this code
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/drift-check.ps1 -Dacpac "$(Pipeline.Workspace)/dacpac/fm_source.dacpac" -Server "$(sqlServer)" -Database "$(testDatabase)"
+          - task: AzureCLI@2
+            displayName: Integration tests in test
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "$(sqlServer)" -Database "$(testDatabase)" -Folder m14-cicd/sql-tests/integration
+
+  # Nobody changed production by hand, and the approver gets a list of what will change.
+  - stage: CheckProd
+    dependsOn: VerifyTest
+    jobs:
+      - job: check
+        steps:
+          - checkout: self
+          - download: current
+            artifact: dacpac
+          - bash: |
+              dotnet tool install -g microsoft.sqlpackage
+              echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+            displayName: Install SqlPackage
+          - task: AzureCLI@2
+            displayName: Nothing was added to production by hand
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: ./m14-cicd/scripts/drift-check.ps1 -Dacpac "$(Pipeline.Workspace)/dacpac/fm_source.dacpac" -Server "$(sqlServer)" -Database "$(prodDatabase)" -DropsOnly
+          - task: AzureCLI@2
+            displayName: List what this release will change
+            inputs:
+              azureSubscription: sc-sql-prod
+              scriptType: pscore
+              scriptLocation: inlineScript
+              inlineScript: >
+                sqlpackage /Action:DeployReport
+                "/SourceFile:$(Pipeline.Workspace)/dacpac/fm_source.dacpac"
+                "/TargetConnectionString:Server=tcp:$(sqlServer).database.windows.net,1433;Initial Catalog=$(prodDatabase);Authentication=Active Directory Default;Encrypt=True;"
+                "/OutputPath:$(Build.ArtifactStagingDirectory)/prod-deploy-report.xml"
+                /TargetTimeout:90
+          - publish: $(Build.ArtifactStagingDirectory)/prod-deploy-report.xml
+            artifact: prod-deploy-report
+            displayName: Keep the report for the approver
+
+  # A deployment job in the environment "prod": it waits here until the approval is given.
+  - stage: Prod
+    dependsOn:
+      - VerifyTest
+      - CheckProd
+    jobs:
+      - deployment: publish
+        environment: prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: dacpac
+                - bash: |
+                    dotnet tool install -g microsoft.sqlpackage
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install SqlPackage
+                - bash: |
+                    sudo apt-get update
+                    sudo apt-get install -y sqlcmd
+                  displayName: Install sqlcmd
+                - task: AzureCLI@2
+                  displayName: Publish to production
+                  inputs:
+                    azureSubscription: sc-sql-prod
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: >
+                      sqlpackage /Action:Publish
+                      "/SourceFile:$(Pipeline.Workspace)/dacpac/fm_source.dacpac"
+                      "/TargetConnectionString:Server=tcp:$(sqlServer).database.windows.net,1433;Initial Catalog=$(prodDatabase);Authentication=Active Directory Default;Encrypt=True;"
+                      /TargetTimeout:90
+                      /p:BlockOnPossibleDataLoss=true
+                - task: AzureCLI@2
+                  displayName: Integration tests in production (they only read)
+                  inputs:
+                    azureSubscription: sc-sql-prod
+                    scriptType: pscore
+                    scriptLocation: inlineScript
+                    inlineScript: ./m14-cicd/scripts/run-sql-tests.ps1 -Server "$(sqlServer)" -Database "$(prodDatabase)" -Folder m14-cicd/sql-tests/integration
+```
+
+You should now see: `release.yml` inside a folder named `azure-pipelines`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The `azure-pipelines` folder landed inside another folder: right-click it, click **Delete**, then create the file again from the empty space below the file list. The path must be exactly `azure-pipelines/release.yml`.
+
+</Troubleshoot>
+
+This is [YAML](/glossary/#yaml), like your GitHub workflows (M14-L03): indentation shows what belongs to what, and `-` starts a list item. A `#` line is a comment.
+
+`trigger: none` and `pr: none` mean that a push or a pull request starts nothing. **You** start a release.
+
+Every line of the file is explained in [The file line by line](#the-file-line-by-line), in Stage 4. For now, read what each stage does.
+
+**What each stage does**
+
+| Part | What it does |
+|---|---|
+| `Build` | `dotnet build ... -c Release` turns your SQL files into the dacpac (`-c Release` is the finished kind of build) |
+| `VerifyTest`, `drift-check.ps1` | stops unless test matches this dacpac exactly. `-Dacpac` is the file, `-Server` and `-Database` say what to compare |
+| `VerifyTest`, `run-sql-tests.ps1` | runs the integration tests in test. `-Folder` says which tests |
+| `CheckProd`, `-DropsOnly` | stops only if production holds something your project does not. Waiting changes are expected |
+| `CheckProd`, `/Action:DeployReport` | writes the deploy report. `/SourceFile` is the dacpac, `/TargetConnectionString` the database, `/OutputPath` where the report goes, `/TargetTimeout:90` gives a paused database 90 seconds to wake |
+| `$(Build.ArtifactStagingDirectory)` | a scratch folder for files you are about to keep |
+| `Prod`, `deployment:` + `environment: prod` | a deployment job, so your approval applies. `strategy: runOnce: deploy:` means: do these steps once |
+| `Prod`, `/Action:Publish` | changes production to match the dacpac. `/p:BlockOnPossibleDataLoss=true` stops if data would be thrown away |
+
+<Step id="push-file" title="4. Commit the file and push the branch">
+
+Run these three commands one at a time.
+
+```powershell
+git add azure-pipelines/release.yml
+git commit -m "M14-L17: add the release pipeline"
+git push -u origin feature/release-pipeline
+```
+
+- `git add` picks this one file for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push -u origin feature/release-pipeline` sends the branch to GitHub (`origin`). `-u` remembers the pairing.
+
+You should now see: `1 file changed`, then lines including `[new branch]`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save the file with **Ctrl+S** and run the three commands again.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="5. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: your new [pull request](/glossary/#pull-request). No `build` check appears, because `sql-ci` does not watch this folder.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click **Pull requests**, then **New pull request**, and set **compare** to `feature/release-pipeline`.
+
+</Troubleshoot>
+
+<Step id="merge-pr" title="6. Merge it">
+
+Read the **Files changed** tab, go back to **Conversation**, click **Merge pull request**, then **Confirm merge**.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+Now tell Azure DevOps about the file.
+
+<Step id="new-pipeline" title="7. Start a new pipeline from GitHub">
+
+Open `https://dev.azure.com/{{DEVOPS_ORG}}/{{DEVOPS_PROJECT}}` as your work user, click **Pipelines** in the left menu, click **New pipeline** (or **Create pipeline**), then on **Where is your code** click **GitHub**.
+
+You should now see: **Select a repository**, with a list of your GitHub repositories.
+
+</Step>
+
+<Troubleshoot>
+
+- GitHub asks you to sign in or to authorize: sign in with your own account and click the button that authorizes Azure Pipelines.
+- No **Pipelines** in the menu: you are on the organization page. Click your project's name first.
+- The list is empty or `{{REPO}}` is missing: you signed in to the wrong GitHub account. Sign out of GitHub, sign in with the account that owns `{{REPO}}` and repeat this step.
+
+</Troubleshoot>
+
+<Step id="install-app" title="8. Let Azure Pipelines into this repository only">
+
+Click `{{REPO}}` in the list. On the GitHub page that opens, choose **Only select repositories**, pick `{{REPO}}`, then click **Approve & Install**.
+
+The first choice, **All repositories**, would let the app into every repository you own.
+
+You should now see: you are back in Azure DevOps, on a page named **Configure your pipeline**.
+
+</Step>
+
+<Troubleshoot>
+
+- Azure DevOps asks you to sign in again: choose your **work user**.
+- No GitHub page appears and you land on **Configure your pipeline**: the app was already installed with access to this repository. Carry on.
+- You chose **All repositories**: on GitHub, click your picture > **Settings** > **Applications**, then **Configure** beside **Azure Pipelines**, choose **Only select repositories**, pick `{{REPO}}` and click **Save**.
+
+</Troubleshoot>
+
+<Step id="choose-yaml" title="9. Point the pipeline at your file">
+
+Click **Existing Azure Pipelines YAML file**, fill in this one panel and click **Continue**.
+
+- Branch: `main`
+- Path: `/azure-pipelines/release.yml`
+
+You should now see: a review page showing the text of your `release.yml`.
+
+</Step>
+
+<Troubleshoot>
+
+The path is not in the list: the pull request is not merged. Check step 6, then close the panel and open it again.
+
+</Troubleshoot>
+
+<Step id="save-pipeline" title="10. Save it without running">
+
+Click the small arrow beside **Run** and choose **Save**.
+
+You should now see: the pipeline's own page, offering **Run pipeline**, with no run listed.
+
+</Step>
+
+<Troubleshoot>
+
+You clicked **Run** by mistake: open the run, click **Cancel** and confirm. Production cannot change without your approval. Do not click **Permit**. If you already did, do the M05 Paused check for `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` ([M05-L03](/modules/m05-source-db/l03-connect-and-pause/)).
+
+</Troubleshoot>
+
+<Step id="rename-pipeline" title="11. Name the pipeline release">
+
+On the pipeline's page, click the three dots at the top right, choose **Rename/move**, type `release` as the name and click **Save**.
+
+You should now see: the page titled `release`.
+
+</Step>
+
+<Troubleshoot>
+
+No **Rename/move**: click **Pipelines** in the left menu, open the **All** tab, then use the three dots on the pipeline's row.
+
+</Troubleshoot>
+
+The pipeline is ready and has never run. You run it in the next lesson. Unless you clicked **Permit** on a run started by mistake (step 10), you woke no database, so there is no Paused check.
+
+## Stage 2 — Check yourself
+
+<QA q="What starts FreshMart's release pipeline?">
+
+A person does, by choosing **Run pipeline**. `trigger: none` and `pr: none` stop pushes and pull requests from starting it.
+
+</QA>
+
+<QA q="Why does the Prod stage use the dacpac from the Build stage and not build again?">
+
+So that production gets the very file that was compared with test and listed in the report. A second build could differ.
+
+</QA>
+
+<QA q="Why does VerifyTest demand that test matches the dacpac exactly?">
+
+GitHub deployed and tested what is in the test database. If test matches this dacpac, those tests were tests of this release.
+
+</QA>
+
+<QA q="Which line makes your M14-L16 approval apply?">
+
+`environment: prod` on the deployment job. A stage that does not name `prod` is not held by its approval.
+
+</QA>
+
+<QA q="What would BlockOnPossibleDataLoss do if a release removed a column that holds data?">
+
+It stops the publish, so the data stays.
+
+</QA>
+
+<QA q="Why install the GitHub App on one repository only?">
+
+The app can read and write code in the repositories it may reach. Give it only the one it needs.
+
+</QA>
+
+<QA q="The file is saved in Azure DevOps. Has anything changed in production?">
+
+No. Saving a pipeline only records where its file is. Nothing runs until someone starts it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 14 more minutes.
+
+[R15](/use-cases/swiftship/requirements/) asks SwiftShip for the same: a release that is checked and approved before production changes.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: anything left open from FreshMart can put your SwiftShip work in the wrong repository or project. This cleanup deletes nothing and nothing costs money.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git switch main` (moves you to the shared branch), then `git pull` (downloads the merge you made).
+
+   You should now see: `release.yml` in the list of files, or `Already up to date.` If you skip this, your FreshMart folder stays behind GitHub.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's pipeline by mistake.
+
+3. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+5. In the browser, close every Azure DevOps tab.
+
+   You should now see: no tab with the FreshMart project. If you skip this, you may create SwiftShip's pipeline inside FreshMart's project.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Start a branch `feature/release-pipeline` from an up-to-date `main`.
+
+Create `azure-pipelines/release.yml` inside SwiftShip's `{{REPO}}`. It must:
+
+- never start by itself
+- build `m05-source-db/ss_source.sqlproj` once, and reuse that one dacpac in every later stage
+- sign in only with `sc-sql-prod`
+- in a stage named `VerifyTest`, check that `{{SQL_DB_TEST}}` matches the dacpac and passes the integration tests
+- stop if `{{SQL_DB_PROD}}` holds something the project does not, and keep a deploy report for the approver
+- publish to `{{SQL_DB_PROD}}` on `{{SQL_SERVER}}` from a job held by the environment `prod`, stopping on possible data loss, then run the integration tests there
+
+Then:
+
+- Commit, push, open a pull request and merge it.
+- In SwiftShip's Azure DevOps project `{{DEVOPS_PROJECT}}`, create the pipeline from that file, save it **without running** and name it `release`.
+- Let the Azure Pipelines app reach SwiftShip's repository, without giving it all your repositories.
+
+Without pay-as-you-go, stop after the merge.
+
+Done looks like: the file on `main`, and a pipeline named `release` in SwiftShip's project with no run.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the file in Stage 1. Change every line that names FreshMart's project file, dacpac, server or databases.
+- To make the branch: `git switch main`, then `git pull`, then `git switch -c feature/release-pipeline` (creates the branch and moves you onto it).
+- To send your work, pick the file, save a snapshot, then push the branch:
+
+  ```powershell
+  git add azure-pipelines/release.yml
+  git commit -m "M14-L17: add the SwiftShip release pipeline"
+  git push -u origin feature/release-pipeline
+  ```
+
+- The app already has one repository. If SwiftShip's repository does not show or cannot be picked: on GitHub, click your picture > **Settings** > **Applications**, then **Configure** beside **Azure Pipelines**, add SwiftShip's repository under **Only select repositories** and click **Save**.
+- The path box wants a leading `/`.
+- You clicked **Run** by mistake: open the run, click **Cancel** and confirm. Do not click **Permit**. If you already did, do the M05 Paused check for `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run:
+
+```powershell
+git switch main
+git pull
+python check.py M14-L17
+```
+
+`git switch main` moves you to the shared branch, and `git pull` downloads your merge. `check.py` reads your file and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L17`.
+- `[FAIL]` saying the file is missing: check that your pull request is merged, then run `git pull` again.
+- `[FAIL]` naming a pattern: compare that part of your file with the brief.
+
+</Troubleshoot>
+
+The script cannot see Azure DevOps or your GitHub settings, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [create your first pipeline](https://learn.microsoft.com/en-us/azure/devops/pipelines/create-first-pipeline), [build GitHub repositories](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github), [deployment jobs](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/deployment-jobs) and [approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals).
+
+Unconfirmed on a real screen:
+
+- the labels **Only select repositories**, **Approve & Install**, **Configure your pipeline**, **Existing Azure Pipelines YAML file**, **Save** beside **Run**, and **Rename/move**
+- which pages GitHub and Azure DevOps show when the app is already installed
+- that Microsoft's Linux computer already has a .NET SDK that builds the project
+- that a script ending with an error turns its `AzureCLI@2` step red
+
+### Why each Stage 1 step was there
+
+- **Step 1, open the folder.** What: opened the project and a terminal. Why: the file lives in the repository. Alternative: edit it on GitHub's website.
+- **Step 2, a branch.** What: a copy of `main` to work on. Why: even the release file goes through a pull request. Alternative: commit to `main`, which skips the review.
+- **Step 3, the file.** What: wrote down the whole release. Why: it is versioned and reviewable, like code. Alternative: build the pipeline by clicking in the older "classic" editor, which leaves no file to review.
+- **Steps 4 to 6, pull request and merge.** What: got the file onto `main`. Why: `main` is the branch your branch control allows. Alternative: let Azure DevOps commit the file for you.
+- **Step 7, GitHub.** What: told Azure DevOps where the code is. Why: your code is not in Azure DevOps. Alternative: move the code to Azure Repos, its own Git service.
+- **Step 8, the app.** What: let Azure Pipelines into one repository. Why: least access. Alternative: the choices below.
+- **Step 9, the file.** What: chose the existing YAML. Why: otherwise Azure DevOps suggests a new one. Alternative: a starter template, then replace its text.
+- **Step 10, save only.** What: created the pipeline without a run. Why: you read the next lesson's approval and report with full attention. Alternative: **Run**, which starts a release at once.
+- **Step 11, the name.** What: called it `release`. Why: the default name is the repository's, which says nothing about its job.
+
+### The file line by line
+
+**The settings at the top**
+
+| Line | What it does |
+|---|---|
+| `trigger: none`, `pr: none` | a push or a pull request starts nothing. **You** start a release |
+| `pool`, `vmImage: ubuntu-latest` | borrow a fresh Linux computer from Microsoft for each job |
+| `variables` | named values, used later as `$(sqlServer)`. They are names, not secrets |
+| `stages`, `- stage:`, `jobs`, `steps` | stages hold jobs, and jobs hold steps |
+| `dependsOn` | wait for the named stage, and skip this one if it failed |
+| `displayName` | the label you see in the run's log |
+
+**Steps you will meet more than once**
+
+| Line | What it does |
+|---|---|
+| `script:` / `bash: \|` | run a command. `\|` means: the lines below, one after another |
+| `publish` + `artifact` | keep the dacpac as an artifact named `dacpac` |
+| `download: current` + `artifact` | fetch that artifact from this same run, into the folder `$(Pipeline.Workspace)` |
+| `checkout: self` | get your repository's files, so the scripts are there |
+| `dotnet tool install -g microsoft.sqlpackage` | install [SqlPackage](/glossary/#sqlpackage), Microsoft's dacpac tool. `-g` makes it usable from any folder |
+| `echo "##vso[task.prependpath]..."` | a message to Azure Pipelines: later steps should also look in this folder for programs. `$HOME` is your user folder on that Linux computer |
+| `sudo apt-get update`, `install -y sqlcmd` | refresh Linux's software list, then install sqlcmd, which runs `.sql` files. `sudo` means as administrator, `-y` answers yes |
+| `task: AzureCLI@2` | run a script already signed in to Azure. `@2` is the task's version |
+| `azureSubscription: sc-sql-prod` | sign in with your service connection, so no password |
+| `scriptType: pscore`, `scriptLocation: inlineScript`, `inlineScript` | the script is PowerShell, and it is written right here. `>` joins the lines below into one command |
+
+In the connection string, `Server` and `Initial Catalog` name the server and database, `Authentication=Active Directory Default` uses the sign-in the task already has, and `Encrypt=True` scrambles the traffic.
+
+### Ways to connect GitHub
+
+<Compare id="m14-l17-github-access" />
+
+### What CheckProd does not catch
+
+`CheckProd` runs the drift check with `-DropsOnly`, because an empty or older production database has things waiting to be created or altered.
+
+- An object **edited** by hand in production looks like a waiting change. It is not caught, and the publish writes over it.
+- A release that **removes** an object shows as a Drop, so the check blocks it. A team would handle that release as a reviewed exception.
+
+The team rule still holds: nobody changes production by hand.
+
+### How the exam asks about this
+
+<QA q="DP-800 2.3.8: FreshMart wants test and production to receive the same build of its database project. What should the pipeline do?">
+
+Build the dacpac once, keep it as a pipeline artifact, and publish that file in later stages.
+
+</QA>
+
+<QA q="DP-800 2.3.8: SwiftShip wants to see what a release would change before anything changes. Which SqlPackage action?">
+
+DeployReport. It lists the operations and changes nothing.
+
+</QA>
+
+<QA q="DP-800 2.3.8: A FreshMart publish must fail rather than lose rows. Which property?">
+
+`BlockOnPossibleDataLoss=true`.
+
+</QA>
+
+## Exam links
+
+- **DP-800 2.3.8** Change a database project and deploy the changes (here: the pipeline that deploys it to production).
+
+See the [Exam Map](/exam-map/).

@@ -1,0 +1,24 @@
+title: "Two locks between FreshMart's pipeline and its data"
+nodes:
+  - { id: job, label: "Pipeline job", x: 80, y: 50 }
+  - { id: entra, label: "Microsoft Entra", x: 440, y: 50 }
+  - { id: test, label: "Test database", x: 80, y: 160 }
+  - { id: prod, label: "Production", x: 440, y: 160 }
+edges:
+  - { from: job, to: entra }
+  - { from: job, to: test }
+  - { from: job, to: prod }
+steps:
+  - narration: "The pipeline job (the steps GitHub runs for you) reads the three ids from your repository secrets, so it knows which identity to ask for."
+    highlight: [job]
+  - narration: "First lock: Microsoft Entra checks the federated credential. Is this token from FreshMart's repository, on the main branch?"
+    highlight: [job, entra]
+    token: { from: job, to: entra }
+  - narration: "It is, so Entra gives the job a short-lived token that proves it is the deploy identity."
+    highlight: [entra, job]
+  - narration: "Second lock: the test database finds a user for that identity, in the db_owner role, and lets the job in."
+    highlight: [job, test]
+    token: { from: job, to: test }
+  - narration: "Production has no user for this identity, so it would refuse the same token."
+    highlight: [job, prod]
+    token: { from: job, to: prod }

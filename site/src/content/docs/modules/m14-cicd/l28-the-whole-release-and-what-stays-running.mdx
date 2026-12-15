@@ -1,0 +1,584 @@
+---
+title: "The whole release, and what stays running"
+description: Walk FreshMart's release path again, collect the proof for each line of R14, and check what still runs, what expires and what could cost money.
+sidebar:
+  order: 28
+lessonId: M14-L28
+module: M14
+useCase: both
+estMinutes: 24
+costNote: "Free. You only read pages you already have and write one file. No database is woken, and nothing is created, deployed or bought. You check that the three databases show Paused and that Azure DevOps shows no paid job."
+lastVerified: 2026-12-15
+whereAmI: requirements
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M14-L27]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will walk FreshMart's release path again, save the proof for requirement R14, and check what is still running.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes.
+- Cost: nothing. You only read pages and write one file.
+:::
+
+**Why this matters:** FreshMart's managers cannot see how a change reached them. A short page with proof, and honest gaps, lets someone else check [R14](/use-cases/freshmart/requirements/) without taking your word for it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- your [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- your normal browser, signed in to GitHub
+- a private browser window signed in as your work user, for the Azure portal, Azure DevOps and Fabric
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** Reading a run page, a settings page or a database's status wakes and buys nothing.
+
+</CostNote>
+
+:::note[Did you not do every part?]
+Do the steps you can. For a part you did not do, write why on its line instead of a link.
+
+- **No pay-as-you-go** (you read M14-L13 to L18): skip steps 7, 8 and 13. Write `no release pipeline, read only`.
+- **Only three items in production:** write `sm_sales and rep_sales are not released` on the `Workspace proof` line.
+- **Fabric trial ended** (M14-L19 to L27 not done): skip steps 9, 11 and 12. Write `Fabric part not done`.
+:::
+
+### Replay the path
+
+Step through the picture you saw in M14-L01. This time you have done each box, and you can open your own run for it.
+
+<Flow id="m14-l01-release-path" />
+
+A **release review** is a short file that lines up each promise of a requirement with its proof. **Proof** here means a link or a screen that you open today, not a memory.
+
+### Start the review
+
+<Step id="start-main" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, choose **File**, **Open Folder**, pick `{{REPO}}`, then **Terminal**, **New Terminal**.
+
+You should now see: a prompt ending in `{{REPO}}>`.
+
+</Step>
+
+<Step id="update-main" title="2. Bring main up to date">
+
+Run these commands one at a time:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of files.
+
+</Step>
+
+`git switch main` moves you to the shared [branch](/glossary/#branch). `git pull` downloads what is new on GitHub.
+
+<Troubleshoot>
+
+- `Your local changes would be overwritten`: run `git status` (lists changed files). For each file to keep, run `git add <file>` (picks it), then `git commit -m "Finish earlier work"` (saves it), and run this step again.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="new-review" title="3. Create the review file">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/release-review.md` and press **Enter**.
+
+You should now see: an empty tab named `release-review.md`, inside the `m14-cicd` folder.
+
+</Step>
+
+<Step id="paste-review" title="4. Paste the review">
+
+Paste this into the file and press **Ctrl+S**:
+
+```text
+# FreshMart release review (M14-L28)
+
+Requirement R14. Each line of its test, and where it was proved.
+
+## 1. A pull request that breaks the build cannot be merged green
+Proof (red sql-ci run): <link>
+Limit: GitHub Free does not block the merge button here. Not merging red is a rule I keep.
+
+## 2. A good change reaches test and its tests pass
+Proof (green sql-cd run): <link>
+
+## 3. Production database and workspace change only after approval
+Database proof (release run): <link>
+Approved by: <name>. Date: <date>
+Workspace proof (deployment history of dp_sales): <name>, <date>. Checklist: m14-cicd/release-checklist.md
+Limit: Fabric has no approval button here. The guard is access and a checklist I filled in.
+
+## Not true yet
+- Production's warehouse and lakehouse hold no data, and Store manager has no members.
+- The production drift check stops only when the release would remove something. A hand edit in production would be overwritten, not reported.
+- One person wrote and approved every change. A team uses two.
+- Workspace commits and notes like this one go straight to main, without a pull request.
+
+## Running, expiring, costing
+Runs by itself: <what>
+Expires: Fabric GitHub token on <date>
+Azure DevOps paid jobs: <answer>
+Paused: dev <status>, test <status>, prod <status>
+```
+
+You should now see: a heading, three numbered parts and two more headings, with no dot beside the tab name.
+
+</Step>
+
+Each `<...>` is a blank you fill in as you go.
+
+### Collect the proof
+
+<Step id="proof-red" title="5. Find the red build">
+
+On GitHub, open `{{REPO}}`, click **Actions**, click `sql-ci` on the left and open the run with a red cross from M14-L03. Copy the address into part 1.
+
+You should now see: the run page with `build` marked failed, and its address after `Proof (red sql-ci run):`.
+
+</Step>
+
+A **run** is one go of a [workflow](/glossary/#workflow) (the file that tells GitHub what to do).
+
+<Troubleshoot>
+
+- No red run listed: GitHub deletes old logs and files after a while (90 days by default). Write `M14-L03 red run no longer listed` instead.
+- Many runs: the red one is from the day you did M14-L03. Click **Status** above the list and choose **Failure**.
+
+</Troubleshoot>
+
+<Step id="proof-test" title="6. Find a green test deployment">
+
+Still on **Actions**, click `sql-cd`, open the newest run with a green tick, and copy its address into part 2.
+
+You should now see: the jobs `build` and `deploy-test`, both green, and the address in your file.
+
+</Step>
+
+Green `deploy-test` means GitHub deployed the change to the test database and every test there passed.
+
+<Troubleshoot>
+
+- The newest run is red: open the failed job and read the last lines. Link an older green run, and write under part 2 that the newest one failed.
+
+</Troubleshoot>
+
+<Step id="proof-release" title="7. Find the release run">
+
+In your private window, open `https://dev.azure.com/{{DEVOPS_ORG}}/{{DEVOPS_PROJECT}}`, click **Pipelines**, click `release`, open the run whose stages are all green, and copy its address into part 3.
+
+You should now see: `Build`, `VerifyTest`, `CheckProd` and `Prod`, all green.
+
+</Step>
+
+<Troubleshoot>
+
+No run listed: Azure DevOps removes old runs after a number of days set in your project. Click **Environments**, then `prod`, and copy what its history shows.
+
+</Troubleshoot>
+
+<Step id="proof-approver" title="8. Read who approved">
+
+On that run, click the check message on the `Prod` stage (it may read **1 check passed**). Write the approver and date on the `Approved by` line.
+
+You should now see: a panel naming you, the comment `Read the deploy report` if you typed it, and the time.
+
+</Step>
+
+<Troubleshoot>
+
+- No check message: click the **Environments** item under **Pipelines**, then `prod`, and open this run in its history.
+- Another name appears: write that name. The line records what happened.
+
+</Troubleshoot>
+
+<Step id="proof-fabric" title="9. Read the Fabric deployment history">
+
+In Fabric (work user), open **Workspaces** > **Deployment pipelines** > `dp_sales`, select **Deployment history**, and write the name and date of the newest Production row on the workspace line.
+
+You should now see: a row with **Deployed to** Production and your name under **Deployed by**.
+
+</Step>
+
+That name shows who deployed. It is not an approval, which is why the limit line says so.
+
+<Troubleshoot>
+
+No **Deployment history** button: you must be a pipeline admin. Check you are your work user.
+
+</Troubleshoot>
+
+### What runs on its own
+
+A workflow or pipeline can start by itself. The event that starts it is its **trigger**. A set time is a [schedule](/glossary/#schedule). Check for both.
+
+<Step id="check-triggers" title="10. Search for triggers and schedules">
+
+In the VS Code terminal, run these two commands one at a time:
+
+```powershell
+git grep -n "schedule:" -- .github azure-pipelines
+git grep -n -E "^(on|trigger|pr):" -- .github azure-pipelines
+```
+
+You should now see: nothing from the first. The second lists `on:` in `sql-ci.yml` and `sql-cd.yml`, plus `trigger: none` and `pr: none` in `release.yml`.
+
+</Step>
+
+- `git grep` searches the files Git tracks. `-n` adds line numbers.
+- `--` means "what follows are folders", here the two that hold automation.
+- `-E` allows a pattern: `^` is the start of a line, and `(on|trigger|pr)` is any of the three words.
+
+So `sql-ci` runs on a pull request, `sql-cd` runs after a merge to `main`, and `release` starts only when you press **Run**. Write that after `Runs by itself:`.
+
+<Troubleshoot>
+
+- The first command prints a line: a schedule exists. Open that file, check who added it, and write it in your review.
+- No `release.yml` lines: you read M14-L17 only. Write that.
+
+</Troubleshoot>
+
+<Step id="check-schedule" title="11. Check the Fabric pipeline has no schedule">
+
+In Fabric (work user), open the `{{WORKSPACE_PROD}}` workspace, then `pl_source_check`, and select **Schedule** on the **Home** tab.
+
+You should now see: no schedule switched on. Close the panel without saving, and add `no Fabric schedule` to your `Runs by itself:` line.
+
+</Step>
+
+<Troubleshoot>
+
+A schedule is on: switch it off, select **Apply** or **Save**, and write that you did. A scheduled run would keep waking the database.
+
+</Troubleshoot>
+
+### What expires and what costs
+
+<Step id="token-expiry" title="12. Read when the Fabric token expires">
+
+In your normal browser, select your profile picture, then **Settings** > **Developer settings** > **Personal access tokens** > **Fine-grained tokens**. Write the expiry date of `fabric-{{PROJECT}}` after `Expires:`.
+
+You should now see: the token in the list with its expiry date, or a note that it has expired.
+
+</Step>
+
+A [fine-grained token](/glossary/#fine-grained-token) is the code Fabric uses to reach your repository. You gave it 30 days. After that, Git sync in Fabric stops; your files and items stay. M14-L20 shows how to make a new one.
+
+<Troubleshoot>
+
+The token is not listed: you deleted it or never made it. Write `no token`.
+
+</Troubleshoot>
+
+<Step id="billing" title="13. Check Azure DevOps has no paid job">
+
+In Azure DevOps, click **Organization settings** (bottom left), then **Billing**. Change nothing, and write the answer after `Azure DevOps paid jobs:`.
+
+You should now see: your billing subscription, and no paid parallel job (the paid number reads **0**, or nothing is bought).
+
+</Step>
+
+A [parallel job](/glossary/#parallel-job) is the right to run one pipeline job at a time. You use the free one.
+
+<Troubleshoot>
+
+- A paid number above 0: on **Parallel jobs**, choose **Change**, set the paid quantity back to 0 and save. A paid job is charged monthly to your subscription.
+- No **Billing** page: you skipped M14-L13 as read only. Write `no organization billing`.
+
+</Troubleshoot>
+
+### The last Paused checks
+
+A [paused](/glossary/#auto-pause) database uses no free seconds. You only read its status, which does not wake it.
+
+<Step id="paused-dev" title="14. Check the dev database">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB}}`, read **Status** on **Overview**, and write it after `dev`.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-test" title="15. Check the test database">
+
+Open `{{SQL_DB_TEST}}`, read **Status**, and write it after `test`.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-prod" title="16. Check the production database">
+
+Open `{{SQL_DB_PROD}}`, read **Status**, and write it after `prod`.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Online** on any of them: disconnect it in VS Code's **MSSQL** panel and close any portal query editor. Wait at least 15 minutes, then read it again.
+
+</Troubleshoot>
+
+<Step id="save-review" title="17. Save and check the review">
+
+Check that no `<` blank is left, then press **Ctrl+S**.
+
+You should now see: links, names and dates in place of each blank, and no dot beside the tab name.
+
+</Step>
+
+<Step id="commit-review" title="18. Commit and push the review">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/release-review.md
+git commit -m "M14-L28: FreshMart release review"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+- `git add` picks only the review.
+- `git commit -m` saves it as one snapshot with your message.
+- `git push` sends it to GitHub.
+
+<Troubleshoot>
+
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+</Troubleshoot>
+
+What you have now: a page that proves FreshMart's release path, says where it is weak, and records what to watch.
+
+## Stage 2 — Check yourself
+
+<QA q="Your review says the build went red. Does that mean GitHub would have stopped a merge?">
+
+No. On a private repository with GitHub Free the merge button still works. Not merging a red pull request is a rule you keep.
+
+</QA>
+
+<QA q="Which of the three automations starts without you pressing anything, and when?">
+
+`sql-ci` on a pull request and `sql-cd` after a merge to `main`. `release` waits for **Run**. None runs on a schedule.
+
+</QA>
+
+<QA q="Why is the Fabric deployment history not the same as an approval?">
+
+It records who deployed, after the fact. An approval stops the run until a named person says yes.
+
+</QA>
+
+<QA q="The Fabric token expires. What breaks, and what does not?">
+
+Git sync between Fabric and GitHub stops. Your files on GitHub, your workspace items and the two GitHub workflows stay.
+
+</QA>
+
+<QA q="Why record the approver's name in a file when Azure DevOps shows it?">
+
+Old runs are removed after a while. The file in Git keeps the name and date.
+
+</QA>
+
+<QA q="What does `-n` do in `git grep -n`?">
+
+It shows the line number of each match.
+
+</QA>
+
+<QA q="A manager asks if FreshMart's production report is ready to use. What do you say?">
+
+Not yet. Production's warehouse and lakehouse hold no data, and the manager role has no members.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+[R15](/use-cases/swiftship/requirements/) is SwiftShip's version of the same promise. Review it with SwiftShip's own proof.
+
+<Cleanup>
+
+Cleanup here means closing FreshMart's things, so you do not copy the wrong company's links. You delete nothing and nothing costs money.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer. If you skip this, the review lands in FreshMart's repo.
+
+2. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+
+3. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+
+4. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of files.
+
+5. In your browsers, close every FreshMart tab.
+
+   You should now see: no FreshMart repository, project or workspace tab. If you skip this, you may copy a FreshMart link.
+
+6. In the Explorer, look for `m14-cicd/release-review.md`.
+
+   You should now see: no such file. If it is there from an earlier try, open it and edit it instead of making a new one.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work. Run `git add <file>` (picks each file), `git commit -m "Finish earlier work"` (saves it) and `git push` (sends it).
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+Create `m14-cicd/release-review.md` in your SwiftShip repo: right-click the empty space below the file list, click **New File**, type the path and press **Enter**. It says, in your own words:
+
+- each line of R15's test, with the run, record or screen that proves it
+- what is not true yet, and which limits GitHub Free and Fabric leave you with
+- what runs on its own, what expires and when, and whether Azure DevOps shows a paid job
+- whether SwiftShip's dev, test and prod databases show **Paused**
+
+Then commit and push it. If you skipped a part of the module, say so on its line.
+
+Done looks like: your review on `main`, with a proof or a reason on every line.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The red build and the green deployment are on the **Actions** tab, one workflow each.
+- The approval is on the release run's `Prod` stage, or under **Environments** > `prod`.
+- SwiftShip's Fabric release is in the deployment history of `dp_parcels`.
+- To find triggers and schedules, run `git grep -n -E "schedule:|^(on|trigger|pr):" -- .github azure-pipelines`.
+- A Fabric schedule is not in any file: in `{{WORKSPACE_PROD}}`, open `pl_source_check` and select **Schedule** on the **Home** tab.
+- SwiftShip's token is `fabric-{{PROJECT}}`, on GitHub under **Settings** > **Developer settings**.
+- Read **Status** on each database's **Overview** page. If it says **Online**, disconnect and wait at least 15 minutes.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time.
+
+```powershell
+git add m14-cicd/release-review.md
+git commit -m "M14-L28: SwiftShip release review"
+git push
+python check.py M14-L28
+```
+
+`git add` picks your review, `git commit` saves a snapshot, `git push` copies it to GitHub, and `check.py` looks for the file and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L28`.
+- `[FAIL]`: check the file's path and name, then run the check again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's work and joins it with yours), then `git push`.
+
+</Troubleshoot>
+
+The script only checks that the file exists. Tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals), [retention policies](https://learn.microsoft.com/en-us/azure/devops/pipelines/policies/retention), [parallel jobs](https://learn.microsoft.com/en-us/azure/devops/pipelines/licensing/concurrent-jobs), [Azure DevOps billing](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/set-up-billing-for-your-organization-vs) and GitHub's [retention period for logs and artifacts](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization).
+
+Unconfirmed on a real screen:
+
+- the check message on the `Prod` stage and what its panel shows
+- the **Status** filter on the **Actions** tab
+- what the **Billing** page calls a paid parallel job
+- the **Schedule** panel on a pipeline in a production workspace
+- where the token list shows the expiry date
+
+### Why each Stage 1 step was there
+
+- **Steps 1 and 2, open and pull.** What: opened the folder and updated `main`. Why: the review goes on top of the newest files. Alternative: clone again.
+- **Steps 3 and 4, the file.** What: wrote the promise's lines first. Why: then a missing proof is easy to see. Alternative: a GitHub issue.
+- **Step 5, red build.** What: linked the failure. Why: it shows the guard catches broken code. Alternative: break the code again in a new pull request.
+- **Step 6, green deployment.** What: linked a successful run. Why: it shows test gets good changes. Alternative: the commit's check mark.
+- **Steps 7 and 8, release and approver.** What: linked the run and named the approver. Why: R14 asks who approved. Alternative: keep the run from deletion with **Retain** in its menu.
+- **Step 9, Fabric history.** What: read who deployed. Why: it is Fabric's record. Alternative: your release checklist alone.
+- **Steps 10 and 11, what runs.** What: searched the files and one screen. Why: something left running uses free allowance or changes things unwatched. Alternative: read each file yourself.
+- **Step 12, token.** What: noted the date. Why: an expired token looks like a fault. Alternative: a calendar reminder.
+- **Step 13, billing.** What: looked for paid jobs. Why: that is the one paid thing on this screen. Alternative: the Azure subscription's cost analysis page.
+- **Steps 14 to 16, Paused.** What: read three statuses. Why: an awake database uses up free seconds. Alternative: the free amount on each **Overview** page.
+- **Steps 17 and 18, save and push.** What: stored the review in Git. Why: it outlives the run pages. Alternative: a pull request, so a second person reads it.
+
+### What M14 leaves behind
+
+| Thing | Keeps going? | Costs? |
+|---|---|---|
+| GitHub workflows | on a pull request or a merge | free minutes only |
+| Release pipeline | only when you press **Run** | free job |
+| Test and prod databases | pause when idle | free offer |
+| Managed identities | no secret to expire | nothing |
+| Fabric trial | ends after its trial period | nothing |
+
+Turning things off from earlier modules (schedules, triggers, rules) was done in those lessons. This lesson did not check them again.
+
+Your next change to the SQL project will be the second release. Its deploy report lists only what changed, not every object.
+
+### How the exam asks about this
+
+This lesson teaches no new counted skill. Two questions to tie the module together:
+
+<QA q="FreshMart must show who approved a production database release months from now. What protects that record?">
+
+Keeping the pipeline run (**Retain** in its menu, so it is not deleted), and writing the approver and date somewhere that is not deleted, such as a file in Git.
+
+</QA>
+
+<QA q="SwiftShip wants to be sure nothing deploys at night on its own. Where does the team look?">
+
+In the workflow and pipeline files for triggers and schedules, and at any schedule set on the screens of the pipeline or Fabric item.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no counted skill. It closes the path taught in M14-L03 to M14-L27. See the [Exam Map](/exam-map/).

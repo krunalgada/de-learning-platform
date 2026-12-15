@@ -1,0 +1,32 @@
+title: "One run of FreshMart's release"
+nodes:
+  - { id: build, label: "Build", x: 80, y: 50 }
+  - { id: verify, label: "VerifyTest", x: 260, y: 50 }
+  - { id: check, label: "CheckProd", x: 440, y: 50 }
+  - { id: approval, label: "Your approval", x: 440, y: 170 }
+  - { id: publish, label: "Publish", x: 260, y: 170 }
+  - { id: prodtests, label: "Prod tests", x: 80, y: 170 }
+edges:
+  - { from: build, to: verify }
+  - { from: verify, to: check }
+  - { from: check, to: approval }
+  - { from: approval, to: publish }
+  - { from: publish, to: prodtests }
+steps:
+  - narration: "Build turns FreshMart's SQL files into one dacpac file and keeps it for the later stages."
+    highlight: [build]
+  - narration: "VerifyTest checks that the test database matches that file exactly, then runs the integration tests there."
+    highlight: [build, verify]
+    token: { from: build, to: verify }
+  - narration: "CheckProd stops if production holds something the project does not, and writes a report of what the release will change."
+    highlight: [verify, check]
+    token: { from: verify, to: check }
+  - narration: "The run waits. You read the report, then approve. Production has not changed yet."
+    highlight: [check, approval]
+    token: { from: check, to: approval }
+  - narration: "The same dacpac is published to FreshMart's production database."
+    highlight: [approval, publish]
+    token: { from: approval, to: publish }
+  - narration: "Tests that only read check that the stores and products are there and every object exists."
+    highlight: [publish, prodtests]
+    token: { from: publish, to: prodtests }

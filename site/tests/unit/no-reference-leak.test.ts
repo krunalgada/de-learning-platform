@@ -180,3 +180,27 @@ describe('no certificate, key file or client secret in lessons or reference file
   });
 });
 
+
+/** Plan 15 Review Focus 1: no GitHub token and no SQL password in a connection string, anywhere. */
+const PIPELINE_SECRET = /ghp_|github_pat_|password=/i;
+const leaksPipelineSecret = (files: string[]) => files.filter((f) => PIPELINE_SECRET.test(readFileSync(f, 'utf8')));
+
+describe('no GitHub token or connection-string password in lessons or reference files', () => {
+  it('the scan catches each form (fixture)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leak-ci-'));
+    const write = (name: string, text: string) => {
+      const p = join(dir, name);
+      writeFileSync(p, text);
+      return p;
+    };
+    const classic = write('classic.mdx', 'token: ' + 'ghp' + '_abc123');
+    const fine = write('fine.yml', 'token: ' + 'github' + '_pat_11AAAA');
+    const upper = write('upper.ps1', '$c = "Server=x;' + 'PASSWORD' + '=abc"');
+    const ok = write('ok.mdx', 'The fine-grained token is pasted into Fabric only. The connection string has no password.');
+    expect(leaksPipelineSecret([classic, fine, upper, ok])).toEqual([classic, fine, upper]);
+  });
+  it('no lesson .mdx and no reference file contains one', () => {
+    const files = [...walk(join(SITE, 'src', 'content')).filter((f) => f.endsWith('.mdx')), ...walk(join(ROOT, 'evaluation', 'reference'))];
+    expect(leaksPipelineSecret(files).map((f) => relative(ROOT, f))).toEqual([]);
+  });
+});

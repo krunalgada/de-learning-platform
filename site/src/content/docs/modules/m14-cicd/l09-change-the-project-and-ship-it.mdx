@@ -1,0 +1,710 @@
+---
+title: "Change the project and ship it"
+description: Add a sales targets table and procedure to FreshMart's database project, write two tests for it, and let the pull request and the pipeline put it into the test database.
+sidebar:
+  order: 9
+lessonId: M14-L09
+module: M14
+useCase: both
+estMinutes: 25
+costNote: "Free. The two runs use a few minutes of GitHub's free monthly allowance, and your free test database wakes up and uses some free seconds. You end by disconnecting and checking it shows Paused."
+lastVerified: 2026-12-10
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.8" }
+  - { exam: DP-800, skill: "2.3.1" }
+prerequisites: [M14-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart a place to store **sales targets**: one new table, one new procedure and two tests. Then your pipeline puts them into the test database for you.
+- Time: about 25 minutes, plus two waits of 2 to 5 minutes for the runs. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 22 more minutes.
+:::
+
+**Why this matters:** FreshMart's managers want a monthly sales target for each store. This is your first real database change that travels all the way through the pipeline you built.
+
+## Stage 1 — Follow along (FreshMart)
+
+The route for every database change from now on:
+
+1. Change the files in your [database project](/glossary/#sql-database-project) on a new branch.
+2. A [pull request](/glossary/#pull-request) builds them (your `sql-ci` workflow).
+3. Merging puts them into the **test** database and tests them there (your `sql-cd` workflow).
+
+You never create the table by hand. Your dev database does not get it today: this module never publishes to dev.
+
+You need your FreshMart folder `{{REPO}}`, [github.com](https://github.com) signed in with your own account, and your test database `{{SQL_DB_TEST}}` on `{{SQL_SERVER}}`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** The runs use a few minutes of your free [GitHub Actions](/glossary/#github-actions) allowance. The test database wakes up and uses a few free [vCore seconds](/glossary/#vcore-second) (units of computing time).
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="make-branch" title="2. Make a branch from the latest main">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+git switch -c feature/store-targets
+```
+
+- `git switch main` moves you to your shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+- `git switch -c feature/store-targets` creates a new branch and moves you onto it.
+
+You should now see: `Switched to a new branch 'feature/store-targets'`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Start this step again.
+- `a branch named 'feature/store-targets' already exists`: run `git switch feature/store-targets` (moves you onto it) and carry on.
+
+</Troubleshoot>
+
+<Step id="create-table" title="3. Create the targets table file">
+
+Right-click the empty space below the file list, click **New File**, type `m05-source-db/Tables/store_targets.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m05-source-db/Tables/store_targets.sql"
+-- store_targets: the sales each store aims for in one month. One row per store per month.
+CREATE TABLE dbo.store_targets
+(
+    store_id     int            NOT NULL,
+    -- target_month: always the first day of the month (dbo.usp_set_store_target checks this).
+    target_month date           NOT NULL,
+    sales_target decimal(12, 2) NOT NULL,
+    CONSTRAINT pk_store_targets PRIMARY KEY CLUSTERED (store_id, target_month),
+    CONSTRAINT fk_store_targets_stores FOREIGN KEY (store_id) REFERENCES dbo.stores (store_id)
+);
+```
+
+| Part | What it does |
+|---|---|
+| `decimal(12, 2)` | a money amount: up to 12 digits, 2 of them after the point |
+| `PRIMARY KEY CLUSTERED (store_id, target_month)` | the [primary key](/glossary/#primary-key) is the two together, so a store has one target per month. `CLUSTERED` keeps the rows sorted that way |
+| `FOREIGN KEY ... REFERENCES dbo.stores` | a [foreign key](/glossary/#foreign-key): the store number must be a real store |
+
+You should now see: `store_targets.sql` in the `Tables` folder, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m05-source-db/Tables` in the Explorer.
+
+</Troubleshoot>
+
+Managers should not have to know whether a target already exists. A [stored procedure](/glossary/#stored-procedure) handles that: it changes the row if there is one, and adds it if not. That is called an [upsert](/glossary/#upsert).
+
+<Step id="create-procedure" title="4. Create the procedure file">
+
+Right-click the empty space below the file list, click **New File**, type `m05-source-db/Procedures/usp_set_store_target.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m05-source-db/Procedures/usp_set_store_target.sql"
+-- usp_set_store_target: sets one store's sales target for one month. Running it again changes the target.
+-- Example:  EXEC dbo.usp_set_store_target @store_id = 1, @target_month = '2027-01-01', @sales_target = 50000;
+CREATE PROCEDURE dbo.usp_set_store_target
+    @store_id     int,
+    @target_month date,
+    @sales_target decimal(12, 2)
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- 50002 is our own error number for "this target makes no sense".
+    IF NOT EXISTS (SELECT 1 FROM dbo.stores WHERE store_id = @store_id)
+        THROW 50002, N'Store not found.', 1;
+    IF @target_month IS NULL OR DAY(@target_month) <> 1
+        THROW 50002, N'The target month must be the first day of a month.', 1;
+
+    -- MERGE: update the row if this store and month have one, otherwise insert it.
+    -- HOLDLOCK stops two people inserting the same row at the same moment.
+    MERGE dbo.store_targets WITH (HOLDLOCK) AS t
+    USING (VALUES (@store_id, @target_month, @sales_target)) AS s (store_id, target_month, sales_target)
+        ON t.store_id = s.store_id AND t.target_month = s.target_month
+    WHEN MATCHED THEN
+        UPDATE SET sales_target = s.sales_target
+    WHEN NOT MATCHED THEN
+        INSERT (store_id, target_month, sales_target) VALUES (s.store_id, s.target_month, s.sales_target);
+END;
+```
+
+| Part | What it does |
+|---|---|
+| `SET NOCOUNT ON` | no "1 row affected" messages |
+| `THROW 50002, N'...', 1` | stop with error 50002 and this message. `N` marks text that can hold any language. The `1` is a label for where it was raised |
+| `DAY(@target_month) <> 1` | true when the date is not the 1st of its month |
+| [`MERGE`](/glossary/#merge-statement) ... `AS t` | the table to change, nicknamed `t` |
+| `USING (VALUES ...) AS s` | the one row you passed in, nicknamed `s` |
+| `WHEN MATCHED` / `WHEN NOT MATCHED` | row found: change it. Not found: add it |
+
+You should now see: `usp_set_store_target.sql` in the `Procedures` folder, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m05-source-db/Procedures` in the Explorer.
+
+</Troubleshoot>
+
+New code needs new tests. The first [unit test](/glossary/#unit-test) sets a target twice and expects one row.
+
+<Step id="create-test-set" title="5. Create the test for setting a target">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/unit/04-set-store-target.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/unit/04-set-store-target.sql"
+-- Unit test: dbo.usp_set_store_target adds a target, and setting it again changes the same row.
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+BEGIN TRAN;
+
+EXEC dbo.usp_set_store_target @store_id = 1, @target_month = '2027-01-01', @sales_target = 1;
+EXEC dbo.usp_set_store_target @store_id = 1, @target_month = '2027-01-01', @sales_target = 50000;
+
+IF (SELECT COUNT(*) FROM dbo.store_targets WHERE store_id = 1 AND target_month = '2027-01-01') <> 1
+    THROW 50100, N'usp_set_store_target: store 1 should have exactly one target for January 2027.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.store_targets
+               WHERE store_id = 1 AND target_month = '2027-01-01' AND sales_target = 50000)
+    THROW 50100, N'usp_set_store_target: the second call should have changed the target to 50000.', 1;
+
+PRINT N'PASS: usp_set_store_target';
+ROLLBACK;
+```
+
+`BEGIN TRAN` opens a [transaction](/glossary/#transaction) and `ROLLBACK` undoes it, so the test leaves no rows. `SET XACT_ABORT ON` means an error undoes it too. `THROW 50100` fails the test with a message.
+
+You should now see: the file in the `unit` folder, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m14-cicd/sql-tests/unit`. The pipeline only runs tests it finds there.
+
+</Troubleshoot>
+
+The second is a [negative test](/glossary/#negative-test): it passes only when a date in the middle of a month is refused.
+
+<Step id="create-test-bad" title="6. Create the test for a bad month">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/unit/05-set-store-target-bad-month.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/unit/05-set-store-target-bad-month.sql"
+-- Negative test: dbo.usp_set_store_target must refuse a date that is not the first of a month (error 50002).
+SET NOCOUNT ON;
+
+DECLARE @passed bit = 0;
+
+BEGIN TRAN;
+
+BEGIN TRY
+    EXEC dbo.usp_set_store_target @store_id = 1, @target_month = '2027-01-15', @sales_target = 50000;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() = 50002
+        SET @passed = 1;
+    ELSE
+        PRINT ERROR_MESSAGE();
+END CATCH;
+
+IF @@TRANCOUNT > 0 ROLLBACK;
+
+IF @passed = 0
+    THROW 50101, N'usp_set_store_target: expected error 50002 for 15 January.', 1;
+
+PRINT N'PASS: usp_set_store_target refuses a date in the middle of a month';
+```
+
+It has the same shape as your bad-product test: try, catch the expected error number, undo, and `THROW 50101` if the error never came.
+
+You should now see: the file next to `04-set-store-target.sql`.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m14-cicd/sql-tests/unit`.
+
+</Troubleshoot>
+
+Your [integration test](/glossary/#integration-test) has a list of the objects the project should create. Add the two new ones, or it will never notice if they go missing.
+
+<Step id="add-table-name" title="7. Add the table name to the objects test">
+
+Open `m14-cicd/sql-tests/integration/02-objects-exist.sql`, click at the end of the line `(N'products'),`, press **Enter** and type:
+
+```sql
+(N'store_targets'),
+```
+
+You should now see: the new line between `(N'products'),` and `(N'stores'),`.
+
+</Step>
+
+<Step id="add-procedure-name" title="8. Add the procedure name to the objects test">
+
+In the same file, click at the end of the line `(N'usp_place_order'),`, press **Enter**, type this, then press **Ctrl+S**:
+
+```sql
+(N'usp_set_store_target'),
+```
+
+You should now see: the new line below `(N'usp_place_order'),`, and no dot on the tab.
+
+</Step>
+
+<Troubleshoot>
+
+Each name line must look like the ones around it: `(N'name'),` with both brackets, both quotes and the comma. The laptop build does not check this file.
+
+</Troubleshoot>
+
+<Step id="build" title="9. Build the project on your laptop">
+
+In the terminal, run:
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj -c Release
+```
+
+It checks that the project's SQL files fit together, without touching any database. `-c Release` builds the same version the pipeline builds. You find a typo now instead of after a wait. It does not check your files in `m14-cicd/sql-tests`; those run only after the merge.
+
+You should now see: `Build succeeded` near the end of the output.
+
+</Step>
+
+<Troubleshoot>
+
+The build fails: read the first line that says `error`. It names the file and the line number. Open that file, compare it with its code box above, save, and run the command again.
+
+</Troubleshoot>
+
+<Step id="push-branch" title="10. Commit the change and push the branch">
+
+Run these three commands one at a time.
+
+```powershell
+git add m05-source-db/Tables/store_targets.sql m05-source-db/Procedures/usp_set_store_target.sql m14-cicd/sql-tests
+git commit -m "M14-L09: add store sales targets"
+git push -u origin feature/store-targets
+```
+
+- `git add` picks your two new project files, plus everything that changed in the tests folder, for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push -u origin feature/store-targets` sends the branch to GitHub (`origin`). `-u` remembers the pairing.
+
+You should now see: `5 files changed`, then a line including `[new branch]`.
+
+</Step>
+
+<Troubleshoot>
+
+Fewer than 5 files: one file was not saved. Press **Ctrl+S** in it, then run the same `git add` line, `git commit -m "Add the missing file"` (saves it) and `git push -u origin feature/store-targets` (sends it).
+
+</Troubleshoot>
+
+<Step id="open-pr" title="11. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: your new pull request, with a check named `sql-ci / build`.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click **Pull requests**, then **New pull request**, and set **compare** to `feature/store-targets`.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="merge-pr" title="12. Merge when the build is green">
+
+Check that `sql-ci / build` has a green tick, click **Merge pull request**, then **Confirm merge**.
+
+You should now see: a purple **Merged** label. The merge has just started `sql-cd`.
+
+</Step>
+
+<Troubleshoot>
+
+**A red cross?** Do not merge. Click the check's name, open the step with the red cross and find the file it names. Fix it in VS Code and save. Then run `git add <file>` (picks it), `git commit -m "Fix the build"` (saves it) and `git push` (sends it to the same pull request, which builds again).
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-run" title="13. Read the unit tests in the deployment run">
+
+On GitHub, click **Actions** > **sql-cd** > the newest run > **deploy-test** > the step **Run the unit tests in the test database**.
+
+You should now see: among the lines, `PASS: usp_set_store_target` and `PASS: usp_set_store_target refuses a date in the middle of a month`, and a green tick on `deploy-test`.
+
+</Step>
+
+<Troubleshoot>
+
+**`deploy-test` is red?** Open the step with the red cross.
+
+- A timeout, or a message that the database is not available: it was still waking. Click **Re-run jobs** > **Re-run failed jobs**, then **Re-run jobs**.
+- A test message, or `Missing objects: ...`: a file needs fixing, and a re-run would use the old one. Do these in order:
+  1. Run `git switch main`, then `git pull` (gets what you merged).
+  2. Run `git switch -c fix/store-targets` (a new branch for the fix).
+  3. Fix the file the message points to, and save it.
+  4. Run `git add <file>` (picks it), `git commit -m "Fix store targets"` (saves it), then `git push -u origin fix/store-targets` (sends it).
+  5. On GitHub, open a pull request and merge it. That starts a new run.
+
+</Troubleshoot>
+
+Now use the new procedure yourself. This adds a row of **data** to test. The tables and procedures stay the pipeline's job.
+
+Connecting can take about a minute while the database wakes.
+
+<Step id="connect-test" title="14. Connect to the test database">
+
+In VS Code, click the **MSSQL** icon, right-click your `{{SQL_DB_TEST}}` connection and click **Connect**.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking up. Wait a minute and click **Connect** again.
+- No saved connection: click **Add Connection** and fill in **Server name** `{{SQL_SERVER}}.database.windows.net`, **Authentication Type** **Microsoft Entra ID - Universal with MFA**, your work user, and **Database** `{{SQL_DB_TEST}}`.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address.
+
+</Troubleshoot>
+
+<Step id="call-procedure" title="15. Set a target and read it back">
+
+Right-click the connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+EXEC dbo.usp_set_store_target @store_id = 1, @target_month = '2027-01-01', @sales_target = 50000;
+SELECT DB_NAME() AS database_name, store_id, target_month, sales_target FROM dbo.store_targets;
+```
+
+The first line sets store 1's target for January 2027. The second reads the table and shows which database you are in.
+
+You should now see: one row, with `{{SQL_DB_TEST}}`, store **1**, **2027-01-01** and **50000.00**.
+
+</Step>
+
+<Troubleshoot>
+
+`Could not find stored procedure` or `Invalid object name`: you are on another database, or step 13 was not green. Right-click the connection, click **Disconnect**, and connect to `{{SQL_DB_TEST}}`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="16. Close the query and disconnect">
+
+1. Close the query tab. If asked to save, click **Don't Save**.
+2. Right-click the test connection and click **Disconnect**.
+
+You should now see: no green mark.
+
+</Step>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="17. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection is still using it and no run is going, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: FreshMart can store sales targets in test, and you never typed `CREATE TABLE` into that database.
+
+## Stage 2 — Check yourself
+
+<QA q="You added a new table file. What actually created the table in the test database?">
+
+The `sql-cd` workflow, after the merge. It built the dacpac and published it, and the publish created what was missing.
+
+</QA>
+
+<QA q="What does `dbo.usp_set_store_target` do if the store already has a target for that month?">
+
+It changes that row. If there is no row, it adds one. That is an upsert.
+
+</QA>
+
+<QA q="Why did you add two names to `02-objects-exist.sql`?">
+
+The test only checks names on its list. Without the new names it would pass even if the table or procedure were missing.
+
+</QA>
+
+<QA q="Which of your two new tests passes only when an error happens?">
+
+`05-set-store-target-bad-month.sql`. It expects error 50002 for a date that is not the first of a month.
+
+</QA>
+
+<QA q="Why run `dotnet build` on your laptop when the pull request builds too?">
+
+It gives the answer in seconds, so a typo does not cost you a wait for a run.
+
+</QA>
+
+<QA q="The build is green but a unit test fails after the merge. Why did the build not catch it?">
+
+A build checks that the SQL is valid and fits together. It never runs the code. Only a test run against a database shows what the code does.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 22 more minutes. The two runs (2-5 minutes each) and the Paused check, at least 15 minutes later, are extra.
+
+SwiftShip's depot managers want a monthly target too: how many parcels each depot aims to handle.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: your laptop is still on FreshMart's feature branch. This cleanup deletes nothing.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git switch main` (moves you to the shared branch).
+
+   You should now see: `Switched to branch 'main'`. If you skip this, your next FreshMart change starts from an old branch.
+
+2. Run `git pull` (downloads the merge you made on GitHub).
+
+   You should now see: a list of files that includes `store_targets.sql`, or `Already up to date.` If you skip this, your FreshMart folder stays behind GitHub.
+
+3. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, FreshMart's database stays awake and uses up its free seconds.
+
+4. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+5. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+6. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Start a branch named `feature/depot-targets` from an up-to-date `main`.
+
+Create these four files in VS Code, inside `{{REPO}}`, with exactly these names. For each one, right-click the empty space below the file list, click **New File**, type the whole path and press **Enter**.
+
+**1. `m05-source-db/Tables/depot_targets.sql`**: a table `dbo.depot_targets`.
+
+| Column | Type | Rule |
+|---|---|---|
+| `depot_id` | `int` | required, must be a real depot |
+| `target_month` | `date` | required |
+| `parcels_target` | `int` | required |
+
+Each depot has one target per month: make that the primary key.
+
+**2. `m05-source-db/Procedures/usp_set_depot_target.sql`**: a procedure `dbo.usp_set_depot_target` with `@depot_id`, `@target_month` and `@parcels_target`. It must:
+
+- add the target, or change it if that depot and month already have one
+- raise error 50002 if the depot does not exist
+- raise error 50002 if the month is not given as its first day
+
+**3. `m14-cicd/sql-tests/unit/04-set-depot-target.sql`**: set depot 1's target for 2027-01-01 to 1, then to 5000. Fail unless there is exactly one row and it says 5000. Leave nothing behind.
+
+**4. `m14-cicd/sql-tests/unit/05-set-depot-target-bad-month.sql`**: pass only if 2027-01-15 is refused with error 50002.
+
+Then:
+
+- Add your table and procedure to the list in `m14-cicd/sql-tests/integration/02-objects-exist.sql`.
+- Build `m05-source-db/ss_source.sqlproj` on your laptop.
+- Commit, push, open a pull request, and merge it when the build is green. Use **Merge pull request**.
+- Wait for `deploy-test` to go green and find your two `PASS:` lines.
+- In SwiftShip's test database `{{SQL_DB_TEST}}`, set depot 1's target for 2027-01-01 to 5000 and read the row back.
+- Disconnect, then run `git switch main` and `git pull`.
+- After at least 15 minutes, check that database shows **Paused**.
+
+Done looks like: a green build and a green `deploy-test`, one row for depot 1 in the test database, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Each of your four files has a FreshMart twin in the Stage 1 code boxes. Change the table, column and parameter names, and think about the type of the target.
+- To make the branch: `git switch main`, then `git pull`, then `git switch -c feature/depot-targets` (creates the branch and moves you onto it).
+- In the objects test, the table name goes among the tables and the procedure name among the procedures. Each line needs a comma, except the last one in the whole list.
+- To build: `dotnet build m05-source-db/ss_source.sqlproj -c Release` (checks the project's SQL files fit together, building the same version the pipeline builds).
+- To send your work, pick the files, save a snapshot, then push the branch:
+
+  ```powershell
+  git add m05-source-db m14-cicd/sql-tests
+  git commit -m "M14-L09: add depot parcel targets"
+  git push -u origin feature/depot-targets
+  ```
+
+- If `deploy-test` fails on a test, fix the file on a new branch: `git switch main`, `git pull`, `git switch -c fix/depot-targets`. After saving the fix: `git add <file>` (picks it), `git commit -m "Fix depot targets"` (saves it), `git push -u origin fix/depot-targets` (sends it). Open a pull request and merge it.
+- To call your procedure, start the line with `EXEC` and name all three parameters. Then `SELECT` from your table.
+- To connect and run: click the **MSSQL** icon, right-click your SwiftShip `{{SQL_DB_TEST}}` connection and click **Connect** (the database may take a minute to wake; try again). Right-click it, click **New Query**, type your two statements and press **Ctrl+Shift+E**. Then close the tab without saving, right-click the connection and click **Disconnect**.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, on an up-to-date `main`, run:
+
+```powershell
+python check.py M14-L09
+```
+
+It reads your files and your Git history and prints a pass or fail for each. It sends nothing anywhere.
+
+You should now see: lines starting `[PASS]` and a last line `3 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L09`.
+- The merged-branch check fails: run `git switch main` and `git pull`, then check again.
+- A file check fails: compare the file name and folder with the brief.
+
+</Troubleshoot>
+
+The check cannot see GitHub's runs or your database, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-10: [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish), [MERGE](https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql) and [SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects).
+
+- **Steps 1 and 2, folder and branch.** What: a new branch from the latest `main`. Why: unfinished work stays away from the version that gets deployed. Alternative: create the branch from the branch name at the bottom left of VS Code.
+- **Step 3, the table.** What: you described the table in a file. Why: the project is the one agreed description of the database. Alternative: type `CREATE TABLE` into the database, which nobody else would know about.
+- **Step 4, the procedure.** What: one safe way to set a target. Why: the checks live in the database, so every app gets them. Alternative: an `UPDATE` followed by an `INSERT` when nothing was updated.
+- **Steps 5 and 6, the tests.** What: one test for good input, one for bad. Why: they run on every later deployment, so nobody can break the procedure quietly. Alternative: try it once by hand and hope.
+- **Steps 7 and 8, the objects list.** What: the integration test learned two names. Why: a half-finished deployment is then caught. Alternative: Schema Compare (a VS Code view that lists the differences between a project and a database), which a person has to read.
+- **Step 9, build.** What: a fast check on your laptop. Why: quick answers save time. Alternative: let the pull request find it.
+- **Steps 10 to 12, push, pull request, merge.** What: the change was built, then accepted. Why: `main` should only get code that builds. Alternative: push straight to `main`, which skips the check.
+- **Step 13, the run.** What: you saw your tests pass in test. Why: a green build never runs your code. Alternative: wait for GitHub's email, which tells you about failures.
+- **Steps 14 and 15, call it.** What: you used the new procedure where it was deployed. Why: it proves the change really arrived. Alternative: read the publish log for the lines that create your two objects.
+- **Steps 16 and 17, disconnect and Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### How the change travelled
+
+<Flow id="m14-l09-change-travels" />
+
+### Three ways to change a database
+
+<Compare id="m14-l09-ways-to-change" />
+
+### Why this change was an easy one
+
+You only **added** things: a new table and a new procedure. That is called an [additive change](/glossary/#additive-change). No existing object was altered, so no row could be lost and nothing that used the old tables could break.
+
+You also did not have to say how to get there. SqlPackage compared the dacpac with the database, saw two things missing, and worked out the SQL itself.
+
+### What happens when a change would lose data
+
+Read this, do not run it. Suppose next year FreshMart removes the `sales_target` column from the table file, and from the procedure and tests too, so the build still passes.
+
+To make the database match, the publish would have to do something like this:
+
+```sql
+ALTER TABLE dbo.store_targets DROP COLUMN sales_target;
+```
+
+`DROP COLUMN` deletes the column and every value in it, including the target you saved today. Your workflow publishes with `/p:BlockOnPossibleDataLoss=true`, so the publish stops, `deploy-test` turns red, and the column is still there.
+
+The right answer is a decision by a person: keep the column, or first copy the values somewhere safe and plan the removal. Switching the setting off to get a green tick is how data disappears.
+
+### Why `MERGE` has `HOLDLOCK`
+
+Two managers might set the same store's first target at the same second. Without the lock, both could find no row and both try to add one. `HOLDLOCK` makes the second wait until the first has finished.
+
+### Testing with Visual Studio (read only)
+
+Microsoft's **SQL Server Data Tools** can run database tests from Visual Studio, which this course does not install. Instead of `IF` and `THROW`, you attach **test conditions** to a test, for example **Row Count** (this many rows came back) or **Scalar Value** (this one value came back). Your plain `.sql` files do the same job without it.
+
+### Not confirmed on a real screen
+
+- the wording of the publish and test lines in the run log
+- the check name `sql-ci / build` as GitHub displays it
+- the exact text of the build output, and of the errors named in the troubleshooting boxes of steps 13 and 15
+- the exact message when a publish stops for possible data loss
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skills 2.3.8 (change a database project and deploy the changes) and 2.3.1 (plan unit and integration tests).
+
+<QA q="FreshMart needs a new table in its test database. The database is managed by a SQL database project. What is the right way to add it? (DP-800 2.3.8)">
+
+Add a `.sql` file with the `CREATE TABLE` to the project, build it, merge it through a pull request, and let the pipeline publish the dacpac. Creating it by hand would leave the project and the database disagreeing.
+
+</QA>
+
+<QA q="A SwiftShip change removes a column that holds data. The publish uses the setting that blocks possible data loss. What happens? (DP-800 2.3.8)">
+
+The publish stops with an error instead of dropping the column. The team has to decide what to do with the data before the change can go ahead.
+
+</QA>
+
+<QA q="FreshMart adds a procedure that must refuse a mid-month date. What should be in the test plan? (DP-800 2.3.1)">
+
+A unit test with good input that checks the row it wrote, a negative unit test that passes only on the expected error, and an update to the integration test so a deployment without the procedure is noticed.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.8 (changing a database project and deploying the change) and part of skill 2.3.1 (unit and integration tests for new database code). See the [Exam Map](/exam-map/). Microsoft's [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish) page describes the data loss setting.

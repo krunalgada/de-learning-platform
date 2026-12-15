@@ -96,6 +96,25 @@ export const checkSchema = z.discriminatedUnion('type', [
       }),
     ),
   }),
+  // Regular expressions that must each match somewhere in one text file (YAML, CODEOWNERS: check.py has no
+  // YAML parser). check.py ignores case and matches ^ and $ per line (re.I | re.M).
+  z.object({
+    ...base,
+    type: z.literal('text_has'),
+    path,
+    patterns: z
+      .array(
+        ascii.refine((p) => {
+          try {
+            new RegExp(p.replace(/\{\{[A-Z][A-Z0-9_]*\}\}/g, 'x'), 'im');
+            return true;
+          } catch {
+            return false;
+          }
+        }, 'must be a valid regular expression'),
+      )
+      .min(1),
+  }),
   z.object({ ...base, type: z.literal('git_ignored'), path }),
   z.object({ ...base, type: z.literal('git_min_commits'), count: z.number().int().min(1) }),
   z.object({ ...base, type: z.literal('git_branch_merged'), pattern: z.string().min(1) }),

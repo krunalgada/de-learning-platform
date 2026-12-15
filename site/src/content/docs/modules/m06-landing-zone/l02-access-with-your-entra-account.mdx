@@ -6,7 +6,7 @@ sidebar:
 lessonId: M06-L02
 module: M06
 useCase: both
-estMinutes: 20
+estMinutes: 25
 costNote: 'A storage account is not free. Storage is charged per GB per month plus a tiny charge per operation. For the few KB in M06 that is far below 1 rupee a month. The role, the file system and soft delete add no extra fee of their own. Soft-deleted files are billed like normal files until 7 days pass, which is still tiny here. Keep the account, because M07 uses it. The M04 budget on the resource group covers it, but budgets only send alerts; they never stop spending. Dev only: test and prod come later through pipelines with approvals (M14).'
 lastVerified: 2026-11-25
 whereAmI: adls
@@ -30,7 +30,7 @@ import SelfCheck from '../../../../components/SelfCheck.astro';
 
 :::tip[TL;DR]
 - You will give yourself permission to work with the files in FreshMart's storage account, turn on a 7-day undo for deleted files, and create the `landing` file system, where the partner files will go.
-- Time: about 20 minutes, including a few minutes of waiting for the permission to start working. Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes).
+- Time: about 25 minutes, including a few minutes of waiting for permissions to start working. Your SwiftShip turn: about 12 more minutes (the optional online check adds about 2 minutes).
 - Cost: the account costs far below 1 rupee a month for the few KB in M06, and this lesson adds nothing on top. It is not free, and it stays, because M07 uses it.
 - Sign-in is your Microsoft Entra account only. You never copy a key.
 :::
@@ -83,7 +83,7 @@ If you see "Please run 'az login'", run `az login`, sign in with your work user 
 
 <Step id="see-the-wall" title="2. Try to list the files before you have a role">
 
-This is on purpose. You are the Owner of the subscription, so let us see what that gets you. Run this.
+This is on purpose. Your work user is Contributor on the subscription (M01-L06), so let us see what that gets you. Run this.
 
 ```powershell
 az storage fs list --account-name {{STORAGE}} --auth-mode login
@@ -100,7 +100,7 @@ You should now see: red error text that includes "AuthorizationPermissionMismatc
 
 </Troubleshoot>
 
-The error is the point. Owner is a control plane role: it manages the account. Reading and writing files is the data plane, and needs its own role.
+The error is the point. Contributor, like Owner, is a control plane role: it manages the account. Reading and writing files is the data plane, and needs its own role.
 
 <Step id="get-object-id" title="3. Get your own ID in Microsoft Entra">
 
@@ -153,7 +153,13 @@ You should now see: a block of JSON that includes `"principalType": "User"` and 
 <Troubleshoot>
 
 - If it says the role assignment already exists, that is fine. You already have it. Carry on.
-- If it says you do not have authorization to perform `Microsoft.Authorization/roleAssignments/write`, your work user is not Owner of the subscription. In the portal, open your subscription, then **Access control (IAM)**, and check that your work user has the **Owner** role.
+- If it says you do not have authorization to perform `Microsoft.Authorization/roleAssignments/write`, your work user may not give roles yet. This is expected for a Contributor. Let your **personal account** (the owner of the subscription) allow it to give four named roles, and nothing else. SwiftShip's turn needs the same on its own resource group.
+  1. Open a private window (**Ctrl+Shift+N** in Edge and Chrome), go to [portal.azure.com](https://portal.azure.com) and sign in with your personal account.
+  2. Open the resource group `{{RG}}`, click **Access control (IAM)**, then **Add** > **Add role assignment**.
+  3. On the **Roles** tab, open **Privileged administrator roles**, pick **Role Based Access Control Administrator** and click **Next**.
+  4. On the **Members** tab, click **Select members**, pick your work user and click **Next**.
+  5. On the **Conditions** tab, choose **Allow user to only assign selected roles to selected principals**, click **Select roles and principals**, then **Configure** beside **Constrain roles**. Add **Storage Blob Data Contributor**, **Storage Blob Data Reader**, **Cognitive Services OpenAI User** and **Reader**, and click **Save**.
+  6. Click **Review + assign** twice if asked. Then close the private window, wait a few minutes and run step 5 again.
 
 </Troubleshoot>
 
@@ -231,9 +237,9 @@ What is now in Azure and what it costs: the storage account `{{STORAGE}}` (a few
 
 ## Stage 2 — Check yourself
 
-<QA q="You are Owner of the subscription. Why could you not list the files in `{{STORAGE}}` in step 2?">
+<QA q="You are Contributor on the subscription. Why could you not list the files in `{{STORAGE}}` in step 2?">
 
-Owner is a control plane role: it manages the account as an Azure resource. Listing files is a data plane action, which needs a Storage Blob Data role. They are separate on purpose.
+Contributor is a control plane role: it manages the account as an Azure resource. Listing files is a data plane action, which needs a Storage Blob Data role. They are separate on purpose.
 
 </QA>
 
@@ -311,6 +317,7 @@ Done looks like: a data role for you on the account, a file system named `landin
 - Creating the file system is a data command, so it needs `--auth-mode login`.
 - If you see AuthorizationPermissionMismatch, wait two minutes and retry. A new role can take up to 10 minutes.
 - In the portal, open the storage account, then **Data protection**, to see both soft delete settings.
+- An authorization message about `roleAssignments/write`: follow the step 5 Troubleshoot, using your SwiftShip resource group `{{RG}}`.
 
 </details>
 
@@ -356,10 +363,10 @@ Tick each box below that is true for you, only after you have looked at the scre
 
 ### Why each Stage 1 step was there
 
-**Checked against docs only. Not run on a real laptop.** The role steps were read on [Assign an Azure role for blob data access](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access), the soft delete steps on [Enable soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-enable) and [Enable soft delete for containers](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-enable), the file system step on [Use Azure CLI to manage data in Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-directory-file-acl-cli), and the error on [Troubleshoot 403 errors in Blob Storage](https://learn.microsoft.com/en-us/troubleshoot/azure/azure-storage/blobs/authentication/storage-troubleshoot-403-errors) (all checked 2026-11-25). Screen labels can change, so match them by meaning.
+**Checked against docs only. Not run on a real laptop.** The role steps were read on [Assign an Azure role for blob data access](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access), the soft delete steps on [Enable soft delete for blobs](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-blob-enable) and [Enable soft delete for containers](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-enable), the file system step on [Use Azure CLI to manage data in Data Lake Storage](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-directory-file-acl-cli), and the error on [Troubleshoot 403 errors in Blob Storage](https://learn.microsoft.com/en-us/troubleshoot/azure/azure-storage/blobs/authentication/storage-troubleshoot-403-errors) (all checked 2026-11-25). Screen labels can change, so match them by meaning. Not confirmed on a real screen: the labels **Select members**, **Select roles and principals**, **Constrain roles** and **Configure** in the step 5 Troubleshoot.
 
 - **Step 1, the sign-in check.** What: it printed who the CLI acts as. Why: every later command runs as that person, so the role must go to the same person. Alternative: `az account show` for the full details.
-- **Step 2, the failed list.** What: it showed that Owner is not enough for files. Why: seeing the error once makes it easy to recognise later. Alternative: skip it, and meet the same error in step 9 if you were too early.
+- **Step 2, the failed list.** What: it showed that Contributor is not enough for files. Why: seeing the error once makes it easy to recognise later. Alternative: skip it, and meet the same error in step 9 if you were too early.
 - **Steps 3 and 4, the two IDs.** What: your object ID and the account's ID. Why: a role assignment names a who and a where, and Azure wants IDs, not names. Alternative: pass your sign-in name with `--assignee`; the object ID is safer because it cannot be mistyped into another person.
 - **Step 5, the role assignment.** What: Storage Blob Data Contributor, at the storage account. Why: it lets you read, write and delete files, which is what landing needs, and no more. The account scope keeps it away from every other resource in the subscription. Alternative: the portal, **Access control (IAM)** then **Add** then **Add role assignment**. Learn says a change can take up to 10 minutes.
 - **Steps 6 to 8, soft delete.** What: 7 days of undo for deleted files and file systems. Why: the raw copy must keep what arrived, and a mistaken delete should be reversible. Alternative: the portal, under **Data protection**. Learn recommends at least 7 days.
@@ -371,7 +378,7 @@ Tick each box below that is true for you, only after you have looked at the scre
 
 A single account has both planes. The control plane is Azure Resource Manager, the service that manages Azure resources: create the account, change its settings, give out roles. The data plane is the storage service itself, at an address ending in `dfs.core.windows.net` for file system commands: list, read, write and delete files.
 
-A role names which plane it covers. Owner and Contributor are control plane roles. The Storage Blob Data roles are data plane roles. Owner can give itself a data role, which is exactly what you did in step 5.
+A role names which plane it covers. Owner and Contributor are control plane roles. The Storage Blob Data roles are data plane roles. Owner, or a Role Based Access Control Administrator allowed that role, can give a data role, which is what you did in step 5.
 
 ### Why soft delete here covers only deletes
 

@@ -1,0 +1,524 @@
+---
+title: "Find drift"
+description: Make a change by hand in FreshMart's test database, find it with a script that compares the database with the project, and decide what to do with it.
+sidebar:
+  order: 10
+lessonId: M14-L10
+module: M14
+useCase: both
+estMinutes: 20
+costNote: "Free. Your free test database uses some free seconds. You disconnect and end by checking it shows Paused."
+lastVerified: 2026-12-10
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: maintain
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.7" }
+prerequisites: [M14-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will change FreshMart's **test** database by hand, catch the change with a script, and decide what to do with it.
+- Time: about 20 minutes. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 12 more minutes.
+:::
+
+**Why this matters:** someone at FreshMart adds a quick fix straight to a database, and the next deployment silently deletes it.
+
+## Stage 1 — Follow along (FreshMart)
+
+[Schema drift](/glossary/#schema-drift) means a database no longer matches its project: something was added, changed or removed directly. **Schema** here means the shape of the database: tables, columns, indexes and so on.
+
+To find it, you use [SqlPackage](/glossary/#sqlpackage)'s **DeployReport** action. A [deploy report](/glossary/#deploy-report) lists what a publish *would* do to a database, and changes nothing. Your pipeline has SqlPackage. Your laptop does not yet.
+
+You need:
+
+- your test database `{{SQL_DB_TEST}}` on the server `{{SQL_SERVER}}`, already deployed by your pipeline
+- your FreshMart folder `{{REPO}}`
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** The test database wakes and uses free seconds. You disconnect in step 8. **If you stop early, disconnect first.**
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="latest-main" title="2. Get the latest main">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+- `git switch main` moves you to your shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet. The check must compare test with the newest project.
+
+You should now see: `Already up to date.` or a list of downloaded files.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Start this step again.
+
+</Troubleshoot>
+
+<Step id="install-sqlpackage" title="3. Install SqlPackage">
+
+Run this in the terminal. A [.NET tool](/glossary/#net-tool) is a program that the [.NET SDK](/glossary/#net-sdk) you already have can download and install. `-g` (global) makes it work from any folder. NuGet is the online store .NET downloads tools from.
+
+```powershell
+dotnet tool install -g microsoft.sqlpackage
+```
+
+You should now see: a message ending `was successfully installed.`
+
+</Step>
+
+<Troubleshoot>
+
+- `is already installed`: you have it. Carry on.
+- `not found in NuGet feeds`: run `dotnet nuget add source https://api.nuget.org/v3/index.json` (it tells .NET where to download from), then run step 3 again.
+
+</Troubleshoot>
+
+Now a [script](/glossary/#script) that asks SqlPackage for the report and prints one line per difference.
+
+<Step id="create-drift-script" title="4. Create the drift check script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/scripts/drift-check.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m14-cicd/scripts/drift-check.ps1"
+# drift-check.ps1 - lists every difference between the database project (.dacpac) and a real database.
+# It only asks SqlPackage for a report. It never changes the database.
+#   Without -DropsOnly: any difference fails. Use it where the database should match the project exactly.
+#   With -DropsOnly:    only a "Drop" fails (something in the database that is not in the project, so it was
+#                       added by hand). Use it before a release, when new changes are still waiting.
+param(
+    [Parameter(Mandatory = $true)][string]$Dacpac,
+    [Parameter(Mandatory = $true)][string]$Server,
+    [Parameter(Mandatory = $true)][string]$Database,
+    [switch]$DropsOnly,
+    [string]$ReportPath = ""
+)
+
+if (-not (Get-Command sqlpackage -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: SqlPackage was not found. Install it: dotnet tool install -g microsoft.sqlpackage"
+    exit 1
+}
+if (-not (Test-Path $Dacpac)) {
+    Write-Host "FAILED: cannot find $Dacpac. Build the project first."
+    exit 1
+}
+if ($Server -notlike "*.*") { $Server = "$Server.database.windows.net" }
+if (-not $ReportPath) { $ReportPath = [System.IO.Path]::GetTempFileName() }
+
+$connection = "Server=tcp:$Server,1433;Initial Catalog=$Database;Authentication=Active Directory Default;Encrypt=True;"
+# DropObjectsNotInSource: also report what the database has and the project does not.
+# ExcludeObjectTypes: users and permissions are set up per database on purpose, so they are not drift.
+sqlpackage /Action:DeployReport "/SourceFile:$Dacpac" "/TargetConnectionString:$connection" "/OutputPath:$ReportPath" /TargetTimeout:90 /p:DropObjectsNotInSource=True "/p:ExcludeObjectTypes=Users;Logins;RoleMembership;Permissions;DatabaseRoles"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "FAILED: SqlPackage could not compare the project with $Database."
+    exit 1
+}
+
+# The report is XML: <Operation Name="Create|Alter|Drop|..."> holding one <Item> per object.
+# No readable report means we know nothing about the database, so that is a failure, never CLEAN.
+$report = New-Object System.Xml.XmlDocument
+try { $report.Load((Resolve-Path $ReportPath -ErrorAction Stop).Path) }
+catch { Write-Host "FAILED: could not read the report from SqlPackage."; exit 1 }
+if ($report.DocumentElement.LocalName -ne "DeploymentReport") {
+    Write-Host "FAILED: that is not a SqlPackage deploy report."; exit 1
+}
+$total = 0
+$drops = 0
+foreach ($operation in $report.GetElementsByTagName("Operation")) {
+    foreach ($item in $operation.GetElementsByTagName("Item")) {
+        $name = $operation.GetAttribute("Name")
+        Write-Host ("{0,-8} {1,-16} {2}" -f $name, $item.GetAttribute("Type"), $item.GetAttribute("Value"))
+        $total++
+        if ($name -eq "Drop") { $drops++ }
+    }
+}
+
+if ($total -eq 0) {
+    Write-Host "CLEAN: $Database matches the project."
+    exit 0
+}
+if ($DropsOnly -and $drops -eq 0) {
+    Write-Host "OK: nothing in $Database was added by hand. $total change(s) are waiting to be released."
+    exit 0
+}
+Write-Host "DRIFT: $total difference(s) between the project and $Database."
+exit 1
+```
+
+| Part | What it does |
+|---|---|
+| `param(...)` | asks for the project's [dacpac](/glossary/#dacpac), the server and the database |
+| `/SourceFile`, `/TargetConnectionString` | compare **this** file with **this** database, signed in as you, with no password |
+| `/OutputPath`, `/TargetTimeout:90` | where to save the report; wait up to 90 seconds for a sleeping database |
+| `DropObjectsNotInSource=True` | also list things the database has and the project does not. Only listed, never removed |
+| `ExcludeObjectTypes=...` | ignore users and permissions, which each database has of its own |
+| XML part | the report is XML, a text format made of tags. This turns it into readable lines |
+| `-DropsOnly` | a looser mode for later, before a release. You do not use it today |
+| `exit 0` / `exit 1` | the [exit code](/glossary/#exit-code): 0 means clean, 1 means a difference or a problem |
+
+You should now see: `drift-check.ps1` under `m14-cicd/scripts`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then create it again from the empty space below the file list.
+
+</Troubleshoot>
+
+<Step id="build-project" title="5. Build the project">
+
+Run this. It packs the project's files into a dacpac, the picture of how the database *should* look. `-c Release` builds the same kind your pipeline builds.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj -c Release
+```
+
+You should now see: `Build succeeded` with `0 Error(s)`.
+
+</Step>
+
+<Troubleshoot>
+
+An error naming a `.sql` file: that file differs from the one you committed. Run `git status` (lists what changed), then `git restore <file>` to throw away an accidental edit, and build again.
+
+</Troubleshoot>
+
+Now play the colleague in a hurry.
+
+Connecting can take about a minute while the database wakes.
+
+<Step id="connect-test" title="6. Connect to the test database">
+
+In VS Code, click the **MSSQL** icon, right-click your `{{SQL_DB_TEST}}` connection (saved in [M14-L07](/modules/m14-cicd/l07-let-the-identity-into-the-test-database/)) and click **Connect**.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking up. Wait a minute and click **Connect** again.
+- No saved connection: click **Add Connection**, fill in **Server name** `{{SQL_SERVER}}.database.windows.net`, **Authentication Type** **Microsoft Entra ID - Universal with MFA**, your work user as **Account** and **Database** `{{SQL_DB_TEST}}`, then click **Connect**.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address.
+
+</Troubleshoot>
+
+<Step id="quick-fix" title="7. Make the quick fix by hand">
+
+Right-click the `{{SQL_DB_TEST}}` connection, click **New Query**, paste this and press **Ctrl+Shift+E**. Don't save the tab: a quick fix leaves no record.
+
+```sql title="m14-cicd/sql/08-quick-fix.sql"
+-- "A colleague's quick fix": an index added straight to the test database, not through the project.
+-- This is how drift starts. Run it in {{SQL_DB_TEST}} only, never in production.
+IF DB_NAME() <> N'{{SQL_DB_TEST}}' THROW 50200, N'Wrong database. Connect to {{SQL_DB_TEST}} and run this again.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_orders_order_ts' AND object_id = OBJECT_ID(N'dbo.orders'))
+    CREATE NONCLUSTERED INDEX ix_orders_order_ts ON dbo.orders (order_ts) ON [PRIMARY];
+```
+
+- The first `IF` stops the script in any other database. `N'...'` marks text, and 50200 is an error number we chose.
+- The second `IF` creates the [index](/glossary/#index) (a sorted lookup list, here on the order time) only if it is missing.
+- [`NONCLUSTERED`](/glossary/#nonclustered-index) is the ordinary kind. `ON [PRIMARY]` stores it in the database's main storage space.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+`Wrong database. Connect to ...`: nothing changed. Close the tab, then right-click the `{{SQL_DB_TEST}}` connection, click **New Query** and paste again.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="8. Close the query and disconnect">
+
+1. Close the query tab. If asked to save, click **Don't Save**.
+2. Right-click the test connection and click **Disconnect**.
+
+You should now see: no green mark.
+
+</Step>
+
+<Step id="find-drift" title="9. Run the drift check">
+
+In the terminal, run this. `.\` means "a file in this folder". The command starts your script and hands it the dacpac (`-Dacpac`), the server (`-Server`) and the database to check (`-Database`).
+
+```powershell
+.\m14-cicd\scripts\drift-check.ps1 -Dacpac .\m05-source-db\bin\Release\fm_source.dacpac -Server {{SQL_SERVER}} -Database {{SQL_DB_TEST}}
+```
+
+You should now see: a line starting `Drop` that names `ix_orders_order_ts`, then a line starting `DRIFT:`.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (`-Scope Process` limits it to this terminal; `RemoteSigned` lets your own scripts run and still blocks unsigned downloaded ones), then run the check again.
+- `SqlPackage was not found`: close VS Code, open it again, open a new terminal and run the check again.
+- `could not compare`, with a sign-in message above it: run `az login` (it opens a browser so you can sign in), choose your work user, then run the check again.
+- `CLEAN` instead: a deployment ran after step 7. Do steps 6 to 9 again.
+- Lines starting `Create`: the test database is behind your project. On GitHub, open **Actions** and check the newest **sql-cd** run is green.
+
+</Troubleshoot>
+
+**Drop** means: the database has it and the project does not. A normal publish removes a hand-made index like this one at the next deployment (the next merge that changes `m05-source-db`, `m14-cicd/sql-tests` or `sql-cd.yml`), but keeps an extra table or procedure.
+
+Now decide. FreshMart's managers look up orders by date, so you **keep** the index. Keeping it means writing it into the project, which you do in [M14-L11](/modules/m14-cicd/l11-bring-the-drift-into-the-project/).
+
+:::caution
+**The index stays in test on purpose.** Until you finish M14-L11, merge no change to `m05-source-db`, `m14-cicd/sql-tests` or `sql-cd.yml`. Any of them starts a deployment, and the publish drops the index.
+
+Leave `drift-check.ps1` as it is, not committed. You commit it in M14-L11.
+:::
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="10. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection is still using it and no run is going, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="What is schema drift?">
+
+The database no longer matches its project, because something was added, changed or removed directly.
+
+</QA>
+
+<QA q="The drift check prints a line starting `Drop`. Was anything removed?">
+
+No. It is only a report. `Drop` means the database has the object and the project does not. A normal publish removes a hand-made index like this one at the next deployment, but keeps an extra table or procedure.
+
+</QA>
+
+<QA q="Why build the project before you run the check?">
+
+The check compares the database with the dacpac. An old dacpac gives old answers.
+
+</QA>
+
+<QA q="You decide to keep a hand-made change. Where must it end up?">
+
+In the database project, through a pull request, so that the pipeline and Git both know about it.
+
+</QA>
+
+<QA q="Why must you hold back merges that start `sql-cd`?">
+
+A change to `m05-source-db`, `m14-cicd/sql-tests` or `sql-cd.yml` starts a deployment, and the publish would drop the index.
+
+</QA>
+
+<QA q="A colleague added a table by hand that nobody wants. Will the next publish remove it?">
+
+No. Publish keeps an extra table. Someone has to decide, and remove it on purpose.
+
+</QA>
+
+<QA q="Why does the check ignore users and permissions?">
+
+Each database gets its own on purpose, for example the deploy identity's user in test. Reporting them would hide real drift among expected differences.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes. The Paused check, at least 15 minutes later, is extra.
+
+SwiftShip's rule R15 needs the same: a hand-made change to its databases is found and dealt with.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: anything left open from FreshMart can put your SwiftShip work in the wrong repository or database. This cleanup deletes nothing.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git status` (shows your branch and any files Git has not saved).
+
+   You should now see: `On branch main`, with `drift-check.ps1` or its folder under `Untracked files` (that is expected). If it names another branch, run `git switch main` (moves you to the shared branch). If you skip this, your next FreshMart work starts from the wrong branch.
+
+2. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, you may run SwiftShip's quick fix on a FreshMart database.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+4. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your commands may run in the FreshMart folder.
+
+5. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Run `git switch main` (moves to the shared branch), then `git pull` (downloads what is new on GitHub).
+
+SqlPackage is already on your laptop.
+
+- In VS Code, create `m14-cicd/scripts/drift-check.ps1`. It holds no company names, so copy it from the code box with that title in Stage 1 (copy button, top right).
+- Build SwiftShip's project, `m05-source-db/ss_source.sqlproj`.
+- As the colleague in a hurry, connect to `{{SQL_DB_TEST}}` and create, by hand, a nonclustered index named `ix_shipments_booked_ts` on the `booked_ts` column of `dbo.shipments`. Then disconnect.
+- Run the drift check against `{{SQL_DB_TEST}}` and read what it says.
+- SwiftShip's reports filter shipments by booking date. Decide whether to keep the index (M14-L11 keeps it).
+- Leave the index in test and the script not committed. M14-L11 finishes the job. Until then, merge no change to `m05-source-db`, `m14-cicd/sql-tests` or `sql-cd.yml`: that deployment drops the index.
+- After at least 15 minutes, check the SwiftShip test database shows **Paused**.
+
+Done looks like: the script in SwiftShip's folder, a `Drop` line that names your index, your decision, and the test database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To build, run `dotnet build m05-source-db/ss_source.sqlproj -c Release` (packs the project into a dacpac; `-c Release` builds the same kind the pipeline builds).
+- To connect: click the **MSSQL** icon, right-click your SwiftShip `{{SQL_DB_TEST}}` connection and click **Connect** (if it fails, the database is waking; wait a minute). No saved connection: **Add Connection**, with server `{{SQL_SERVER}}.database.windows.net`, authentication **Microsoft Entra ID - Universal with MFA**, your work user and database `{{SQL_DB_TEST}}`.
+- For the quick fix, right-click the connection, click **New Query** and start from the FreshMart one in Stage 1. Change the database name in the `IF DB_NAME()` line (it appears twice, in the check and in the message), then the index name, table and column in the last two lines. Press **Ctrl+Shift+E**, close the tab without saving, then right-click the connection and click **Disconnect**.
+- To run the drift check:
+
+  ```powershell
+  .\m14-cicd\scripts\drift-check.ps1 -Dacpac .\m05-source-db\bin\Release\ss_source.dacpac -Server {{SQL_SERVER}} -Database {{SQL_DB_TEST}}
+  ```
+
+  It compares SwiftShip's dacpac with SwiftShip's test database and only reports.
+
+- If running the script is refused, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it lets your own scripts run, in this terminal only).
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run this. It reads your files, prints a pass or fail and sends nothing anywhere.
+
+```powershell
+python check.py M14-L10
+```
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L10`.
+- `[FAIL]` saying a file is missing: check the name and folder against the brief.
+
+</Troubleshoot>
+
+The check cannot see your database, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-10: [installing SqlPackage](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-download), [Deploy Report and Drift Report](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-deploy-drift-report) and [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish).
+
+- **Steps 1 and 2, folder and latest main.** What: your newest project. Why: an old copy would report false differences. Alternative: the sync button at the bottom left of VS Code.
+- **Step 3, install SqlPackage.** What: the same tool your pipeline uses. Why: you can ask questions without a run. Alternative: download it as a zip file from Microsoft.
+- **Step 4, the script.** What: one command for "does this match?". Why: a pipeline can run it too, and it never says `CLEAN` without a readable report. Alternative: read the XML report yourself.
+- **Step 5, build.** What: a dacpac from your files. Why: it is one side of the comparison. Alternative: build from the Database Projects view.
+- **Steps 6 to 8, the quick fix.** What: you made drift on purpose, only in test. Why: you know what the report should say. Alternative: wait for a real one, which is a worse time to learn.
+- **Step 9, the check.** What: the index showed as a `Drop`. Why: found now, it is not lost by surprise. Alternative: [Schema Compare](/glossary/#schema-compare), a VS Code view that lists differences.
+- **Step 10, Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line.
+
+### Keep it, or not?
+
+<Compare id="m14-l10-drift-choices" />
+
+### What publish does to drift
+
+[Publish](/glossary/#publish) has different defaults for different things. It drops **indexes**, constraints and triggers that are not in the project. It keeps whole objects, such as an extra table or procedure, and users, unless you ask otherwise. So a hand-made index is lost quietly, and a hand-made table lingers.
+
+A hand **edit** of an object that is in the project, such as a changed procedure, is overwritten by the next publish that compares it.
+
+### Where the check is weaker
+
+Before a production release, FreshMart's pipeline will run this script with `-DropsOnly`, because new objects are still waiting and would show as differences. In that mode:
+
+- an object **edited** by hand in production is not caught, and gets overwritten
+- a release that really **removes** an object is stopped, because it looks like a `Drop`
+
+### The other report
+
+SqlPackage also has a **DriftReport** action. It compares a database with what was recorded when it was last *registered* as a data-tier application (a record of its shape, saved on the server). This course never registers its databases, so it compares the project with the database instead.
+
+### Not confirmed on a real screen
+
+- the exact lines the drift check prints, and whether a matching database really gives an empty report (some projects show repeated `Alter` lines)
+- the success message of `dotnet tool install`
+- that `Authentication=Active Directory Default` picks up your `az login` sign-in on your laptop
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skill 2.3.7 (find differences between the project and the live database).
+
+<QA q="FreshMart wants to know whether anyone changed the test database by hand, without changing it. Which SqlPackage action and input? (DP-800 2.3.7)">
+
+DeployReport, with the project's dacpac as the source and the test database as the target, asking it to include objects that are not in the source.
+
+</QA>
+
+<QA q="SwiftShip's report lists an index to be dropped. The team wants to keep it. What should they do? (DP-800 2.3.7)">
+
+Add the index to the database project and deploy through the normal pull request and pipeline. Then run the report again.
+
+</QA>
+
+<QA q="FreshMart's team wants a report of changes made to a database since it was registered. Which action, and what must be true? (DP-800 2.3.7)">
+
+DriftReport. The database must have been registered as a data-tier application.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 2.3.7, finding differences between the project and the live database. See the [Exam Map](/exam-map/). Microsoft's [Implement CI/CD for SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) module covers the same ground.

@@ -1,0 +1,614 @@
+---
+title: "A release identity and a service connection"
+description: Make a second identity with no secret for FreshMart's production releases, and connect Azure Pipelines to it with a service connection.
+sidebar:
+  order: 14
+lessonId: M14-L14
+module: M14
+useCase: both
+estMinutes: 24
+costNote: "Free. The identity, its Reader role and the service connection cost nothing. No database is woken."
+lastVerified: 2026-12-14
+whereAmI: azure-foundations
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.6" }
+prerequisites: [M14-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make an identity for FreshMart's **production releases** and let Azure Pipelines sign in as it, with no password.
+- Time: about 24 minutes. Cost: nothing.
+- Your SwiftShip turn: about 10 more minutes.
+:::
+
+**Why this matters:** FreshMart's release must reach production, but nobody may hand a password to a pipeline.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- your FreshMart folder `{{REPO}}`
+- your Azure [resource group](/glossary/#resource-group) `{{RG}}`, and the [Azure CLI](/glossary/#azure-cli) signed in as your **work user**
+- your Azure DevOps [project](/glossary/#azure-devops-project) `{{DEVOPS_PROJECT}}` in the organization `{{DEVOPS_ORG}}`, from M14-L13
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+:::note[No pay-as-you-go subscription?]
+You made nothing in Azure DevOps in M14-L13. Do steps 1 to 4 and step 13 (the identity is free, and the next lessons use it). Read steps 5 to 12.
+:::
+
+<CostNote>
+
+**Free.** A [managed identity](/glossary/#managed-identity) and a role on a resource group cost nothing. No database is woken today.
+
+</CostNote>
+
+### Words for today
+
+| Word | Plain meaning |
+|---|---|
+| [Service connection](/glossary/#service-connection) | a saved sign-in inside an Azure DevOps project. A pipeline names it, and Azure Pipelines signs in to Azure for it |
+| [Managed identity](/glossary/#managed-identity) | an account in Azure for a program, with no password you ever see (M14-L06) |
+| [Federated credential](/glossary/#federated-credential) | a note on the identity: trust tokens from this one outside caller (M14-L06) |
+| [Workload identity federation](/glossary/#workload-identity-federation) | signing in with a trusted token, with no password |
+| [Service principal](/glossary/#service-principal) | the sign-in account Azure keeps for a program |
+| [App registration](/glossary/#app-registration) | a program's entry in your sign-in directory |
+| [Tenant](/glossary/#tenant) | your organization's sign-in directory |
+| [Azure Resource Manager](/glossary/#azure-resource-manager) | the part of Azure that creates and manages resources |
+| Issuer and Subject | **who** makes the token, and **which caller** it is for. Both must match exactly |
+| [Azure role](/glossary/#azure-role) | what an identity may do in Azure. **Reader** may only look |
+| Scope | **where** a role or a connection applies, such as one resource group or one subscription |
+
+This is a second identity, `{{RELEASE_ID}}`. GitHub keeps `{{DEPLOY_ID}}` for the test database only. Azure DevOps gets its own, so each one can be given only what its job needs.
+
+<Compare id="m14-l14-connection-types" />
+
+The order matters. Azure DevOps cannot finish the connection until the identity trusts it, and the identity cannot trust it until Azure DevOps shows the Issuer and Subject. So you make the identity, start the connection, save it unfinished (a **draft**), add the trust, then finish.
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="update-main" title="2. Get your latest work">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+`git switch main` moves you to your main branch. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: you have changes that Git has not saved yet. Run these one at a time:
+
+- `git add -A` picks every changed file.
+- `git commit -m "Save my work"` saves them as a snapshot.
+- `git switch main` moves you to your main branch.
+- `git pull --no-rebase --no-edit` downloads GitHub's work and merges (joins) it with yours. `--no-rebase` chooses merging, and `--no-edit` accepts the ready-made message.
+
+</Troubleshoot>
+
+<Step id="create-script" title="3. Create the release identity script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/scripts/11-create-release-identity.ps1`, press **Enter**, paste this and press **Ctrl+S**.
+
+```powershell title="m14-cicd/scripts/11-create-release-identity.ps1"
+# 11-create-release-identity.ps1 - makes the identity Azure DevOps uses to release to production.
+# It has no secret. Run it twice:
+#   1. without -Issuer and -Subject: makes the identity, lets it read the resource group, prints its ids.
+#   2. with both, copied from your draft service connection: Azure then trusts that one connection.
+# Run it again any time: nothing is made twice, and a new Subject replaces the old one.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$IdentityName,
+    [string]$Issuer = "",
+    [string]$Subject = ""
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+if ([bool]$Issuer -ne [bool]$Subject) {
+    Write-Host "FAILED: give both -Issuer and -Subject, or neither."
+    exit 1
+}
+
+$clientId = az identity show --resource-group $ResourceGroup --name $IdentityName --query clientId --output tsv 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $clientId) {
+    $clientId = az identity create --resource-group $ResourceGroup --name $IdentityName --query clientId --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $clientId) { Write-Host "FAILED: the identity was not made."; exit 1 }
+    Write-Host "CREATED identity $IdentityName"
+}
+else {
+    Write-Host "EXISTS  identity $IdentityName"
+}
+
+# Signing in with az needs at least one role. Reader on this one resource group only lets it look.
+$principalId = az identity show --resource-group $ResourceGroup --name $IdentityName --query principalId --output tsv
+$groupId = az group show --name $ResourceGroup --query id --output tsv
+if (-not $principalId -or -not $groupId) { Write-Host "FAILED: the identity or the resource group could not be read."; exit 1 }
+$existing = az role assignment list --assignee $principalId --role Reader --scope $groupId --query "[0].id" --output tsv 2>$null
+if (-not $existing) {
+    az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role Reader --scope $groupId --output none
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the Reader role was not given."; exit 1 }
+    Write-Host "GAVE    Reader on $ResourceGroup"
+}
+else {
+    Write-Host "EXISTS  Reader on $ResourceGroup"
+}
+
+if ($Subject) {
+    $current = az identity federated-credential show --resource-group $ResourceGroup --identity-name $IdentityName --name azure-devops --query subject --output tsv 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $current) {
+        az identity federated-credential create --resource-group $ResourceGroup --identity-name $IdentityName --name azure-devops --issuer $Issuer --subject $Subject --audiences api://AzureADTokenExchange --output none
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the federated credential was not made."; exit 1 }
+        Write-Host "CREATED trust for the service connection"
+    }
+    elseif ($current -ne $Subject) {
+        az identity federated-credential update --resource-group $ResourceGroup --identity-name $IdentityName --name azure-devops --issuer $Issuer --subject $Subject --audiences api://AzureADTokenExchange --output none
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: the federated credential was not changed."; exit 1 }
+        Write-Host "CHANGED trust to the new service connection"
+    }
+    else {
+        Write-Host "EXISTS  trust for the service connection"
+    }
+}
+
+$tenantId = az account show --query tenantId --output tsv
+$subscriptionId = az account show --query id --output tsv
+$subscriptionName = az account show --query name --output tsv
+Write-Host ""
+Write-Host "For the service connection form (ids, not passwords):"
+Write-Host "Subscription ID            $subscriptionId"
+Write-Host "Subscription name          $subscriptionName"
+Write-Host "Service principal (client) ID  $clientId"
+Write-Host "Tenant ID                  $tenantId"
+if (-not $Subject) {
+    Write-Host ""
+    Write-Host "NEXT: start the service connection, then run this again with -Issuer and -Subject."
+}
+exit 0
+```
+
+What the [script](/glossary/#script) does, in order:
+
+| Part | What it does |
+|---|---|
+| `param(...)` | asks for your resource group and the identity's name. `-Issuer` and `-Subject` are optional |
+| the first `if` checks | stop early if `az` is missing, or if you give only one of `-Issuer` and `-Subject` |
+| `az identity show`, then `create` | looks for the identity, and creates it only if it is missing. `--query clientId` picks the client id (which identity it is), `--output tsv` prints plain text, and `2>$null` hides the "not found" message |
+| `--query principalId` | the id that Azure roles are given to |
+| `az group show` | reads the full id of your resource group, which is the **scope** of the role |
+| `az role assignment list`, then `create` | gives **Reader** on that one group, only if it is missing. `--assignee` or `--assignee-object-id` says who, `--assignee-principal-type ServicePrincipal` says it is a program, `--role` which role, `--scope` where, and `--output none` prints nothing back. `"[0].id"` means the first match |
+| `if ($Subject)` | runs the trust part only when you gave the two values |
+| `az identity federated-credential show`, `create`, `update` | writes the trust, or corrects it. `--identity-name` says which identity, `--name azure-devops` labels the trust, `--issuer` and `--subject` are the two values, and `--audiences` says the token must be meant for this exchange with Azure |
+| `az account show` | reads your tenant id (your sign-in directory), and your subscription id and name, to print them |
+
+You should now see: `11-create-release-identity.ps1` in the Explorer under `m14-cicd/scripts`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then right-click the empty space below the file list and create it again.
+
+</Troubleshoot>
+
+<Step id="run-first" title="4. Run it once to make the identity">
+
+In the terminal, run this.
+
+```powershell
+.\m14-cicd\scripts\11-create-release-identity.ps1 -ResourceGroup {{RG}} -IdentityName {{RELEASE_ID}}
+```
+
+`-ResourceGroup` says where the identity lives, and `-IdentityName` what it is called. There is no `-Issuer` yet, so no trust is added.
+
+You should now see: `CREATED identity {{RELEASE_ID}}`, `GAVE    Reader on {{RG}}`, four values, and a last line starting `NEXT:`. Leave the terminal open.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run step 4 again.
+- `FAILED: the identity was not made`: read the red text above it. If it mentions `az login`, run `az login` (it opens a browser) and choose the work user.
+- `FAILED: the Reader role was not given`: your work user may not give roles yet. Let your **personal account** (the owner of the subscription) allow it to give **Reader**, and nothing else:
+  1. Open a private window (**Ctrl+Shift+N** in Edge and Chrome), go to [portal.azure.com](https://portal.azure.com) and sign in with your personal account.
+  2. Open the resource group `{{RG}}`, click **Access control (IAM)**, then **Add** > **Add role assignment**.
+  3. On the **Roles** tab, open **Privileged administrator roles**, pick **Role Based Access Control Administrator** and click **Next**.
+  4. On the **Members** tab, click **Select members**, pick your work user and click **Next**.
+  5. On the **Conditions** tab, choose **Allow user to only assign selected roles to selected principals**, click **Select roles and principals**, then **Configure** beside **Constrain roles**. Add **Reader** only, and click **Save**.
+  6. Click **Review + assign** twice if asked. Then close the private window, wait a few minutes and run step 4 again. Nothing is made twice.
+
+</Troubleshoot>
+
+<Step id="new-connection" title="5. Start a new service connection">
+
+In your browser, open `https://dev.azure.com/{{DEVOPS_ORG}}/{{DEVOPS_PROJECT}}` as your work user. Click **Project settings** (bottom left), then under **Pipelines** click **Service connections**. Click **New service connection** (it may say **Create service connection**), choose **Azure Resource Manager** and click **Next**.
+
+You should now see: a panel asking for an identity type.
+
+</Step>
+
+<Troubleshoot>
+
+No **Project settings** or **Service connections**: you are on the organization page. Click your project's name first.
+
+</Troubleshoot>
+
+<Step id="connection-basics" title="6. Choose manual and fill in the basics">
+
+Fill in this form and click **Next**.
+
+- **Identity type:** App registration or Managed identity (manual)
+- **Credential:** Workload identity federation (a federated credential)
+- **Service Connection Name:** `sc-sql-prod`
+- **Environment:** Azure Cloud
+- **Directory (tenant) ID:** the **Tenant ID** printed in the terminal
+
+You should now see: a second page showing an **Issuer** and a **Subject identifier** that Azure DevOps filled in.
+
+</Step>
+
+<Troubleshoot>
+
+- The panel asks for **Identity type** and **Credential** first, then shows a **Next** button before the name: that is the same form in two parts. Choose the two values, click **Next**, then fill in the rest.
+- A wrong tenant id: copy it again from the line `Tenant ID` in the terminal.
+
+</Troubleshoot>
+
+<Step id="connection-details" title="7. Fill in the subscription and the identity">
+
+On this page, fill in these. The values are in the terminal.
+
+- **Scope Level:** Subscription
+- **Subscription Id** and **Subscription Name:** as printed
+- **Application (client) ID:** the **Service principal (client) ID** line
+- **Grant access permission to all pipelines:** leave it **unticked**
+
+Do not click any button yet.
+
+You should now see: the form filled in, with the box unticked.
+
+</Step>
+
+<Troubleshoot>
+
+The terminal no longer shows the ids: run the command from step 4 again. It creates nothing twice.
+
+</Troubleshoot>
+
+<Step id="copy-values" title="8. Put the Issuer and Subject in the terminal">
+
+1. Copy the **Issuer** (the copy icon beside it). In the terminal, type this with the value between the quotes, and press **Enter**.
+
+   ```powershell
+   $issuer = '<issuer>'
+   ```
+
+2. Do the same with the **Subject identifier**.
+
+   ```powershell
+   $subject = '<subject>'
+   ```
+
+`$issuer = '...'` keeps the text in a named box in this terminal, so you can use it in the next command. The single quotes keep it exactly as pasted. Replace `<issuer>` and `<subject>`, including the `<` and `>`.
+
+You should now see: two commands that printed nothing.
+
+</Step>
+
+<Troubleshoot>
+
+To check them, type `$issuer` or `$subject` and press **Enter**. If one is wrong, run its line again.
+
+</Troubleshoot>
+
+<Step id="keep-draft" title="9. Save the connection as a draft">
+
+Back in the browser, click **Keep as draft**.
+
+You should now see: `sc-sql-prod` in the list of service connections, marked as a draft.
+
+</Step>
+
+<Troubleshoot>
+
+The button stays grey: a field is empty. Look for a red message beside the fields from steps 6 and 7.
+
+</Troubleshoot>
+
+<Step id="run-second" title="10. Run the script again to add the trust">
+
+In the same terminal, run this.
+
+```powershell
+.\m14-cicd\scripts\11-create-release-identity.ps1 -ResourceGroup {{RG}} -IdentityName {{RELEASE_ID}} -Issuer $issuer -Subject $subject
+```
+
+It is the step 4 command with the two values added.
+
+You should now see: `EXISTS  identity {{RELEASE_ID}}`, `EXISTS  Reader on {{RG}}` and `CREATED trust for the service connection`.
+
+</Step>
+
+<Troubleshoot>
+
+- `FAILED: give both -Issuer and -Subject`: one box is empty, perhaps because the terminal was closed. Do step 8 again.
+- `FAILED: the federated credential was not made`: read the red text. A bad value usually means a part was cut off when copying. Do step 8 again, then this step.
+
+</Troubleshoot>
+
+<Step id="finish-setup" title="11. Finish the service connection">
+
+In the browser, open the draft `sc-sql-prod`, click **Finish setup**, then **Verify and save**.
+
+You should now see: the connection saved, with no error and no draft mark.
+
+</Step>
+
+<Troubleshoot>
+
+- A message starting `AADSTS70021`, `AADSTS700211` or `AADSTS700213` (no matching federated identity): the Issuer or Subject does not match. Copy both again (step 8), then run step 10. It prints `CHANGED trust`.
+- An authorization message: a new role or trust can take a few minutes to start working. Wait 5 minutes and click **Verify and save** again. Check step 4 printed `Reader`.
+- The draft has gone: do steps 5 to 11 again. The new connection has a new Subject.
+
+</Troubleshoot>
+
+<Step id="see-credential" title="12. Read what Azure now trusts">
+
+In [portal.azure.com](https://portal.azure.com), type `{{RELEASE_ID}}` in the top search box and click it. In the left menu, click **Settings** > **Federated credentials**, then **azure-devops**. Change nothing.
+
+You should now see: the same **Issuer** and **Subject identifier** that the service connection showed you.
+
+</Step>
+
+<Troubleshoot>
+
+No `azure-devops` entry: step 10 did not finish. Run it again and read its message.
+
+</Troubleshoot>
+
+<Step id="commit" title="13. Commit and push the script">
+
+In the VS Code terminal, run these three commands one at a time.
+
+```powershell
+git add m14-cicd/scripts/11-create-release-identity.ps1
+git commit -m "M14-L14: script for the release identity"
+git push
+```
+
+- `git add` picks this one file for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+The file holds no id and no password.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's newer work and merges it with yours, accepting the ready-made message), then `git push`.
+
+</Troubleshoot>
+
+Azure Pipelines can now sign in as `{{RELEASE_ID}}`, but no database lets it in yet. You fix that in a later lesson.
+
+## Stage 2 — Check yourself
+
+<QA q="What is a service connection?">
+
+A saved sign-in inside an Azure DevOps project. A pipeline names it, and Azure Pipelines signs in to Azure as the identity behind it.
+
+</QA>
+
+<QA q="Where is the password for `sc-sql-prod`?">
+
+There is none. The identity trusts a token from that one connection, checked by its Issuer and Subject.
+
+</QA>
+
+<QA q="Why did you run the script twice?">
+
+The first run made the identity, so the form had a client id. Only then did Azure DevOps show the Issuer and Subject, which the second run turned into trust.
+
+</QA>
+
+<QA q="What can `{{RELEASE_ID}}` do with its Reader role on `{{RG}}`?">
+
+Look at the resources in that group. It cannot create, change or delete them, and Reader gives no access to the data inside a database.
+
+</QA>
+
+<QA q="Why leave **Grant access permission to all pipelines** unticked?">
+
+Any pipeline in the project could then release to Azure. You allow just the release pipeline, later.
+
+</QA>
+
+<QA q="Why does FreshMart use a second identity instead of `{{DEPLOY_ID}}`?">
+
+GitHub's identity should only ever reach the test database. A separate one for production means a mistake in GitHub cannot touch production.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 10 more minutes.
+
+SwiftShip's releases need their own identity `{{RELEASE_ID}}` and their own service connection, in the project `{{DEVOPS_PROJECT}}`.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a terminal or form left over from FreshMart can put SwiftShip's work in FreshMart's folder or project. This cleanup deletes nothing.
+
+1. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit the FreshMart script by mistake.
+
+2. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, FreshMart's `$issuer` and `$subject` are still there and could be given to SwiftShip's identity.
+
+3. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+4. Close the FreshMart Azure DevOps browser tab.
+
+   You should now see: no tab naming the FreshMart project. If you skip this, you may create the connection in the wrong project.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Run `git switch main` (moves to your main branch), then `git pull` (downloads anything newer from GitHub).
+
+- Right-click the empty space below the file list, click **New File**, type `m14-cicd/scripts/11-create-release-identity.ps1`, press **Enter**, paste the Stage 1 script, press **Ctrl+S**. It takes the names as parameters, so it needs no edit.
+- Make SwiftShip's identity `{{RELEASE_ID}}` with it.
+- In the project `{{DEVOPS_PROJECT}}` of `{{DEVOPS_ORG}}`, make a service connection named `sc-sql-prod` for that identity, with no secret, not open to all pipelines.
+- Check what Azure trusts, then commit and push the script.
+
+If the script says `FAILED: the Reader role was not given`: in a private window, sign in to [portal.azure.com](https://portal.azure.com) with your personal account, open `{{RG}}` > **Access control (IAM)** > **Add** > **Add role assignment** > **Role Based Access Control Administrator**, choose your work user as member, and on **Conditions** allow only the **Reader** role. Then **Review + assign**, close the window, wait a few minutes and run the script again.
+
+Without pay-as-you-go, do the script, the identity and the commit only.
+
+Done looks like: `sc-sql-prod` saved in the SwiftShip project, one federated credential on `{{RELEASE_ID}}`, and the script on GitHub.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The first run needs only two names:
+
+  ```powershell
+  .\m14-cicd\scripts\11-create-release-identity.ps1 -ResourceGroup {{RG}} -IdentityName {{RELEASE_ID}}
+  ```
+
+- The form is under **Project settings** > **Service connections** > **New service connection** > **Azure Resource Manager**, identity type **App registration or Managed identity (manual)**.
+- The order: fill in the form, save the Issuer and Subject as `$issuer` and `$subject`, **Keep as draft**, run the script with `-Issuer $issuer -Subject $subject`, then **Finish setup** > **Verify and save**.
+- If the script says `running scripts is disabled`, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only).
+- To see what Azure trusts, search for your identity in the portal and open **Settings** > **Federated credentials**.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` picks the file, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files.
+
+```powershell
+git add m14-cicd/scripts/11-create-release-identity.ps1
+git commit -m "M14-L14: SwiftShip release identity script"
+git push
+python check.py M14-L14
+```
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L14`.
+- `[FAIL]`: check the file has exactly the name and folder in the brief, then run the check again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's newer work and merges it with yours, accepting the ready-made message), then `git push`.
+
+</Troubleshoot>
+
+The check only sees files on your laptop, so tick this after looking at Azure yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on Microsoft Learn on 2026-12-14: [set up a workload identity service connection by hand](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/configure-workload-identity), [troubleshoot it](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/troubleshoot-workload-identity), [service connections](https://learn.microsoft.com/en-us/azure/devops/pipelines/library/service-endpoints) and [listing role assignments](https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-list-portal).
+
+Unconfirmed on a real screen:
+
+- whether **Reader** on the resource group is enough for **Verify and save**, and for the release pipeline to sign in
+- whether **Keep as draft** accepts the filled form, and what the draft looks like in the list
+- the order of the form pages, and the copy icons beside the Issuer and Subject
+- the labels for giving the work user its role: **Select members**, **Select roles and principals**, **Constrain roles**, **Configure**
+
+### Why each Stage 1 step was there
+
+- **Steps 1 and 2, folder and pull.** What: started from the latest `main`. Why: the push at the end is refused if your copy is behind. Alternative: **Sync Changes** in VS Code.
+- **Step 3, the script.** What: the identity, its role and its trust written down. Why: you can run it again and review it in Git. Alternative: **Managed Identities** > **Create** in the portal, which leaves no record.
+- **Step 4, first run.** What: made the identity and printed its ids. Why: the form asks for a client id. Alternative: copy it from the identity's page in the portal.
+- **Steps 5 to 7, the form.** What: described the connection. Why: a pipeline refers to it by name, so ids stay out of your files. Alternative: the automatic choice in the Compare above.
+- **Steps 8 and 9, copy and draft.** What: kept the two values and parked the connection. Why: the identity must trust it before it can be checked. Alternative: paste the values into the portal's **Add credentials** > **Other issuer** form.
+- **Step 10, second run.** What: added the trust. Why: without it Azure refuses the token. Alternative: the same portal form.
+- **Step 11, verify.** What: Azure DevOps tried the sign-in. Why: better to fail now than in the middle of a release. Alternative: none that is as early.
+- **Step 12, read it back.** What: compared the two ends. Why: "saved" does not show what Azure trusts. Alternative: `az identity federated-credential list`.
+- **Step 13, commit.** What: the script is on GitHub. Why: how releases sign in is part of the project. Alternative: keep it on one laptop, where it can be lost.
+
+### Where the Issuer and Subject come from
+
+<Flow id="m14-l14-connection-trust" />
+
+New connections use Microsoft's sign-in service as the Issuer (its address starts `https://login.microsoftonline.com/`), and a long Subject that Azure DevOps builds. Older guides show a shorter Subject starting `sc://`. You never type either by hand: copy what your screen shows.
+
+If you rename or delete and re-create the connection, the Subject changes. Run the script again with the new values, and it prints `CHANGED trust`.
+
+Learn also says Azure Pipelines may switch off a connection that no pipeline has used for 100 days. Switch it back on from **Service connections**.
+
+### Why any role at all?
+
+A pipeline signs in with the Azure CLI and picks a subscription. An identity with no role anywhere may find no subscription to pick. Reader on one resource group is the smallest role the course gives for this. It does not open a database: that needs a database user, as with `{{DEPLOY_ID}}`.
+
+You can see it on the identity's page under **Azure role assignments**.
+
+### How the exam asks about this
+
+Original practice questions for DP-800 skill 2.3.6 (store secrets safely for automated deployments).
+
+<QA q="DP-800 2.3.6: FreshMart's Azure Pipelines release must sign in to Azure with no stored secret, using a managed identity you made. What two things do you set up?">
+
+A manual Azure Resource Manager service connection that uses workload identity federation, and a federated credential on the identity with that connection's Issuer and Subject.
+
+</QA>
+
+<QA q="DP-800 2.3.6: SwiftShip renames its service connection, and the next run fails with a message that no matching federated identity record was found. What is the fix?">
+
+Update the identity's federated credential to the Subject the renamed connection shows.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.6, storing secrets safely for automated deployments. See it on the [Exam Map](/exam-map/).

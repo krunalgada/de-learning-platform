@@ -116,4 +116,28 @@ describe('names', () => {
     expect(validateName('API_APP', 'api-fm-dev')).toBeNull();
     expect(validateName('API_APP', '')).toEqual(expect.any(String));
   });
+  it('CD5 CI/CD tokens: defaults, SwiftShip scope and validation', () => {
+    const n = resolveNames({ base: {}, overrides: {} });
+    expect(n.SQL_DB_TEST).toBe('sqldb-fm-test');
+    expect(n.SQL_DB_PROD).toBe('sqldb-fm-prod');
+    expect(n.WORKSPACE_TEST).toBe('ws-fm-test');
+    expect(n.WORKSPACE_PROD).toBe('ws-fm-prod');
+    expect(n.DEPLOY_ID).toBe('id-fm-deploy-test');
+    expect(n.RELEASE_ID).toBe('id-fm-release-prod');
+    expect(n.DEVOPS_ORG).toBe('ab-learning');
+    expect(n.DEVOPS_PROJECT).toBe('fm-release');
+    // test and prod are fixed words, not {{ENV}}
+    expect(resolveNames({ base: { ENV: 'uat' }, overrides: {} }).SQL_DB_TEST).toBe('sqldb-fm-test');
+    const ss = resolveSwiftShipNames({ base: { LEARNER: 'kp' }, overrides: {} });
+    expect(ss.SQL_DB_PROD).toBe('sqldb-ss-prod');
+    expect(ss.DEVOPS_ORG).toBe('kp-learning'); // one organization, a project per company
+    expect(ss.DEVOPS_PROJECT).toBe('ss-release');
+    for (const t of ['SQL_DB_TEST', 'SQL_DB_PROD', 'WORKSPACE_TEST', 'WORKSPACE_PROD', 'DEPLOY_ID', 'RELEASE_ID', 'DEVOPS_ORG', 'DEVOPS_PROJECT'] as const) {
+      expect(validateName(t, n[t])).toBeNull();
+      expect(validateName(t, '   ')).toEqual(expect.any(String));
+    }
+    expect(validateName('DEPLOY_ID', 'id fm')).toEqual(expect.any(String));
+    expect(validateName('DEVOPS_ORG', 'ab_learning')).toEqual(expect.any(String));
+    expect(validateName('DEVOPS_ORG', 'a'.repeat(51))).toEqual(expect.any(String));
+  });
 });

@@ -1,0 +1,559 @@
+---
+title: Promote to production
+description: Check access and test results, compare test with production, copy FreshMart's chosen items to production and read the deployment history.
+sidebar:
+  order: 26
+lessonId: M14-L26
+module: M14
+useCase: both
+estMinutes: 23
+costNote: "Free. A release checklist and a deployment on the Fabric trial add no charge. Normally no Azure SQL database is woken and nothing starts running. Only if step 6 finds no old run do you run the pipeline once. That wakes the free test database, so check it is Paused afterwards. Needs a live Fabric trial."
+lastVerified: 2026-12-15
+whereAmI: power-bi
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-700, skill: "1.2.3" }
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L25]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will copy FreshMart's tested Fabric items from test to production, after a short written checklist.
+- Time: about 23 minutes, plus a few minutes for the deployment. Your SwiftShip turn: about 16 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+- Production is **not ready** at the end. M14-L27 finishes it, so run nothing there yet.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says a change reaches the people who use the data only after it was tested and a named person approved it. Today you are that person, and you write it down.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L25 done: in `{{WORKSPACE_TEST}}`, `sm_sales` reads the test warehouse
+- your [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** It copies item definitions on the trial. Normally no Azure SQL database is woken. Only if step 6 finds no old run do you run the pipeline once. That wakes the free test database, so check it is Paused afterwards.
+
+</CostNote>
+
+### Words first
+
+- A **[release](/glossary/#release)** is one chosen version sent to production, where people use it.
+- A **[release checklist](/glossary/#release-checklist)** is a short file you fill in before releasing. It records what you checked, who released and when.
+- To **[deploy](/glossary/#deploy)** is to copy how items are built to the next stage of your [deployment pipeline](/glossary/#deployment-pipeline). Data is not copied.
+- The **[deployment history](/glossary/#deployment-history)** is the log of past deployments.
+
+<Flow id="m14-l26-promote" />
+
+### Start the checklist
+
+<Step id="start-main" title="1. Bring your laptop up to date">
+
+In VS Code, choose **File**, **Open Folder**, pick `{{REPO}}`, then **Terminal**, **New Terminal**, and run these commands one at a time:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of files.
+
+</Step>
+
+`git switch main` moves you to the shared [branch](/glossary/#branch). `git pull` downloads what is new on GitHub.
+
+<Troubleshoot>
+
+- `Your local changes would be overwritten`: run `git status` (lists changed files). For each file you want to keep, run `git add <file>` (picks it), then `git commit -m "Finish earlier work"` (saves it) and run step 1 again.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="new-checklist" title="2. Create the checklist file">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/release-checklist.md` and press **Enter**.
+
+You should now see: an empty tab named `release-checklist.md`, inside the `m14-cicd` folder.
+
+</Step>
+
+<Step id="paste-checklist" title="3. Paste the checklist">
+
+Paste this into the empty file and press **Ctrl+S**:
+
+```text
+# FreshMart Fabric release checklist (M14-L26)
+
+Filled in before pressing Deploy from Test to Production.
+
+- [ ] Compare lists only the items I expect
+- [ ] pl_source_check was green in test
+- [ ] rep_sales opened in test without errors
+- [ ] Released by: <your-name>. Date: <date>
+
+Production is not ready yet: the model and vl_sources still need their production settings (M14-L27), so nothing is run there.
+```
+
+You should now see: four empty boxes `[ ]`, and no dot beside the tab name.
+
+</Step>
+
+### Check who can reach production
+
+Production here has no approval button. Its guard is **access**: only you can change it.
+
+<Step id="workspace-access" title="4. Check who is in the production workspace">
+
+In Fabric (work user), open `{{WORKSPACE_PROD}}` and select **Manage access**.
+
+You should now see: only your work user, with the [role](/glossary/#workspace-role) **Admin**.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Manage access** button: select **More options (...)** on the same bar.
+- Someone else is listed: open the list beside their role and choose **Remove**. This removes their access only; no item is deleted. Never remove your own work user.
+
+</Troubleshoot>
+
+A deployment pipeline has its own list of people, separate from the workspace. Anyone on it is a **[pipeline admin](/glossary/#pipeline-admin)**.
+
+<Step id="pipeline-access" title="5. Check who is on the deployment pipeline">
+
+Open **Workspaces** > **Deployment pipelines** > `dp_sales`, and select **Manage access** (it may read **Share**) at the top.
+
+You should now see: only your work user listed.
+
+</Step>
+
+Close the panel with the **X**.
+
+<Troubleshoot>
+
+- Someone else is listed: remove them. The pipeline and its workspaces stay as they are.
+- You find neither button: check you opened the deployment pipeline `dp_sales`, not a workspace. If it is still missing, note that on your checklist and carry on.
+
+</Troubleshoot>
+
+### Check what test showed
+
+<Step id="test-run" title="6. Check the last test run was green">
+
+Open `{{WORKSPACE_TEST}}`, open `pl_source_check` and select **View run history** on the **Home** tab.
+
+You should now see: the newest run with status **Succeeded**.
+
+</Step>
+
+Reading the history runs nothing and wakes no database.
+
+<Troubleshoot>
+
+- No **View run history**: select **Monitor** in the left menu and look for `pl_source_check` in `{{WORKSPACE_TEST}}`.
+- No run listed (old runs drop off the list): select **Run** and wait for **Succeeded**. This wakes `{{SQL_DB_TEST}}`. At least 15 minutes later, open it in [portal.azure.com](https://portal.azure.com) and check **Status** reads **Paused**.
+- The newest run **Failed**: do not release. Fix it in test first (M14-L24, steps 11 to 14).
+
+</Troubleshoot>
+
+<Step id="test-report" title="7. Open the report in test">
+
+In `{{WORKSPACE_TEST}}`, open `rep_sales`.
+
+You should now see: the report open with no error message. We expect blank visuals, because test has no data (not yet checked on a real screen).
+
+</Step>
+
+<Troubleshoot>
+
+- There is no test warehouse (M14-L25 stopped there): the report is untested, so it is **not** released. Leave box 3 empty and write why. In step 10 tick only `{{LAKEHOUSE}}`, `vl_sources` and `pl_source_check`.
+- A visual shows an error: in the workspace list, select the refresh icon (**Refresh now**) on `sm_sales`, then open the report again. If it still fails, do not release the report. Leave box 3 empty; in step 10 tick only `{{LAKEHOUSE}}`, `vl_sources`, `pl_source_check`.
+- A visual shows FreshMart numbers: the model still reads dev. Go back to M14-L25 before releasing.
+
+</Troubleshoot>
+
+### Compare test with production
+
+<Step id="compare-stages" title="8. Compare the Production stage with Test">
+
+Open `dp_sales`, select the **Production** stage, and check the **Deploy from** list shows **Test**.
+
+You should now see: `rep_sales`, `sm_sales`, `pl_source_check`, `vl_sources`, `{{LAKEHOUSE}}` and `{{WAREHOUSE}}`, each marked **Only in source** (in test, not yet in production). These are the items you expect. If M14-L25 stopped with no test warehouse, `{{WAREHOUSE}}` is not listed; that is expected.
+
+</Step>
+
+That list is your comparison. **Same as source** means equal, **Different from source** means changed, and **Not in source** means only production has it.
+
+<Troubleshoot>
+
+- Other labels, or a **Compare** link between stages: you may have the older screen. Select **Compare** there.
+- A real-time item, the mirrored database or `sm_sales_large` is listed: leave it unticked, always.
+
+</Troubleshoot>
+
+<Step id="fill-checklist" title="9. Fill in the checklist">
+
+In VS Code, put an `x` in each box that is true (`[x]`), type your name and today's date over `<your-name>` and `<date>`, and press **Ctrl+S**.
+
+You should now see: `[x]` in each true box (four when everything passed) and no dot beside the tab name.
+
+</Step>
+
+No test warehouse or report error: leave box 3 empty; three `[x]` is right.
+
+Fill it in **before** you deploy. A box you cannot tick means you do not release what it tests. The Troubleshoot boxes say what can still go.
+
+### Release
+
+<Step id="tick-release" title="10. Tick the items to release">
+
+Back in `dp_sales`, on the **Production** stage, tick these six and nothing else:
+
+- `rep_sales` (report)
+- `sm_sales` (semantic model)
+- `pl_source_check` (data pipeline)
+- `vl_sources` (variable library)
+- `{{LAKEHOUSE}}` (lakehouse)
+- `{{WAREHOUSE}}` (warehouse)
+
+You should now see: six items selected (three, if a Troubleshoot box told you to tick only three).
+
+</Step>
+
+Copying only ticked items is a [selective deployment](/glossary/#selective-deployment).
+
+<Troubleshoot>
+
+The items sit in folders, or a tick disappears: switch to the flat list view, then tick all six again.
+
+</Troubleshoot>
+
+<Step id="deploy-prod" title="11. Deploy to production">
+
+Select **Deploy**, open **Add a note**, type `M14-L26: first release to production`, and select **Deploy** in the pop-up.
+
+You should now see: the Production stage showing that a deployment is running.
+
+</Step>
+
+Wait for the deployment to finish (a few minutes).
+
+<Step id="check-arrived" title="12. Check what arrived">
+
+Look at the list on the **Production** stage.
+
+You should now see: all six items marked **Same as source**.
+
+</Step>
+
+If you ticked only three items, only those three must read **Same as source**.
+
+<Troubleshoot>
+
+**The warehouse (or lakehouse) failed.** Items that finished stay; a failed deployment undoes nothing.
+
+1. Open **Deployment history**, select the failed row, read the error and write it under your checklist.
+2. Do **not** make a [shortcut](/glossary/#shortcut) in production, and never copy or lend dev or test data to it. The shortcut in M14-L25 was for test only.
+3. Release only what does not need the warehouse: tick `{{LAKEHOUSE}}` (if it did not fail), `vl_sources` and `pl_source_check`, and select **Deploy**.
+4. Write on your checklist: `sm_sales and rep_sales are not released`. Tell the managers the same. If either arrived anyway, show it to nobody.
+
+The real fix is for production's own data load to build the lakehouse tables before the warehouse is released. This course does not build a production load. In M14-L27, skip the model rules, refresh and lineage.
+
+A time-out or busy-capacity message is different: wait a few minutes, tick only the failed items and **Deploy** again.
+
+</Troubleshoot>
+
+<Step id="read-history" title="13. Read the deployment history">
+
+At the top of `dp_sales`, select **Deployment history** (it may be a clock-like icon).
+
+You should now see: a newest row with **Deployed to** Production, your name under **Deployed by**, the date and time, your note and a successful **Status**.
+
+</Step>
+
+<Troubleshoot>
+
+No **Deployment history** button: you must be a pipeline admin. Check you are your work user.
+
+</Troubleshoot>
+
+<Step id="commit-checklist" title="14. Commit and push the checklist">
+
+In VS Code's terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/release-checklist.md
+git commit -m "M14-L26: FreshMart release checklist"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+- `git add` picks only the checklist for the next commit.
+- `git commit -m` saves it as one snapshot with your message.
+- `git push` sends it to GitHub, so the record is not only on your laptop.
+
+This note goes straight to `main`: it is a record, and it changes nothing that runs.
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+</Troubleshoot>
+
+:::caution[Production is not ready. Run nothing there yet]
+- We expect `sm_sales` in production still to read the **test** [warehouse](/glossary/#warehouse) (M14-L27 checks and changes it).
+- `vl_sources` in production is still on its default [value set](/glossary/#value-set) (one set of the library's values), which points at **dev**. So `pl_source_check` there would ask the dev database.
+- Do not open the report for anyone, and do not run or schedule the data pipeline. **M14-L27 fixes both.**
+:::
+
+## Stage 2 — Check yourself
+
+<QA q="What guards FreshMart's production, without an approval button?">
+
+Access. Only the work user is Admin on the production workspace and on the deployment pipeline.
+
+</QA>
+
+<QA q="Why did you check two lists of people?">
+
+Workspace access and deployment pipeline access are granted separately.
+
+</QA>
+
+<QA q="Why fill in the checklist before deploying?">
+
+It is the decision to release. A box you cannot tick is a reason to stop while production is still unchanged.
+
+</QA>
+
+<QA q="The warehouse fails in production. Should you add a shortcut to the dev tables?">
+
+No. Production must never show dev or test data. Release only what does not need the warehouse, and say that the model and report are not released.
+
+</QA>
+
+<QA q="The deployment succeeded. Why must nothing be run in production yet?">
+
+We expect the model still to read the test warehouse, and the value set still points at dev.
+
+</QA>
+
+<QA q="What does git pull do, and why did you run it first?">
+
+It downloads what is new on GitHub, so your checklist is added on top of the latest `main`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 16 more minutes, plus the deployment wait.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you know what is already there. You delete nothing, and nothing costs money. If you skip it, you may mistake an old deployment for today's.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+3. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+4. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of files.
+5. In Fabric (work user), open `dp_parcels` and select **Deployment history**.
+
+   You should now see: your test deployments, and no row for Production. If there is one from an earlier try, keep it: deploying again overwrites the paired items.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work. Run `git add <file>` (picks each file), `git commit -m "Finish earlier work"` (saves it) and `git push` (sends it).
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs a named release. As your work user:
+
+- Create `m14-cicd/release-checklist.md` in your SwiftShip repo: right-click the empty space below the file list, click **New File**, type the path and press **Enter**. Give it four boxes: the compare lists only what you expect; `pl_source_check` was green in test; `rep_parcels` opened in test without errors; who released and the date.
+- Check that only you can reach `{{WORKSPACE_PROD}}` and `dp_parcels`.
+- Check the two test results, compare Production with Test, then fill in the checklist.
+- Deploy to production only `rep_parcels`, `sm_parcels`, `pl_source_check`, `vl_sources`, `{{LAKEHOUSE}}` and `{{WAREHOUSE}}`.
+- Read the deployment history. Then add a line under the boxes: the history has a row for this release, and production is not ready until M14-L27, so nothing is run there.
+
+Done looks like: a successful row for Production in the history, and your checklist on `main`. Run nothing in production.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- A box is `- [ ]`, and a ticked box is `- [x]`.
+- Workspace people are under **Manage access** in the workspace. The deployment pipeline has its own list.
+- The test run is under **View run history** on `pl_source_check`.
+- Select the **Production** stage and check **Deploy from** says **Test**.
+- The history button is **Deployment history**.
+
+</details>
+
+<details>
+<summary>Hint: the warehouse failed in production</summary>
+
+No shortcut, and no dev or test data in production. Deploy only `{{LAKEHOUSE}}` (if it did not fail), `vl_sources` and `pl_source_check`. Write on your checklist that `sm_parcels` and `rep_parcels` are not released, with the error.
+
+</details>
+
+<details>
+<summary>Hint: there is no warehouse in your test workspace</summary>
+
+`rep_parcels` was not tested, so do not release it or `sm_parcels`. Leave the third box empty, write why, and deploy only `{{LAKEHOUSE}}`, `vl_sources` and `pl_source_check`.
+
+</details>
+
+### How to submit
+
+1. Save the checklist with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/release-checklist.md
+   git commit -m "M14-L26: SwiftShip release checklist"
+   git push
+   ```
+
+   - `git add` marks only your checklist.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs it up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+   </Troubleshoot>
+
+3. Run the check script:
+
+   ```powershell
+   python check.py M14-L26
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L26` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: check the folder and file name, save, then run the three commands in step 2 again.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric, so tick this yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [compare content before deployment](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/compare-pipeline-content), [the deployment process](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/understand-the-deployment-process), [deployment history](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/deployment-history) and [automating with Fabric APIs](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/pipeline-automation-fabric) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the **Manage access** or **Share** label on a deployment pipeline
+- the **View run history** label on a data pipeline, and how long old runs stay listed
+- how your screen shows **Deploy from**, the flat list view and the compare labels
+- whether the warehouse deploys to a production lakehouse that has no tables
+- whether `rep_sales` shows blanks, not errors, over the empty test warehouse
+- whether `sm_sales` still arrives when the warehouse fails
+- that `sm_sales` in production reads the test warehouse before M14-L27's rules
+
+The steps:
+
+- **Step 1, pull.** What: updated `main`. Why: the record goes on top of the newest files. Alternative: clone again.
+- **Steps 2 and 3, checklist.** What: wrote down the four tests. Why: a release needs a record a person can read. Alternative: an issue on GitHub.
+- **Steps 4 and 5, access.** What: read both lists of people. Why: access is production's guard here. Alternative: give a group the role and check its members.
+- **Steps 6 and 7, test results.** What: looked at the last run and the report. Why: you release what was tested. Alternative: a fresh run.
+- **Step 8, compare.** What: saw what would change. Why: no surprises. Alternative: for a model, the **Compare** icon shows line-by-line differences.
+- **Step 9, fill in.** What: named the releaser and date. Why: R14. Alternative: a second person signs.
+- **Steps 10 and 11, deploy.** What: copied six items, with a note. Why: only what you meant to release. Alternative: deploy everything.
+- **Step 12, check.** What: read the statuses. Why: a finished deployment can have failed items. Alternative: the history row.
+- **Step 13, history.** What: found who, when and the result. Why: it is proof you did not type yourself. Alternative: the deployment history API.
+- **Step 14, commit.** What: saved the record in Git. Why: it survives your laptop. Alternative: a [pull request](/glossary/#pull-request), so a second person reads it first.
+
+### What did not travel
+
+Data, permissions and the model's role members are not copied. So production has empty tables, and its `Store manager` role has no members. Loading production's data and adding its members are real release tasks that this course does not build.
+
+### How a team automates this
+
+The deployment pipeline has a [REST API](/glossary/#api): a way for a program to ask Fabric to deploy. Its **Deploy Stage Content** call can deploy chosen items. A team could call it from Azure Pipelines, behind an environment approval like the one in M14-L18.
+
+<Compare id="m14-l26-ways-to-release" />
+
+The course does not do this. A program that runs with nobody signing in needs its own identity (a [service principal](/glossary/#service-principal) or a [managed identity](/glossary/#managed-identity), both accounts for programs), a role on the deployment pipeline and workspaces, and a tenant setting that lets it call Fabric. Microsoft also says this works only when every item involved supports such an identity.
+
+### How the exam asks about this
+
+Original practice questions on DP-700 skill 1.2.3 (move Fabric content between environments with deployment pipelines) and DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="FreshMart wants to see what would change in production before deploying. Where does the team look? (DP-600 1.3.3)">
+
+On the Production stage of the deployment pipeline, comparing with Test: the item statuses, and the change view for a semantic model.
+
+</QA>
+
+<QA q="SwiftShip deploys to production and two items fail. What happens to the items that succeeded? (DP-700 1.2.3)">
+
+They stay. A failed deployment does not roll the others back, so the team reads the history and deploys again what is needed.
+
+</QA>
+
+<QA q="A user can edit the production workspace but cannot deploy with the deployment pipeline. What is likely missing? (DP-700 1.2.3)">
+
+Access to the deployment pipeline itself. It is granted separately from workspace roles.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.3 and DP-600 skill 1.3.3. See the [Exam Map](/exam-map/). Good next reading: the Learn module [Manage the semantic model development lifecycle](https://learn.microsoft.com/en-us/training/modules/manage-semantic-model-lifecycle/).

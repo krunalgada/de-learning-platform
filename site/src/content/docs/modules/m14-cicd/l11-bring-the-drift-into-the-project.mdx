@@ -1,0 +1,508 @@
+---
+title: "Bring the drift into the project"
+description: Add the index that was made by hand in FreshMart's test database to the database project through a pull request, then check that the database matches again.
+sidebar:
+  order: 11
+lessonId: M14-L11
+module: M14
+useCase: both
+estMinutes: 20
+costNote: "Free. Two pipeline runs use a few minutes of GitHub's free monthly allowance, and your free test database uses some free seconds. You end by checking it shows Paused."
+lastVerified: 2026-12-10
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: maintain
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.7" }
+prerequisites: [M14-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will add the hand-made index to FreshMart's **project**, ship it through a pull request and see the drift check come back clean.
+- Time: about 20 minutes, plus two waits of 2 to 5 minutes. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 14 more minutes.
+:::
+
+**Why this matters:** a fix that lives only in one database is lost at the next deployment, and no other database ever gets it.
+
+## Stage 1 — Follow along (FreshMart)
+
+In [M14-L10](/modules/m14-cicd/l10-find-drift/) you added an index by hand to FreshMart's test database, found it as [drift](/glossary/#schema-drift) and decided to keep it. Now you write it into the [database project](/glossary/#sql-database-project).
+
+You need:
+
+- your test database `{{SQL_DB_TEST}}` on the server `{{SQL_SERVER}}`
+- your FreshMart folder `{{REPO}}` with `m14-cicd/scripts/drift-check.ps1` in it
+- [github.com](https://github.com) signed in with your own account
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** The two runs use a few minutes of your free [GitHub Actions](/glossary/#github-actions) allowance. The drift check wakes the test database, which uses free seconds.
+
+</CostNote>
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="make-branch" title="2. Make a branch from the latest main">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+git switch -c fix/order-date-index
+```
+
+- `git switch main` moves you to your shared [branch](/glossary/#branch).
+- `git pull` downloads anything on GitHub that your laptop does not have yet.
+- `git switch -c fix/order-date-index` creates a new branch for this fix and moves you onto it. Your not-yet-committed `drift-check.ps1` comes with you.
+
+You should now see: `Switched to a new branch 'fix/order-date-index'`.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Start this step again.
+- `a branch named 'fix/order-date-index' already exists`: run `git switch fix/order-date-index` (moves you onto it) and carry on.
+
+</Troubleshoot>
+
+<Step id="build-project" title="3. Build the project">
+
+Run this. It packs the project's files into a dacpac, the picture of how the database *should* look. It does not have the index yet. `-c Release` builds the same kind your pipeline builds.
+
+```powershell
+dotnet build m05-source-db/fm_source.sqlproj -c Release
+```
+
+You should now see: `Build succeeded` with `0 Error(s)`.
+
+</Step>
+
+<Troubleshoot>
+
+An error naming a `.sql` file: that file differs from the one you committed. Run `git status` (lists what changed), then `git restore <file>` to throw away an accidental edit, and build again.
+
+</Troubleshoot>
+
+Check that the drift is still there before you change anything.
+
+The check can take about a minute while the database wakes.
+
+<Step id="still-drift" title="4. Run the drift check again">
+
+In the terminal, run this. It is the same check as in M14-L10. `.\` means "a file in this folder". The command starts your script and hands it the dacpac (`-Dacpac`), the server (`-Server`) and the database to check (`-Database`).
+
+```powershell
+.\m14-cicd\scripts\drift-check.ps1 -Dacpac .\m05-source-db\bin\Release\fm_source.dacpac -Server {{SQL_SERVER}} -Database {{SQL_DB_TEST}}
+```
+
+You should now see: a line starting `Drop` that names `ix_orders_order_ts`, then a line starting `DRIFT:`.
+
+</Step>
+
+<Troubleshoot>
+
+- `CLEAN` instead: a deployment ran since M14-L10 and dropped the index. Carry on: your project file creates it again.
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (`-Scope Process` limits it to this terminal; `RemoteSigned` lets your own scripts run and still blocks unsigned downloaded ones), then run the check again.
+- `SqlPackage was not found`: close VS Code, open it again, open a new terminal and run the check again.
+- `could not compare`, with a sign-in message above it: run `az login` (it opens a browser so you can sign in), choose your work user, then run the check again.
+- The script is not found: it was not saved in [M14-L10](/modules/m14-cicd/l10-find-drift/). Create it from step 4 of that lesson.
+
+</Troubleshoot>
+
+<Step id="add-index-file" title="5. Add the index to the project">
+
+Right-click the empty space below the file list, click **New File**, type `m05-source-db/Indexes/ix_orders_order_ts.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m05-source-db/Indexes/ix_orders_order_ts.sql"
+-- Fast lookups by date, such as: WHERE order_ts >= '2026-11-01'
+-- Added by hand in the test database first (module M14), then brought into the project so it is kept.
+CREATE NONCLUSTERED INDEX ix_orders_order_ts ON dbo.orders (order_ts) ON [PRIMARY];
+```
+
+It has no `IF`: a project file describes what should exist, and SqlPackage works out whether to create it.
+
+You should now see: the file under `m05-source-db/Indexes`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m05-source-db/Indexes` in the Explorer.
+
+</Troubleshoot>
+
+<Step id="write-notes" title="6. Write down the decision">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/drift-notes.md`, press **Enter**, paste this and press **Ctrl+S**.
+
+```text
+# FreshMart drift notes
+
+Test: the check listed a Drop of ix_orders_order_ts on dbo.orders (added by hand).
+Decision: keep it, for lookups by date. Added to the project by pull request.
+
+Expected drift in dev: the gen AI and security objects (tables, procedures,
+the sec schema, roles, masks) are deliberately not in the project.
+```
+
+You should now see: `drift-notes.md` under `m14-cicd`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m14-cicd` in the Explorer.
+
+</Troubleshoot>
+
+<Step id="push-fix" title="7. Commit and push the branch">
+
+Run these three commands one at a time.
+
+```powershell
+git add m14-cicd/scripts/drift-check.ps1 m14-cicd/drift-notes.md m05-source-db/Indexes/ix_orders_order_ts.sql
+git commit -m "M14-L11: keep the order date index"
+git push -u origin fix/order-date-index
+```
+
+- `git add` picks your three new files for the next snapshot.
+- `git commit -m "..."` saves the snapshot with a message.
+- `git push -u origin fix/order-date-index` sends the branch to GitHub (`origin`). `-u` remembers the pairing.
+
+You should now see: `3 files changed`, then a line including `[new branch]`.
+
+</Step>
+
+<Troubleshoot>
+
+Fewer than 3 files: save each file with **Ctrl+S** and run the three commands again.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="8. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: your new [pull request](/glossary/#pull-request), with a check named `sql-ci / build` running.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click **Pull requests**, then **New pull request**, and set **compare** to `fix/order-date-index`.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="merge-pr" title="9. Merge it">
+
+When the `sql-ci / build` check is green, click **Merge pull request**, then **Confirm merge**. The merge starts your deployment to test.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+<Troubleshoot>
+
+A red `sql-ci / build` check: click **Details** and read the error. Fix the file in VS Code, save it, then run `git add <file>` (picks it), `git commit -m "Fix the build"` (saves it) and `git push` (sends it to the same pull request).
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="check-deploy" title="10. Check the deployment">
+
+On GitHub, click **Actions** > **sql-cd** > the newest run.
+
+You should now see: a green tick on `deploy-test`.
+
+</Step>
+
+<Troubleshoot>
+
+**`deploy-test` is red?** Open the step with the red cross.
+
+- A timeout, or a message that the database is not available: it was still waking. Click **Re-run jobs** > **Re-run failed jobs**, then **Re-run jobs**.
+- A message that names a file: the file needs fixing, and a re-run would use the old one. Do these in order:
+  1. Run `git switch main` (moves to the shared branch), then `git pull` (gets what you merged).
+  2. Run `git switch -c fix/index-again` (makes a new branch for the fix and moves you onto it).
+  3. Fix the file the message names, and save it.
+  4. Run `git add <file>` (picks it), `git commit -m "Fix the index file"` (saves it), then `git push -u origin fix/index-again` (sends the branch to GitHub; `-u` remembers the pairing).
+  5. On GitHub, open a pull request and merge it when its build is green. That starts a new run.
+
+</Troubleshoot>
+
+<Step id="rebuild-main" title="11. Build the merged project">
+
+Run these three commands one at a time.
+
+```powershell
+git switch main
+git pull
+dotnet build m05-source-db/fm_source.sqlproj -c Release
+```
+
+They move you to `main`, download the merge and build a fresh dacpac that includes the index.
+
+You should now see: `Build succeeded` with `0 Error(s)`.
+
+</Step>
+
+<Troubleshoot>
+
+- `would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one) and `git commit -m "Save earlier work"` (saves it). Start this step again.
+- An error naming a `.sql` file: run `git status`, then `git restore <file>` (throws away an accidental edit), and build again.
+
+</Troubleshoot>
+
+<Step id="check-clean" title="12. Run the drift check again">
+
+This is the drift check command from step 4. It now compares the new dacpac with test. Run it again.
+
+```powershell
+.\m14-cicd\scripts\drift-check.ps1 -Dacpac .\m05-source-db\bin\Release\fm_source.dacpac -Server {{SQL_SERVER}} -Database {{SQL_DB_TEST}}
+```
+
+You should now see: `CLEAN:` and `{{SQL_DB_TEST}} matches the project.`
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (lets your own scripts run, in this terminal only), then run the check again.
+- Still `Drop` for the index: your dacpac is old. Do step 11 again.
+- A `Create` line: the deployment has not finished. Wait for the green **sql-cd** run, then check again.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="13. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection is still using it and no run is going, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+## Stage 2 — Check yourself
+
+<QA q="Why run the drift check again before you add the file?">
+
+To see that the difference is still the one you expect. A deployment may have run in between and changed test.
+
+</QA>
+
+<QA q="The project file for the index has no `IF NOT EXISTS`. Why?">
+
+A project file describes what should exist. SqlPackage compares it with the database and works out whether anything must be created.
+
+</QA>
+
+<QA q="The index is already in test when the pipeline publishes. What happens to it?">
+
+The project now has it too, so the two match and the publish has nothing to create or drop for it.
+
+</QA>
+
+<QA q="The pull request is merged. Why look at `sql-cd` before you run the check?">
+
+Merging only starts the deployment. If it failed or is still running, test has not received the merged project.
+
+</QA>
+
+<QA q="Why switch to `main`, pull and build before the last check?">
+
+The check compares with the dacpac on your laptop. It must be built from the merged files.
+
+</QA>
+
+<QA q="The dev database differs a lot from the project. Is that a problem?">
+
+Not for the gen AI and security objects: they are deliberately outside the project, and this module never publishes to dev. Write down what you expect, so a surprise stands out.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 14 more minutes. The two runs (2-5 minutes each) and the Paused check, at least 15 minutes later, are extra.
+
+SwiftShip's rule R15 says its databases change through pull requests. Its hand-made index is still only in test.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: anything left open from FreshMart can put your SwiftShip work in the wrong repository. This cleanup deletes nothing.
+
+1. In the VS Code terminal (if there is none, click **Terminal** > **New Terminal**), run `git status` (shows your branch and any files Git has not saved).
+
+   You should now see: `On branch main` and `nothing to commit`. If it names another branch, run `git switch main` (moves you to the shared branch). If you skip this, your next FreshMart work starts from the wrong branch.
+
+2. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, FreshMart's database stays awake and uses up its free seconds.
+
+3. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+4. Click the bin icon on the terminal panel (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+5. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). From an up-to-date `main`, start a branch `fix/shipment-date-index`. Your uncommitted `drift-check.ps1` comes with you.
+
+- Build SwiftShip's project and run the drift check against `{{SQL_DB_TEST}}` again. If it says `CLEAN`, a deployment dropped the index; carry on, your project file creates it again.
+- Keep the index: create `m05-source-db/Indexes/ix_shipments_booked_ts.sql` in VS Code.
+- Create `m14-cicd/drift-notes.md` in VS Code: what the check found, what you decided and why, and what drift you expect in dev.
+- Commit the script, the index and the notes. Push, open a pull request and merge it when the build is green.
+- When **sql-cd** is green, switch to `main`, pull, build and run the drift check again.
+- After at least 15 minutes, check the SwiftShip test database shows **Paused**.
+
+Done looks like: the index in SwiftShip's project on `main`, a drift check that says `CLEAN`, your notes on GitHub, and the test database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To make the branch, run `git switch main` (moves to the shared branch), `git pull` (downloads what is new), then `git switch -c fix/shipment-date-index` (creates the branch and moves you onto it).
+- To build, run `dotnet build m05-source-db/ss_source.sqlproj -c Release` (packs the project into a dacpac; `-c Release` builds the same kind the pipeline builds).
+- To run the drift check:
+
+  ```powershell
+  .\m14-cicd\scripts\drift-check.ps1 -Dacpac .\m05-source-db\bin\Release\ss_source.dacpac -Server {{SQL_SERVER}} -Database {{SQL_DB_TEST}}
+  ```
+
+  It compares SwiftShip's dacpac with SwiftShip's test database and only reports.
+
+- The index file holds one `CREATE NONCLUSTERED INDEX` line, shaped like FreshMart's in Stage 1, with no `IF`.
+- To send your work, pick the three files, save a snapshot, then push the branch:
+
+  ```powershell
+  git add m14-cicd/scripts/drift-check.ps1 m14-cicd/drift-notes.md m05-source-db/Indexes/ix_shipments_booked_ts.sql
+  git commit -m "M14-L11: keep the booking date index"
+  git push -u origin fix/shipment-date-index
+  ```
+
+- After the merge: `git switch main`, `git pull`, build again, run the check again.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. The first two bring your merged work down, and the last checks your files.
+
+```powershell
+git switch main
+git pull
+python check.py M14-L11
+```
+
+You should now see: lines starting `[PASS]` and a last line `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L11`.
+- `[FAIL]` saying a file or index is missing: check the name and folder against the brief, and that the pull request is merged.
+
+</Troubleshoot>
+
+The check cannot see GitHub or Azure, so tick this after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-10: [Deploy Report and Drift Report](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-deploy-drift-report), [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish) and [Schema Compare in VS Code](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-schema-compare).
+
+- **Steps 1 and 2, folder and branch.** What: a branch for the fix. Why: even a small index is reviewed. Alternative: create the branch from the branch name at the bottom left of VS Code.
+- **Steps 3 and 4, check again.** What: the same `Drop`. Why: you start from what is true now. Alternative: trust your memory, which a deployment in between would make wrong.
+- **Steps 5 and 6, the file and the note.** What: the change entered the project, with a reason. Why: Git now says what it is and why. Alternative: reject it, and let the next publish remove it.
+- **Steps 7 to 9, pull request and merge.** What: the normal route. Why: a fix is a change like any other. Alternative: none that keeps the history and the review.
+- **Step 10, the deployment.** What: you saw it succeed. Why: a merge only starts it. Alternative: wait for GitHub's email, which tells you about failures.
+- **Steps 11 and 12, check again.** What: `CLEAN`. Why: a fix is not done until you see it worked. Alternative: trust the green run, which does not check for extras.
+- **Step 13, Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line.
+
+### From quick fix to clean
+
+<Flow id="m14-l11-drift-loop" />
+
+### The drift you expect in dev
+
+**Read this; don't run it now.** Your dev database `{{SQL_DB}}` holds objects from the gen AI and security modules that are not in the project. You can list them with [Schema Compare](/glossary/#schema-compare), a view in VS Code that shows the differences between two databases or projects:
+
+1. In Object Explorer, right-click the dev database and click **Schema Compare**.
+2. Use the **...** buttons to set **Source** to your SQL project and **Target** to the dev database, then click **OK**.
+3. Click **Compare** and read the list.
+
+**Never click Apply here.** It would change dev to match the project, and remove that work.
+
+### Not confirmed on a real screen
+
+- the exact lines the drift check prints, and whether a matching database really gives an empty report
+- the check name `sql-ci / build` as GitHub displays it
+- the action names Schema Compare shows, and how you pick a project as **Source**
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skill 2.3.7 (find differences between the project and the live database).
+
+<QA q="SwiftShip kept a hand-made index by adding it to the project. How does the team show the drift is gone? (DP-800 2.3.7)">
+
+Deploy the project, build the dacpac from the merged files and run the deploy report again, including objects that are not in the source. No difference should be listed.
+
+</QA>
+
+<QA q="FreshMart's dev database has objects that are deliberately not in the project. What should the team do when a comparison lists them? (DP-800 2.3.7)">
+
+Record them as expected differences, look for anything new on the list, and do not publish over dev to clear it.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-800 skill 2.3.7, dealing with differences between the project and the live database. See the [Exam Map](/exam-map/). Microsoft's [Implement CI/CD for SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) module covers the same ground.

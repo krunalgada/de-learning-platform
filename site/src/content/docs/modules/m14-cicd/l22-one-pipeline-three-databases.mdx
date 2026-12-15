@@ -1,0 +1,497 @@
+---
+title: "One pipeline, three databases"
+description: Build a pipeline whose Lookup takes its database connection from FreshMart's variable library, run it in dev and save it to Git.
+sidebar:
+  order: 22
+lessonId: M14-L22
+module: M14
+useCase: both
+estMinutes: 17
+costNote: "Free. A pipeline on the Fabric trial adds no charge. The dev free database is woken for a moment and checked for Paused at the end. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L21]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will build one pipeline that asks FreshMart's variable library which database to read, and run it in dev.
+- Time: about 17 minutes, plus a Paused check at least 15 minutes later. Your SwiftShip turn: about 12 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says changes are tested before they reach managers. A test pipeline that still reads the dev database tests the wrong data.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L21 done: `vl_sources` in `{{WORKSPACE}}`, with `source_db` and the value sets `test` and `prod`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** Running the pipeline wakes the free dev database for a moment and uses a few free [vCore seconds](/glossary/#vcore-second). The last step checks that it sleeps again.
+
+</CostNote>
+
+### Words first
+
+- A [Lookup activity](/glossary/#lookup-activity) is a pipeline step that reads a small answer, such as one row. FreshMart's Lookup asks a database for its own name and counts the stores, so the answer shows which database you reached.
+- A **[variable library](/glossary/#variable-library)** holds named settings. `source_db` in `vl_sources` is a **[connection reference](/glossary/#connection-reference)**: it points at a saved connection.
+- The workspace's **active [value set](/glossary/#value-set)** decides which connection that is.
+
+<Flow id="m14-l22-which-database" />
+
+### Build the pipeline that asks the library
+
+<Step id="create-pipeline" title="1. Create the pipeline">
+
+In `{{WORKSPACE}}`, select **New item**, choose **Pipeline**, name it `pl_source_check` and select **Create**.
+
+You should now see: an empty pipeline canvas named `pl_source_check`.
+
+</Step>
+
+<Step id="add-library-variable" title="2. Tell the pipeline about source_db">
+
+With nothing selected on the canvas, open the **Library variables** tab in the bottom panel, select **+ New**, pick `source_db` from `vl_sources`, and select **OK**.
+
+You should now see: a row named `source_db`, from the library `vl_sources`, of type connection reference.
+
+</Step>
+
+A pipeline cannot read a library directly. This row is its list of the values it may use.
+
+<Troubleshoot>
+
+- No **Library variables** tab: select an empty part of the canvas, so no activity is selected.
+- `vl_sources` is not offered: `vl_sources` was not saved (M14-L21, step 10), or the pipeline is in another workspace.
+
+</Troubleshoot>
+
+<Step id="add-lookup" title="3. Add a Lookup activity">
+
+In the **Activities** row, search for **Lookup** and select it.
+
+You should now see: a Lookup box on the canvas.
+
+</Step>
+
+<Step id="dynamic-connection" title="4. Point the Lookup at the variable">
+
+Select the Lookup, open its **Settings** tab, open the **Connection** list, choose **Use dynamic content**, type this in the box and select **OK**:
+
+```text
+@pipeline().libraryVariables.source_db.connectionId
+```
+
+You should now see: that text shown as the connection, not a fixed connection name.
+
+</Step>
+
+[Dynamic content](/glossary/#dynamic-content) is a value worked out when the pipeline runs. The `@` says "work this out". `pipeline().libraryVariables.source_db` is the row from step 2, and `.connectionId` takes the connection's ID out of it.
+
+<Troubleshoot>
+
+- No **Use dynamic content** choice: look for an **Add dynamic content** link under the **Connection** box.
+- The expression is rejected: delete it. In the expression box, select the three dots beside **Functions**, choose **Library variables**, select `source_db`, then type `.` and pick the connection ID from the suggestions.
+- The library variable cannot be used for a connection at all: do "If a connection reference is not accepted" in Stage 4 now, then carry on at step 8.
+
+</Troubleshoot>
+
+<Step id="lookup-query" title="5. Choose the query">
+
+On the same **Settings** tab, fill in:
+
+- **Connection type**: **Azure SQL Database**
+- **Use query**: **Query**
+- **Query**: paste the text below
+- **First row only**: ticked
+
+You should now see: the query in its box and **First row only** ticked.
+
+</Step>
+
+```sql title="m14-cicd/fabric/source-check.sql"
+SELECT DB_NAME() AS database_name, COUNT(*) AS stores FROM dbo.stores;
+```
+
+`DB_NAME()` returns the name of the database that answers. `COUNT(*)` counts the rows in `dbo.stores`. **First row only** hands back that single row.
+
+<Troubleshoot>
+
+No **Use query** setting: the connection type is not set yet. Choose it first.
+
+</Troubleshoot>
+
+<Troubleshoot>
+
+**A required Database box appears as well.** A name typed there would not change per stage, so give it a variable. Do this now:
+
+1. Open `vl_sources`, select **New variable**, and set **Name** `source_db_name`, **Type** **String**, default value `{{SQL_DB}}`.
+2. In the `test` column of that row, type `{{SQL_DB_TEST}}`.
+3. In the `prod` column, type `{{SQL_DB_PROD}}`.
+4. Select **Save**.
+5. Open `pl_source_check` again. On **Library variables**, select **+ New**, pick `source_db_name` and select **OK**.
+6. In the Lookup's **Database** box, choose **Add dynamic content**, type `@pipeline().libraryVariables.source_db_name` and select **OK**.
+
+You should now see: the expression in the **Database** box, not a typed name. At step 9, tick `vl_sources` as well.
+
+</Troubleshoot>
+
+<Step id="save-pipeline" title="6. Save the pipeline">
+
+On the **Home** tab, select **Save**.
+
+You should now see: `pl_source_check` saved, with a message or no unsaved mark.
+
+</Step>
+
+<Step id="run-pipeline" title="7. Run the pipeline">
+
+On the **Home** tab, select **Run**, and confirm if asked.
+
+You should now see: a run in the **Output** tab with status **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- `not currently available` or a time-out: the dev database was asleep. Wait a minute and select **Run** again.
+- `Invalid object name 'dbo.stores'`: the connection reached the wrong database. Check the default value of `source_db` is `{{SQL_DB}}-entra`, then **Save** the library and run again.
+
+</Troubleshoot>
+
+<Step id="read-output" title="8. Read the answer">
+
+In the **Output** tab, select the output button (an arrow icon) beside the Lookup run.
+
+You should now see: `firstRow` with `database_name` equal to `{{SQL_DB}}` and `stores` equal to **40**.
+
+</Step>
+
+<Troubleshoot>
+
+- `database_name` is the test or production database: another value set is active in this workspace. Open `vl_sources`, select the three dots beside the **default** column, choose **Set as active**, select **Save**, then run the pipeline again.
+- `stores` is not 40: your dev database has changed since the start of the course. The name is what matters here.
+
+</Troubleshoot>
+
+### Save the pipeline to Git
+
+<Step id="commit-workspace" title="9. Commit from Source control">
+
+Select **Source control** at the top of the workspace, tick `pl_source_check`, type the message `M14-L22: add pl_source_check`, and select **Commit**.
+
+You should now see: `pl_source_check` gone from the **Changes** list.
+
+</Step>
+
+<Troubleshoot>
+
+- `vl_sources` is listed too because you added a variable: tick it as well. Leave any other item unticked, and do not select **Update all** (that replaces workspace items with the Git copy).
+- The commit is rejected about the token: your 30 days ended. Renew it as in M14-L20.
+
+</Troubleshoot>
+
+<Step id="pull-pipeline" title="10. Pull the files">
+
+In VS Code, open your FreshMart folder `{{REPO}}`, choose **Terminal**, **New Terminal**, and run:
+
+```powershell
+git pull
+```
+
+You should now see: new files whose paths start with `fabric/pl_source_check.DataPipeline/`.
+
+</Step>
+
+`git pull` downloads the commit Fabric made on GitHub, so your laptop matches.
+
+<Troubleshoot>
+
+- `Already up to date.`: the commit has not finished. Check the **Changes** list in Fabric, then run it again.
+- A text editor opens: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+### Check the dev database sleeps
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="11. Check the dev database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: an awake database uses up its monthly free seconds. Check that no VS Code connection or pipeline run is still using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: `pl_source_check` reading dev through `vl_sources`, saved in Git. Nothing is scheduled.
+
+## Stage 2 — Check yourself
+
+<QA q="What does a Lookup activity do?">
+
+It reads a small result, here one row, and hands it on. Its output shows that row.
+
+</QA>
+
+<QA q="Why must source_db be listed on the Library variables tab?">
+
+A pipeline cannot read a library directly. Its activities see only the variables listed there.
+
+</QA>
+
+<QA q="What does the @ expression in the Lookup's connection do?">
+
+It is worked out when the pipeline runs. It reads `source_db` from the pipeline's library variables and takes its connection ID.
+
+</QA>
+
+<QA q="Why does the query return the database name?">
+
+It proves which database answered. A green run alone would look the same against dev or production.
+
+</QA>
+
+<QA q="The library has a test value set, but the run returned the dev database. Is that a fault?">
+
+No. The dev workspace's active set is the default, which points at dev.
+
+</QA>
+
+<QA q="Does moving from dev to test need an edit in the pipeline?">
+
+No. The test workspace activates its own value set, and the pipeline stays the same.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes, plus a Paused check at least 15 minutes later.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not make things twice. You delete nothing, and nothing costs money. If you skip it, you may build a second pipeline, or mix old changes into your commit.
+
+1. In Fabric (work user), open the workspace `{{WORKSPACE}}` and look for `vl_sources` and `pl_source_check`.
+
+   You should now see: `vl_sources` from M14-L21, and `pl_source_check` only if you tried before. If it is there, keep it and finish what is missing.
+2. Look at the Git status column.
+
+   You should now see: **Synced** on your existing items. If items show **Uncommitted changes**, finish the commit of the lesson they belong to first.
+3. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+4. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+5. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+6. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 4: they are unfinished work from an earlier lesson. Finish that lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs proof of which database a pipeline reads. As your work user:
+
+- In `{{WORKSPACE}}`, make the pipeline `pl_source_check` with one Lookup that takes its connection from `source_db`. Its query returns the database name as `database_name` and the number of depots as `depots`.
+- Run it in dev. You should get `{{SQL_DB}}` and **12** depots.
+- In your SwiftShip repo, save your query as `m14-cicd/fabric/source-check.sql`. To create it, right-click the empty space below the file list, click **New File**, type `m14-cicd/fabric/source-check.sql` and press **Enter**.
+- Commit the pipeline from the workspace's **Source control**, then run `git pull`.
+
+Done looks like: a **Succeeded** run, the query file committed and pushed, and the SwiftShip dev database **Paused** afterwards.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The pipeline needs the variable listed on its **Library variables** tab before the Lookup can use it.
+- A connection reference's ID comes after a `.` at the end of the expression.
+- SQL has a function that returns the current database's name, and `COUNT(*)` counts rows.
+- Tick **First row only**.
+
+</details>
+
+<details>
+<summary>Hint: the Lookup also requires a Database box</summary>
+
+1. In SwiftShip's `vl_sources`, add a variable `source_db_name` of type **String**. Its default value is `{{SQL_DB}}`, `test` is `{{SQL_DB_TEST}}` and `prod` is `{{SQL_DB_PROD}}`.
+2. Select **Save**.
+3. In `pl_source_check`, list `source_db_name` on **Library variables**.
+4. In the **Database** box, use `@pipeline().libraryVariables.source_db_name`.
+5. When you commit, tick `vl_sources` too.
+
+</details>
+
+<details>
+<summary>Hint: the connection reference is rejected</summary>
+
+1. In **Manage connections and gateways**, open the three dots beside each connection (`{{SQL_DB}}-entra`, `{{SQL_DB_TEST}}`, `{{SQL_DB_PROD}}`), choose **Settings** and copy its **Connection ID**.
+2. In `vl_sources`, add a variable `source_db_id` of type **String**. Paste the dev ID as the default value, the test ID in `test` and the production ID in `prod`.
+3. Select **Save**.
+4. In `pl_source_check`, list `source_db_id` on **Library variables**.
+5. Use `@pipeline().libraryVariables.source_db_id` as the Lookup's connection.
+6. When you commit, tick `vl_sources` too.
+
+</details>
+
+### How to submit
+
+1. Save the query file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/fabric/source-check.sql
+   git commit -m "M14-L22: SwiftShip source check query"
+   git push
+   ```
+
+   - `git add` marks only your query file for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: Fabric committed to GitHub since your last pull. Run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+   </Troubleshoot>
+
+3. Run the check script:
+
+   ```powershell
+   python check.py M14-L22
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L22` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: check the folder and file name, save, then commit and push with the three commands in step 2.
+
+   </Troubleshoot>
+
+4. Wait at least 15 minutes, then in the portal read **Status** on `{{SQL_DB}}`.
+
+   You should now see: **Paused**. If it says **Online**, disconnect anything using it, wait 15 more minutes and refresh.
+
+The script reads only your files. It cannot see Fabric or your databases, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [variable libraries in pipelines](https://learn.microsoft.com/en-us/fabric/data-factory/variable-library-integration-with-data-pipelines), [connection reference variables](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/connection-reference-variable-type), [Fabric CI/CD best practices](https://learn.microsoft.com/en-us/fabric/fundamentals/understand-best-practices-fabric-cicd), [parameters](https://learn.microsoft.com/en-us/fabric/data-factory/parameters) and [Lookup activity](https://learn.microsoft.com/en-us/fabric/data-factory/lookup-activity) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- that the Lookup accepts a connection reference. Microsoft's pages for pipelines and CI/CD say pipelines can use it, but the connection reference page lists only notebooks and user data functions
+- the exact expression ending `.connectionId`
+- whether the dynamic connection also asks for **Connection type** or a **Database** name
+- the labels **+ New**, **Use dynamic content**, **Library variables** and the output button
+- the folder name `pl_source_check.DataPipeline`
+
+The steps:
+
+- **Steps 1 and 2, pipeline and reference.** What: made the pipeline and listed the variable. Why: activities only see listed variables. Alternative: a pipeline parameter.
+- **Steps 3 to 5, the Lookup.** What: asked a database a question with a connection chosen at run time. Why: it proves the choice works. Alternative: a Script activity.
+- **Steps 6 to 8, save, run and read.** What: ran and read the row. Why: a green tick alone does not say which database answered. Alternative: **Preview data**.
+- **Step 9, commit.** What: saved the pipeline to Git. Why: the dev workspace is the source for items built on screens. Alternative: write the files by hand, which is harder.
+- **Step 10, pull.** What: downloaded the commit. Why: your laptop was behind. Alternative: look on GitHub.
+- **Step 11, Paused check.** What: confirmed the database sleeps. Why: an awake database uses up its monthly free seconds. Alternative: none that is free.
+
+### If a connection reference is not accepted
+
+Use a text value instead, which pipelines support.
+
+1. In **Manage connections and gateways**, open the three dots beside `{{SQL_DB}}-entra`, choose **Settings** and copy the **Connection ID**.
+2. In `vl_sources`, add a variable `source_db_id` of type **String** and paste that ID as its default value.
+3. Copy the **Connection ID** of `{{SQL_DB_TEST}}` the same way, and paste it in the `test` column.
+4. Copy the **Connection ID** of `{{SQL_DB_PROD}}` and paste it in the `prod` column.
+5. Select **Save**.
+6. In `pl_source_check`, list `source_db_id` on **Library variables**.
+7. Use `@pipeline().libraryVariables.source_db_id` as the Lookup's connection, and fill in the settings from step 5 of Stage 1.
+8. Select **Save**.
+9. Select **Run**.
+
+You should now see: the Lookup run **Succeeded**. When you commit, tick `vl_sources` too.
+
+The ID is not a secret. It only names a saved connection, and access still needs permission.
+
+### How the exam asks about this
+
+Original practice questions on DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip copies one pipeline to test and production. The test copy must read the test database, without editing the pipeline. What should the team use? (DP-600 1.3.3)">
+
+A variable library with a value set per stage, with the pipeline reading the variable. Each workspace activates its own set.
+
+</QA>
+
+<QA q="FreshMart's test pipeline reads the dev database after a first deployment. What should you change? (DP-600 1.3.3)">
+
+Activate the `test` value set in the test workspace's library and save. The pipeline needs no edit.
+
+</QA>
+
+<QA q="A SwiftShip pipeline has a database name typed into one activity. Why is that a problem for promotion? (DP-600 1.3.3)">
+
+The typed name is copied unchanged to every stage, so test would still ask for the dev database. It must come from a value that differs per stage.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 skill 1.3.3 (plan and set up how content moves between environments). See the [Exam Map](/exam-map/). Good next reading: [variable libraries in pipelines](https://learn.microsoft.com/en-us/fabric/data-factory/variable-library-integration-with-data-pipelines).

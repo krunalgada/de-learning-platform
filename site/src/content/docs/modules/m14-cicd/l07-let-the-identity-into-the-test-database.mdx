@@ -1,0 +1,567 @@
+---
+title: "Let the deploy identity into the test database"
+description: Give FreshMart's deploy identity a user in the test database, and only there, then save three ids in GitHub so a pipeline can sign in with no password.
+sidebar:
+  order: 7
+lessonId: M14-L07
+module: M14
+useCase: both
+estMinutes: 21
+costNote: "Free. GitHub secrets cost nothing. Connecting wakes your free test database, which uses some free seconds. You disconnect and end by checking it shows Paused."
+lastVerified: 2026-12-11
+whereAmI: azure-foundations
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.3.6" }
+prerequisites: [M14-L06]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will let FreshMart's deploy identity into the **test** database, then tell GitHub which identity to sign in as.
+- Time: about 21 minutes. The Paused check (at least 15 minutes later) is on top. Cost: nothing.
+- Your SwiftShip turn: about 12 more minutes.
+:::
+
+**Why this matters:** FreshMart's pipeline now has an account in Azure, but the test database has never heard of it, and GitHub does not know its name.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need:
+
+- the [managed identity](/glossary/#managed-identity) `{{DEPLOY_ID}}` (an account for a program) and its script, from M14-L06
+- your test database `{{SQL_DB_TEST}}` on the server `{{SQL_SERVER}}`, from M14-L02
+- your FreshMart folder `{{REPO}}`, and [github.com](https://github.com) signed in with your own account
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**Free.** Connecting wakes the free test database and uses some of its free seconds. You disconnect in step 7. **If you stop early, disconnect first.**
+
+</CostNote>
+
+Two ideas from M13, in one line each:
+
+- A [database user](/glossary/#database-user) is the database's own record that someone, or some program, may come in.
+- A [database role](/glossary/#database-role) is a named bundle of permissions. `db_owner` is the built-in role that may do everything in that one database.
+
+FreshMart's identity gets a user in **test only**. Production never learns its name, so GitHub cannot touch production.
+
+<Step id="open-folder" title="1. Open your FreshMart folder and a terminal">
+
+In VS Code, click **File** > **Open Folder...**, pick your `{{REPO}}` folder, then open **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="update-main" title="2. Get your latest work">
+
+Run these two commands one at a time.
+
+```powershell
+git switch main
+git pull
+```
+
+`git switch main` moves you to your main branch. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: you have changes that Git has not saved yet. Run these one at a time:
+
+- `git add -A` picks every changed file.
+- `git commit -m "Save my work"` saves them as a snapshot.
+- `git switch main` moves you to your main branch.
+- `git pull --no-rebase --no-edit` downloads GitHub's work and merges (joins) it with yours. `--no-rebase` chooses merging, and `--no-edit` accepts the ready-made message.
+
+</Troubleshoot>
+
+<Step id="create-script" title="3. Create the database user script">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql/05-deploy-user.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql/05-deploy-user.sql"
+-- Lets GitHub's identity deploy to the TEST database. Run it in {{SQL_DB_TEST}} only.
+-- The first line stops the script in any other database, so GitHub can never get a user in production.
+IF DB_NAME() <> N'{{SQL_DB_TEST}}' THROW 50200, N'Wrong database. Connect to {{SQL_DB_TEST}} and run this again.', 1;
+
+-- A database user for the identity. It signs in with Microsoft Entra, so there is nothing secret to store.
+IF USER_ID(N'{{DEPLOY_ID}}') IS NULL
+    CREATE USER [{{DEPLOY_ID}}] FROM EXTERNAL PROVIDER;
+
+-- db_owner: publishing creates and changes tables, views and procedures.
+ALTER ROLE db_owner ADD MEMBER [{{DEPLOY_ID}}];
+```
+
+| Line | What it does |
+|---|---|
+| `IF DB_NAME() <> ... THROW` | a guard: `DB_NAME()` is the database you are in. If it is not the test one, stop with an error (50200 is a number we chose) |
+| `IF USER_ID(...) IS NULL` | only create the user if it is not there yet, so running twice is safe |
+| `CREATE USER ... FROM EXTERNAL PROVIDER` | make a user that [Microsoft Entra](/glossary/#microsoft-entra-id) (Microsoft's sign-in service) checks. No password |
+| `ALTER ROLE db_owner ADD MEMBER` | put that user in the `db_owner` role, so it can publish changes |
+| `N'...'` | marks text that may hold any language's letters |
+
+You should now see: `05-deploy-user.sql` in the Explorer under `m14-cicd/sql`, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed inside another folder: right-click it, click **Delete**, then create it again from the empty space below the file list.
+
+</Troubleshoot>
+
+<Step id="connect-test" title="4. Connect to the test database">
+
+Click the **MSSQL** icon, click **Add Connection**, fill in these four and click **Connect**:
+
+- **Server name:** `{{SQL_SERVER}}.database.windows.net`
+- **Authentication Type:** **Microsoft Entra ID - Universal with MFA**
+- **Account:** your work user
+- **Database:** `{{SQL_DB_TEST}}`
+
+You should now see: a new connection with a green mark.
+
+</Step>
+
+<Troubleshoot>
+
+- The first try fails: the database is waking up. Wait a minute and click **Connect** again.
+- A message about your IP address: click **Add Firewall Rule** and add only your own address, as in [M05-L03](/modules/m05-source-db/l03-connect-and-pause/).
+
+</Troubleshoot>
+
+<Step id="run-script" title="5. Run the script in the test database">
+
+Click the `05-deploy-user.sql` tab and press **Ctrl+Shift+E**. If VS Code asks for a connection, pick the one for `{{SQL_DB_TEST}}`.
+
+You should now see: a message that the commands completed successfully, with no red text.
+
+</Step>
+
+<Troubleshoot>
+
+- `Wrong database. Connect to ...`: the guard worked, and nothing changed. With the tab open, press **Ctrl+Shift+P**, type `MS SQL: Connect`, press **Enter**, pick the `{{SQL_DB_TEST}}` connection, then press **Ctrl+Shift+E** again.
+- `Principal '...' could not be found`: the name does not match your identity. Search for `{{DEPLOY_ID}}` in [portal.azure.com](https://portal.azure.com). If it is there, it may be very new: wait two minutes and run again.
+- An error saying Microsoft Entra could not look the name up (often numbered `33134`): create the user from its id number instead.
+  1. In the terminal, run `az identity show --resource-group {{RG}} --name {{DEPLOY_ID}} --query clientId --output tsv`. It prints the identity's client id (the id number that says which identity it is). `--resource-group` says which resource group to look in, `--name` which identity, `--query clientId` picks that one value, `--output tsv` prints it as plain text.
+  2. Right-click the `{{SQL_DB_TEST}}` connection and click **New Query**. Paste this, put the id in place of `<client-id>` and press **Ctrl+Shift+E**. It turns the id into the form the database stores, called a SID.
+
+     ```sql
+     SELECT DB_NAME() AS database_name,
+            CONVERT(varchar(40), CONVERT(varbinary(16), CONVERT(uniqueidentifier, '<client-id>')), 1) AS sid;
+     ```
+
+  3. Check **database_name** is `{{SQL_DB_TEST}}`. Then replace the text in that tab with this, put the **sid** value (it starts `0x`) in place of `<sid>`, and run it. `TYPE = E` says it is an account that Microsoft Entra checks.
+
+     ```sql
+     CREATE USER [{{DEPLOY_ID}}] WITH SID = <sid>, TYPE = E;
+     ```
+
+  4. Run `05-deploy-user.sql` again. It skips the user, which now exists, and adds the role.
+
+</Troubleshoot>
+
+<Step id="check-role" title="6. Check the user and its role">
+
+Right-click the `{{SQL_DB_TEST}}` connection, click **New Query**, paste this and press **Ctrl+Shift+E**.
+
+```sql
+SELECT DB_NAME() AS database_name, m.name AS member_name, r.name AS role_name
+FROM sys.database_role_members AS rm
+INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+WHERE m.name = N'{{DEPLOY_ID}}';
+```
+
+It only reads. `sys.database_principals` is the database's list of users and roles, and `sys.database_role_members` says who is in which role.
+
+You should now see: one row with `{{SQL_DB_TEST}}`, `{{DEPLOY_ID}}` and `db_owner`.
+
+</Step>
+
+<Troubleshoot>
+
+No row: step 5 did not finish. Run `05-deploy-user.sql` again and read the message.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="7. Close the query and disconnect">
+
+1. Close every editor tab. If asked to save the query, click **Don't Save**.
+2. Click the **MSSQL** icon, right-click the test connection and click **Disconnect**.
+
+You should now see: no tabs, and no green mark.
+
+</Step>
+
+The database is ready. Now GitHub needs to know **which** identity to ask for. That takes three ids:
+
+| Id | Plain meaning |
+|---|---|
+| Client id | which identity |
+| Tenant id | which organisation's sign-in service it belongs to (your [tenant](/glossary/#tenant)) |
+| Subscription id | which Azure [subscription](/glossary/#azure-subscription) (billing account) it sits in |
+
+None of them is a password. You will save each one as a [repository secret](/glossary/#repository-secret): a named value that GitHub keeps for one repository, hands to its pipelines and never shows again.
+
+<Compare id="m14-l07-where-ids-go" />
+
+<Step id="print-ids" title="8. Print the three ids">
+
+In the VS Code terminal, run this. It is your script from M14-L06: it creates nothing twice, and prints the ids at the end.
+
+```powershell
+.\m14-cicd\scripts\05-create-deploy-identity.ps1 -ResourceGroup {{RG}} -IdentityName {{DEPLOY_ID}} -Repo {{REPO}}
+```
+
+You should now see: `EXISTS  identity {{DEPLOY_ID}}`, `EXISTS  trust for repo:...`, then `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, each with a long id. Leave the terminal open.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run the command again.
+- `Please run 'az login'`, or `FAILED: the identity was not made`: run `az login` (it opens a browser to sign in), choose your work user, then run it again.
+- `FAILED: GitHub did not answer`: run `gh auth login --hostname github.com --git-protocol https --web` (it signs the GitHub tool in: `--hostname` says which GitHub, `--git-protocol https` is the kind of address your repository uses, and `--web` signs in through the browser), then run it again.
+
+</Troubleshoot>
+
+<Step id="open-secrets" title="9. Open the secrets page on GitHub">
+
+On your `{{REPO}}` page on GitHub, click **Settings**, then in the left menu **Secrets and variables** > **Actions**.
+
+You should now see: a **Secrets** tab with a **New repository secret** button.
+
+</Step>
+
+<Troubleshoot>
+
+No **Settings** tab: you are not signed in as the owner of the repository, or the window is narrow (look under the **...** button).
+
+</Troubleshoot>
+
+<Step id="secret-client" title="10. Save the client id">
+
+Click **New repository secret**, fill in these two and click **Add secret**:
+
+- **Name:** `AZURE_CLIENT_ID`
+- **Secret:** the id printed next to `AZURE_CLIENT_ID` (select it in the terminal and press **Ctrl+C**)
+
+You should now see: `AZURE_CLIENT_ID` in the list of repository secrets.
+
+</Step>
+
+<Troubleshoot>
+
+You pasted the wrong value, or mistyped the name: click the pencil icon to change the value, or the bin icon to delete the secret and add it again.
+
+</Troubleshoot>
+
+<Step id="secret-tenant" title="11. Save the tenant id">
+
+Click **New repository secret**, fill in these two and click **Add secret**:
+
+- **Name:** `AZURE_TENANT_ID`
+- **Secret:** the id printed next to `AZURE_TENANT_ID`
+
+You should now see: `AZURE_TENANT_ID` in the list.
+
+</Step>
+
+<Step id="secret-subscription" title="12. Save the subscription id">
+
+Click **New repository secret**, fill in these two and click **Add secret**:
+
+- **Name:** `AZURE_SUBSCRIPTION_ID`
+- **Secret:** the id printed next to `AZURE_SUBSCRIPTION_ID`
+
+You should now see: three names in the list, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID` and `AZURE_TENANT_ID`, with no values shown.
+
+</Step>
+
+<Step id="commit" title="13. Commit and push the script">
+
+In the VS Code terminal, run these three commands one at a time.
+
+```powershell
+git add m14-cicd/sql/05-deploy-user.sql
+git commit -m "M14-L07: database user for the deploy identity"
+git push
+```
+
+- `git add` picks this one file for the next snapshot.
+- `git commit -m "..."` saves the snapshot, with a message.
+- `git push` copies it to GitHub.
+
+You should now see: `1 file changed`, then a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S** and run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. The pull brings down the newer work and merges it with yours, accepting the ready-made message.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="14. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no VS Code connection is still using it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+Everything the pipeline needs to sign in is ready. In the next lesson you write the pipeline.
+
+## Stage 2 — Check yourself
+
+<QA q="Which database has a user for FreshMart's deploy identity?">
+
+Only the test database, `{{SQL_DB_TEST}}`. The development and production databases have none.
+
+</QA>
+
+<QA q="Someone runs your script while connected to production. What happens?">
+
+The first line sees the wrong database name, raises error 50200 and stops. No user is created.
+
+</QA>
+
+<QA q="What does `FROM EXTERNAL PROVIDER` mean, and where is the password?">
+
+Microsoft Entra checks who is signing in. There is no password.
+
+</QA>
+
+<QA q="Why does the identity need `db_owner`?">
+
+Publishing the project creates and changes tables, views and procedures. It has that power in this one database only.
+
+</QA>
+
+<QA q="You added three values to GitHub secrets. Why is none of them a password?">
+
+They are ids: which identity, which tenant, which subscription. To sign in, Azure also needs a token that only a run on your repository's `main` branch can get.
+
+</QA>
+
+<QA q="You think you pasted the wrong value into a secret. Can you read it to check?">
+
+No. GitHub never shows it again. Paste the right value over it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes. The Paused check is extra, at least 15 minutes later.
+
+SwiftShip's identity `{{DEPLOY_ID}}` needs the same two things: a way into SwiftShip's test database, and three secrets in SwiftShip's repository.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a tab, connection or terminal left over from FreshMart can send your SwiftShip work to the FreshMart folder or database. This cleanup deletes nothing.
+
+1. Click the **MSSQL** icon. If any connection shows a green mark, right-click it and click **Disconnect**.
+
+   You should now see: no green mark. If you skip this, you may run SwiftShip's script on a FreshMart database, and an awake database uses up its free seconds.
+
+2. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may run the FreshMart script by mistake.
+
+3. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, a command may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new file lands in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal (**Terminal** > **New Terminal**). Run `git switch main` (moves you to your main branch), then `git pull` (downloads anything newer from GitHub).
+
+- In VS Code, create `m14-cicd/sql/05-deploy-user.sql` in this folder. It must refuse to run anywhere but `{{SQL_DB_TEST}}`, create a user for `{{DEPLOY_ID}}` with no password (only if it is missing), and put it in `db_owner`.
+- Connect to `{{SQL_DB_TEST}}` on `{{SQL_SERVER}}` as your work user, run the file, and check the identity is in `db_owner`. Then close every tab and disconnect.
+- Get SwiftShip's three ids, and save them as secrets in the SwiftShip repository on GitHub, under the same three names the FreshMart pipeline uses.
+- Commit the file and push it.
+- After at least 15 minutes, check the SwiftShip test database shows **Paused**.
+
+Done looks like: one `db_owner` row for `{{DEPLOY_ID}}` in the SwiftShip test database, three secrets in the SwiftShip repository, the file on GitHub, and the database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Start from the FreshMart script in Stage 1, and change every database name and identity name, including those inside the messages.
+- To connect: **MSSQL** icon > **Add Connection**, with server `{{SQL_SERVER}}.database.windows.net`, authentication **Microsoft Entra ID - Universal with MFA** and database `{{SQL_DB_TEST}}`. Run the file with **Ctrl+Shift+E**.
+- To check the role:
+
+  ```sql
+  SELECT DB_NAME() AS database_name, m.name AS member_name, r.name AS role_name
+  FROM sys.database_role_members AS rm
+  INNER JOIN sys.database_principals AS r ON r.principal_id = rm.role_principal_id
+  INNER JOIN sys.database_principals AS m ON m.principal_id = rm.member_principal_id
+  WHERE m.name = N'{{DEPLOY_ID}}';
+  ```
+
+- To print the ids, run this. It runs your M14-L06 script with SwiftShip's names and creates nothing twice:
+
+  ```powershell
+  .\m14-cicd\scripts\05-create-deploy-identity.ps1 -ResourceGroup {{RG}} -IdentityName {{DEPLOY_ID}} -Repo {{REPO}}
+  ```
+
+- The secrets live under **Settings** > **Secrets and variables** > **Actions** > **New repository secret**. The names are `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. The client id is different from FreshMart's.
+- If the ids command says `running scripts is disabled`, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only).
+- If creating the user fails with error `33134` (Microsoft Entra could not look the name up), create it from its client id (the id number that says which identity it is):
+  1. In the terminal, run this. `--resource-group` says where to look, `--name` which identity, `--query clientId` picks the client id, and `--output tsv` prints it as plain text.
+
+     ```powershell
+     az identity show --resource-group {{RG}} --name {{DEPLOY_ID}} --query clientId --output tsv
+     ```
+
+  2. Right-click the `{{SQL_DB_TEST}}` connection and click **New Query**. Paste this, put the id in place of `<client-id>` and press **Ctrl+Shift+E**. It turns the id into the form the database stores, called a SID.
+
+     ```sql
+     SELECT DB_NAME() AS database_name,
+            CONVERT(varchar(40), CONVERT(varbinary(16), CONVERT(uniqueidentifier, '<client-id>')), 1) AS sid;
+     ```
+
+  3. Check **database_name** is `{{SQL_DB_TEST}}`. Replace the text in that tab with this, put the **sid** value (it starts `0x`) in place of `<sid>`, and run it. `TYPE = E` says it is an account that Microsoft Entra checks.
+
+     ```sql
+     CREATE USER [{{DEPLOY_ID}}] WITH SID = <sid>, TYPE = E;
+     ```
+
+  4. Run your `05-deploy-user.sql` again. It skips the user and adds the role.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run these one at a time. `git add` picks the new file, `git commit` saves a snapshot, `git push` copies it to GitHub, and the last line checks your files.
+
+```powershell
+git add m14-cicd/sql/05-deploy-user.sql
+git commit -m "M14-L07: SwiftShip database user for the deploy identity"
+git push
+python check.py M14-L07
+```
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M14-L07`.
+- `[FAIL]`: check the file has exactly the name and folder in the brief, then run the check again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (it downloads GitHub's newer work and merges it with yours, accepting the ready-made message), then `git push`.
+
+</Troubleshoot>
+
+The check only sees files on your laptop, so tick these after looking at GitHub and Azure yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-11: [CREATE USER](https://learn.microsoft.com/en-us/sql/t-sql/statements/create-user-transact-sql?view=azuresqldb-current) and [signing in to Azure from GitHub Actions](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect) (Microsoft Learn), and [using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) (GitHub Docs).
+
+- **Steps 1 and 2, folder and pull.** What: you started from the latest `main`. Why: the push at the end is refused if your copy is behind. Alternative: the **Sync Changes** button in VS Code's Source Control view.
+- **Step 3, the script.** What: the user and its role written as SQL. Why: you can read it, run it again, and see in Git who was let in. Alternative: type the two statements into a query tab, which leaves no record.
+- **Step 4, connect.** What: you signed in to the test database as your work user. Why: a database user is created from inside its own database. Alternative: the portal's query editor.
+- **Step 5, run it.** What: the identity got a user and a role. Why: signing in to Azure does not open a database by itself. Alternative: create the user from its id number, as in the Troubleshoot box.
+- **Step 6, check the role.** What: you read the membership back. Why: "completed successfully" does not show who got what. Alternative: expand **Security** > **Users** under the database in Object Explorer, which shows the user but is slower for roles.
+- **Step 7, disconnect.** What: you let the database go idle. Why: it cannot pause while you hold it awake. Alternative: close VS Code.
+- **Step 8, print the ids.** What: your script told you the three values. Why: typing them from memory is impossible and copying is exact. Alternative: copy **Client ID** from the identity's page in the portal.
+- **Steps 9 to 12, the secrets.** What: GitHub now holds the three ids. Why: the pipeline reads them when it signs in. Alternative: `gh secret set AZURE_CLIENT_ID`, which asks for the value in the terminal.
+- **Step 13, commit and push.** What: the script is on GitHub. Why: how the database was opened up is part of the project. Alternative: keep it on one laptop, where it can be lost.
+- **Step 14, Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the **Free monthly vCore amount** line, which stops going down once paused.
+
+### Two locks, not one
+
+<Flow id="m14-l07-two-locks" />
+
+Signing in to Azure and getting into a database are separate. The [federated credential](/glossary/#federated-credential) from M14-L06 answers "who is this?". The database user answers "may they come in, and what may they do?".
+
+The identity has no role on your Azure subscription. It cannot create, delete or change any Azure resource. It can only work inside the one database that has a user for it.
+
+### Is `db_owner` too much?
+
+It is a lot of power. A publish can create tables, change procedures and add roles, so a smaller set of roles often fails halfway. The limit that matters here is **where**: one test database holding data you can rebuild.
+
+The usual rule is the [least privilege](/glossary/#least-privilege) one: give only what the job needs, in only the place it needs it. A team with stricter rules writes a custom role and tests every kind of change against it.
+
+### Why call ids secrets?
+
+An id on its own opens nothing. Microsoft still advises saving these three as secrets, so they stay out of your files and your logs. If a pipeline ever needs a real password, that belongs in a GitHub secret or [Azure Key Vault](/glossary/#azure-key-vault) (an Azure service that keeps secrets locked away), never in a file in Git.
+
+### Not confirmed on a real screen
+
+- that your work user can create a user for a managed identity with `FROM EXTERNAL PROVIDER` without any extra Entra role
+- the wording of the SQL error messages, and the error number `33134`
+- the VS Code labels **Add Connection** and **MS SQL: Connect**
+- the pencil and bin icons next to a saved GitHub secret
+
+### How the exam asks about this
+
+These are original practice questions for DP-800 skill 2.3.6 (store secrets safely for automated deployments).
+
+<QA q="FreshMart's GitHub workflow must publish to an Azure SQL database with no stored password. The identity and its federated credential exist. What two things are still missing? (DP-800 2.3.6)">
+
+A database user for the identity, in a role that can publish, and the client, tenant and subscription ids where the workflow can read them (GitHub secrets).
+
+</QA>
+
+<QA q="A SwiftShip workflow signs in to Azure without any error, then the publish says the login failed for a token-identified principal (Azure SQL's name for an account that signed in with a token). What is the likely cause? (DP-800 2.3.6)">
+
+The target database has no user for the identity. The sign-in to Azure worked, but that database was never told to let the identity in.
+
+</QA>
+
+<QA q="FreshMart wants to be sure the test pipeline can never change production. What is the simplest design? (DP-800 2.3.6)">
+
+Give the test pipeline its own identity with a database user only in the test database. Production gets a different identity, used by a different pipeline.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of DP-800 skill 2.3.6, storing secrets safely for automated deployments. See it on the [Exam Map](/exam-map/). Microsoft's [Implement CI/CD for SQL database projects](https://learn.microsoft.com/en-us/training/modules/implement-cicd-sql-database-projects/) module covers the same skill.

@@ -418,3 +418,77 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit`: one for lesson L25, one for the start page and its test, one for the review fixes, one for the records.
 - `git push origin HEAD:feat/m13-security` sends them to the plan branch on GitHub. `main` is not touched.
 - `gh pr create` asks GitHub to review and merge the plan branch into `main`. You click Merge once the `verify` check is green.
+
+## 2026-12-10 — Plan 15 plan session (M14 CI/CD)
+
+- `git add` chose the new plan, the progress page, the CLAUDE.md status and this journal entry for the next snapshot.
+- `git commit` saved them as one commit on this session's branch.
+- `git push -u origin HEAD:feat/m14-cicd` sends that commit to a new branch `feat/m14-cicd` on GitHub, which the run session builds on. `-u` remembers the link, so a later plain `git push` goes to the same place. `main` is not touched.
+
+## 2026-12-10 — Plan 15 run session (M14 CI/CD)
+
+- `git fetch` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` moved this session's branch forward to the plan branch, so it has the Plan 15 document. "ff-only" means: only slide forward, never invent a merge.
+- After each task: `git add` chooses the files, `git commit` saves them as a snapshot, and `git push origin HEAD:feat/m14-cicd` sends the snapshots to the plan branch on GitHub. `main` is not touched.
+- Tasks 1–3 done: each time `git add` + `git commit` saved the work and `git push origin HEAD:feat/m14-cicd` sent it to the plan branch. `main` is not touched. The next session starts from that branch.
+
+## 2026-12-10 — Plan 15 run session 2 (M14 lessons)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `1579fed`), so it has Tasks 1–3. "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 2: `git commit` saved the renumbering after the L04 split, then L03, L04 and L05 one commit each; `git push origin HEAD:feat/m14-cicd` sends them to the plan branch. `main` is not touched.
+
+## 2026-12-11 — Plan 15 run session 3 (M14 lessons from L06)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `28af98c`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 3: `git commit` saved the renumbering after the L06 split, then L06, L08 and L07 one commit each, then the progress page and this journal. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-11 — Plan 15 run session 4 (M14 lessons from L09)
+
+- `git fetch` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `8bfb7da`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- A system restart blanked this branch's pointer and the staged-file list. The saved snapshots were intact, so the pointer was set back to the last commit (`938420d`) and `git read-tree HEAD` rebuilt the list without touching any file.
+
+## 2026-12-14 — Plan 15 run session 5 (M14 lessons from L12)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `f3eb09e`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 5: `git commit` saved L12 and L13 one commit each, then the progress page and this journal. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 6: `git commit` saved the L13 fix, L14, the renumbering with L16, and L15, then `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-14 — Plan 15 run session 6 (M14 lessons from L17)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `d46789b`). "ff-only" means: only move forward, never invent a merge.
+- For each lesson: `git add` chooses its files and `git commit` saves them as one snapshot. After each batch of two, `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+- Batch 7: `git commit` saved L17 (with the renumbering), L19 and L18, then this journal note. `git push origin HEAD:feat/m14-cicd` sends them to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-14 — Plan 15 run session 7 (M14 lessons from L20)
+
+- `git fetch origin` downloaded the latest work from GitHub without changing any file here.
+- `git merge --ff-only origin/feat/m14-cicd` slid this session's new branch forward to the plan branch (tip `cfcf09a`). "ff-only" means: only move forward, never invent a merge.
+- Batch 8: `git add` + `git commit` saved L20, then the renumbering after the L21 split, then L21, L22 and this note. `git push origin HEAD:feat/m14-cicd` sends those snapshots to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-14 (run session: Plan 15 batch 9)
+- `git fetch origin` downloads the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moves this worktree branch forward to the tip of the plan branch; `--ff-only` refuses if it would need a real merge.
+- Batch 9: `git add <files>` picks exactly the files of one lesson; `git commit -m "..."` saves them as one snapshot, so each lesson can be undone on its own.
+- Batch 9: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sent the new commits to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-15 (run session 9: Plan 15 batch 10)
+- `git fetch origin` downloaded the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `deae6f2`); `--ff-only` refuses if it would need a real merge.
+- Batch 10: `git add` + `git commit` saved L25, the renumbering to 28 lessons, and L26, each as its own snapshot.
+- Batch 10: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-15 (run session 10: Plan 15 batch 11)
+- `git fetch` downloaded the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `687dfdd`); `--ff-only` refuses if it would need a real merge.
+- `git add` + `git commit` saves each lesson (L27, L28) as its own snapshot, so one can be undone on its own.
+- Batch 11: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
+- Finish: the branch review fixes and the handoff note were committed; `git push` sends them to `feat/m14-cicd`, then `gh pr create` opens the pull request that the owner merges.

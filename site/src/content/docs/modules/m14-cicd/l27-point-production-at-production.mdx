@@ -1,0 +1,569 @@
+---
+title: "Point production at production"
+description: Give FreshMart's production model its own warehouse, make the prod value set active, and prove which database production reads.
+sidebar:
+  order: 27
+lessonId: M14-L27
+module: M14
+useCase: both
+estMinutes: 24
+costNote: "Free. Deployment rules, a deployment and a pipeline run on the Fabric trial add no charge. The production free database is woken for a moment and checked for Paused. Needs a live Fabric trial."
+lastVerified: 2026-12-15
+whereAmI: power-bi
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: publish
+exams:
+  - { exam: DP-700, skill: "1.2.3" }
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L26]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will give FreshMart's production model its own warehouse, switch production to its own database, and prove it with one run.
+- Time: about 24 minutes, plus a short deployment wait and a Paused check at least 15 minutes later. Your SwiftShip turn: about 18 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says managers see only what was tested and released. A production report that reads test data, or a production pipeline that asks the dev database, breaks that.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L26 done: FreshMart's chosen items are in `{{WORKSPACE_PROD}}`
+- your [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- Notepad, and your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** One pipeline run wakes the free production database for a moment and uses a few free [vCore seconds](/glossary/#vcore-second). Step 12 checks that it sleeps again.
+
+</CostNote>
+
+:::note[Only three items in production?]
+Open `{{WORKSPACE_PROD}}`. If `sm_sales` or `{{WAREHOUSE}}` is missing, **skip steps 1 to 7** and start at step 8. There is no model to point anywhere. Your note in step 15 says so instead of listing rules and lineage.
+:::
+
+### Words first
+
+- A **[parameter rule](/glossary/#parameter-rule)** is a setting on a stage of your [deployment pipeline](/glossary/#deployment-pipeline). It gives a model's [parameter](/glossary/#power-query-parameter) (a named value) another value there. A **deployment rule** is the general name for such a setting.
+- A rule changes nothing until the next **[deployment](/glossary/#deploy)** (a copy of how items are built) to that stage.
+- A **[value set](/glossary/#value-set)** is one set of values in `vl_sources`. The **active** one is the set a workspace uses now.
+- **[Lineage view](/glossary/#lineage-view)** is a drawing of the items in a workspace and what feeds each one.
+
+<Flow id="m14-l27-production-settings" />
+
+The rules are settings of the production **stage**, and the active value set is a setting of production's `vl_sources`. You do not edit how any production item is built.
+
+### Get the production ids
+
+We expect `sm_sales` in production still to read the **test** warehouse, because it arrived with test's values. This is not yet checked on a real screen.
+
+<Step id="open-prod-warehouse" title="1. Open the production warehouse">
+
+In Fabric (work user), open `{{WORKSPACE_PROD}}` and open `{{WAREHOUSE}}`.
+
+You should now see: the production [warehouse](/glossary/#warehouse), with `groups/` and `warehouses/` in the browser's address bar.
+
+</Step>
+
+<Troubleshoot>
+
+The warehouse takes a long time to open, or shows an error: reload the page. Check the workspace name at the top is `{{WORKSPACE_PROD}}`, not test.
+
+</Troubleshoot>
+
+<Step id="copy-prod-ids" title="2. Copy the two production ids">
+
+In the address bar, copy into Notepad the id (a long code) after `groups/` and the id after `warehouses/`.
+
+You should now see: two ids in Notepad. Label the first **prod workspace** and the second **prod warehouse**.
+
+</Step>
+
+<Troubleshoot>
+
+The address shows different words: use the id after the workspace part and the id after the warehouse part. Do not use the address of a [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+
+</Troubleshoot>
+
+### Point the model at the production warehouse
+
+<Step id="add-workspace-rule" title="3. Add the WorkspaceId rule">
+
+Open **Workspaces** > **Deployment pipelines** > `dp_sales`, on the **Production** stage select **Deployment rules**, select `sm_sales`, expand **Parameter rules**, select **Add rule**, pick `WorkspaceId` and type the prod workspace id.
+
+You should now see: one rule for `WorkspaceId`, holding the prod workspace id.
+
+</Step>
+
+<Troubleshoot>
+
+- **Deployment rules** is greyed out or missing: you must own the production `sm_sales`. Check you are your work user, who deployed it.
+- `WorkspaceId` is not offered: the model in production has no parameters. Do M14-L25 (steps 1 to 15), then deploy `sm_sales` to Production and come back.
+
+</Troubleshoot>
+
+<Step id="add-warehouse-rule" title="4. Add the WarehouseId rule and save">
+
+Select **Add rule** again, pick `WarehouseId`, type the prod warehouse id, and select **Save** (it may read **Done**).
+
+You should now see: two rules for `sm_sales`, one for each parameter.
+
+</Step>
+
+<Troubleshoot>
+
+Close the pane and open it again. If a rule is missing, add it again and look for **Save** or **Done** before you close.
+
+</Troubleshoot>
+
+<Step id="deploy-model" title="5. Deploy the model again">
+
+Close the pane, check **Deploy from** says **Test**, tick only `sm_sales`, select **Deploy**, and confirm with **Deploy**.
+
+You should now see: the deployment running on the Production stage.
+
+</Step>
+
+Wait for the deployment to finish (a few minutes).
+
+`sm_sales` may read **Different from source** afterwards. The ids differ on purpose.
+
+<Troubleshoot>
+
+The deployment fails and names a rule: open **Deployment rules**, delete that rule, add it again, then deploy `sm_sales` again.
+
+</Troubleshoot>
+
+<Step id="refresh-model" title="6. Refresh the production model">
+
+In the `{{WORKSPACE_PROD}}` list, hover over `sm_sales` and select its refresh icon (**Refresh now**).
+
+You should now see: the refresh end without a warning icon.
+
+</Step>
+
+A refresh here makes the model look again at the warehouse's files, so a wrong id shows up now.
+
+<Troubleshoot>
+
+A message about missing tables or denied access: the ids may be swapped, or the production warehouse lacks a table. Check both rules, deploy `sm_sales` again, and refresh.
+
+</Troubleshoot>
+
+<Step id="check-lineage" title="7. Check what production reads">
+
+In `{{WORKSPACE_PROD}}`, select **Lineage view** and find the `sm_sales` card.
+
+You should now see: its source is the warehouse of `{{WORKSPACE_PROD}}`, not of `{{WORKSPACE_TEST}}` or `{{WORKSPACE}}`.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot tell which workspace the source is in: select the arrow at the bottom corner of the card to highlight its links. A card from another workspace shows that workspace's name.
+- Still test or dev: open **Deployment rules**, read both ids back, fix them, deploy `sm_sales` again and reload the page.
+
+</Troubleshoot>
+
+### Switch production to its own database
+
+<Step id="activate-prod-set" title="8. Make the prod value set active">
+
+In `{{WORKSPACE_PROD}}`, open `vl_sources`, select the three dots beside the **prod** column and choose **Set as active**.
+
+You should now see: the **prod** column marked as active.
+
+</Step>
+
+<Troubleshoot>
+
+No **prod** column: add it in dev (M14-L21, steps 8 to 11). Then open `dp_sales`, select the **Test** stage, tick only `vl_sources` and select **Deploy**. Wait for it to finish. Do the same on the **Production** stage. Do not add it by hand in production.
+
+</Troubleshoot>
+
+<Step id="save-library" title="9. Save the library">
+
+Select **Save**, and confirm if asked.
+
+You should now see: **prod** still marked active, with no unsaved mark.
+
+</Step>
+
+<Step id="run-check" title="10. Run the check pipeline">
+
+In `{{WORKSPACE_PROD}}`, open `pl_source_check` and select **Run** on the **Home** tab.
+
+You should now see: a run in the **Output** tab with status **Succeeded**.
+
+</Step>
+
+The [pipeline](/glossary/#pipeline) only reads: it asks the database its name and counts the stores.
+
+<Troubleshoot>
+
+- `not currently available` or a time-out: the database was asleep. Wait a minute and select **Run** again.
+- `Invalid object name 'dbo.stores'`: production has no tables. That is expected if you only read M14-L13 to L18 (no release ran). Do not publish anything by hand. Write the error in your note, skip step 11 and go on to step 12.
+- A connection error: select the **Settings** gear, then **Manage connections and gateways**, and check `{{SQL_DB_PROD}}` is listed. If it is not, create it (M14-L21, step 3), then run again.
+
+</Troubleshoot>
+
+<Step id="read-output" title="11. Read the answer">
+
+In the **Output** tab, select the output button (an arrow icon) beside the [Lookup](/glossary/#lookup-activity) run (the step that reads one row).
+
+You should now see: `firstRow` with `database_name` equal to `{{SQL_DB_PROD}}` and `stores` equal to **40**.
+
+</Step>
+
+<Troubleshoot>
+
+`database_name` is the dev database: **prod** is not active or not saved. Redo steps 8 and 9, then run again. That run woke `{{SQL_DB}}`, so at step 12 also check its **Status** reads **Paused**.
+
+</Troubleshoot>
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="12. Check the production database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: an awake database uses up its monthly free seconds. Check nothing is still connected to it, wait 15 more minutes and refresh.
+
+</Troubleshoot>
+
+### Write it down
+
+<Step id="start-main" title="13. Bring your laptop up to date">
+
+In VS Code, choose **File**, **Open Folder**, pick `{{REPO}}`, then **Terminal**, **New Terminal**, and run these commands one at a time:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of files.
+
+</Step>
+
+`git switch main` moves you to the shared [branch](/glossary/#branch). `git pull` downloads what is new on GitHub.
+
+<Troubleshoot>
+
+- `Your local changes would be overwritten`: run `git status` (lists changed files). For each file to keep, run `git add <file>` (picks it), then `git commit -m "Finish earlier work"` (saves it), and run this step again.
+- A text editor opens: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="new-note" title="14. Create the note file">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/production-notes.md` and press **Enter**.
+
+You should now see: an empty tab named `production-notes.md`.
+
+</Step>
+
+Three items only? Replace the `Rules` and `Lineage` lines with: `sm_sales and rep_sales are not released, so there are no rules and no lineage check.` Replace the last line with `Not done yet: production holds no data, and the model and report are not released.`
+
+<Step id="fill-note" title="15. Paste the note and fill it in">
+
+Paste this, change any line to match what you really saw, and press **Ctrl+S**:
+
+```text
+# FreshMart production notes (M14-L27)
+
+Rules on the Production stage of dp_sales: WorkspaceId and WarehouseId for sm_sales. Deployed again and refreshed.
+Lineage: sm_sales reads the warehouse in the production workspace.
+Active value set of vl_sources in production: prod.
+pl_source_check returned database_name: <name>, stores: <count>.
+Paused check: <status>.
+Not done yet: production holds no warehouse data, and its Store manager role has no members.
+```
+
+You should now see: your own values in place of `<name>`, `<count>` and `<status>`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="commit-note" title="16. Commit and push the note">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/production-notes.md
+git commit -m "M14-L27: FreshMart production notes"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+- `git add` picks only the note for the next commit.
+- `git commit -m` saves it as one snapshot with your message.
+- `git push` sends it to GitHub.
+
+The note goes straight to `main`: it is a record, and changes nothing that runs.
+
+<Troubleshoot>
+
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+</Troubleshoot>
+
+What you have now: production's settings point at production, and nothing is scheduled. Its warehouse holds no data yet, so do not share the report with managers.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did you add rules on the Production stage when Test already had rules?">
+
+Rules belong to one stage. Without its own rules, production keeps the values that arrived from test.
+
+</QA>
+
+<QA q="You saved the rules but did not deploy. What does production's model read?">
+
+What it read before. Rules take effect at the next deployment to that stage.
+
+</QA>
+
+<QA q="Why does the prod value set need activating in the production workspace?">
+
+Each workspace chooses its own active set. A new copy of the library starts on the default, which points at dev.
+
+</QA>
+
+<QA q="The pipeline run is green. Why also read database_name?">
+
+A green run looks the same against dev or production. The name shows which database answered.
+
+</QA>
+
+<QA q="Which two settings did you change in production, and did you edit an item?">
+
+The parameter rules and the active value set. Neither changes how an item is built.
+
+</QA>
+
+<QA q="What does git pull do, and why did you run it before writing the note?">
+
+It downloads what is new on GitHub, so your note is added on top of the latest `main`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus a deployment wait and a Paused check at least 15 minutes later.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not make things twice. You delete nothing, and nothing costs money. If you skip it, you may add a rule twice or mix old changes into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+3. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+4. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of files.
+5. In Fabric (work user), open `dp_parcels`, select the **Production** stage, then **Deployment rules**, and select `sm_parcels`.
+
+   You should now see: no rules. If rules are there from an earlier try, keep them and check their ids. Close the pane.
+6. In the Explorer, look for `m14-cicd/production-notes.md`.
+
+   You should now see: no such file. If it is there, open it and edit it instead of creating a new one.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work. Run `git add <file>` (picks each file), `git commit -m "Finish earlier work"` (saves it) and `git push` (sends it).
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+- `sm_parcels` is not in the list: it was not released. See the hint about three items.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs production to read only production. As your work user:
+
+- Make `sm_parcels` in `{{WORKSPACE_PROD}}` read the production warehouse, using rules on the **Production** stage of `dp_parcels`. Deploy the model again, refresh it and check the lineage view.
+- Make `pl_source_check` in `{{WORKSPACE_PROD}}` ask `{{SQL_DB_PROD}}`, then run it. A healthy release returns **12** depots.
+- Check `{{SQL_DB_PROD}}` is **Paused** afterwards.
+- Create `m14-cicd/production-notes.md` in your SwiftShip repo: right-click the empty space below the file list, click **New File**, type the path and press **Enter**. In your own words, record the rules, the lineage view, the lookup result and the Paused check.
+
+Done looks like: production lineage showing the production warehouse, a run that answers with the production database, and your note on `main`.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The two ids are in the production warehouse's browser address: after `groups/` and after `warehouses/`.
+- The parameters are `WorkspaceId` and `WarehouseId`.
+- Deploy `sm_parcels` again after saving the rules.
+- The value set is chosen in `vl_sources` with **Set as active**, then **Save**.
+- The answer is in the run's **Output** tab.
+- If the run answers with the dev database, `prod` is not active or not saved. Fix it and run again. That run woke `{{SQL_DB}}`, so also check its **Status** reads **Paused**.
+- Wait at least 15 minutes, then in [portal.azure.com](https://portal.azure.com) open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+</details>
+
+<details>
+<summary>Hint: you released only three items</summary>
+
+Skip the rules, refresh and lineage. Make the `prod` set active, run `pl_source_check`, do the Paused check, and write in your note that `sm_parcels` and `rep_parcels` are not released, so there are no rules or lineage check.
+
+</details>
+
+<details>
+<summary>Hint: there is no prod column in vl_sources</summary>
+
+Add it in dev (M14-L21, steps 8 to 11). Then open `dp_parcels`, select the **Test** stage, tick only `vl_sources` and select **Deploy**. Wait for it to finish. Do the same on the **Production** stage. Do not add it by hand in production.
+
+</details>
+
+<details>
+<summary>Hint: the run says an object name is invalid</summary>
+
+Production has no tables, because no release ran (for example, you only read M14-L13 to L18). Publish nothing by hand. Write the error in your note, then do the Paused check.
+
+</details>
+
+### How to submit
+
+1. Save the note with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/production-notes.md
+   git commit -m "M14-L27: SwiftShip production notes"
+   git push
+   ```
+
+   - `git add` marks only your note.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs it up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`. `--no-rebase` joins with a merge and rewrites nothing, and `--no-edit` accepts Git's ready-made message.
+
+   </Troubleshoot>
+
+3. Run the check script:
+
+   ```powershell
+   python check.py M14-L27
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L27` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: check the folder and file name, save, then run the three commands in step 2 again.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric or your database, so tick this yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [create deployment rules](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules), [variable libraries and CI/CD](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-cicd), [develop Direct Lake semantic models](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-develop) and [Lookup activity](https://learn.microsoft.com/en-us/fabric/data-factory/lookup-activity) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- that production's model reads the test warehouse before the rules exist
+- the labels **Deployment rules**, **Parameter rules**, **Add rule**, **Save**, **Done**, **Refresh now** and **Set as active** (Microsoft marks the new deployment pipeline screens as preview)
+- the `groups/` and `warehouses/` parts of a warehouse's browser address
+- what a refresh and the report show over empty production tables
+- whether a refresh is needed after the rules apply, or the model updates by itself
+- that a pipeline copied to production accepts the connection reference
+
+The steps:
+
+- **Steps 1 and 2, ids.** What: found production's ids. Why: the rules need them. Alternative: read them from the workspace and warehouse settings, if your screen shows them.
+- **Steps 3 and 4, rules.** What: saved the production values. Why: every later deployment must keep them. Alternative: edit the production model by hand, which the next deployment overwrites.
+- **Step 5, deploy.** What: applied the rules. Why: rules act only then. Alternative: none.
+- **Steps 6 and 7, refresh and lineage.** What: looked at the real source. Why: a finished deployment does not prove it. Alternative: read the parameter values in the model's settings.
+- **Steps 8 and 9, value set.** What: chose production's connections. Why: a new workspace starts on dev. Alternative: a fixed connection per copy, which a deployment overwrites.
+- **Steps 10 and 11, run.** What: asked the database its name. Why: it is proof from the database itself. Alternative: **Preview data** on the Lookup.
+- **Step 12, Paused check.** What: confirmed the database sleeps. Why: it protects the free allowance. Alternative: none that is free.
+- **Steps 13 to 16, note.** What: recorded the settings in Git. Why: these settings are not stored in your repository, so someone must be able to redo them. Alternative: an issue on GitHub.
+
+### What still needs doing for real users
+
+Production's warehouse and lakehouse have their layout but no data loaded by this course, and role members are not copied. A real team would load production through its own pipeline run or schedule, add the managers' group to the `Store manager` role, and only then share the report.
+
+### What stays after a deployment
+
+Later deployments keep the rules and the active value set. Two things can break a rule: renaming or removing a parameter, which makes the deployment fail, and unassigning a workspace from the pipeline, which loses its rules.
+
+### How the exam asks about this
+
+Original practice questions on DP-700 skill 1.2.3 (move Fabric content between environments with deployment pipelines) and DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip's production model must use the production warehouse after every release. What should the team configure? (DP-700 1.2.3)">
+
+Parameter rules on the production stage for the model's text parameters, then one deployment so they apply.
+
+</QA>
+
+<QA q="FreshMart deploys a variable library to a new production workspace. Which value set is active? (DP-600 1.3.3)">
+
+The default one. Someone must choose the production set in that workspace and save it. Later deployments leave the choice alone.
+
+</QA>
+
+<QA q="A SwiftShip team removes a parameter from a model that has a rule in production. What happens at the next deployment? (DP-700 1.2.3)">
+
+The rule is no longer valid and the deployment fails, until the rule is fixed or removed.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-700 skill 1.2.3 and DP-600 skill 1.3.3. See the [Exam Map](/exam-map/). Good next reading: [create deployment rules](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/create-rules).

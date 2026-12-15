@@ -1,0 +1,47 @@
+title: "Where should FreshMart keep the choice of database?"
+options:
+  - id: copies
+    name: A copy of the pipeline per database
+    summary: Three pipelines that differ only in the connection.
+    goodFor:
+      - A one-off check you will never change
+    watchOut:
+      - Every fix must be made three times
+      - It is easy to run the wrong copy
+  - id: parameter
+    name: Pipeline parameter
+    summary: A value the pipeline asks for each time it starts, such as a connection ID.
+    goodFor:
+      - Values that change from run to run
+    watchOut:
+      - Whoever starts the run must give the right value
+      - A scheduled run needs it typed into the schedule
+  - id: deployment-rule
+    name: Deployment rule
+    summary: A setting on the deployment pipeline that swaps a value when an item is copied to a stage.
+    goodFor:
+      - Item types that support rules
+    watchOut:
+      - Only some item types and settings support rules
+      - The rule lives in the deployment pipeline, not with the item
+  - id: library
+    name: Variable library with value sets
+    summary: Named values in their own item, with one set per stage. Each workspace chooses which set is active. FreshMart's choice.
+    goodFor:
+      - Settings that differ per environment and are shared by several items
+      - Keeping the values in Git
+    watchOut:
+      - Someone must activate the right set in each new workspace
+picker:
+  questions:
+    - id: change
+      text: When does the value change?
+      answers:
+        - text: With the environment the item runs in
+          points: { library: 4 }
+        - text: With each run
+          points: { parameter: 4 }
+        - text: Only when the item is copied to a stage
+          points: { deployment-rule: 3 }
+        - text: Never, and it is a one-off
+          points: { copies: 3 }

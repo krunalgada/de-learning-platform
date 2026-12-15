@@ -1,0 +1,32 @@
+title: "FreshMart's sales targets travelling to the test database"
+nodes:
+  - { id: files, label: "New files", x: 80, y: 50 }
+  - { id: pr, label: "Pull request", x: 260, y: 50 }
+  - { id: main, label: "main branch", x: 440, y: 50 }
+  - { id: publish, label: "Publish", x: 440, y: 160 }
+  - { id: testdb, label: "Test database", x: 260, y: 160 }
+  - { id: tests, label: "Tests", x: 80, y: 160 }
+edges:
+  - { from: files, to: pr }
+  - { from: pr, to: main }
+  - { from: main, to: publish }
+  - { from: publish, to: testdb }
+  - { from: testdb, to: tests }
+steps:
+  - narration: "On a branch, you add the store_targets table, its procedure and two tests."
+    highlight: [files]
+  - narration: "You open a pull request. The sql-ci workflow builds the project. No database is touched."
+    highlight: [files, pr]
+    token: { from: files, to: pr }
+  - narration: "The build is green, so you merge. The change is now on the main branch."
+    highlight: [pr, main]
+    token: { from: pr, to: main }
+  - narration: "The merge starts sql-cd. SqlPackage, the publishing tool, compares the new dacpac with the test database."
+    highlight: [main, publish]
+    token: { from: main, to: publish }
+  - narration: "It finds a table and a procedure missing, and creates them."
+    highlight: [publish, testdb]
+    token: { from: publish, to: testdb }
+  - narration: "The unit and integration tests run against the test database, including your new ones."
+    highlight: [testdb, tests]
+    token: { from: testdb, to: tests }

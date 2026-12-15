@@ -60,14 +60,23 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   needs pay-as-you-go from M12-L07) is accepted by the owner; a free-trial
   fallback (shipped embeddings) follows after real-run Part I (M12-L01–L21).
   See `docs/handoff/2026-12-09-after-plan-13.md`.
-- **Plan 14 (built, pull request open from `feat/m13-security`):** M13 Security
+- **Plan 14 (merged, PR #17, `4560875`):** M13 Security
   and governance ×25, with an Opus whole-branch review plus one fix wave. 134 of
   179 skills covered, 169 lessons. Rulings SG1–SG15 and P1–P26 are in
   `docs/superpowers/plans/2026-12-09-plan-14-m13-security.md`: one shared test
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
   (SG3, SG13). Real-run Part J is M13-L01–L25. See
   `docs/handoff/2026-12-10-after-plan-14.md`.
-- **Next:** the owner merges the Plan 14 pull request, then a Plan 15 (M14)
+- **Plan 15 (built, pull request open from `feat/m14-cicd`):** M14 CI/CD ×28,
+  with an Opus whole-branch review plus one fix wave. 145 of 179 skills covered,
+  197 lessons. Rulings CD1–CD18 and P1–P28 are in
+  `docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md`: GitHub Actions does CI
+  and test deploys, Azure DevOps the production release with an approval (CD3);
+  one identity per environment, no secrets (CD4); Fabric Git on the dev
+  workspace only, never branch out (CD13); Test and Production models are pointed
+  at their warehouse by parameter rules (P24). Real-run Part K is M14-L01–L28. See
+  `docs/handoff/2026-12-15-after-plan-15.md`.
+- **Next:** the owner merges the Plan 15 pull request, then a Plan 16 (M15)
   plan session (Opus, high).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
@@ -266,7 +275,7 @@ Writers must get these right the first time; `lesson-author` and
   - DAX, Power Query M and JSON are tested code: a titled `dax`/`powerquery`/`json` block `m10-semantic-model/<path>` equals `evaluation/reference/freshmart/m10-semantic-model/`, or its stage snapshot under `stages/<lessonId>/m10-semantic-model/`. A titled warehouse `sql` block in an M10 lesson is checked like M09's. TMDL has no code grammar: show it in a `text` block.
   - The reference TMDL folders (`sm_sales`, `sm_sales_large`) are hand-written, not exports. Copy measure expressions, format strings, names and descriptions from them; `semantic-model.test.ts` ties the `.dax` and `.pq` files to them.
   - Model, table, measure, report and file names are fixed course names (SM3), not tokens.
-  - After M10-L02 the PBIP in Git is the model's home (SM4): open `sm_sales.pbip` first, **Save** and commit last, and never **Open data model** in the web (opening the PBIP overwrites the workspace model).
+  - After M10-L02 and until M14-L20 the PBIP in Git is the model's home (SM4; see "What M14 leaves behind"): open `sm_sales.pbip` first, **Save** and commit last, and never **Open data model** in the web (opening the PBIP overwrites the workspace model).
   - `check.py` `tmdl_defines` (SM6) reads a `*.SemanticModel` folder; names compare without case, with `_` and space equal. It needs the TMDL format, not `model.bim`.
   - The XMLA endpoint is Read Only after M10-L24 (P4). A later lesson that reopens `sm_sales.pbip` or `sm_parcels.pbip` sets it to Read Write first and back to Read Only last.
   - Never republish `sm_sales_large` or `sm_parcels_large` from Desktop over the published model (incremental refresh policy); delete its report and model first, as in the M10-L20 recovery.
@@ -305,6 +314,24 @@ Writers must get these right the first time; `lesson-author` and
   - The data API needs a Microsoft Entra token (M13-L24).
   - Members of the model role `Store manager` live in the service: after reopening and publishing the PBIP, check the group is still listed.
   - The XMLA endpoint is Read Only again after M13-L11.
+- **CI/CD lessons (Plan 15):**
+  - Three databases (CD2): dev `{{SQL_DB}}` is never published to by M14; test `{{SQL_DB_TEST}}` is deployed only by GitHub Actions (`sql-cd.yml`); production `{{SQL_DB_PROD}}` only by Azure Pipelines (`release.yml`, run by hand, `prod` approval) (CD3).
+  - One managed identity per environment with federated credentials, no secrets anywhere (CD4): `{{DEPLOY_ID}}` has a user in test only; `{{RELEASE_ID}}` is `db_owner` in prod and read-only in test.
+  - Every publish has `/p:BlockOnPossibleDataLoss=true`; `DropObjectsNotInSource` appears only in `drift-check.ps1`, which only reports. Only the read-only tests (`m14-cicd/sql-tests/integration/`) run in production.
+  - Unit tests work inside `BEGIN TRAN` … `ROLLBACK`, throw 50100 (50101 for a negative test) and read prices, never assume them.
+  - Fabric: never branch out hands-on; from M14-L20 `fabric/` is the model's home; deployments are selective (never the real-time items, the mirrored database or `sm_sales_large`).
+  - Workflows, `release.yml`, `CODEOWNERS`, the PR template (`text` fences), SQL tests and scripts are tested code (`cicd.test.ts`, `lesson-code-sync.test.ts`).
+- **What M14 leaves behind (Plan 15; M15 onward must respect it):**
+  - `fabric/` is the home of workspace items; later model edits go branch, pull request, then **Update all** in the dev workspace.
+  - The test and production databases exist and are deployed only by the pipelines.
+  - The `vl_sources` active value set is chosen per workspace.
+  - The GitHub token Fabric uses expires after 30 days.
+  - `sql-cd.yml` runs on every merge that touches `m05-source-db/`, so a later module that changes the project gets a test deployment for free.
+  - Never open or publish `m10-semantic-model/sm_sales.pbip` (SwiftShip: `sm_parcels.pbip`) again: it lacks `Average basket` and the M parameters and would overwrite the workspace model. Edit TMDL under `fabric/` on a branch, then **Update all**. This replaces SM4 and the M13 bullet about reopening the PBIP.
+  - `sm_sales` (SwiftShip: `sm_parcels`) has the text M parameters `WorkspaceId` and `WarehouseId` (M14-L25), and `dp_sales` / `dp_parcels` have parameter rules on Test and Production: renaming or removing a parameter fails the deployment. Do not strip them from the TMDL.
+  - Model changes go through Git **Update all**, not XMLA (P25); set XMLA to Read Write only if Update all errors.
+  - A new SQL project object needs a line in `m14-cicd/sql-tests/integration/02-objects-exist.sql`.
+  - `drift-check.ps1 -DropsOnly` (release CheckProd) blocks a release that removes an object, and does not catch hand edits in production (P7).
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

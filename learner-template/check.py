@@ -905,6 +905,20 @@ def check_json_has(check, repo, names):
     return True, rel + " has everything listed"
 
 
+# ---------------------------------------------------------------- plain text
+def check_text_has(check, repo, names):
+    """`patterns` are regular expressions; each must match somewhere in the file. Case is ignored and ^ and $
+    match at every line. A {{TOKEN}} in a pattern stands for the learner's name, taken as plain text."""
+    rel, text, bad = load_learner_file(check, repo, names)
+    if bad:
+        return False, bad
+    escaped = {k: re.escape(v) for k, v in names.items()}
+    missing = [fill(p, names) for p in check["patterns"] if not re.search(fill(p, escaped), text, re.I | re.M)]
+    if missing:
+        return False, "%s: nothing matches: %s" % (rel, "; ".join(missing))
+    return True, rel + " has everything listed"
+
+
 # ---------------------------------------------------------------- git
 NOT_A_REPO = "This folder is not a Git repo yet - see M02 Stage 1"
 
@@ -1082,6 +1096,7 @@ CHECKS = {
     "tmdl_defines": check_tmdl_defines,
     "kql_defines": check_kql_defines,
     "json_has": check_json_has,
+    "text_has": check_text_has,
     "git_ignored": check_git_ignored,
     "git_min_commits": check_git_min_commits,
     "git_branch_merged": check_git_branch_merged,
@@ -1159,7 +1174,9 @@ def run(argv):
     config = read_config(cfg_path)
     names_json = load_json(HERE / "checks" / "names.json", "checks/names.json")
     names = resolve_names(config, names_json)
-    ss_names = resolve_swiftship_names(config, names_json)  # only for the args and query of online checks
+    # SwiftShip names: for the args and query of online checks, and for {{TOKENS}} in text_has patterns,
+    # which look inside the learner's own SwiftShip files (a custom name is SS_<TOKEN> in learner.config.yml).
+    ss_names = resolve_swiftship_names(config, names_json)
     chosen = select(rubrics, args.lesson)
 
     passed = failed = skipped = online_skipped = 0
@@ -1177,7 +1194,7 @@ def run(argv):
                 print(ascii_only("  [SKIPPED] %s - %s" % (fill(check["label"], names), AZURE_ONLINE_SKIP % args.lesson.upper())))
                 online_skipped += 1
                 continue
-            status, reason = run_check(check, repo, ss_names if check.get("type") == "azure_cli" else names)
+            status, reason = run_check(check, repo, ss_names if check.get("type") in ("azure_cli", "text_has") else names)
             if rel and status == "FAIL" and not (repo / rel).exists():
                 missing_files.add(rel)
             print(ascii_only("  [%s] %s - %s" % (status, fill(check["label"], names), reason)))

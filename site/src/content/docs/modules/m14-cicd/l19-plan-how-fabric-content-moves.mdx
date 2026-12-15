@@ -1,0 +1,542 @@
+---
+title: "Plan how Fabric content moves"
+description: Compare the ways Fabric content can reach test and production, check the two Git switches for your tenant, create FreshMart's empty test and production workspaces and write the plan down.
+sidebar:
+  order: 19
+lessonId: M14-L19
+module: M14
+useCase: both
+estMinutes: 23
+costNote: "Free. Two empty workspaces on your Fabric trial add no charge. You create nothing in Azure and you wake no database. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: power-bi
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will choose how FreshMart's Fabric items reach test and production, check two Git switches, create two empty workspaces and write the plan down.
+- Time: about 23 minutes. Your SwiftShip turn: about 12 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says store managers only see changes that were tested and approved. Today your reports and pipelines live in one workspace, so every edit is instantly the "live" one.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user (as in [M07-L01](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/))
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** An empty [workspace](/glossary/#workspace) on the trial [capacity](/glossary/#capacity) (the computing power Fabric runs on) adds no charge. No database is woken and nothing starts running.
+
+</CostNote>
+
+### First, choose how content moves
+
+Words for the comparison:
+
+- A Fabric **[item](/glossary/#item)** is one thing in a workspace, such as a report or a lakehouse.
+- **dev**, **test** and **production** are the three [environments](/glossary/#environment). Here each one is a workspace, and is also called a **stage**.
+- **[Git integration](/glossary/#git-integration)** links a workspace to a [branch](/glossary/#branch) (a line of changes in your repository), so item definitions (text files that describe each item) are saved there.
+- A **[deployment pipeline](/glossary/#deployment-pipeline)** is a Fabric tool that copies items from one workspace to the next. It is not the data [pipeline](/glossary/#pipeline) you built in M07, and not Azure Pipelines.
+- A **tag** is a fixed label on one saved version of your code.
+- **[fabric-cicd](/glossary/#fabric-cicd)** is a free Python library (ready-made code) that publishes items from Git.
+
+<Compare id="m14-l19-fabric-options" />
+
+FreshMart takes **option 3**: Git for dev only, then a deployment pipeline for test and production. You work alone, and you can do all of it on screens.
+
+Today you only prepare: two switches and two empty workspaces. M14-L20 connects Git, and M14-L24 builds the deployment pipeline.
+
+### Bring your repo up to date
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer, with a folder `m14-cicd`.
+
+</Step>
+
+<Step id="update-main" title="2. Bring main up to date">
+
+Choose **Terminal**, **New Terminal**, and run:
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`, then `Already up to date.` or a list of updated files.
+
+</Step>
+
+`git switch main` moves you to the shared branch, where the plan belongs. `git pull` downloads anything on GitHub that your laptop does not have, such as your merges from M14-L17.
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+### Check the two Git switches
+
+A [tenant](/glossary/#tenant) is your organisation's whole Microsoft account. A **[tenant setting](/glossary/#tenant-setting)** is a switch that covers all of its Fabric. A **Fabric administrator** may change them, and your work user became one in M01-L04 (step 24).
+
+<Step id="open-tenant-settings" title="3. Open Tenant settings">
+
+The **[OneLake catalog](/glossary/#onelake-catalog)** is Fabric's list of your data; **Govern** is its admin section.
+
+In Fabric, select **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings**.
+
+You should now see: a long page of settings in named sections.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Govern**, or no **Configurations** under it: Microsoft is rolling this out region by region. Select the gear icon at the top right, then **Admin portal**, then **Tenant settings**. It is the same page.
+- You see no tenant settings: this window is not signed in as your work user, or the administrator role is missing. Recheck it as in M01-L04, step 24.
+- A company tenant that is not yours: do not change switches. Ask your Fabric administrator for steps 4 and 5.
+
+</Troubleshoot>
+
+<Step id="check-git-switch" title="4. Check the Git switch">
+
+If you see a search box, type `Git repositories`. Expand **Users can synchronize workspace items with their Git repositories**.
+
+You should now see: the setting's description, with the switch **Enabled**. Microsoft turns it on by default.
+
+</Step>
+
+<Troubleshoot>
+
+- The switch is **Disabled**: turn it to **Enabled**, then select **Apply**.
+
+</Troubleshoot>
+
+<Step id="enable-github-switch" title="5. Turn on the GitHub switch">
+
+Expand **Users can sync workspace items with GitHub repositories**:
+
+- **Enabled**
+- **Apply to**: **The entire organization**
+- select **Apply**
+
+You should now see: the setting showing **Enabled**. Microsoft leaves it off by default, so this is a real change.
+
+</Step>
+
+<Troubleshoot>
+
+- The name is worded slightly differently, such as "synchronize" instead of "sync": it is the one that mentions **GitHub**.
+- **Apply** is greyed out: nothing changed, because it was already **Enabled**. Go on.
+
+</Troubleshoot>
+
+The switch only allows Git integration with GitHub. It connects nothing by itself. To undo it, set it back to **Disabled** and select **Apply**, but M14-L20 needs it on.
+
+A changed setting can take up to 15 minutes to work. Do not wait: nothing in this lesson needs it.
+
+### Create the test and production workspaces
+
+<Step id="open-new-test" title="6. Start the test workspace">
+
+Select **Workspaces** in the left navigation bar, then **New workspace**.
+
+You should now see: a **Create a workspace** pane with a **Name** box.
+
+</Step>
+
+<Step id="create-test" title="7. Create the test workspace">
+
+Fill in the pane:
+
+- **Name**: `{{WORKSPACE_TEST}}`
+- expand **Advanced**
+- **Workspace type** (older screens say **License mode**): **Trial**, which may read **Fabric Trial**
+- select **Apply**
+
+You should now see: a new, empty workspace with `{{WORKSPACE_TEST}}` in its header.
+
+</Step>
+
+<Troubleshoot>
+
+- A red message under **Name**: the name is taken. Pick another, save it in **My Names** as the test Fabric workspace, and use it from now on.
+- No **Trial** option, or a banner asking to upgrade: see [If the workspace is not on the trial, or the trial ended](/modules/m07-fabric-lakehouse/l01-your-fabric-workspace/#if-the-workspace-is-not-on-the-trial-or-the-trial-ended).
+
+</Troubleshoot>
+
+<Step id="check-test-type" title="8. Check the test workspace type">
+
+1. Select the three dots (**More options**) next to the workspace name, then **Workspace settings**, then **Workspace type**. Read the type.
+2. Close the pane with the **X** at its top right. Change nothing.
+
+You should now see: the type **Trial** (or **Fabric Trial**) and your trial capacity's name, and then the workspace again.
+
+</Step>
+
+<Troubleshoot>
+
+- The type is not Trial: open **Workspace type** again, select **Edit**, pick **Trial**, then select **Apply**.
+
+</Troubleshoot>
+
+<Step id="open-new-prod" title="9. Start the production workspace">
+
+Select **Workspaces**, then **New workspace**.
+
+You should now see: an empty **Create a workspace** pane.
+
+</Step>
+
+<Step id="create-prod" title="10. Create the production workspace">
+
+Fill in the pane:
+
+- **Name**: `{{WORKSPACE_PROD}}`
+- expand **Advanced**
+- **Workspace type**: **Trial** (or **Fabric Trial**)
+- select **Apply**
+
+You should now see: a new, empty workspace with `{{WORKSPACE_PROD}}` in its header.
+
+</Step>
+
+<Troubleshoot>
+
+- A red message under **Name**: pick another name and save it in **My Names** as the production Fabric workspace.
+- No **Trial** option: use the link in the box after step 7.
+
+</Troubleshoot>
+
+<Step id="check-prod-type" title="11. Check the production workspace type">
+
+1. Select the three dots (**More options**) next to the workspace name, then **Workspace settings**, then **Workspace type**. Read the type.
+2. Close the pane with the **X** at its top right. Change nothing.
+
+You should now see: the type **Trial** (or **Fabric Trial**) and the same capacity name as the test workspace, and then the workspace again.
+
+</Step>
+
+You are the only member of these two workspaces, as their **Admin** (full control). Add nobody: that keeps production closed to everyone else.
+
+<Troubleshoot>
+
+- The type is not Trial: open **Workspace type** again, select **Edit**, pick **Trial**, then select **Apply**.
+
+</Troubleshoot>
+
+### Write the plan down
+
+<Step id="paste-fabric-rows" title="12. Add the Fabric plan to your note">
+
+In the VS Code Explorer, open `m14-cicd/environments.md`, press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## How Fabric content moves (added in M14-L19)
+
+The three FreshMart workspaces exist. Test and production are empty today.
+
+- Only the dev workspace, {{WORKSPACE}}, will connect to Git (M14-L20; branch main, folder fabric/).
+- A deployment pipeline, dp_sales, will copy (M14-L24 to M14-L27) items from {{WORKSPACE}} to {{WORKSPACE_TEST}}, then to {{WORKSPACE_PROD}}.
+- Nobody edits an item in {{WORKSPACE_PROD}} by hand.
+- Chosen over a Git branch per stage: one person, and the pipeline compares two stages before copying.
+```
+
+You should now see: a new heading "How Fabric content moves (added in M14-L19)" below your earlier text.
+
+</Step>
+
+The line under your table that says only dev exists was true in M14-L01. The new heading is the newer news.
+
+<Step id="save-note" title="13. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `environments.md`.
+
+</Step>
+
+<Step id="commit-push" title="14. Commit and push">
+
+In the terminal, run these three commands one at a time:
+
+```powershell
+git add m14-cicd/environments.md
+git commit -m "M14-L19: FreshMart plan for moving Fabric content"
+git push
+```
+
+You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+</Step>
+
+What the three commands do:
+
+- `git add` marks only this file for the next snapshot.
+- `git commit -m "..."` saves that snapshot as one [commit](/glossary/#commit), with your message.
+- `git push` copies the commit to GitHub.
+
+This note changes nothing that runs, so it goes straight to `main`.
+
+<Troubleshoot>
+
+- `No such file or directory` or `did not match any files`: the terminal is not in `{{REPO}}`, or the M14-L01 note is missing. Redo step 1.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a written plan, two empty workspaces on the trial, and the two Git switches on. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between Git integration and a deployment pipeline?">
+
+Git integration saves a workspace's item definitions in your repository. A deployment pipeline copies items from one workspace to the next.
+
+</QA>
+
+<QA q="In FreshMart's plan, which workspace connects to Git, and how does a change reach the others?">
+
+Only dev connects to Git. A deployment pipeline copies from dev to test, then from test to production.
+
+</QA>
+
+<QA q="Why does FreshMart not use a Git branch for each stage?">
+
+FreshMart is one person, and three branches are more to keep in step. The deployment pipeline needs no branch for test or production, and it shows the differences between two stages before copying.
+
+</QA>
+
+<QA q="Which of the two Git switches did you have to turn on, and what does it allow?">
+
+The GitHub one, **Users can sync workspace items with GitHub repositories**, which is off by default. It allows a workspace to sync with a GitHub repository. It connects nothing by itself.
+
+</QA>
+
+<QA q="The new test workspace is empty. Is that a problem?">
+
+No. Items arrive when you deploy from dev in M14-L24. Making nothing by hand there is the point.
+
+</QA>
+
+<QA q="A colleague wants to fix a report title directly in the production workspace. What do you say?">
+
+No. Change it in dev, then deploy to test, check it, and deploy to production. A hand edit is untested and the next deployment can overwrite it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes.
+
+<Cleanup>
+
+Cleanup here means checking for leftovers from an earlier try, so you do not end up with two test workspaces. You delete nothing in these steps, and nothing costs money. If you skip it, you might make a duplicate workspace, or mix old changes into your commit.
+
+1. In your Fabric window, select **Workspaces** in the left navigation bar.
+
+   You should now see: a list of your workspaces.
+2. Look for `{{WORKSPACE_TEST}}` and `{{WORKSPACE_PROD}}`.
+
+   You should now see: neither name, or one or both from an earlier try. If a name is there, use that workspace and do not create it again.
+3. If either name is there, open that workspace and select **More options** > **Workspace settings** > **Workspace type**.
+
+   You should now see: Trial (or Fabric Trial), or skip if neither workspace exists.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. `--short` prints one line per file. It changes nothing.
+
+   You should now see: no lines.
+6. Run:
+
+   ```powershell
+   git switch main
+   ```
+
+   This moves you to the shared branch.
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run:
+
+   ```powershell
+   git pull
+   ```
+
+   This downloads anything on GitHub that your laptop does not have yet.
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 5: they are unfinished work from an earlier lesson. Finish that lesson's commit step first. A line for `m14-cicd/environments.md` alone is an earlier try at this one, so carry on.
+- A leftover test or production workspace already holds items: they were made by hand, and these two should be empty. Delete an item only if you know you made it there by mistake: open the workspace, select the three dots beside the item, **Delete**, then confirm. Deleting is permanent. If you are unsure, leave it.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) asks for the same as FreshMart's R14. Plan how SwiftShip's Fabric content moves, as option 3.
+
+- As your work user, create the empty workspaces `{{WORKSPACE_TEST}}` and `{{WORKSPACE_PROD}}` on the **Trial** type. Add nobody else to them.
+- You already turned on the tenant switches. They cover both companies, so leave them.
+- In your SwiftShip repo `{{REPO}}`, open `m14-cicd/environments.md` and add a section at the end, headed `## How Fabric content moves`. It names your three workspaces, says which one connects to Git (and its folder), says that a **deployment pipeline** named `dp_parcels` copies from stage to stage, says who may change production, and gives your reason for this option.
+
+Done looks like: two empty workspaces on the trial, and the note committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- A new workspace starts at **Workspaces**, then **New workspace**. The type is under **Advanced**.
+- In VS Code, open `m14-cicd/environments.md` from the Explorer. If it is missing, right-click the empty space below the file list, click **New File**, type `m14-cicd/environments.md` and press **Enter**.
+- Think about each stage: where do its items come from, and who may edit them?
+- The Git folder name for both companies is `fabric/`.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m14-cicd/environments.md
+   git commit -m "M14-L19: SwiftShip plan for moving Fabric content"
+   git push
+   ```
+
+   - `git add` marks your note for the next commit.
+   - `git commit` saves it as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `1 file changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+3. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M14-L19
+   ```
+
+   `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L19` instead.
+
+   You should now see: a `[PASS]` line about `environments.md`, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   - `[FAIL]`: read the **Next step** line, fix the note, save and run it again. Then commit and push it with the three commands in step 2.
+   - You gave a workspace a different name: add a line `SS_WORKSPACE_TEST: yourname` or `SS_WORKSPACE_PROD: yourname` to `learner.config.yml` in the repo, so the script looks for your name.
+
+   </Troubleshoot>
+
+The script reads only your note. It cannot see Fabric, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [CI/CD workflow options in Fabric](https://learn.microsoft.com/en-us/fabric/cicd/manage-deployment), [Git integration admin settings](https://learn.microsoft.com/en-us/fabric/admin/git-integration-admin-settings), [About tenant settings](https://learn.microsoft.com/en-us/fabric/admin/about-tenant-settings), [Create a workspace](https://learn.microsoft.com/en-us/fabric/fundamentals/create-workspaces) and [deployment pipelines overview](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- the **Trial** / **Fabric Trial** option in the create pane
+- the exact wording of the GitHub switch (Learn writes "sync" on one page and "synchronize" on another)
+- whether the tenant settings page has a search box
+- the **Apply to** choices as shown to you
+
+The steps:
+
+- **Steps 1 and 2, the repo.** What: opened it and pulled `main`. Why: you add to the newest version of the note. Alternative: **Source Control** in VS Code, with **Pull** in its menu.
+- **Step 3, tenant settings.** What: opened the tenant-wide switches. Why: a workspace cannot turn Git integration on for itself when the tenant has it off. Alternative: the tenant administrator can let capacity or workspace administrators override these switches, called delegation.
+- **Steps 4 and 5, the two switches.** What: read one and turned on the other. Why: GitHub has its own switch on top of the general Git one, and it starts off. Alternative: in a company, enable it only for a security group (a named list of users).
+- **Steps 6 to 11, the workspaces.** What: made two empty workspaces and read their type. Why: a deployment pipeline gives each stage its own workspace, so test data and production reports cannot collide. The type decides whether items can run at all. Alternative: create them later from inside the deployment pipeline screen.
+- **Steps 12 and 13, the note.** What: added the Fabric half to your environments note. Why: R14 needs a path everyone can read. Alternative: a diagram.
+- **Step 14, commit and push.** What: stored the plan. Why: it has a date and survives your laptop.
+
+### The options in more depth
+
+- In **option 1** every stage comes from Git, so what ran in production can be read from a branch.
+- **Option 2** keeps one release version for test and production. It suits teams who already run automated jobs.
+- **Option 3** moves what the previous workspace holds. So do not edit test between checking it and deploying to production, or you ship something nobody tested.
+- Microsoft also lists a fourth option for companies that sell the same solution to many customers, with one production workspace each. FreshMart is not one.
+- Teams often mix them. You can start the deployment from a script too: the deployment pipelines have an API (a way for programs to ask Fabric to do things).
+
+Settings that differ per stage, such as which database a pipeline reads, are handled in M14-L21 (variables) and M14-L24 (Fabric re-pointing a copied item at its own stage's data, and rules that swap a setting per stage).
+
+### How the exam asks about this
+
+Original practice questions on DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip has one analyst who wants to promote reports from dev to test to production in Fabric's screens, and see the differences first. Which approach fits? (DP-600 1.3.3)">
+
+Git integration on the dev workspace and a Fabric deployment pipeline for dev, test and production. The pipeline compares stages and needs no automation code.
+
+</QA>
+
+<QA q="FreshMart wants production to receive exactly the version of the Git repository that was tested, even if main has moved on. Which kind of approach gives this? (DP-600 1.3.3)">
+
+A release based on a fixed commit (a tag on main), deployed to test and then, after approval, the same commit to production. A deployment pipeline copies workspace content instead.
+
+</QA>
+
+<QA q="A SwiftShip developer cannot connect a workspace to a GitHub repository, although Git integration is enabled. What should the administrator check? (DP-600 1.3.3)">
+
+The separate tenant setting for GitHub repositories, which is off by default.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 skill 1.3.3 (plan and set up how content moves between environments). See the [Exam Map](/exam-map/). Good next reading: [CI/CD workflow options in Fabric](https://learn.microsoft.com/en-us/fabric/cicd/manage-deployment) and [deployment pipelines overview](https://learn.microsoft.com/en-us/fabric/cicd/deployment-pipelines/intro-to-deployment-pipelines).

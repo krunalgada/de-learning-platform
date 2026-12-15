@@ -1,0 +1,485 @@
+---
+title: "A variable library for the database connections"
+description: Save connections to FreshMart's test and production databases and keep the choice between dev, test and production in a variable library, saved to Git.
+sidebar:
+  order: 21
+lessonId: M14-L21
+module: M14
+useCase: both
+estMinutes: 19
+costNote: "Free. A variable library and two saved connections add no charge. The test and production free databases are woken for a moment and checked for Paused at the end. Needs a live Fabric trial."
+lastVerified: 2026-12-14
+whereAmI: lakehouse-bronze
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: null
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "1.3.3" }
+prerequisites: [M14-L20]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will save connections to FreshMart's test and production databases, and put the choice between dev, test and production in one list outside your pipelines.
+- Time: about 19 minutes, plus a Paused check at least 15 minutes later. Your SwiftShip turn: about 14 more minutes.
+- Cost: nothing. You need a live Fabric trial.
+:::
+
+**Why this matters:** requirement [R14](/use-cases/freshmart/requirements/) says changes are tested before they reach managers. A test pipeline that still reads the dev database tests the wrong data.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M14-L20 done: the workspace `{{WORKSPACE}}` is connected to `main` and `fabric/`
+- the connection `{{SQL_DB}}-entra` from M07-L06
+- your test and production databases `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`, filled by your pipelines
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code
+- a private browser window at [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+<CostNote>
+
+**This lesson costs nothing.** Testing a [connection](/glossary/#connection) wakes a free database for a moment and uses a few free [vCore seconds](/glossary/#vcore-second). The last step checks that both databases you woke sleep again.
+
+</CostNote>
+
+### Words for this lesson
+
+- A **[variable library](/glossary/#variable-library)** is a Fabric item that holds named settings, outside the items that use them (such as a [pipeline](/glossary/#pipeline)).
+- A **variable** is one of those named settings. Here it is `source_db`: which database to read.
+- A **[value set](/glossary/#value-set)** is another full set of values for the same variables. FreshMart has `test` and `prod`, plus the default one for dev.
+- The **active value set** is the one a workspace is using right now. Each workspace chooses its own.
+- A **[connection reference](/glossary/#connection-reference)** is a variable type that points at a saved connection. It holds the connection's ID, never a password.
+
+<Compare id="m14-l21-per-stage-values" />
+
+FreshMart takes the **variable library**. One pipeline stays the same everywhere, and only the workspace's choice differs. You build that pipeline in M14-L22.
+
+### Save connections to test and production
+
+You already have a dev connection. Make two more.
+
+<Step id="open-connections" title="1. Open Manage connections and gateways">
+
+In the Fabric window, select the **Settings** gear at the top right, then **Manage connections and gateways**.
+
+You should now see: the list of connections, including `{{SQL_DB}}-entra`, with **New** at the top.
+
+</Step>
+
+<Step id="create-test-connection" title="2. Create the test connection">
+
+Select **New**, then fill in the pane:
+
+- **Cloud** (the kind of connection)
+- **Connection name**: `{{SQL_DB_TEST}}`
+- **Connection type**: **Azure SQL Database** (or **SQL Server**, as in M07-L06)
+- **Server**: `{{SQL_SERVER}}.database.windows.net`
+- **Database**: `{{SQL_DB_TEST}}`
+- **Authentication method**: **OAuth2** (may be labelled **Organizational account**), your Microsoft Entra sign-in
+- **Edit credentials**: sign in as your work user
+- select **Create**
+
+You should now see: `{{SQL_DB_TEST}}` in the list. The database may have been asleep, so this can take a minute.
+
+</Step>
+
+<Troubleshoot>
+
+- A message that the database is not available: it was asleep and your try is waking it. Wait a minute and select **Create** again.
+- A blocked or firewall message: on the server's **Networking** page, **Allow Azure services and resources to access this server** must be ticked (M07-L06). Wait 5 minutes after saving it.
+- A sign-in error such as "Login failed": you signed in as another account. Select **Edit credentials** and use your work user.
+
+</Troubleshoot>
+
+<Step id="create-prod-connection" title="3. Create the production connection">
+
+Select **New** again, then fill in the pane:
+
+- **Cloud**
+- **Connection name**: `{{SQL_DB_PROD}}`
+- **Connection type**: the same as in step 2
+- **Server**: `{{SQL_SERVER}}.database.windows.net`
+- **Database**: `{{SQL_DB_PROD}}`
+- **Authentication method**: **OAuth2** (may be labelled **Organizational account**)
+- **Edit credentials**: sign in as your work user
+- select **Create**
+
+You should now see: `{{SQL_DB_PROD}}` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+The same three problems as in step 2 can appear here: a sleeping database (wait a minute, select **Create** again), the firewall box, or the wrong account.
+
+</Troubleshoot>
+
+This lesson writes nothing to production; it only saves the route. The connection signs in as your work user, so never point a copy or script activity at it.
+
+### Build the variable library
+
+<Step id="create-library" title="4. Create the variable library">
+
+Open the workspace `{{WORKSPACE}}`, select **New item**, choose **Variable library**, name it `vl_sources` and select **Create**.
+
+You should now see: an empty library named `vl_sources`, with **New variable** at the top.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Variable library** tile: type `variable` in the **New item** search box.
+- The name is taken: you made it on an earlier try. Open the existing `vl_sources` and carry on from the first thing that is missing.
+
+</Troubleshoot>
+
+<Step id="add-variable" title="5. Add the source_db variable">
+
+Select **New variable**, then fill in the row:
+
+- **Name**: `source_db`
+- **Type**: **Connection reference**
+- **Default value set**: select the **...** button and pick `{{SQL_DB}}-entra`
+
+You should now see: one variable, `source_db`, showing the dev connection as its default value.
+
+</Step>
+
+<Troubleshoot>
+
+No **Connection reference** type, or an empty list to pick from: check you are in `vl_sources` and signed in as your work user, who made the connections. The list shows only connections you may use.
+
+</Troubleshoot>
+
+<Step id="add-test-set" title="6. Add the test value set">
+
+Select **Add value set**, type `test` and select **Create**.
+
+You should now see: a `test` column beside the default one, showing the same dev connection.
+
+</Step>
+
+<Step id="pick-test-connection" title="7. Pick the test connection">
+
+In the `test` column of `source_db`, select the value and pick the connection `{{SQL_DB_TEST}}`.
+
+You should now see: `{{SQL_DB_TEST}}` in the `test` column.
+
+</Step>
+
+<Step id="add-prod-set" title="8. Add the prod value set">
+
+Select **Add value set**, type `prod` and select **Create**.
+
+You should now see: a third column, `prod`.
+
+</Step>
+
+<Step id="pick-prod-connection" title="9. Pick the production connection">
+
+In the `prod` column of `source_db`, select the value and pick the connection `{{SQL_DB_PROD}}`.
+
+You should now see: `{{SQL_DB_PROD}}` in the `prod` column.
+
+</Step>
+
+<Step id="save-library" title="10. Save the library">
+
+Select **Save**, and confirm with **Agree** if asked.
+
+You should now see: three columns (default, `test`, `prod`), with the default one still marked as active.
+
+</Step>
+
+Do not change the active set. In the dev workspace the default is right, because it points at dev.
+
+<Troubleshoot>
+
+- `test` or `prod` shows the dev connection: a value set starts from the default. Select that cell, pick the right connection, then **Save**.
+- You made `test` the active set by mistake: open the three dots beside the **default** column, choose **Set as active**, then **Save**.
+
+</Troubleshoot>
+
+### Save the library to Git
+
+The library was built on screens, so you commit it from the workspace.
+
+<Step id="commit-workspace" title="11. Commit from Source control">
+
+Select **Source control** at the top of the workspace, tick only `vl_sources`, type the message `M14-L21: add vl_sources`, and select **Commit**.
+
+You should now see: `vl_sources` gone from the **Changes** list.
+
+</Step>
+
+<Troubleshoot>
+
+- Other items are listed too: leave them unticked. Do not select **Update all** (that replaces workspace items with the Git copy).
+- The commit is rejected about the token: your 30 days ended. Renew it as in M14-L20.
+
+</Troubleshoot>
+
+<Step id="pull-library" title="12. Pull the files">
+
+In VS Code, open your FreshMart folder `{{REPO}}`, choose **Terminal**, **New Terminal**, and run:
+
+```powershell
+git pull
+```
+
+You should now see: new files whose paths start with `fabric/vl_sources.VariableLibrary/`.
+
+</Step>
+
+`git pull` downloads the commit Fabric made on GitHub, so your laptop matches.
+
+<Troubleshoot>
+
+- `Already up to date.`: the commit has not finished. Check the **Changes** list in Fabric, then run it again.
+- A text editor opens: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="open-variables-file" title="13. Open variables.json">
+
+In the Explorer, open `fabric`, then `vl_sources.VariableLibrary`, then `variables.json`.
+
+You should now see: `source_db` and an ID, no password.
+
+</Step>
+
+### Check the two databases sleep
+
+Wait at least 15 minutes (do Stage 2 meanwhile).
+
+<Step id="paused-check" title="14. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Step id="paused-check-prod" title="15. Check the production database is Paused">
+
+In the portal, open `{{SQL_DB_PROD}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: an awake database uses up its monthly free seconds. Check that nothing is still connected to it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: two more saved connections, and `vl_sources` in the workspace and in Git. Nothing is scheduled.
+
+## Stage 2 — Check yourself
+
+<QA q="What problem does the variable library solve here?">
+
+The same item must use a different database in dev, test and production. The choice sits outside the item, so the item never needs an edit.
+
+</QA>
+
+<QA q="What is a value set, and which one is used?">
+
+A full set of values for the library's variables, such as `test` or `prod`. The workspace's **active** value set is used, and each workspace chooses its own.
+
+</QA>
+
+<QA q="What does a connection reference variable store?">
+
+The ID of a saved connection. No password or key is in the library or in Git.
+
+</QA>
+
+<QA q="You added the test value set. Which values does the dev workspace use now?">
+
+The default ones. Adding a set does not make it active.
+
+</QA>
+
+<QA q="Why is the default value of source_db the dev connection?">
+
+The dev workspace keeps the default set active, so dev reads dev without any setting.
+
+</QA>
+
+<QA q="The production connection signs in as your work user. What must you never do with it?">
+
+Point a copy or script activity at it. Production changes only through the approved release route.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 14 more minutes, plus a Paused check at least 15 minutes later.
+
+<Cleanup>
+
+Cleanup here means looking for leftovers from an earlier try, so you do not make things twice. You delete nothing, and nothing costs money. If you skip it, you may end up with two connections or libraries with similar names and use the wrong one.
+
+1. In Fabric (work user), select the **Settings** gear, then **Manage connections and gateways**. Look for `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`.
+
+   You should now see: neither, or one or both from an earlier try. If a name is there, open it and read its **Server** and **Database**. If they match, reuse it. If not, add `-2` to the name of your new one.
+2. Open the workspace `{{WORKSPACE}}` and look for `vl_sources`.
+
+   You should now see: none, or one from an earlier try. Keep it and finish what is missing.
+3. Look at the Git status column.
+
+   You should now see: **Synced** on your existing items. If items show **Uncommitted changes**, finish the commit of the lesson they belong to first.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Choose **Terminal**, **New Terminal**, and run `git status --short` (it lists unsaved changes, one line each).
+
+   You should now see: no lines.
+6. Run `git switch main` (move to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (download what GitHub has).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 5: they are unfinished work from an earlier lesson. Finish that lesson's commit step first.
+- A text editor opens during `git pull`: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R15](/use-cases/swiftship/requirements/) needs the same test path as FreshMart. As your work user:
+
+- Make the connections `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}` to SwiftShip's databases, with **OAuth2** (may be labelled **Organizational account**). Write nothing to production.
+- In `{{WORKSPACE}}`, make the library `vl_sources` with the variable `source_db` (a connection reference). The default value is the dev connection `{{SQL_DB}}-entra`. Add the value sets `test` and `prod`.
+- Commit `vl_sources` from the workspace's **Source control**, then run `git pull`.
+
+Done looks like: `vl_sources` under `fabric/` on your laptop, and the test and production databases **Paused** afterwards.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Connections are made in **Manage connections and gateways**. The server address ends in `.database.windows.net`.
+- A new library starts at **New item**, then **Variable library**.
+- A value set starts as a copy of the default. Change the value in its column, then **Save**.
+
+</details>
+
+### How to submit
+
+1. In the terminal, in your SwiftShip repo, run these two commands:
+
+   ```powershell
+   git pull
+   python check.py M14-L21
+   ```
+
+   `git pull` makes sure Fabric's commit is on your laptop. `check.py` reads files in your repo and sends nothing anywhere. If `python` opens the Microsoft Store, type `py check.py M14-L21` instead.
+
+   You should now see: a `[PASS]` line, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   `[FAIL]`: commit `vl_sources` in Fabric's **Source control**, then run both commands again.
+
+   </Troubleshoot>
+
+2. Wait at least 15 minutes, then in the portal read **Status** on `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`.
+
+   You should now see: **Paused** on both. If one says **Online**, disconnect anything using it, wait 15 more minutes and refresh.
+
+The script reads only your files. It cannot see Fabric or your databases, so tick these yourself after looking at your screen.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Read on [Variable library overview](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-overview), [connection reference variables](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/connection-reference-variable-type), [the tutorial](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/tutorial-variable-library) and [variable library definition](https://learn.microsoft.com/en-us/rest/api/fabric/articles/item-management/definitions/variable-library-definition) (checked 2026-12-14).
+
+Unconfirmed on a real screen:
+
+- the labels **Add value set**, **Agree** and **Set as active**
+- how you pick a connection inside a value set column
+
+The steps:
+
+- **Step 1, the connection list.** What: opened it. Why: connections are shared by many items. Alternative: create one from inside a pipeline activity.
+- **Steps 2 and 3, the connections.** What: saved one route per database. Why: a variable can only point at a connection that exists. Alternative: a service principal (an app's own login).
+- **Step 4, the library.** What: made `vl_sources`. Why: settings live outside the pipeline. Alternative: none for this kind of value.
+- **Step 5, the variable.** What: named the setting and gave the dev value. Why: the default is what dev uses. Alternative: a text variable holding an ID.
+- **Steps 6 to 9, value sets.** What: added test and prod values. Why: each workspace picks one. Alternative: deployment rules (M14-L24).
+- **Step 10, save.** What: stored the library. Why: unsaved values are not used. Alternative: none.
+- **Step 11, commit.** What: saved the library to Git. Why: the dev workspace is the source for items built on screens. Alternative: write the files by hand, which is harder.
+- **Step 12, pull.** What: downloaded the commit. Why: your laptop was behind. Alternative: look on GitHub.
+- **Step 13, the file.** What: read what Git holds. Why: you check no secret went into Git. Alternative: read it on GitHub.
+- **Steps 14 and 15, Paused check.** What: confirmed both databases sleep. Why: an awake database uses up its monthly free seconds. Alternative: none that is free.
+
+### What Git holds
+
+The folder `fabric/vl_sources.VariableLibrary/` has `variables.json` (names, types and default values), `settings.json` (the order of value sets), a `valueSets/` folder with one file per extra set, and `.platform`. A set file lists only the values it changes, like this:
+
+```text
+{
+  "name": "test",
+  "variableOverrides": [
+    { "name": "source_db", "value": { "connectionId": "<a connection ID>" } }
+  ]
+}
+```
+
+Learn's pages do not all spell the field names the same way, so read your own file. The **active** set is not in any file. It is a setting of each workspace, so deploying never changes it. After the first deployment, a new workspace uses the default, which is why M14-L24 switches test to `test`.
+
+### How the exam asks about this
+
+Original practice questions on DP-600 skill 1.3.3 (plan and set up how content moves between environments).
+
+<QA q="SwiftShip will copy items to a test workspace. A connection must point at the test database there, without editing the items. What should the team use? (DP-600 1.3.3)">
+
+A variable library with a value set per stage. Each workspace activates its own set.
+
+</QA>
+
+<QA q="After deploying to an empty test stage, FreshMart's test items still use the dev database. Why? (DP-600 1.3.3)">
+
+The new workspace uses the default value set. Activate the `test` set in the test workspace and save.
+
+</QA>
+
+<QA q="A SwiftShip developer changes the active value set in test. Will a deployment from dev overwrite it? (DP-600 1.3.3)">
+
+No. The active set is a workspace setting and is not part of the item's definition.
+
+</QA>
+
+## Exam links
+
+This lesson covers DP-600 skill 1.3.3 (plan and set up how content moves between environments). See the [Exam Map](/exam-map/). Good next reading: [Variable library overview](https://learn.microsoft.com/en-us/fabric/cicd/variable-library/variable-library-overview).
