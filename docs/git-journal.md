@@ -491,3 +491,4 @@ later on GitHub as a *pull request*.
 - `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `687dfdd`); `--ff-only` refuses if it would need a real merge.
 - `git add` + `git commit` saves each lesson (L27, L28) as its own snapshot, so one can be undone on its own.
 - Batch 11: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
+- Finish: the branch review fixes and the handoff note were committed; `git push` sends them to `feat/m14-cicd`, then `gh pr create` opens the pull request that the owner merges.

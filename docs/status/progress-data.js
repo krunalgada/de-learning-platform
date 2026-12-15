@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-15 — Plan 15 run: batch 11 done (M14-L27, L28)",
-  phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: all 28 lessons written and reviewed; next is the finish task (navigation, Opus branch review, pull request)",
+  updated: "2026-12-15 — Plan 15 run: Plan 15 finished; pull request open",
+  phase: "v0 — Plans 1–14 merged; Plan 15 (M14 CI/CD) built, PR open (197 lessons, 145/179 exam skills); real Azure run (Parts A–K) and one lesson sign-off pending",
+  now: "Plan 15 (M14 CI/CD) is built and reviewed; waiting for you to merge its pull request. After that: a Plan 16 (M15) plan session on Opus",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
-    { label: "Lessons written (M00–M13)", value: 169, of: 169 },
-    { label: "Lessons run for real", value: 1, of: 169 },
+    { label: "Lessons written (M00–M14)", value: 197, of: 197 },
+    { label: "Lessons run for real", value: 1, of: 197 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 134, of: 179 },
-    { label: "Course modules with lessons", value: 14, of: 17 },
+    { label: "Exam skills taught so far", value: 145, of: 179 },
+    { label: "Course modules with lessons", value: 15, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -113,7 +113,7 @@ window.PROGRESS = {
       ["T2 DAX / Power Query / JSON are tested code; check.py tmdl_defines; reference TMDL; warehouse scripts (done, 496b05e, review clean)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers (TMDL), samples (done, 87a981d + 7fa25c1, review clean)", "implementer (Sonnet 5.5)"],
       ["T4–T13 lessons in batches of two (L01–L25 done; splits: rulings P6, P8, P13–P15, P18)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
-      ["T14 navigation, branch review + fix wave, verify, PR (done; rulings P1–P18 confirmed, P19 added)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+      ["T14 navigation, branch review + fix wave, verify, PR (done) (done; rulings P1–P18 confirmed, P19 added)", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
     { id: "Plan 12", name: "M11 Real-time: Eventstream, Eventhouse and KQL (14 lessons; 7 exam skills, 4 Learn modules)", status: "done", merge: "6c18ac0 (PR #14)", tasks: [
       ["Write the plan (done, plan session; rulings RT1–RT12)", "Opus 5.5 (high)"],
@@ -144,7 +144,7 @@ window.PROGRESS = {
       ["T1 m14-expected.json, R14/R15 (done)", "implementer (Sonnet 5.5)"],
       ["T2 workflows, release pipeline, SQL tests, scripts and project changes are tested code; CI/CD lint; tokens (done)", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples (done)", "implementer (Sonnet 5.5)"],
-      ["T4–T13 twenty-six lessons in batches (22 of 26 lessons done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T4–T13 twenty-eight lessons in batches (done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
@@ -203,7 +203,7 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 28 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: 28 of 28 lessons done; finishing", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Plan 15: M14 CI/CD — 28 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Built; pull request open", gate: "Owner merges", status: "waiting" },
     { item: "Real run Part K: M14-L01–L28 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-15", what: "Plan 15 finished: Opus branch review, one fix wave, verify, pull request opened for you to merge" },
     { when: "2026-12-15", what: "Plan 15: M14-L28 (the whole release) reviewed and committed; all 28 M14 lessons are written" },
     { when: "2026-12-15", what: "Plan 15: M14-L27 (point production at production) reviewed and committed" },
     { when: "2026-12-15", what: "Plan 15: M14-L26 (promote to production) reviewed and committed; it was split, so M14 has 28 lessons (ruling P27)" },
