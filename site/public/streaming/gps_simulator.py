@@ -64,6 +64,11 @@ FIRST_SHIPMENT_ID = 500001
 SHIPMENT_ROUTES = list(ROUTES) + sorted(ROUTES, key=lambda r: (-ROUTES[r][2], r))[:10]
 # --scenario late: these shipments were promised for yesterday and are not delivered
 LATE_SHIPMENT_IDS = [500004, 500012, 500023]
+# --scenario bad: every 50th ping (from the 25th) has its latitude as text, and every
+# 100th (from the 50th) is a plain text line instead of JSON. Nothing random: same count, same places.
+BAD_WRONG_TYPE_EVERY, BAD_WRONG_TYPE_FIRST = 50, 24
+BAD_NOT_JSON_EVERY, BAD_NOT_JSON_FIRST = 100, 49
+BAD_LAT_WORDS = ["north", "south", "unknown"]
 
 
 # ---------- making the events ----------
@@ -110,6 +115,10 @@ def make_events(count, seed, run_id, scenario):
             "lat": round(start[1] + (end[1] - start[1]) * done, 4),
             "lon": round(start[2] + (end[2] - start[2]) * done, 4),
         }
+        if scenario == "bad" and n % BAD_NOT_JSON_EVERY == BAD_NOT_JSON_FIRST:
+            event = f"GPS ERROR: the ping {event['event_id']} could not be written as JSON"
+        elif scenario == "bad" and n % BAD_WRONG_TYPE_EVERY == BAD_WRONG_TYPE_FIRST:
+            event["lat"] = BAD_LAT_WORDS[n // BAD_WRONG_TYPE_EVERY % len(BAD_LAT_WORDS)]
         events.append((event, rng.randint(60, 240) if n in late else 0, due[shipment]))
     return events
 
@@ -117,6 +126,8 @@ def make_events(count, seed, run_id, scenario):
 def timed(item, sent, first_day):
     """The finished event: when it happened (ping_ts) and when it was sent (sent_ts)."""
     event, seconds_late, days = item
+    if isinstance(event, str):  # a plain text line (--scenario bad): sent as it is
+        return event
     return {**event, "promised_date": (first_day + timedelta(days=days)).isoformat(),
             "ping_ts": stamp(sent - timedelta(seconds=seconds_late)), "sent_ts": stamp(sent)}
 
@@ -189,7 +200,7 @@ def key_header(connection_string, url):
 
 
 def post(url, header, events):
-    body = json.dumps([{"Body": json.dumps(e)} for e in events]).encode()
+    body = json.dumps([{"Body": e if isinstance(e, str) else json.dumps(e)} for e in events]).encode()
     for attempt in range(4):  # the first try and 3 retries
         try:
             request = urllib.request.Request(f"{url}/messages", data=body, method="POST", headers={
@@ -271,7 +282,7 @@ def main():
     parser.add_argument("--per-second", type=whole_number(PER_SECOND_CAP), default=PER_SECOND_DEFAULT)
     parser.add_argument("--seed", type=int, help="same seed, same events")
     parser.add_argument("--run-id", help="a label to find this run's events again")
-    parser.add_argument("--scenario", choices=["normal", "late"], default="normal")
+    parser.add_argument("--scenario", choices=["normal", "late", "bad"], default="normal")
     parser.add_argument("--auth", choices=["entra", "key"], default="entra")
     parser.add_argument("--env-file", default=str(Path(__file__).resolve().parent / ".env"))
     parser.add_argument("--start", type=utc_time, help="start time, with --dry-run only")
@@ -286,11 +297,11 @@ def main():
 
     if args.dry_run:
         for event in planned(events, args.per_second, start):
-            print(json.dumps(event))
+            print(event if isinstance(event, str) else json.dumps(event))
     elif args.to_files:
         folder = Path(args.to_files)
         folder.mkdir(parents=True, exist_ok=True)
-        lines = [json.dumps(e) + "\n" for e in planned(events, args.per_second, start)]
+        lines = [(e if isinstance(e, str) else json.dumps(e)) + "\n" for e in planned(events, args.per_second, start)]
         name = re.sub(r"[^A-Za-z0-9_-]", "_", args.run_id)
         for number, first in enumerate(range(0, len(lines), 100), 1):
             with open(folder / f"{name}-{number:03d}.jsonl", "w", encoding="utf-8", newline="\n") as f:
