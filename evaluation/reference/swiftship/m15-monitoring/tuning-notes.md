@@ -1,0 +1,22 @@
+# SwiftShip tuning notes
+
+## usp_late_shipments_by_depot
+
+- Found in L03: the actual plan shows a Nested Loops that runs a count once for every route of the depot.
+- The logical reads in the Messages tab were high for a report this small, and the number of shipments reads repeated for each route.
+- Cause: a correlated subquery in the SELECT list.
+- Fix (L06, shipped in L07): one JOIN and one GROUP BY. The rewrite returned the same rows in both EXCEPT checks and read less.
+- Not done: no new index. The missing index suggestion from L04 was read and left alone, because M14 stops a release that removes an object.
+
+## Concurrency
+
+- Blocking (L09): a lock stays until the transaction ends, so a second update on route 1 waited. It ended with ROLLBACK in the first window.
+- deadlock (L10): two windows touched routes 1 and 2 in opposite order. The database chose a victim and returned error 1205.
+- Prevention: always update routes in route_id order, and keep transactions short.
+
+## Fabric
+
+- nb_silver_parcel_shipments (L23): one Spark action fewer after removing a count that read the whole table early.
+- df_silver_reference (L24): staging turned off for the queries that write straight to the lakehouse.
+- pl_bronze_to_gold (L25): independent activities run side by side, and notebook activities share a session.
+- Performance analyzer (L29): the slowest visual on rep_parcels was the one that showed a measure over many routes. Most of its time was in the formula engine.

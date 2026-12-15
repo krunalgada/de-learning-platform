@@ -34,7 +34,8 @@ const READ_ONLY = /^(02|03|04|05|06)-/; // plus 26- in warehouse/
 const ONLY_EXEC = /^dbo\.usp_top_customers_by_region\b/i;
 
 /** The Review Focus rules for every file under m15-monitoring/sql/. */
-function sqlProblems(name: string, sql: string): string[] {
+/** `pennyChange` is the one change 08-window-a.sql may make: FreshMart adds 0.01 to a price, SwiftShip adds 1 to a distance in km. */
+function sqlProblems(name: string, sql: string, pennyChange = '0\\.01'): string[] {
   const c = code(sql, false);
   const problems: string[] = [];
   const add = (re: RegExp, message: string) => {
@@ -59,14 +60,14 @@ function sqlProblems(name: string, sql: string): string[] {
   }
   for (const m of c.matchAll(/\bUPDATE\s+[\w.]+\s+SET\s+(\w+)\s*=\s*([^;]*?)\s*(?:WHERE|;|$)/gi)) {
     const same = new RegExp(`^${m[1]}$`, 'i').test(m[2].trim());
-    const penny = name === '08-window-a.sql' && new RegExp(`^${m[1]}\\s*\\+\\s*0\\.01$`, 'i').test(m[2].trim());
+    const penny = name === '08-window-a.sql' && new RegExp(`^${m[1]}\\s*\\+\\s*${pennyChange}$`, 'i').test(m[2].trim());
     if (!same && !penny) problems.push(`UPDATE sets ${m[1]} to something other than itself`);
   }
   return problems;
 }
 
 /** Files that only read: no write, no DDL, no EXEC except the report procedure. */
-function readOnlyProblems(sql: string, allowTableVariable = false): string[] {
+function readOnlyProblems(sql: string, allowTableVariable = false, onlyExec: RegExp = ONLY_EXEC): string[] {
   const c = code(sql, false);
   const problems: string[] = [];
   for (const m of c.matchAll(/\b(INSERT|UPDATE|DELETE|MERGE|ALTER|CREATE|DROP|TRUNCATE)\b(\s+INTO\s+@)?/gi)) {
@@ -74,7 +75,7 @@ function readOnlyProblems(sql: string, allowTableVariable = false): string[] {
     problems.push(`${m[1].toUpperCase()} in a read-only file`);
   }
   for (const m of c.matchAll(/\bEXEC(?:UTE)?\s+([\w.@]+)/gi)) {
-    if (!ONLY_EXEC.test(m[1])) problems.push(`EXEC ${m[1]} in a read-only file`);
+    if (!onlyExec.test(m[1])) problems.push(`EXEC ${m[1]} in a read-only file`);
   }
   return problems;
 }
@@ -432,8 +433,8 @@ const LOG_TABLES = ['AzureDiagnostics'];
 const MONITOR_TABLES = ['ItemJobEventLogs', 'SemanticModelLogs', 'EventStreamErrorMetrics', 'EventStreamDiagnosticLogs'];
 
 /** The `.create-or-alter function ParseTillEvents() { ... }` text of a file, layout squashed. */
-function parseFunction(text: string): string {
-  const m = /\.create-or-alter function ParseTillEvents\(\) \{[\s\S]*?\n\}/.exec(stripKql(text));
+function parseFunction(text: string, name = 'ParseTillEvents'): string {
+  const m = new RegExp(`\\.create-or-alter function ${name}\\(\\) \\{[\\s\\S]*?\\n\\}`).exec(stripKql(text));
   return m ? m[0].replace(/\s+/g, ' ').trim() : '';
 }
 
@@ -444,8 +445,9 @@ function queryFolderProblems(text: string, tables: string[]): string[] {
   for (const t of first) if (!tables.includes(t)) problems.push(`unknown table ${t}`);
   return problems;
 }
-function eventhouseProblems(text: string): string[] {
-  return commandLines(text).filter((l) => !EVENTHOUSE_COMMANDS.some((r) => r.test(l))).map((l) => `command not allowed: ${l.split(/\s+/).slice(0, 2).join(' ')}`);
+function eventhouseProblems(text: string, parse = 'ParseTillEvents'): string[] {
+  const allowed = EVENTHOUSE_COMMANDS.map((r, i) => (i === 0 ? new RegExp(`^\\.create-or-alter\\s+function\\s+${parse}\\(\\)`) : r));
+  return commandLines(text).filter((l) => !allowed.some((r) => r.test(l))).map((l) => `command not allowed: ${l.split(/\s+/).slice(0, 2).join(' ')}`);
 }
 
 describe('KQL folder rules (fixtures)', () => {
@@ -524,9 +526,11 @@ describe('FreshMart M15 KQL', () => {
 
 // ---------------------------------------------------------------- notebook cells
 
+const FM_T5: Record<string, string[]> = { bronze: ['till_events', 'orders', 'order_lines', 'products', 'stores', 'customers'], silver: ['orders', 'sales_lines', 'order_lines'], gold: ['daily_store_sales', 'product_promo_sales'] };
+const SS_T5: Record<string, string[]> = { bronze: ['van_pings', 'shipments', 'parcels', 'routes', 'depots', 'customers'], silver: ['shipments', 'parcels', 'parcel_shipments'], gold: ['daily_route_shipments', 'parcel_surcharges'] };
 const NB_ALLOWED = /^(DESCRIBE\s+DETAIL|DESCRIBE\s+HISTORY|OPTIMIZE|VACUUM|SELECT)\b/i;
 
-function tableHealthProblems(text: string): string[] {
+function tableHealthProblems(text: string, T5: Record<string, string[]> = FM_T5): string[] {
   const problems: string[] = [];
   if (!text.replace(/^﻿/, '').startsWith('%%sql')) problems.push('a .sql cell must start with %%sql');
   const c = code(text);
@@ -536,7 +540,6 @@ function tableHealthProblems(text: string): string[] {
   for (const stmt of c.replace(/^\s*%%sql/, '').split(';').map((s) => s.trim()).filter(Boolean)) {
     if (!NB_ALLOWED.test(stmt)) problems.push(`statement not allowed: ${stmt.split(/\s+/).slice(0, 2).join(' ')}`);
   }
-  const T5 = { bronze: ['till_events', 'orders', 'order_lines', 'products', 'stores', 'customers'], silver: ['orders', 'sales_lines', 'order_lines'], gold: ['daily_store_sales', 'product_promo_sales'] } as Record<string, string[]>;
   for (const m of c.matchAll(/\b(bronze|silver|gold)\.(\w+)/g)) if (!T5[m[1]].includes(m[2])) problems.push(`unknown table ${m[1]}.${m[2]}`);
   return problems;
 }
@@ -642,5 +645,264 @@ describe('SwiftShip concurrency routes and unit test shape (MO4, Task 1 review)'
     const u = expected.swiftship.unit_test;
     for (const s of u.shipments) expect(post).toMatch(new RegExp(`\\(${s.route_id}, ${u.depot_id}, \\d+, \\d+\\)`));
     expect(code(read(join(ss, 'Tables', 'shipments.sql')))).toMatch(/route_id\s+int\s+NOT\s+NULL/i);
+  });
+});
+
+// ---------------------------------------------------------------- SwiftShip answers (Plan 16 Task 3)
+// The same rules as FreshMart, with SwiftShip names: routes instead of products (a distance in km instead of a price),
+// usp_late_shipments_by_depot, VanPings and ParseVanPings, gold.daily_route_shipments, rpt.v_parcels.
+// Files that name no company are copies of FreshMart's, and a test says so.
+
+const SS_REF = join(REF, 'swiftship');
+const SS15 = join(SS_REF, 'm15-monitoring');
+const ssFiles = (folder: string, ext: string) => walk(join(SS15, folder)).filter((f) => f.endsWith(ext)).sort();
+const ssExpected = expected.swiftship;
+const ONLY_EXEC_SS = /^dbo\.usp_late_shipments_by_depot\b/i;
+const sameAsFreshMart = (folder: string, name: string) => expect(read(join(SS15, folder, name)), `${folder}/${name}`).toBe(read(join(M15, folder, name)));
+
+describe('SwiftShip M15 Azure SQL scripts', () => {
+  const sqlDir = join(SS15, 'sql');
+  const sql = ssFiles('sql', '.sql');
+
+  it('has exactly the course files, the report ones with SwiftShip names', () => {
+    expect(sql.map((f) => basename(f))).toEqual([
+      '02-config.sql', '03-plan.sql', '04-missing-indexes.sql', '04-top-queries.sql', '05-query-store.sql', '05-tuning-recommendations.sql',
+      '06-late-shipments-rewrite.sql', '06-same-answer.sql',
+      '08-check-isolation.sql', '08-window-a.sql', '08-window-b-snapshot.sql', '08-window-b.sql',
+      '09-find-blocking.sql', '09-window-a.sql', '09-window-b.sql',
+      '10-deadlock-session.sql', '10-drop-session.sql', '10-read-deadlocks.sql', '10-window-a.sql', '10-window-b.sql',
+    ]);
+  });
+  it('the files that name no table are the FreshMart files, unchanged', () => {
+    for (const f of ['02-config.sql', '04-missing-indexes.sql', '04-top-queries.sql', '05-tuning-recommendations.sql', '08-check-isolation.sql', '09-find-blocking.sql', '10-deadlock-session.sql', '10-drop-session.sql', '10-read-deadlocks.sql']) sameAsFreshMart('sql', f);
+  });
+  it('every file follows the concurrency and tuning rules (the one change is +1 km)', () => {
+    for (const f of sql) expect(sqlProblems(basename(f), read(f), '1'), basename(f)).toEqual([]);
+    expect(sqlProblems('08-window-a.sql', 'BEGIN TRAN;\nUPDATE dbo.routes SET distance_km = distance_km + 1 WHERE route_id = 1;\nROLLBACK;', '1')).toEqual([]);
+    expect(sqlProblems('09-window-a.sql', 'BEGIN TRAN;\nUPDATE dbo.routes SET distance_km = distance_km + 1 WHERE route_id = 1;\nROLLBACK;', '1').join()).toContain('something other than itself');
+    expect(sqlProblems('08-window-a.sql', 'BEGIN TRAN;\nUPDATE dbo.routes SET distance_km = 999 WHERE route_id = 1;\nROLLBACK;', '1').join()).toContain('something other than itself');
+  });
+  it('the diagnosis files only read', () => {
+    for (const f of sql.filter((f) => READ_ONLY.test(basename(f)))) {
+      expect(readOnlyProblems(read(f), basename(f) === '06-same-answer.sql', ONLY_EXEC_SS), basename(f)).toEqual([]);
+    }
+    for (const f of ['08-check-isolation.sql', '09-find-blocking.sql', '10-read-deadlocks.sql']) expect(readOnlyProblems(read(join(sqlDir, f)), false, ONLY_EXEC_SS), f).toEqual([]);
+  });
+  it('each window file rolls back, checks @@TRANCOUNT and, where it waits, sets a lock timeout', () => {
+    for (const f of sql.filter((f) => /^(08|09|10)-window/.test(basename(f)))) expect(windowProblems(basename(f), read(f)), basename(f)).toEqual([]);
+  });
+  it('the only value change is 1 km in 08-window-a.sql, on route_a', () => {
+    const a = read(join(sqlDir, '08-window-a.sql'));
+    expect(a).toContain(`SET distance_km = distance_km + 1 WHERE route_id = ${ssExpected.concurrency.route_a};`);
+    const others = sql.filter((f) => basename(f) !== '08-window-a.sql').map((f) => code(read(f))).join('\n');
+    expect(others).not.toMatch(/distance_km\s*\+/);
+    expect(others).not.toMatch(/\bdbo\.(shipments|parcels|customers|depots)\b[^;]*\bSET\b/i);
+  });
+  it('the demos touch the two fixed routes of m15-expected.json, in opposite order in L10, and nothing else', () => {
+    const { route_a: a, route_b: b } = ssExpected.concurrency;
+    const order = (f: string) => [...code(read(join(sqlDir, f))).matchAll(/route_id = (\d+)/g)].map((m) => Number(m[1]));
+    expect(order('10-window-a.sql')).toEqual([a, b]);
+    expect(order('10-window-b.sql')).toEqual([b, a]);
+    for (const f of ['08-window-a.sql', '08-window-b.sql', '08-window-b-snapshot.sql', '09-window-a.sql', '09-window-b.sql']) {
+      const ids = order(f);
+      expect(ids.length, f).toBeGreaterThan(0);
+      expect(new Set(ids), f).toEqual(new Set([a]));
+    }
+    for (const f of sql) expect(code(read(f)), basename(f)).not.toMatch(/\bproducts\b|unit_price/);
+  });
+  it('the deadlock session has a drop file', () => {
+    expect(eventSessionProblems(Object.fromEntries(sql.map((f) => [basename(f), read(f)])))).toEqual([]);
+  });
+  it('the plan file runs the report for the depot of m15-expected.json with STATISTICS IO on', () => {
+    const plan = read(join(sqlDir, '03-plan.sql'));
+    expect(plan).toContain('SET STATISTICS IO, TIME ON;');
+    expect(plan).toContain(`EXEC dbo.usp_late_shipments_by_depot @depot_id = ${ssExpected.late_shipments.depot_id};`);
+    expect(read(join(sqlDir, '05-query-store.sql'))).toContain("OBJECT_ID(N'dbo.usp_late_shipments_by_depot')");
+  });
+});
+
+describe('the SwiftShip rewritten procedure and its tests', () => {
+  const proc = read(join(SS_REF, 'm05-source-db', 'Procedures', 'usp_late_shipments_by_depot.sql'));
+  const rewrite = read(join(SS15, 'sql', '06-late-shipments-rewrite.sql'));
+  const same = read(join(SS15, 'sql', '06-same-answer.sql'));
+  const d = ssExpected.late_shipments.depot_id;
+
+  it('is set-based: no subquery in the SELECT list, one JOIN and one GROUP BY, no index', () => {
+    expect(hasCorrelatedSubquery(proc)).toBe(false);
+    expect(code(proc).match(/\bGROUP\s+BY\b/gi)).toHaveLength(1);
+    expect(code(proc).match(/\bJOIN\b/gi)).toHaveLength(1);
+    expect(code(proc)).not.toMatch(/\bINDEX\b/i);
+  });
+  it('keeps the name, the parameter and the columns of the old procedure', () => {
+    const c = code(proc);
+    expect(c).toMatch(/CREATE\s+PROCEDURE\s+dbo\.usp_late_shipments_by_depot\s+@depot_id\s+int\s+AS/i);
+    expect(c).toMatch(/SELECT\s+r\.route_id,\s+r\.to_depot_id,\s+COUNT\(\*\)\s+AS\s+late_shipments\s+FROM\s+dbo\.routes\s+AS\s+r/i);
+    expect(c).toMatch(/ORDER\s+BY\s+late_shipments\s+DESC,\s+r\.route_id/i);
+    expect(c).toMatch(/s\.status\s*=\s*N'delivered'/);
+    expect(c).toMatch(/CAST\(s\.delivered_ts\s+AS\s+date\)\s*>\s*s\.promised_date/);
+  });
+  it('the body after SET NOCOUNT ON equals the ad hoc query of L06 (the parameter becomes a variable)', () => {
+    expect(squash(procedureBody(proc))).toBe(squash(rewriteBody(rewrite)));
+  });
+  it('the compare file runs the same query and compares in both directions with EXCEPT', () => {
+    expect(squash(same)).toContain(squash(rewriteBody(rewrite)));
+    expect((code(same).match(/\bEXCEPT\b/gi) ?? []).length).toBe(2);
+  });
+  it('the ad hoc query uses the depot of m15-expected.json', () => {
+    for (const text of [rewrite, same]) expect(text).toContain(`DECLARE @depot_id int = ${d};`);
+  });
+  it('a subquery per route is what the old procedure did (fixture) and the rewrite is not that', () => {
+    const OLD = 'SELECT x.route_id FROM (SELECT r.route_id, (SELECT COUNT(*) FROM dbo.shipments AS s WHERE s.route_id = r.route_id) AS late_shipments FROM dbo.routes AS r) AS x';
+    expect(hasCorrelatedSubquery(OLD)).toBe(true);
+    expect(hasCorrelatedSubquery(rewriteBody(rewrite))).toBe(false);
+  });
+
+  const unit = read(join(SS_REF, 'm14-cicd', 'sql-tests', 'unit', '06-late-shipments-same-answer.sql'));
+  const u = ssExpected.unit_test;
+  it('the unit test follows CD6: THROW 50100, BEGIN TRAN first, ends with ROLLBACK, no COMMIT', () => {
+    const c = code(unit, false);
+    expect(c).toMatch(/\bTHROW\s+50100\b/);
+    expect(c.search(/\bBEGIN\s+TRAN/i)).toBeLessThan(c.search(/\bEXEC\b/i));
+    expect(c).toMatch(/\bROLLBACK\s*;\s*$/);
+    expect(c).not.toMatch(/\bCOMMIT\b/i);
+  });
+  it('the unit test uses the inputs of m15-expected.json and compares with the report before the shipments existed', () => {
+    expect(unit).toContain(`customer_id = ${u.customer_id}`);
+    expect(unit).toContain(`VALUES (${u.customer_id}, `);
+    expect((unit.match(new RegExp(`@depot_id = ${u.depot_id};`, 'g')) ?? []).length).toBe(2);
+    for (const [i, s] of u.shipments.entries()) {
+      const id = `@shipment_${'ab'[i]}`;
+      expect(unit).toContain(`VALUES (${id}, ${u.customer_id}, ${s.route_id}, `);
+      expect(unit).toContain(`VALUES (@parcel_${'ab'[i]}, ${id}, ${s.weight_kg.toFixed(1)}, `);
+      expect(unit).toContain(`WHERE route_id = ${s.route_id})`);
+    }
+    // both routes start at the depot, and the shipments are delivered after the promised date (late)
+    const post = read(join(SS_REF, 'm05-source-db', 'Scripts', 'PostDeployment.sql'));
+    for (const s of u.shipments) expect(post).toMatch(new RegExp(`\\(${s.route_id}, ${u.depot_id}, \\d+, \\d+\\)`));
+    expect(unit).toMatch(/promised_date[\s\S]*'2026-12-03'[\s\S]*'2026-12-05T/);
+    expect(unit).toContain('INSERT INTO @before');
+    expect(unit).toContain('INSERT INTO @after');
+  });
+});
+
+describe('SwiftShip Log Analytics scripts', () => {
+  const send = read(join(SS15, 'scripts', '11-send-logs.ps1'));
+  const stop = read(join(SS15, 'scripts', '12-stop-logs.ps1'));
+  it('the scripts pass the same rules as FreshMart (they are the same files)', () => {
+    sameAsFreshMart('scripts', '11-send-logs.ps1');
+    sameAsFreshMart('scripts', '12-stop-logs.ps1');
+    expect(sendProblems(send)).toEqual([]);
+    expect(stopProblems(stop, send)).toEqual([]);
+  });
+});
+
+describe('SwiftShip M15 KQL', () => {
+  const m11 = read(join(SS_REF, 'm11-real-time', 'kql', '03-van-status.kql'));
+  const eh = (n: string) => read(join(SS15, 'kql', 'eventhouse', n));
+
+  it('has exactly the course files', () => {
+    const list = (d: string) => readdirSync(join(SS15, 'kql', d)).sort();
+    expect(list('log-analytics')).toEqual(['01-errors.kql', '02-deadlocks.kql', '03-top-queries.kql']);
+    expect(list('workspace-monitoring')).toEqual(['01-jobs.kql', '02-semantic-model.kql', '03-failures.kql', '04-eventstream-errors.kql']);
+    expect(list('eventhouse')).toEqual([
+      '21-break-parse.kql', '21-ingestion-failures.kql', '21-null-lat.kql', '21-restore-parse.kql',
+      '28-batching-policy.kql', '28-compare-queries.kql', '28-show-policy.kql',
+    ]);
+  });
+  it('the Log Analytics and workspace monitoring queries name no company: they are FreshMart\'s files', () => {
+    for (const f of ssFiles('kql/log-analytics', '.kql')) sameAsFreshMart('kql/log-analytics', basename(f));
+    for (const f of ssFiles('kql/workspace-monitoring', '.kql')) sameAsFreshMart('kql/workspace-monitoring', basename(f));
+  });
+  it('eventhouse files use only the allowed commands, with the SwiftShip function', () => {
+    for (const f of ssFiles('kql/eventhouse', '.kql')) expect(eventhouseProblems(read(f), 'ParseVanPings'), basename(f)).toEqual([]);
+    expect(eventhouseProblems('.create-or-alter function ParseTillEvents() {\n}', 'ParseVanPings').join()).toContain('command not allowed');
+  });
+  it('21-restore-parse.kql holds the ParseVanPings function of M11 exactly', () => {
+    const m11Function = parseFunction(m11, 'ParseVanPings');
+    expect(m11Function).toContain('.create-or-alter function ParseVanPings()');
+    expect(parseFunction(eh('21-restore-parse.kql'), 'ParseVanPings')).toBe(m11Function);
+  });
+  it('21-break-parse.kql differs from it only by one added projected column', () => {
+    const broken = parseFunction(eh('21-break-parse.kql'), 'ParseVanPings');
+    const m11Function = parseFunction(m11, 'ParseVanPings');
+    expect(broken).not.toBe(m11Function);
+    expect(broken.match(/, extra_column = 1/g)).toHaveLength(1);
+    expect(broken.replace(', extra_column = 1', '')).toBe(m11Function);
+  });
+  it('the failures query reads the typed table, and the check query filters run_id on the latitude', () => {
+    expect(stripKql(eh('21-ingestion-failures.kql'))).toContain('| where Table == "VanStatus"');
+    const q = stripKql(eh('21-null-lat.kql'));
+    expect(q).toMatch(/\brun_id\s*==\s*"M15-L20"/);
+    expect(q).toContain('isnull(todouble(lat))');
+  });
+  it('the policy file sets a batching time of 10 seconds or more, and the show file shows both policies', () => {
+    const policy = eh('28-batching-policy.kql');
+    expect(policy).toMatch(/\.alter table VanPings policy ingestionbatching/);
+    const span = /"MaximumBatchingTimeSpan":\s*"00:00:(\d\d)"/.exec(policy);
+    expect(span && Number(span[1])).toBeGreaterThanOrEqual(10);
+    const show = eh('28-show-policy.kql');
+    expect(show).toContain('.show table VanPings policy ingestionbatching');
+    expect(show).toContain('.show table VanPings policy caching');
+  });
+  it('the compare file has the two pairs and the .show queries call', () => {
+    const c = stripKql(eh('28-compare-queries.kql'));
+    expect(c).toContain('contains "deliver"');
+    expect(c).toContain('has "delivered"');
+    expect(c).toContain('.show queries');
+    expect(c.search(/summarize[^\n]*\n\|\s*where hour/)).toBeGreaterThan(-1); // filter last
+    expect(c.search(/VanStatus\n\| where ping_ts > ago\(1d\)\n\| summarize/)).toBeGreaterThan(-1); // filter first
+  });
+});
+
+describe('SwiftShip nb_table_health', () => {
+  const cells = ssFiles('nb_table_health', '.sql');
+  it('has the four cells, numbered, and every cell follows the rules', () => {
+    expect(cells.map((f) => basename(f))).toEqual(['01-describe.sql', '02-optimize.sql', '03-vacuum.sql', '04-describe-stream.sql']);
+    for (const f of cells) expect(tableHealthProblems(read(f), SS_T5), basename(f)).toEqual([]);
+  });
+  it('the cells describe the gold table, optimize it with V-Order, vacuum silver.shipments and describe the stream table', () => {
+    const text = (n: string) => code(read(join(SS15, 'nb_table_health', n))).replace(/\s+/g, ' ').trim();
+    expect(text('01-describe.sql')).toBe('%%sql DESCRIBE DETAIL gold.daily_route_shipments;');
+    expect(text('02-optimize.sql')).toBe('%%sql OPTIMIZE gold.daily_route_shipments VORDER;');
+    expect(text('03-vacuum.sql')).toBe('%%sql VACUUM silver.shipments;');
+    expect(text('04-describe-stream.sql')).toBe('%%sql DESCRIBE DETAIL bronze.van_pings;');
+  });
+  it('FreshMart table names are not allowed in a SwiftShip cell', () => {
+    expect(tableHealthProblems('%%sql\nDESCRIBE DETAIL gold.daily_store_sales;', SS_T5).join()).toContain('unknown table gold.daily_store_sales');
+  });
+});
+
+describe('SwiftShip m15-monitoring/warehouse and the statistics script', () => {
+  it('has exactly the course files, all read only', () => {
+    const f = ssFiles('warehouse', '.sql');
+    expect(f.map((x) => basename(x))).toEqual(['26-labelled-queries.sql', '26-live-activity.sql', '26-query-insights.sql', '27-rewrite.sql']);
+    for (const x of f) expect(m15WarehouseProblems(read(x)), basename(x)).toEqual([]);
+    sameAsFreshMart('warehouse', '26-live-activity.sql');
+    sameAsFreshMart('warehouse', '26-query-insights.sql');
+  });
+  it('the labelled queries and the rewrite carry m15- labels and read the parcels view and star', () => {
+    for (const n of ['26-labelled-queries.sql', '27-rewrite.sql']) expect(read(join(SS15, 'warehouse', n))).toMatch(/OPTION \(LABEL = 'm15-/);
+    expect(read(join(SS15, 'warehouse', '26-labelled-queries.sql'))).toContain('FROM rpt.v_parcels');
+    const rewrite = read(join(SS15, 'warehouse', '27-rewrite.sql'));
+    expect(rewrite).toContain('FROM rpt.v_parcels AS v');
+    expect(rewrite).toContain('INNER JOIN fact.parcels AS f ON f.depot_key = dp.depot_key');
+    expect(rewrite.match(new RegExp(`depot_id = ${ssExpected.late_shipments.depot_id}\\b`, 'g'))).toHaveLength(2); // the natural key of the depot, never a surrogate key
+  });
+  it('17-statistics.sql makes four statistics on fact.parcels, each only if missing, then refreshes them', () => {
+    const stats = code(read(join(SS_REF, 'm09-warehouse', '17-statistics.sql')));
+    const columns = [...stats.matchAll(/CREATE STATISTICS st_parcels_(\w+) ON fact\.parcels \((\w+)\) WITH FULLSCAN/g)];
+    expect(columns.map((m) => [m[1], m[2]])).toEqual([['date_key', 'date_key'], ['depot_key', 'depot_key'], ['route_key', 'route_key'], ['customer_key', 'customer_key']]);
+    expect(stats.match(/IF NOT EXISTS \(SELECT 1 FROM sys\.stats WHERE name = 'st_parcels_\w+' AND object_id = OBJECT_ID\('fact\.parcels'\)\)/g)).toHaveLength(4);
+    expect(stats).toContain('UPDATE STATISTICS fact.parcels;');
+  });
+});
+
+describe('SwiftShip M15 notes', () => {
+  const note = (n: string) => read(join(SS15, n));
+  it('has the five notes the lessons ask for', () => {
+    expect(readdirSync(SS15).filter((f) => f.endsWith('.md')).sort()).toEqual(['incident-log.md', 'monitoring-plan.md', 'monitoring-review.md', 'sql-config-notes.md', 'tuning-notes.md']);
+  });
+  it('quotes no timing, size or count: only words such as fewer and shorter', () => {
+    for (const f of readdirSync(SS15).filter((f) => f.endsWith('.md'))) expect(note(f), f).not.toMatch(/\b\d[\d,.]*\s*(ms|seconds?|minutes?|CU|MB|GB|files|jobs|reads)\b/i);
   });
 });

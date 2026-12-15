@@ -89,7 +89,18 @@ describe('reference PowerShell scripts', () => {
       'swiftship/m14-cicd/scripts/drift-check.ps1',
       'swiftship/m14-cicd/scripts/print-sid.ps1',
       'swiftship/m14-cicd/scripts/run-sql-tests.ps1',
+      'swiftship/m15-monitoring/scripts/11-send-logs.ps1',
+      'swiftship/m15-monitoring/scripts/12-stop-logs.ps1',
     ]);
+  });
+
+  // Every M15 script takes its names as parameters too, so the fake az tests (FreshMart) cover both copies.
+  it('the SwiftShip M15 scripts are the FreshMart ones, unchanged', () => {
+    const m15 = (company: string) => join(REF, company, 'm15-monitoring', 'scripts');
+    const names = readdirSync(m15('freshmart')).sort();
+    expect(names).toEqual(['11-send-logs.ps1', '12-stop-logs.ps1']);
+    expect(readdirSync(m15('swiftship')).sort()).toEqual(names);
+    for (const n of names) expect(readFileSync(join(m15('swiftship'), n), 'utf8'), n).toBe(readFileSync(join(m15('freshmart'), n), 'utf8'));
   });
 
   // Every M14 script takes its names as parameters, so the behaviour tests below (FreshMart) cover both copies.

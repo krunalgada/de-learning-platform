@@ -308,7 +308,10 @@ describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', ()
       .filter((f) => /^[^/\\]+[/\\]m09-warehouse[/\\]/.test(relative(join(REF, 'freshmart', 'stages'), f))),
     ...walk(join(REF, 'freshmart', 'm15-monitoring', 'warehouse')), // Plan 16: read-only monitoring and tuning queries
   ].filter((f) => f.endsWith('.sql'));
-  const ssFiles = walk(join(REF, 'swiftship', 'm09-warehouse')).filter((f) => f.endsWith('.sql'));
+  const ssFiles = [
+    ...walk(join(REF, 'swiftship', 'm09-warehouse')),
+    ...walk(join(REF, 'swiftship', 'm15-monitoring', 'warehouse')), // Plan 16: the SwiftShip answers to the same queries
+  ].filter((f) => f.endsWith('.sql'));
 
   it('the FreshMart m09-warehouse reference folder has its scripts', () => {
     expect(fmFiles.length).toBeGreaterThanOrEqual(20);

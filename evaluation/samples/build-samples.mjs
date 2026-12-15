@@ -1,4 +1,4 @@
-// Builds sample learner repos (a good one, a broken one, and the good one without sql-cd.yml) with real Git history.
+// Builds sample learner repos (a good one, a broken one, and the good one without sql-cd.yml or without the M15 incident log) with real Git history.
 // Used by tests and by humans: node evaluation/samples/build-samples.mjs <outDir>
 import { cpSync, mkdirSync, writeFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
@@ -121,6 +121,16 @@ const m14Files = (skip = []) => {
   for (const f of skip) delete files[f];
   return files;
 };
+
+// ... and so are the M15 monitoring files (SQL, scripts, KQL, notebook cells, warehouse queries and notes). Two
+// changes arrive on their own branches, as in the lessons: the unit test for the faster report procedure (L07,
+// `perf/late-shipments`) and the model fix for one Best Practice Analyzer finding (L30, `perf/model-bpa`).
+const REFERENCE_MON = join(REFERENCE_SS, 'm15-monitoring');
+const M15 = 'm15-monitoring/';
+const M15_UNIT_TEST = 'm14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql';
+const PARCELS_TMDL = 'fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl';
+const MDX_FIX = '\t\tisAvailableInMdx: false\n';
+const m15Files = () => Object.fromEntries(walkFiles(REFERENCE_MON).map((f) => [M15 + f, readFileSync(join(REFERENCE_MON, f), 'utf8')]));
 
 // Short, realistic M04 learner files. They hold no secrets and no real subscription ids.
 const NAMING_PLAN = `# SwiftShip naming plan
@@ -272,7 +282,12 @@ function buildGood(dir, { skip = [] } = {}) {
   // M14: the CI/CD files are copies of the reference answer. The L09 change is made on its own branch and merged.
   const cicd = m14Files(skip);
   const take = (names) => Object.fromEntries(names.map((f) => [f, cicd[f]]));
-  commit(dir, 'M14: add the SwiftShip pipelines, tests, scripts and notes', take(Object.keys(cicd).filter((f) => !M14_BRANCH_FILES.includes(f))));
+  // M14 ends before M15: the model has no Best Practice Analyzer fix yet, and the new unit test is not written.
+  const earlyModel = { [PARCELS_TMDL]: cicd[PARCELS_TMDL].replaceAll(MDX_FIX, '') };
+  commit(dir, 'M14: add the SwiftShip pipelines, tests, scripts and notes', {
+    ...take(Object.keys(cicd).filter((f) => !M14_BRANCH_FILES.includes(f) && f !== M15_UNIT_TEST)),
+    ...earlyModel,
+  });
   git(dir, ['checkout', '-b', 'feature/depot-targets']);
   commit(dir, 'M14: add depot targets so each depot has a monthly goal', {
     ...Object.fromEntries(M14_PROJECT_FILES.map((f) => ['m05-source-db/' + f, ssFile('m05-source-db/' + f)])),
@@ -280,6 +295,17 @@ function buildGood(dir, { skip = [] } = {}) {
   });
   git(dir, ['checkout', 'main']);
   git(dir, ['merge', '--no-ff', 'feature/depot-targets', '-m', "Merge branch 'feature/depot-targets'"]);
+  // M15: the notes, scripts and queries are copies of the reference answer (the incident log too: the broken
+  // M15 sample removes it). The rewritten procedure is already in the M05 project copy above.
+  commit(dir, 'M15: add the SwiftShip monitoring notes, scripts, queries and KQL', m15Files());
+  git(dir, ['checkout', '-b', 'perf/late-shipments']);
+  commit(dir, 'M15: guard the faster late-shipments report with a unit test', take([M15_UNIT_TEST]));
+  git(dir, ['checkout', 'main']);
+  git(dir, ['merge', '--no-ff', 'perf/late-shipments', '-m', "Merge branch 'perf/late-shipments'"]);
+  git(dir, ['checkout', '-b', 'perf/model-bpa']);
+  commit(dir, 'M15: set IsAvailableInMdx to false on the hidden key columns of Parcels', { [PARCELS_TMDL]: cicd[PARCELS_TMDL] });
+  git(dir, ['checkout', 'main']);
+  git(dir, ['merge', '--no-ff', 'perf/model-bpa', '-m', "Merge branch 'perf/model-bpa'"]);
   // Two branches change the same README line, so the merge must conflict.
   git(dir, ['checkout', '-b', 'feature/add-depots']);
   commit(dir, 'Note the depot work in the README status', {
@@ -343,7 +369,13 @@ export async function buildSamples(outDir) {
   // M14's broken repo is the good one without sql-cd.yml, so only M14-L08 fails. It cannot be `broken`: the L09
   // check needs a merged feature branch, and `broken` must have none (the M02 planted mistakes).
   buildGood(brokenM14, { skip: [SQL_CD] });
-  return { good, broken, brokenM14 };
+  // M15's broken repo is the good one without the incident log (a copy, with its history, and one more commit).
+  const brokenM15 = join(out, 'broken-m15');
+  rmSync(brokenM15, { recursive: true, force: true });
+  cpSync(good, brokenM15, { recursive: true });
+  git(brokenM15, ['rm', '-q', M15 + 'incident-log.md']);
+  git(brokenM15, ['commit', '-q', '-m', 'Remove the incident log']);
+  return { good, broken, brokenM14, brokenM15 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -352,5 +384,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error('Usage: node build-samples.mjs <outDir>');
     process.exit(2);
   }
-  buildSamples(target).then((r) => console.log(`good:       ${r.good}\nbroken:     ${r.broken}\nbroken-m14: ${r.brokenM14}`));
+  buildSamples(target).then((r) => console.log(`good:       ${r.good}\nbroken:     ${r.broken}\nbroken-m14: ${r.brokenM14}\nbroken-m15: ${r.brokenM15}`));
 }

@@ -16,6 +16,7 @@ let out: string;
 let good: string;
 let broken: string;
 let brokenM14: string;
+let brokenM15: string;
 
 function py(args: string[], cwd: string) {
   for (const exe of ['python', 'python3']) {
@@ -38,7 +39,7 @@ const LESSON_OF: Record<string, string> = {
 
 beforeAll(async () => {
   out = mkdtempSync(join(tmpdir(), 'samples-'));
-  ({ good, broken, brokenM14 } = await buildSamples(out));
+  ({ good, broken, brokenM14, brokenM15 } = await buildSamples(out));
 }, 600_000); // the builder makes dozens of git commits; slow on a busy Windows disk
 // retries: a slow-to-exit build process may still hold a lock on bin/obj for a moment
 afterAll(() => rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
@@ -268,7 +269,7 @@ describe('good sample', () => {
       readdirSync(join(d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
     const dir = join(ROOT, 'evaluation', 'reference', 'swiftship', 'm09-warehouse');
     const names = walk(dir);
-    expect(names.length).toBe(27);
+    expect(names.length).toBe(28);
     for (const f of names) expect(readFileSync(join(good, 'm09-warehouse', f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
   });
   it('check.py M10 passes everything', () => {
@@ -541,6 +542,79 @@ describe('M14 rubrics and samples', () => {
     expect(r.code).toBe(1);
     expect(failLine(r.out, 'M14-L08', 'cd-workflow-deploys-safely'), r.out).toBe(true);
     expect(fails(r.out).length, r.out).toBe(1); // L08 is the only M14 failure
+  }, 60_000);
+});
+
+describe('M15 rubrics and samples', () => {
+  const ids = Array.from({ length: 31 }, (_, i) => `M15-L${String(i + 1).padStart(2, '0')}`);
+  const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
+  const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
+
+  it('all 31 M15 lessons have a rubric with checks and a self-check, and every rubric has a self-check about a real run', () => {
+    for (const id of ids) {
+      expect(rubrics[id], id).toBeDefined();
+      expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
+      expect(rubrics[id].selfCheck.length, id).toBeGreaterThan(0);
+      for (const c of rubrics[id].checks) expect(c.section, id).toMatch(new RegExp('^' + id));
+    }
+    expect(Object.keys(rubrics).filter((k) => k.startsWith('M15-')).sort()).toEqual(ids);
+  });
+  it('the planned check types', () => {
+    const types = (l: string) => rubrics[l].checks.map((c: { type: string }) => c.type);
+    const special: Record<string, string[]> = {
+      'M15-L01': ['text_has'],
+      'M15-L02': ['file_exists', 'file_exists'],
+      'M15-L03': ['file_exists', 'text_has'],
+      'M15-L07': ['git_branch_merged', 'file_exists', 'text_has'],
+      'M15-L10': ['file_exists', 'text_has'],
+      'M15-L12': ['file_exists', 'file_exists'],
+      'M15-L13': ['text_has'],
+      'M15-L14': ['text_has'],
+      'M15-L16': ['text_has'],
+      'M15-L17': ['text_has'],
+      'M15-L18': ['text_has'],
+      'M15-L19': ['text_has'],
+      'M15-L20': ['text_has'],
+      'M15-L21': ['kql_defines', 'text_has'],
+      'M15-L23': ['text_has'],
+      'M15-L24': ['text_has'],
+      'M15-L25': ['text_has'],
+      'M15-L29': ['text_has'],
+      'M15-L30': ['git_branch_merged', 'text_has'],
+    };
+    for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
+  });
+  it('the good sample passes every M15 check', () => {
+    const r = py(['M15'], good);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain('[FAIL]');
+    expect(r.out).not.toContain('[SKIP]');
+  }, 60_000);
+  it('the good sample M15 files are the reference answer, and it has merged both M15 branches', () => {
+    const walk = (d: string, pre = ''): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pre + e.name + '/') : [pre + e.name]));
+    for (const f of walk(join(swiftship, 'm15-monitoring'))) expect(readFileSync(join(good, 'm15-monitoring', f), 'utf8'), f).toBe(readFileSync(join(swiftship, 'm15-monitoring', f), 'utf8'));
+    const unit = 'm14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql';
+    expect(readFileSync(join(good, unit), 'utf8')).toBe(readFileSync(join(swiftship, unit), 'utf8'));
+    const proc = 'm05-source-db/Procedures/usp_late_shipments_by_depot.sql';
+    expect(readFileSync(join(good, proc), 'utf8')).toBe(readFileSync(join(swiftship, proc), 'utf8'));
+    const table = join('sm_parcels.SemanticModel', 'definition', 'tables', 'Parcels.tmdl');
+    expect(readFileSync(join(good, 'fabric', table), 'utf8')).toBe(readFileSync(join(swiftship, 'm10-semantic-model', table), 'utf8'));
+    const merges = g(good, ['log', '--merges', '--format=%s']).stdout;
+    expect(merges).toContain("Merge branch 'perf/late-shipments'");
+    expect(merges).toContain("Merge branch 'perf/model-bpa'");
+  });
+  it('the broken sample lacks only the incident log, so only the five checks that read it fail', () => {
+    expect(existsSync(join(brokenM15, 'm15-monitoring', 'incident-log.md'))).toBe(false);
+    expect(existsSync(join(brokenM15, 'm15-monitoring', 'tuning-notes.md'))).toBe(true);
+    const r = py(['M15'], brokenM15);
+    expect(r.code).toBe(1);
+    expect(failLine(r.out, 'M15-L17', 'incident-names-pipeline'), r.out).toBe(true);
+    expect(fails(r.out).length, r.out).toBe(5); // L17 to L21 each read incident-log.md; nothing else fails
+    for (const [l, id] of [['M15-L18', 'incident-names-notebook'], ['M15-L19', 'incident-names-dataflow'], ['M15-L20', 'incident-names-eventstream'], ['M15-L21', 'incident-names-ingestion-failures']]) {
+      expect(failLine(r.out, l, id), r.out).toBe(true);
+    }
+    expect(r.out).toContain('[PASS] ' + label('M15-L21', 'parse-function-restored'));
   }, 60_000);
 });
 

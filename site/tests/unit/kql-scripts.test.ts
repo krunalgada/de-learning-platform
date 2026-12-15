@@ -64,8 +64,8 @@ const COMMANDS = [
  * the ingestion failures and the query history, and set or show the ingestion batching and caching policies.
  * They break and restore one function of M11, so .create-or-alter function stays; the update policy is not touched.
  */
-const M15_COMMANDS = [
-  /^\.create-or-alter\s+function\s+ParseTillEvents\(\)/,
+const m15Commands = (parseFunction: string) => [
+  new RegExp(`^\\.create-or-alter\\s+function\\s+${parseFunction}\\(\\)`),
   /^\.show\s+ingestion\s+failures\b/,
   /^\.show\s+queries\b/,
   /^\.show\s+table\s+\w+\s+policy\s+(ingestionbatching|caching)\s*$/,
@@ -78,7 +78,8 @@ interface Rules {
   words: string[];
 }
 const M11_RULES: Rules = { commands: COMMANDS, words: [] };
-const M15_RULES: Rules = { commands: M15_COMMANDS, words: M15_WORDS };
+const M15_RULES: Rules = { commands: m15Commands('ParseTillEvents'), words: M15_WORDS };
+const M15_SS_RULES: Rules = { commands: m15Commands('ParseVanPings'), words: M15_WORDS };
 
 const stripComments = (text: string) => text.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\/\/[^\n]*/g, (_m, str) => str ?? '');
 
@@ -260,5 +261,21 @@ describe('FreshMart M15 eventhouse reference KQL', () => {
   });
   it('the null-quantity file is a check query: it filters run_id', () => {
     expect(kqlProblems(readFileSync(join(dir, '21-null-quantity.kql'), 'utf8'), 'freshmart', true, M15_RULES)).toEqual([]);
+  });
+});
+
+describe('SwiftShip M15 eventhouse answer KQL (Plan 16 Task 3)', () => {
+  const dir = join(REF, 'swiftship', 'm15-monitoring', 'kql', 'eventhouse');
+  it('every file follows the M11 SwiftShip name rules plus the M15 allow-list', () => {
+    const files = walk(dir).filter((f) => f.endsWith('.kql'));
+    expect(files.length).toBe(7);
+    expect(filesProblems(files, 'swiftship', M15_SS_RULES)).toEqual([]);
+  });
+  it('the null-latitude file is a check query: it filters run_id', () => {
+    expect(kqlProblems(readFileSync(join(dir, '21-null-lat.kql'), 'utf8'), 'swiftship', true, M15_SS_RULES)).toEqual([]);
+  });
+  it('the SwiftShip function name is rejected by the FreshMart rules, and the other way round', () => {
+    expect(kqlProblems('.create-or-alter function ParseVanPings() { VanPings | take 1 }', 'swiftship', false, M15_RULES).join()).toContain('command not allowed');
+    expect(kqlProblems('.create-or-alter function ParseTillEvents() { TillEvents | take 1 }', 'freshmart', false, M15_SS_RULES).join()).toContain('command not allowed');
   });
 });

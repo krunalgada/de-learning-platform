@@ -1,6 +1,6 @@
 # Sample learner repos
 
-`build-samples.mjs` builds three throw-away learner repos with real Git history, so we can test `check.py` without a real learner.
+`build-samples.mjs` builds four throw-away learner repos with real Git history, so we can test `check.py` without a real learner.
 
 ```
 node evaluation/samples/build-samples.mjs <some-empty-folder>
@@ -31,6 +31,10 @@ M00 has no checks, and the M01 checks (`git-installed`, `vscode-installed`, `azu
 ## `broken-m14/`
 
 A copy of `good/` without `.github/workflows/sql-cd.yml`, so `python check.py M14` fails only `cd-workflow-deploys-safely` (M14-L08). It is separate from `broken/` because the M14-L09 check needs a merged feature branch, and `broken/` must have no merge at all.
+
+## `broken-m15/`
+
+A copy of `good/` with one more commit that removes `m15-monitoring/incident-log.md`. `python check.py M15` then fails the five checks that read the incident log (`M15-L17` to `M15-L21`) and nothing else. The good repo has the two M15 branches merged (`perf/late-shipments` for the faster report, `perf/model-bpa` for the model fix), and its `m15-monitoring/` folder is a copy of `evaluation/reference/swiftship/m15-monitoring/`.
 
 ## What the Git checks look for (plain English)
 

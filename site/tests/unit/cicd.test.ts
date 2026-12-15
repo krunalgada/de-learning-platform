@@ -59,6 +59,7 @@ const COMPANIES: Company[] = [
       '03-book-shipment-unknown-route.sql',
       '04-set-depot-target.sql',
       '05-set-depot-target-bad-month.sql',
+      '06-late-shipments-same-answer.sql', // Plan 16 MO2: guards the rewritten report procedure
     ],
     integrationTests: ['01-reference-data.sql', '02-objects-exist.sql'],
     counts: ['depots', 'routes'],

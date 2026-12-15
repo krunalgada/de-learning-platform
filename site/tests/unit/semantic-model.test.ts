@@ -599,3 +599,33 @@ describe('freshmart: the M15-L30 model fix (BPA, MO14)', () => {
     for (const m of ['Sales amount', 'Order lines', 'Order count', 'Cost', 'Margin', 'Margin %', 'Sales at new price', 'Average basket']) expect(sales).toContain(`measure ${m.includes(' ') || m.includes('%') ? `'${m}'` : m} =`);
   });
 });
+
+// Plan 16 Task 3: SwiftShip's answer to the same Best Practice Analyzer finding (sm_parcels, the Parcels table).
+describe('swiftship: the M15-L30 model fix (BPA, MO14)', () => {
+  const folder = join(REF, 'swiftship', 'm10-semantic-model', 'sm_parcels.SemanticModel', 'definition');
+  const MDX_OFF = ['date_key', 'depot_key', 'route_key', 'customer_key', 'shipment_id', 'parcel_id'];
+  const columnsOf = (text: string) =>
+    [...text.replace(/\r\n/g, '\n').matchAll(/^\tcolumn (\S+)\n((?:\t\t.*\n)+)/gm)].map((m) => [m[1], m[2]] as const);
+
+  it('the six hidden Parcels columns are off in MDX, and no other column of any table is', () => {
+    const parcels = read(join(folder, 'tables', 'Parcels.tmdl'));
+    const off = columnsOf(parcels).filter(([, props]) => props.includes('\t\tisAvailableInMdx: false\n')).map(([name]) => name);
+    expect(off).toEqual(MDX_OFF);
+    for (const [name, props] of columnsOf(parcels)) {
+      if (MDX_OFF.includes(name)) expect(props, name).toMatch(/\t\tisHidden\n\t\tisAvailableInMdx: false\n/);
+    }
+    for (const f of walk(join(folder, 'tables')).filter((x) => !x.endsWith('Parcels.tmdl'))) expect(read(f), f).not.toContain('isAvailableInMdx');
+  });
+  it('only hidden columns that are not a sort-by column are changed', () => {
+    const parcels = read(join(folder, 'tables', 'Parcels.tmdl'));
+    for (const [name, props] of columnsOf(parcels)) if (props.includes('isAvailableInMdx')) expect({ name, hidden: props.includes('\t\tisHidden\n'), sortBy: props.includes('sortByColumn') }).toEqual({ name, hidden: true, sortBy: false });
+  });
+  it('touches no measure expression and no model parameter or expression', () => {
+    const parcels = read(join(folder, 'tables', 'Parcels.tmdl'));
+    const withoutFix = parcels.replace(/\t\tisAvailableInMdx: false\n/g, '');
+    expect(parcels.slice(0, parcels.indexOf('\tcolumn '))).toBe(withoutFix.slice(0, withoutFix.indexOf('\tcolumn ')));
+    expect(read(join(folder, 'expressions.tmdl'))).not.toMatch(/isAvailableInMdx/);
+    expect(read(join(folder, 'model.tmdl'))).not.toMatch(/isAvailableInMdx/);
+    for (const m of ['Parcel count', 'Shipment count', 'Total weight kg', 'Delivered shipments', 'On-time shipments', 'On-time rate', 'Parcels with growth', 'Parcels per shipment']) expect(parcels).toContain(`measure '${m}' =`);
+  });
+});

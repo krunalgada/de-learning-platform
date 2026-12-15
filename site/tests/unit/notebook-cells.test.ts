@@ -271,6 +271,26 @@ describe('FreshMart M15 nb_table_health (Plan 16 MO10)', () => {
   });
 });
 
+describe('SwiftShip M15 answers (Plan 16 Task 3)', () => {
+  const dir = join(REF, 'swiftship', 'm15-monitoring', 'nb_table_health');
+  it('nb_table_health has the same four numbered cells, all %%sql, on SwiftShip tables', () => {
+    expect(readdirSync(dir).sort()).toEqual(['01-describe.sql', '02-optimize.sql', '03-vacuum.sql', '04-describe-stream.sql']);
+    expect(cellFiles(dir).flatMap((f) => fileProblems(f, ROOT))).toEqual([]);
+  });
+  it('the FreshMart table names are not allowed in a SwiftShip cell', () => {
+    expect(cellProblems('%%sql\nDESCRIBE DETAIL gold.daily_store_sales;', 'swiftship', 'sql')).toEqual(['unknown table gold.daily_store_sales']);
+  });
+  it('the SwiftShip join notebook no longer reads the table early (L23): no action before the write cell', () => {
+    const file = join(SS_NB, 'nb_silver_parcel_shipments.ipynb');
+    expect(fileProblems(file, ROOT)).toEqual([]);
+    const cells = notebookCodeCells(file);
+    const actions = (src: string) => (src.match(/\.(count|collect|show|toPandas)\(|display\(/g) ?? []).length;
+    expect(actions(cells[1])).toBe(0);
+    expect(cells[1]).toContain('reading is lazy');
+    expect(actions(cells[3])).toBe(1); // the count that checks the result
+  });
+});
+
 describe('SwiftShip M11 answer notebook (Task 3)', () => {
   it('nb_van_stream has the four cells of ruling RT8', () => {
     const cells = notebookCodeCells(join(REF, 'swiftship', 'm11-real-time', 'nb_van_stream.ipynb'));
