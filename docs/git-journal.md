@@ -492,3 +492,10 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit` saves each lesson (L27, L28) as its own snapshot, so one can be undone on its own.
 - Batch 11: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
 - Finish: the branch review fixes and the handoff note were committed; `git push` sends them to `feat/m14-cicd`, then `gh pr create` opens the pull request that the owner merges.
+
+## 2026-12-15 — Plan 16 plan session (M15)
+- PR #18 (Plan 15) was merged by the owner (merge commit `10317d6`).
+- `git fetch origin` downloaded GitHub's latest state without changing any file; it confirmed this worktree starts at the merged `main` (`10317d6`).
+- `git switch -c feat/m15-monitoring` made the Plan 16 branch from that point, so the plan commit is the branch's first commit.
+- `git add` + `git commit` saved the plan file, the CLAUDE.md status (Plan 15 merged, Plan 16 written), the progress page and this note as one snapshot.
+- `git push -u origin feat/m15-monitoring` sent the branch to GitHub; `-u` remembers the link so later pushes need no extra words. `main` is not touched; it changes only through a pull request the owner merges.

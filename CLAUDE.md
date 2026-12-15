@@ -67,7 +67,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
   (SG3, SG13). Real-run Part J is M13-L01–L25. See
   `docs/handoff/2026-12-10-after-plan-14.md`.
-- **Plan 15 (built, pull request open from `feat/m14-cicd`):** M14 CI/CD ×28,
+- **Plan 15 (merged, PR #18, `10317d6`):** M14 CI/CD ×28,
   with an Opus whole-branch review plus one fix wave. 145 of 179 skills covered,
   197 lessons. Rulings CD1–CD18 and P1–P28 are in
   `docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md`: GitHub Actions does CI
@@ -76,8 +76,14 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   workspace only, never branch out (CD13); Test and Production models are pointed
   at their warehouse by parameter rules (P24). Real-run Part K is M14-L01–L28. See
   `docs/handoff/2026-12-15-after-plan-15.md`.
-- **Next:** the owner merges the Plan 15 pull request, then a Plan 16 (M15)
-  plan session (Opus, high).
+- **Plan 16 (written, branch `feat/m15-monitoring`):** M15 Monitoring and
+  optimisation ×31 planned, 24 exam skills + 3 Learn modules (169 of 179).
+  Rulings MO1–MO16 are in
+  `docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md`. Azure SQL
+  first (plans, DMVs, Query Store, the procedure rewrite shipped as the second
+  release, isolation, blocking, deadlocks, Log Analytics); then Fabric: watch,
+  break and fix on purpose (each break undone in the same lesson), tune.
+- **Next:** a Plan 16 run session (Sonnet, medium) executes it from Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
