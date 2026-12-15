@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-15 — Plan 16 plan session: Plan 16 (M15) written and pushed",
+  updated: "2026-12-15 — Plan 16 run: Task 1 done (bad-event scenario, m15-expected, R16/R17)",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 31 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 (M15 Monitoring and optimisation) is written on branch feat/m15-monitoring; next: a Sonnet run session starts at Task 1",
+  now: "Plan 16 run session: Task 1 committed (cede569); Task 2 (tested monitoring code and lint) next",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-15", what: "Plan 16 Task 1 done: simulators gain --scenario bad, m15-expected.json, requirements R16/R17 (task review PASS)" },
     { when: "2026-12-15", what: "Plan 16 written (plan session, Opus): M15 = 31 lessons, 24 exam skills + 3 Learn modules; Azure SQL tuning first, then Fabric watch, break-and-fix and tuning; every break undone in the same lesson; branch feat/m15-monitoring" },
     { when: "2026-12-15", what: "PR #18 merged (Plan 15, M14 CI/CD): 197 lessons, 145 of 179 exam skills on main; Plan 16 (M15) plan session started" },
     { when: "2026-12-15", what: "Plan 15 finished: Opus branch review, one fix wave, verify, pull request opened for you to merge" },
