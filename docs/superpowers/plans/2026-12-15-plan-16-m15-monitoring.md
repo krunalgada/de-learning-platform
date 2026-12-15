@@ -849,6 +849,11 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P23 BPA fix mirrors P4.** Same rule on `Parcels` hidden keys: date_key, depot_key, route_key, customer_key, shipment_id, parcel_id. Still UNCONFIRMED against the current `BPARules.json`, as in P4.
 - **P24 `broken-m15` is a copy of `good` plus a commit**, not a full rebuild (saves a minute per test run).
 
+**Lesson batches:**
+
+- **P25 e2e check moved.** `overview.spec.ts` "not written yet" check moved from M15 to M16 in batch 1 (as Plan 13 P9), because M15 now has lessons.
+- **P26 L01 and L02 shapes.** L01 Compare merges Query Store and Azure Monitor into one option (cap is 4). L02 has two Compares (`m15-l02-sql-tiers`, `m15-l02-sql-compute`) for the same reason; its Stage 1 was cut to 12 steps and Stage 2 to 6 questions to fit 25 minutes. The FreshMart `sql-config-notes.md` has no reference file (learner-written).
+
 ## Execution record
 
 (Filled in by Task 20.)
