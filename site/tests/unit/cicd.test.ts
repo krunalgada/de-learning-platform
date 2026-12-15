@@ -35,6 +35,7 @@ const COMPANIES: Company[] = [
       '03-place-order-unknown-product.sql',
       '04-set-store-target.sql',
       '05-set-store-target-bad-month.sql',
+      '06-top-customers-same-answer.sql', // Plan 16 MO2: guards the rewritten report procedure
     ],
     integrationTests: ['01-reference-data.sql', '02-objects-exist.sql'],
     counts: ['stores', 'products'],

@@ -563,3 +563,39 @@ describe.each([
     expect(referenceProblems(parsed!.expression, model, home!.name)).toEqual([]);
   });
 });
+
+// Plan 16 MO14: the Best Practice Analyzer finding fixed in M15-L30. The rule is "Set IsAvailableInMdx to false on
+// non-attribute columns" (Performance): a hidden column that is not a sort-by column or in a hierarchy is not
+// something an Excel user slices by, so its attribute hierarchy is never needed. A metadata-only change.
+describe('freshmart: the M15-L30 model fix (BPA, MO14)', () => {
+  const folder = join(REF, 'freshmart', 'm10-semantic-model', 'sm_sales.SemanticModel', 'definition');
+  const MDX_OFF = ['date_key', 'store_key', 'product_key', 'customer_key', 'order_id', 'line_no'];
+
+  /** [column name, its property lines] for every column of a TMDL table file. */
+  const columnsOf = (text: string) =>
+    [...text.replace(/\r\n/g, '\n').matchAll(/^\tcolumn (\S+)\n((?:\t\t.*\n)+)/gm)].map((m) => [m[1], m[2]] as const);
+
+  it('the six hidden Sales columns are off in MDX, and no other column of any table is', () => {
+    const sales = read(join(folder, 'tables', 'Sales.tmdl'));
+    const off = columnsOf(sales).filter(([, props]) => props.includes('\t\tisAvailableInMdx: false\n')).map(([name]) => name);
+    expect(off).toEqual(MDX_OFF);
+    for (const [name, props] of columnsOf(sales)) {
+      if (MDX_OFF.includes(name)) expect(props, name).toMatch(/\t\tisHidden\n\t\tisAvailableInMdx: false\n/);
+    }
+    for (const f of walk(join(folder, 'tables')).filter((x) => !x.endsWith('Sales.tmdl'))) expect(read(f), f).not.toContain('isAvailableInMdx');
+  });
+  it('only hidden columns that are not a sort-by column are changed', () => {
+    const sales = read(join(folder, 'tables', 'Sales.tmdl'));
+    for (const [name, props] of columnsOf(sales)) if (props.includes('isAvailableInMdx')) expect({ name, hidden: props.includes('\t\tisHidden\n'), sortBy: props.includes('sortByColumn') }).toEqual({ name, hidden: true, sortBy: false });
+    expect(read(join(folder, 'tables', 'Calendar.tmdl'))).toContain('sortByColumn: month_number');
+  });
+  it('touches no measure expression and no model parameter or expression', () => {
+    const sales = read(join(folder, 'tables', 'Sales.tmdl'));
+    const withoutFix = sales.replace(/\t\tisAvailableInMdx: false\n/g, '');
+    // the measure block (everything before the first column) is exactly what M10 and M14 wrote
+    expect(sales.slice(0, sales.indexOf('\tcolumn '))).toBe(withoutFix.slice(0, withoutFix.indexOf('\tcolumn ')));
+    expect(read(join(folder, 'expressions.tmdl'))).not.toMatch(/isAvailableInMdx/);
+    expect(read(join(folder, 'model.tmdl'))).not.toMatch(/isAvailableInMdx/);
+    for (const m of ['Sales amount', 'Order lines', 'Order count', 'Cost', 'Margin', 'Margin %', 'Sales at new price', 'Average basket']) expect(sales).toContain(`measure ${m.includes(' ') || m.includes('%') ? `'${m}'` : m} =`);
+  });
+});

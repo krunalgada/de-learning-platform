@@ -20,3 +20,8 @@ kept so the Plan 10 reference data does not change that lesson.
 `stages/M09-L15/m09-warehouse/06-usp-load-dim-product.sql` is the procedure
 before M10-L06 added `unit_cost`. `stages/<lessonId>/m10-semantic-model/` does
 the same for the `dax`, `powerquery` and `json` blocks of M10.
+`stages/M05-L15/Procedures/usp_top_customers_by_region.sql` is the correlated-subquery
+procedure as M05-L15 shows it; M15-L06/L07 replace it with a set-based version, so the
+final project holds the new text.
+`stages/M08-L11/m08-transform/nb_silver_sales_lines/02-read.py` is the read cell with the
+extra `lines.count()`; M15-L23 removes that count, so the final notebook holds the new cell.

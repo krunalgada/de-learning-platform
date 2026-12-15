@@ -140,4 +140,12 @@ describe('names', () => {
     expect(validateName('DEVOPS_ORG', 'ab_learning')).toEqual(expect.any(String));
     expect(validateName('DEVOPS_ORG', 'a'.repeat(51))).toEqual(expect.any(String));
   });
+  it('MO6 LOG_WORKSPACE token: default, SwiftShip scope and validation', () => {
+    expect(resolveNames({ base: {}, overrides: {} }).LOG_WORKSPACE).toBe('log-fm-dev');
+    expect(resolveSwiftShipNames({ base: { LEARNER: 'kp' }, overrides: {} }).LOG_WORKSPACE).toBe('log-ss-dev');
+    expect(validateName('LOG_WORKSPACE', 'log-fm-dev')).toBeNull();
+    expect(validateName('LOG_WORKSPACE', 'log_fm')).toEqual(expect.any(String));
+    expect(validateName('LOG_WORKSPACE', '-log-fm')).toEqual(expect.any(String));
+    expect(validateName('LOG_WORKSPACE', 'abc')).toEqual(expect.any(String));
+  });
 });

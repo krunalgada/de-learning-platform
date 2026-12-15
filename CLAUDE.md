@@ -338,6 +338,22 @@ Writers must get these right the first time; `lesson-author` and
   - Model changes go through Git **Update all**, not XMLA (P25); set XMLA to Read Write only if Update all errors.
   - A new SQL project object needs a line in `m14-cicd/sql-tests/integration/02-objects-exist.sql`.
   - `drift-check.ps1 -DropsOnly` (release CheckProd) blocks a release that removes an object, and does not catch hand edits in production (P7).
+- **Monitoring lessons (Plan 16):**
+  - Every break is undone in the same lesson, and a check proves it (Source control shows no change; the KQL function equals M11's; `SELECT @@TRANCOUNT` is 0 in both windows).
+  - Concurrency demos roll back: every `UPDATE` sits between `BEGIN TRAN` and `ROLLBACK` and sets a column to itself (only `08-window-a.sql` adds 0.01); never `COMMIT`, never `KILL`. Window files wait under `SET LOCK_TIMEOUT`.
+  - Diagnosis runs only in dev `{{SQL_DB}}`; a fix reaches test and production only through the release path (pull request, `sql-cd.yml`, `release.yml`). No hand `ALTER PROCEDURE` or `CREATE INDEX`, no automatic index tuning.
+  - Quote nothing from a run: no durations, reads, CU, file counts or Spark job counts. Compare ("fewer", "shorter", "the same"). Only `m15-expected.json` numbers are quoted.
+  - The Log Analytics workspace and the diagnostic setting are deleted in the lesson after the one that made them (`11-send-logs.ps1` / `12-stop-logs.ps1`); the Extended Events session is dropped in the lesson that creates it.
+  - Table and column names of Log Analytics and workspace monitoring are marked unconfirmed until the real run (Plan 16 Task 2 provisional rulings).
+  - M15 code lives in `m15-monitoring/` (sql, scripts, kql, nb_table_health, warehouse) and is tested by `monitoring.test.ts` plus the KQL, notebook, warehouse, PowerShell, CI/CD and code-sync tests.
+- **What M15 leaves behind (Plan 16; M16 onward must respect it):**
+  - `dbo.usp_top_customers_by_region` (SwiftShip: `usp_late_shipments_by_depot`) is set-based; its unit test `06-top-customers-same-answer.sql` guards the answer. M05-L15 still shows the old text through `stages/M05-L15/`.
+  - `nb_table_health` exists in the dev workspace. `nb_silver_sales_lines` cell 2 no longer counts (M08-L11 shows the old cell through `stages/M08-L11/`).
+  - Workspace monitoring collection is off, but its monitoring item and eventhouse exist.
+  - `act_job_alerts` exists with its rule stopped.
+  - `TillEvents` has a 10-second ingestion batching policy.
+  - `m09-warehouse/17-statistics.sql` ran in the dev warehouse (statistics `st_sales_*` on `fact.sales`).
+  - The BPA fix is in `fabric/` (hidden `Sales` keys have `isAvailableInMdx: false`); never undo it when editing TMDL.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

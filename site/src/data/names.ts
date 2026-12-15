@@ -22,7 +22,8 @@ export type DerivedToken =
   | 'DEPLOY_ID'
   | 'RELEASE_ID'
   | 'DEVOPS_ORG'
-  | 'DEVOPS_PROJECT';
+  | 'DEVOPS_PROJECT'
+  | 'LOG_WORKSPACE';
 export type Token = BaseToken | DerivedToken;
 
 export const BASE_DEFAULTS: Record<BaseToken, string> = {
@@ -56,6 +57,7 @@ export const DERIVED_TEMPLATES: Record<DerivedToken, string> = {
   RELEASE_ID: 'id-{{PROJECT}}-release-prod',
   DEVOPS_ORG: '{{LEARNER}}-learning',
   DEVOPS_PROJECT: '{{PROJECT}}-release',
+  LOG_WORKSPACE: 'log-{{PROJECT}}-{{ENV}}',
 };
 
 export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
@@ -86,6 +88,7 @@ export const TOKEN_LABELS: Record<Token, { label: string; help: string }> = {
   RELEASE_ID: { label: 'Identity Azure DevOps uses to release to production', help: '3-128 letters, digits, underscore and hyphen; starts with a letter or digit.' },
   DEVOPS_ORG: { label: 'Azure DevOps organization', help: 'Unique across Azure DevOps; letters, digits and hyphens, up to 50 characters.' },
   DEVOPS_PROJECT: { label: 'Azure DevOps project', help: 'Letters, digits, space, hyphen and underscore, up to 64 characters.' },
+  LOG_WORKSPACE: { label: 'Log Analytics workspace', help: '4-63 letters, digits and hyphens; starts and ends with a letter or digit.' },
 };
 
 export const ALL_TOKENS: Token[] = [
@@ -93,4 +96,5 @@ export const ALL_TOKENS: Token[] = [
   'RG', 'SQL_SERVER', 'SQL_DB', 'STORAGE', 'WORKSPACE', 'LAKEHOUSE', 'WAREHOUSE', 'EVENTHOUSE', 'AOAI', 'REPO',
   'TEST_USER', 'MANAGERS_GROUP', 'DATA_OWNERS_GROUP', 'API_APP',
   'SQL_DB_TEST', 'SQL_DB_PROD', 'WORKSPACE_TEST', 'WORKSPACE_PROD', 'DEPLOY_ID', 'RELEASE_ID', 'DEVOPS_ORG', 'DEVOPS_PROJECT',
+  'LOG_WORKSPACE',
 ];
