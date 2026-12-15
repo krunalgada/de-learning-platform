@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-15 — Plan 15 run: M14-L27 done",
+  updated: "2026-12-15 — Plan 15 run: batch 11 done (M14-L27, L28)",
   phase: "v0 — Plans 1–14 merged (169 lessons, 134/179 exam skills); Plan 15 (M14 CI/CD) written; real Azure run (Parts A–J) and one lesson sign-off pending",
-  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: 27 of 28 lessons written and reviewed (M14-L01 to L27); next is M14-L28 (the whole release), then the finish task",
+  now: "Plan 15 (M14 CI/CD) on feat/m14-cicd: all 28 lessons written and reviewed; next is the finish task (navigation, Opus branch review, pull request)",
 
   kpis: [
     { label: "Plans merged", value: 14, of: 15 },
@@ -203,7 +203,7 @@ window.PROGRESS = {
     { item: "Plan 7: M06 ADLS Gen2 landing zone: 0 exam skills (your decision); a highlighted note in M06 says its storage is what the M07 shortcut skills (DP-600 2.1.2, DP-700 2.2.3) use", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "M07–M11 Fabric: lakehouse, notebooks, warehouse, Power BI, real-time — all planned (M07–M10 merged, M11 written as Plan 12)", kind: "Plans written", gate: "—", status: "done" },
     { item: "Plan 14: M13 security and governance — 25 lessons", kind: "Merged (PR #17)", gate: "—", status: "done" },
-    { item: "Plan 15: M14 CI/CD — 28 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: 27 of 28 lessons done", gate: "Run session (Sonnet)", status: "active" },
+    { item: "Plan 15: M14 CI/CD — 28 lessons; plan in docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md, branch feat/m14-cicd", kind: "Running: 28 of 28 lessons done; finishing", gate: "Run session (Sonnet)", status: "active" },
     { item: "Real run Part K: M14-L01–L28 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
@@ -249,6 +249,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-15", what: "Plan 15: M14-L28 (the whole release) reviewed and committed; all 28 M14 lessons are written" },
     { when: "2026-12-15", what: "Plan 15: M14-L27 (point production at production) reviewed and committed" },
     { when: "2026-12-15", what: "Plan 15: M14-L26 (promote to production) reviewed and committed; it was split, so M14 has 28 lessons (ruling P27)" },
     { when: "2026-12-15", what: "Plan 15: M14-L25 (point test's model at test's warehouse) reviewed and committed" },
