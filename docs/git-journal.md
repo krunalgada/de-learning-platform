@@ -499,3 +499,8 @@ later on GitHub as a *pull request*.
 - `git switch -c feat/m15-monitoring` made the Plan 16 branch from that point, so the plan commit is the branch's first commit.
 - `git add` + `git commit` saved the plan file, the CLAUDE.md status (Plan 15 merged, Plan 16 written), the progress page and this note as one snapshot.
 - `git push -u origin feat/m15-monitoring` sent the branch to GitHub; `-u` remembers the link so later pushes need no extra words. `main` is not touched; it changes only through a pull request the owner merges.
+
+## 2026-12-15 — Plan 16 run session (Tasks 1–3)
+- `git fetch origin` downloaded GitHub's latest state without changing any file; `git merge --ff-only origin/feat/m15-monitoring` then moved this worktree forward to the plan commit (`bf18f5d`) without creating a merge commit (it refuses if that is not possible).
+- Each task was saved with `git add` + `git commit` (one snapshot per task: simulator scenario, tested code, rubrics).
+- `git push origin HEAD:feat/m15-monitoring` sent this worktree's commits to the plan branch on GitHub. `main` is not touched; it changes only through a pull request you merge.
