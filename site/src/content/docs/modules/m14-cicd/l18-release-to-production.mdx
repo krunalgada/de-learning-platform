@@ -143,7 +143,7 @@ You should now see: a log ending `CLEAN: ... matches the project.` and a green t
 <Troubleshoot>
 
 - `DRIFT:` lines: test does not match this code. Wait for a green `deploy-test` on GitHub, go back to the run and click **Rerun failed jobs** (at the top of the run's page).
-- Still `DRIFT:` with a `Drop` line after a green `deploy-test`? Test holds an object made by hand, and `sql-cd` never removes it.
+- Still `DRIFT:` with a `Drop` line after a green `deploy-test`? Test holds an object made by hand, and `sql-cd` keeps a hand-made table, view, function or procedure (a hand-made index it drops at its next run, M14-L10).
   - If somebody needs it, bring it into the project: use the numbered actions under step 6, connecting to `{{SQL_DB_TEST}}`.
   - If nobody needs it, delete it in test:
     1. In VS Code, connect to `{{SQL_DB_TEST}}` as your work user (**MSSQL** icon, **Add Connection**).
@@ -541,7 +541,7 @@ The run shows who approved and the comment. **Pipelines** > **Environments** > `
 
 - An object **edited** by hand in production looks like a waiting change. It is not caught, and the publish writes over it.
 - A release that **removes** an object shows as a Drop, so the check blocks it. A team would handle that as a reviewed exception.
-- A publish does not delete objects that are only in the database unless it is asked to, and this pipeline does not ask.
+- A publish drops indexes, constraints and triggers that are not in the project, but keeps extra tables, views, functions and procedures unless asked (M14-L10). This pipeline does not ask, and `CheckProd` stops the release before any such drop.
 
 ### When a release goes wrong
 
