@@ -485,3 +485,8 @@ later on GitHub as a *pull request*.
 - `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `deae6f2`); `--ff-only` refuses if it would need a real merge.
 - Batch 10: `git add` + `git commit` saved L25, the renumbering to 28 lessons, and L26, each as its own snapshot.
 - Batch 10: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-15 (run session 10: Plan 15 batch 11)
+- `git fetch` downloaded the newest commits from GitHub without changing any file.
+- `git merge --ff-only origin/feat/m14-cicd` moved this new worktree branch forward to the plan branch (tip `687dfdd`); `--ff-only` refuses if it would need a real merge.
+- `git add` + `git commit` saves each lesson (L27, L28) as its own snapshot, so one can be undone on its own.
