@@ -100,7 +100,7 @@ function mappings(node: unknown): Record<string, any>[] {
 // ------------------------------------------------------------ workflows
 
 /** drift-check.ps1's -DropsOnly switch, also when PowerShell would accept it shortened. */
-const DROPS_ONLY = /\s-Drop\w*/i;
+const DROPS_ONLY = /\s-Dr\w*/i;
 
 const ALLOWED_USES = ['actions/checkout@v4', 'actions/setup-dotnet@v4', 'actions/upload-artifact@v4', 'actions/download-artifact@v4', 'azure/login@v2'];
 const ALLOWED_SECRETS = ['AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID'];
