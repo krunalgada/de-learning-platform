@@ -8,6 +8,11 @@
 - Fix (L06, shipped to test in L07 and released to production in L08): one JOIN and one GROUP BY. The rewrite returned the same rows in both EXCEPT checks and read less.
 - Not done: no new index. The missing index suggestion from L04 was read and left alone, because M14 stops a release that removes an object.
 
+## usp_late_shipments_by_depot: shipping (L07)
+
+- Route: branch perf/late-shipments, pull request, sql-ci, merge, then sql-cd to the test database.
+- Status: CLOSED. Production has the new procedure: the release was approved, the production tests passed and a second run found nothing left to release.
+
 ## Concurrency
 
 - Blocking (L11): a lock stays until the transaction ends, so a second update on route 1 waited. It ended with ROLLBACK in the first window.

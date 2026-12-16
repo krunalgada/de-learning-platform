@@ -1,0 +1,479 @@
+---
+title: "Release the faster procedure to production"
+description: Run FreshMart's release pipeline by hand, approve the faster top-customers report into production, prove it is there with a second run, and close the tuning note.
+sidebar:
+  order: 8
+lessonId: M15-L08
+module: M15
+useCase: both
+estMinutes: 23
+costNote: "Free. Two pipeline runs use some of your free Azure Pipelines minutes, and your free test and production databases wake up and use some free seconds. You end by checking both show Paused."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: source
+  reporting: null
+exams: []
+prerequisites: [M15-L07, M14-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- **This lesson needs pay-as-you-go.** Without it you have no release pipeline: skip it.
+- You will release FreshMart's faster report to production, approve it, prove it is there and close the tuning note.
+- Time: about 23 minutes. The pipeline waits and the Paused check (at least 15 minutes later) are on top. Cost: nothing.
+- Your SwiftShip turn: about 18 more minutes.
+:::
+
+**Why this matters:** test has the faster report, but FreshMart's managers use production. [R14](/use-cases/freshmart/requirements/) says production changes only after a named person approves.
+
+:::note[No pay-as-you-go?]
+Your faster report stops at the test database, and that is fine. Read Stage 1 and answer Stage 2. Then, for `python check.py M15-L08`, add one line to SwiftShip's `m15-monitoring/tuning-notes.md`: `walkthrough only: not released to production`.
+:::
+
+## Stage 1 — Follow along (FreshMart)
+
+This is the second time you use the release from [M14-L18](/modules/m14-cicd/l18-release-to-production/). This time only one [stored procedure](/glossary/#stored-procedure) (saved SQL that you run by name) has changed.
+
+You need:
+
+- M15-L07 finished: the change is on `main` and `sql-cd` deployed it to test
+- the `release` pipeline in your Azure DevOps project `{{DEVOPS_PROJECT}}`, run once before (M14-L18)
+- VS Code with your FreshMart folder `{{REPO}}` open and on `main`, as M15-L07 left it
+- your **work user** for Azure DevOps and the Azure portal, and your own GitHub account
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+<CostNote>
+
+**Free.** The runs use your free [Azure Pipelines](/glossary/#azure-pipelines) minutes and wake both free databases. A run waiting for approval can be left until tomorrow. **If you stop early, still do step 14.**
+
+</CostNote>
+
+### The words again
+
+| Word | Plain meaning |
+|---|---|
+| [Run](/glossary/#pipeline-run) | one start of the pipeline |
+| [Stage](/glossary/#stage-pipeline) | one big part of a run, such as `CheckProd` |
+| [Log](/glossary/#log) | the text each step writes while it works |
+| [Approval](/glossary/#approval) | the check where a named person must say yes, every run |
+| [Publish](/glossary/#publish) | change a database so it matches the project |
+| [Drift](/glossary/#schema-drift) | a database that no longer matches the project |
+| [Integration test](/glossary/#integration-test) | a check, run in a real database, that the objects and reference rows are there |
+
+<Flow id="m14-l17-release-run" />
+
+Today you read the `CheckProd` log instead of downloading the report: only one procedure changed.
+
+### Release
+
+<Step id="check-cd" title="1. Check that test is up to date">
+
+On [github.com](https://github.com), signed in with your own account, open `{{REPO}}`, click **Actions**, click `sql-cd` and look at the newest run.
+
+You should now see: a green tick beside it. That run is the one from your M15-L07 merge.
+
+</Step>
+
+<Troubleshoot>
+
+- A yellow circle: the run is still going. Wait until it finishes (2-5 minutes).
+- A red cross: open the run and its failed job and read the last lines. Click **Re-run jobs** > **Re-run failed jobs**. Do not release until it is green.
+
+</Troubleshoot>
+
+<Step id="run-release" title="2. Start the release">
+
+As your work user, open `https://dev.azure.com/{{DEVOPS_ORG}}/{{DEVOPS_PROJECT}}`, click **Pipelines**, click `release`, click **Run pipeline**, leave the branch as `main` and click **Run**.
+
+You should now see: a new run with the stages `Build`, `VerifyTest`, `CheckProd` and `Prod`.
+
+</Step>
+
+<Troubleshoot>
+
+- The run stays queued for many minutes: under **Organization settings** > **Parallel jobs**, check that your Microsoft-hosted job is still shown (M14-L13).
+- A message asks for permission: click **View**, then **Permit**. It lets this pipeline use a protected connection or environment.
+
+</Troubleshoot>
+
+Wait for the run to reach the approval (2-5 minutes).
+
+<Step id="read-checks" title="3. Read the two checks before you approve">
+
+On the run's page, look at two logs. Looking changes nothing.
+
+- Click the `VerifyTest` stage, then the step **Test runs exactly this code**. You should now see: `CLEAN: {{SQL_DB_TEST}} matches the project.`
+- Go back, click the `CheckProd` stage, then the step **Nothing was added to production by hand**. You should now see: an `Alter` line naming `[dbo].[usp_top_customers_by_region]`, then a line starting `OK: nothing in` that says changes are waiting to be released.
+
+`Alter` means "change something that exists". That is your rewrite, and nothing is removed.
+
+</Step>
+
+<Troubleshoot>
+
+- `DRIFT:` in `VerifyTest`: `sql-cd` had not finished. Wait for its green tick, then click **Rerun failed jobs**.
+- A `Drop` line in either log: do not approve. Something was added by hand. Follow the recovery under step 4 (`VerifyTest`) or step 6 (`CheckProd`) of [M14-L18](/modules/m14-cicd/l18-release-to-production/).
+- A time-out: the database was waking. Click **Rerun failed jobs**.
+
+</Troubleshoot>
+
+<Step id="approve" title="4. Approve the release">
+
+On the run's page, click **Review** in the message about the `Prod` stage, type `Faster top customers report` as the comment and click **Approve**.
+
+You should now see: the `Prod` stage starting.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Review** button: you are not signed in as the approver. Sign in as your work user.
+- The `CheckProd` log showed something you did not expect: click **Reject** instead. Production does not change.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-prod" title="5. Read the production logs">
+
+Click the `Prod` stage and read two steps.
+
+- **Publish to production**. You should now see: a line about altering `[dbo].[usp_top_customers_by_region]`, and `Successfully published database.`
+- **Integration tests in production (they only read)**. You should now see: `PASSED` for each test file, then a line starting `DONE:`, and a green tick on `Prod`.
+
+</Step>
+
+<Troubleshoot>
+
+The step is red with a time-out: the database was waking. Click **Rerun failed jobs**, and approve again if asked. A publish compares first, so running it again is safe.
+
+</Troubleshoot>
+
+### Prove production has it
+
+You will run the release again with nothing new. If production now matches the project, the second run says so.
+
+<Step id="run-again" title="6. Start the release again">
+
+Click **Pipelines**, click `release`, click **Run pipeline** and click **Run**.
+
+You should now see: a second run with the same four stages.
+
+</Step>
+
+Wait for the run to reach the approval (2-5 minutes).
+
+<Step id="read-clean" title="7. Read the second CheckProd log">
+
+Click the `CheckProd` stage, then the step **Nothing was added to production by hand**.
+
+You should now see: `CLEAN: {{SQL_DB_PROD}} matches the project.` Nothing is waiting, so your new procedure is in production.
+
+</Step>
+
+<Troubleshoot>
+
+An `Alter` line is still there: the first run's `Prod` stage did not finish. Open that run, click **Rerun failed jobs**, and start a new run when it is green.
+
+</Troubleshoot>
+
+<Step id="approve-again" title="8. Approve the second run">
+
+Click **Review**, type `Second run, nothing new` and click **Approve**.
+
+The approval is asked in every run, even when nothing will change.
+
+You should now see: the `Prod` stage starting.
+
+</Step>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-second-publish" title="9. Read the second publish log">
+
+Click the `Prod` stage, then the step **Publish to production**.
+
+You should now see: `Successfully published database.` with no line that alters an object, and a green tick on all four stages.
+
+</Step>
+
+<Troubleshoot>
+
+A red time-out: click **Rerun failed jobs**, and approve again if asked.
+
+</Troubleshoot>
+
+### Close the note
+
+<Step id="close-note" title="10. Close the tuning note">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`. Under the heading `shipping (L07)`, replace the whole line that starts `- Status: OPEN` with this line, then press **Ctrl+S**.
+
+```markdown
+- Status: CLOSED. Production has the new procedure: the release was approved, the production tests passed and a second run found nothing left to release.
+```
+
+You should now see: the word `CLOSED`, and no dot on the tab.
+
+</Step>
+
+<Troubleshoot>
+
+The heading is not there, or VS Code shows another folder: click **File** > **Open Folder...** and pick `{{REPO}}`. Then open a terminal (**Terminal** > **New Terminal**), run `git switch main` (moves to your shared branch), then `git pull` (downloads the merged work).
+
+</Troubleshoot>
+
+<Step id="git-add" title="11. Mark the note">
+
+In the VS Code terminal, run this. `git add` picks only this file for the next snapshot.
+
+```powershell
+git add m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the snapshot">
+
+Run this. `git commit -m "..."` saves the marked file as one [commit](/glossary/#commit), with a message.
+
+```powershell
+git commit -m "M15-L08: release done, close the tuning entry"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="13. Send it to GitHub">
+
+Run this. `git push` copies your commit to `main` on GitHub. It is only a note, so it goes without a pull request.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected`: GitHub has work you do not have. Run `git pull --no-rebase --no-edit` (downloads it and joins it with yours), then `git push` (sends the result).
+
+</Troubleshoot>
+
+Wait at least 15 minutes after the second run finished (do Stage 2 meanwhile).
+
+<Step id="paused" title="14. Check both databases are Paused">
+
+In [portal.azure.com](https://portal.azure.com), as your work user, read **Status** on **Overview** for each database.
+
+- `{{SQL_DB_TEST}}`. You should now see: **Status** reading **Paused**.
+- `{{SQL_DB_PROD}}`. You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no run is going and no VS Code connection or portal query editor uses it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: production runs the faster report, and your notes say why it is closed.
+
+## Stage 2 — Check yourself
+
+<QA q="Test already had the faster report. What did the release add?">
+
+It put the same change into production, after a named person approved it.
+
+</QA>
+
+<QA q="The first `CheckProd` log showed an `Alter` line and `OK:`. Why did the stage not fail?">
+
+`CheckProd` stops only for a `Drop`, which would mean production holds something the project does not. A waiting change is expected.
+
+</QA>
+
+<QA q="The second run had nothing new. What did it change in production?">
+
+Nothing. The publish compares the database with the project first, and they already matched.
+
+</QA>
+
+<QA q="Why was the second run a useful proof?">
+
+`CLEAN` means production matches the project, and the project holds the new procedure.
+
+</QA>
+
+<QA q="The first run is waiting for approval. Does production have the new procedure yet?">
+
+No. Before the approval, the pipeline only builds, compares, reports and tests test.
+
+</QA>
+
+<QA q="Why was the tuning note left OPEN after M15-L07?">
+
+The fix was only in test. The managers use production, so the problem was not solved for them yet.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes. The pipeline waits and the Paused check (at least 15 minutes later) are extra.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: a FreshMart run or folder left open can make you approve or record the wrong company's work. Nothing here deletes anything in Azure, and nothing costs money.
+
+1. In the browser, close every FreshMart Azure DevOps tab.
+
+   You should now see: no tab with the FreshMart project. If you skip this, you may start FreshMart's release again.
+
+2. In VS Code, close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit FreshMart's note.
+
+3. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+4. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your changes land in the FreshMart folder.
+
+</Cleanup>
+
+Without pay-as-you-go: open your SwiftShip folder `{{REPO}}` (**File** > **Open Folder...**), add the line from the note at the top of this lesson to `m15-monitoring/tuning-notes.md`, save, then commit and push it. Skip the rest of the brief.
+
+### The brief
+
+Release SwiftShip's faster "late shipments by depot" report, the change from `perf/late-shipments`, to production.
+
+- Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal. Bring `main` up to date.
+- Check that SwiftShip's newest `sql-cd` run is green.
+- In SwiftShip's project `{{DEVOPS_PROJECT}}`, run the `release` pipeline. Read `VerifyTest` and `CheckProd` before you approve.
+- Read the publish log and the production test log.
+- Run the release a second time, read `CheckProd`, approve and read the publish log.
+- In `m15-monitoring/tuning-notes.md`, replace your shipping entry's OPEN status line with one line that starts `- Status: CLOSED`. On that same line, say that production now runs the change and why the entry can close. Press **Ctrl+S**.
+- Commit and push the note. After at least 15 minutes, check both SwiftShip databases show **Paused**.
+
+Done looks like: two green runs that you approved, the second saying `CLEAN`, the closed note on GitHub, both databases **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To bring `main` up to date: `git switch main` (moves to your shared branch), then `git pull` (downloads the newest work).
+- **Run pipeline** is on the pipeline's own page, under **Pipelines**.
+- The message with **View** is a permission. The message with **Review** is the approval.
+- The first `CheckProd` should name `[dbo].[usp_late_shipments_by_depot]` in an `Alter` line.
+- A `Drop` line means do not approve. See the recovery in M14-L18.
+- To send the note, run these one at a time. `git add` picks the file, `git commit -m` saves a snapshot with a message, and `git push` sends it to GitHub.
+
+  ```powershell
+  git add m15-monitoring/tuning-notes.md
+  git commit -m "M15-L08: release done, close the tuning entry"
+  git push
+  ```
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, run:
+
+```powershell
+python check.py M15-L08
+```
+
+It reads your files and prints a pass or fail. It sends nothing anywhere.
+
+You should now see: a line starting `[PASS]` and a last line `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M15-L08`.
+- `[FAIL]`: your note has no line starting `- Status: CLOSED` that names production. Fix the line, save and run the check again.
+
+</Troubleshoot>
+
+The script cannot see Azure DevOps or your database, so tick these after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** The pages behind this lesson were read for M14: Microsoft's [approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals) and [SqlPackage deploy report](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-deploy-drift-report).
+
+Unconfirmed on a real screen:
+
+- the labels **Run pipeline**, **View**, **Permit**, **Review**, **Approve**, **Reject** and **Rerun failed jobs**
+- the **Organization settings** > **Parallel jobs** path
+- the wording of the publish log for an altered procedure, and of a publish with nothing to change
+- the GitHub labels **Re-run jobs** and **Re-run failed jobs**, and the VS Code **Kill Terminal** label
+- the Azure portal word **Paused** on the **Overview** page
+
+### Why each Stage 1 step was there
+
+- **Step 1, check test.** What: looked at `sql-cd`. Why: the release requires test to run the same code. Alternative: let `VerifyTest` find out, minutes later.
+- **Step 2, run.** What: started the release by hand. Why: a person decides when production changes. Alternative: a trigger on `main`, which would still wait at the approval.
+- **Step 3, checks.** What: read what will change. Why: an approval without reading is only a click. Alternative: open the run's `prod-deploy-report` file, as in M14-L18.
+- **Step 4, approve.** What: said yes, with a comment. Why: R14, and the run records who said it. Alternative: **Reject**.
+- **Step 5, logs.** What: watched the publish and the tests. Why: a release is done when production is checked. Alternative: read only the stage ticks.
+- **Step 6, run again.** What: released the same code twice. Why: the second comparison shows what is left to change. Alternative: connect to production and read the procedure's text.
+- **Step 7, `CLEAN`.** What: read the proof. Why: a fix is not done until you see it arrived. Alternative: trust the green tick.
+- **Steps 8 and 9, second approval and publish.** What: let the run finish. Why: a run left waiting is unfinished work. Alternative: **Reject**, which marks the run as rejected.
+- **Steps 10 to 13, the note.** What: closed the entry and pushed it. Why: the next person reads that the problem is solved. Alternative: an issue on GitHub.
+- **Step 14, Paused.** What: both databases asleep. Why: awake time uses free seconds. Alternative: the free amount on the **Overview** page.
+
+### Running a release twice is safe
+
+A publish compares first and changes only what differs. So a second run costs a few pipeline minutes and changes nothing. A hand-written `ALTER PROCEDURE` script gives you no such comparison: you must remember whether you already ran it.
+
+### What this release does not prove
+
+The production tests only read: they check that objects and reference rows are there. They do not measure speed. The speed proof is from dev (M15-L03 to M15-L06), and FreshMart's production database holds reference rows, not months of orders. On a real system you would watch Query Store in production after the release.
+
+### How the exam asks about this
+
+This lesson teaches no new counted skill. It repeats the release you learned in M14 for a tuning fix.
+
+<QA q="FreshMart's faster procedure is in test. What must happen before the release changes production?">
+
+A named person approves the run. Until then production is unchanged.
+
+</QA>
+
+<QA q="SwiftShip releases the same code twice. Why does the second publish alter nothing?">
+
+The publish compares the database with the project and changes only what differs.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no new counted skill. Approvals are DP-800 2.3.9 (M14-L18), and fixing slow queries is DP-800 2.2.3 (M15-L03 to M15-L07). See the [Exam Map](/exam-map/).

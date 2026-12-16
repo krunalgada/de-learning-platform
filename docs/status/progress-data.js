@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-16 — Plan 16 run: batch 3 (M15-L05, L06) written",
+  updated: "2026-12-16 — Plan 16 run: batch 4 (M15-L07 to L10) written; DP-800 2.2.2 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 33 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: L01-L06 done; L07 (ship to test) and the split isolation lessons (L09, L10) in writing; M15 is now 33 lessons",
+  now: "Plan 16 run session: batches 1-4 done (L01-L10); batch 5 (L11 find and end blocking, L12 catch a deadlock) next, in a new run session",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16 batch 4: M15-L08 (release to production), L09 (read beside an unsaved change) and L10 (snapshot isolation) reviewed PASS; DP-800 2.2.2 covered" },
     { when: "2026-12-16", what: "Plan 16: M15-L07 (ship the faster procedure to test) reviewed PASS; L07 and the isolation lesson were each split, so M15 is 33 lessons (rulings P27-P29)" },
     { when: "2026-12-16", what: "Plan 16: M15-L05 (Query Store and Query Performance Insight) reviewed PASS" },
     { when: "2026-12-16", what: "Plan 16: M15-L06 (rewrite the slow procedure and prove the answer) reviewed PASS" },

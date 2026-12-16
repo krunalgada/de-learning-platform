@@ -509,3 +509,5 @@ later on GitHub as a *pull request*.
 ## 2026-12-16 — Plan 16 run session (batch 3 onwards)
 - `git fetch origin` downloaded GitHub's latest state without changing any file.
 - `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`8bb3dfa`); `--ff-only` refuses if it would need a real merge.
+- Batches 3 and 4 (lessons M15-L05 to L10): `git add` picks the files of one lesson and `git commit` saves them as one snapshot, so each lesson can be undone on its own. The renumbering after two lessons were split has its own commit.
+- After the full check passed, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch on GitHub. `main` is not touched.
