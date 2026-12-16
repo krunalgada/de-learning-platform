@@ -24,7 +24,7 @@ test('DP-700 skill rows show status, module name and Learn links', async ({ page
   await expect(planned).toContainText('Planned');
   await expect(planned).toContainText(/M\d\d — \S/);
   // 3.2.6 has no Learn module, so the link is checked on 3.3.1 (it keeps its link once covered).
-  const learn = page.locator('[id="DP-700-3.3.1"]').getByRole('link').first();
+  const learn = page.locator('[id="DP-700-3.3.1"] a[href^="https://learn.microsoft.com/"]').first();
   await expect(learn).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//);
   await expect(page.locator('[id="DP-700-2.1.2"]')).toContainText('M09-L03');
   await expect(page.locator('[id="DP-700-2.2.2"]')).toContainText('M08-L07');

@@ -531,3 +531,4 @@ later on GitHub as a *pull request*.
 - `git fetch origin` downloaded GitHub's latest state without changing any file.
 - `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`13adab6`); `--ff-only` refuses if it would need a real merge.
 - Lessons get one `git add` + `git commit` each, then `git push origin HEAD:feat/m15-monitoring` after the full check passes. `main` is not touched.
+- `git push origin HEAD:feat/m15-monitoring` uploaded batch 11 (L24, L25) to the plan branch on GitHub.
