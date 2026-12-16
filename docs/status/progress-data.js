@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-16 — Plan 16 run: batch 4 (M15-L07 to L10) written; DP-800 2.2.2 covered",
-  phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 33 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: batches 1-4 done (L01-L10); batch 5 (L11 find and end blocking, L12 catch a deadlock) next, in a new run session",
+  updated: "2026-12-16 — Plan 16 run: batch 5 (M15-L11 to L13) written; DP-800 2.2.4 covered",
+  phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
+  now: "Plan 16 run session: M15-L01 to L13 done (L12 was split in two); next batch L14 and L15",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -147,7 +147,7 @@ window.PROGRESS = {
       ["T4–T13 twenty-eight lessons in batches (done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (33 lessons planned; 24 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (34 lessons planned; 24 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session; rulings MO1–MO16)", "Opus 5.5 (high)"],
       ["T1 simulator bad scenario, m15-expected.json, R16/R17", "implementer (Sonnet 5.5)"],
       ["T2 monitoring and tuning code is tested; monitoring lint; LOG_WORKSPACE token", "implementer (Sonnet 5.5)"],
@@ -215,8 +215,8 @@ window.PROGRESS = {
     { item: "Real run Part K: M14-L01–L28 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
-    { item: "Plan 16: M15 monitoring and optimisation — 33 lessons planned; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md, branch feat/m15-monitoring", kind: "Plan written; run session next", gate: "—", status: "active" },
-    { item: "Real run Part L: M15-L01–L33 (Azure SQL tuning and concurrency, Log Analytics, Fabric monitoring, break-and-fix, tuning, BPA)", kind: "Owner task", gate: "After Part K", status: "planned" },
+    { item: "Plan 16: M15 monitoring and optimisation — 34 lessons planned; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md, branch feat/m15-monitoring", kind: "Plan written; run session next", gate: "—", status: "active" },
+    { item: "Real run Part L: M15-L01–L34 (Azure SQL tuning and concurrency, Log Analytics, Fabric monitoring, break-and-fix, tuning, BPA)", kind: "Owner task", gate: "After Part K", status: "planned" },
     { item: "M16 AI-assisted development (Plan 17)", kind: "Plan not written", gate: "After Plan 16", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16 batch 5: M15-L11 (find and end blocking), L12 (cause a deadlock) and L13 (record it and read the report) reviewed PASS; L12 split, so M15 is 34 lessons (rulings P30, P31); DP-800 2.2.4 covered" },
     { when: "2026-12-16", what: "Plan 16 batch 4: M15-L08 (release to production), L09 (read beside an unsaved change) and L10 (snapshot isolation) reviewed PASS; DP-800 2.2.2 covered" },
     { when: "2026-12-16", what: "Plan 16: M15-L07 (ship the faster procedure to test) reviewed PASS; L07 and the isolation lesson were each split, so M15 is 33 lessons (rulings P27-P29)" },
     { when: "2026-12-16", what: "Plan 16: M15-L05 (Query Store and Query Performance Insight) reviewed PASS" },
