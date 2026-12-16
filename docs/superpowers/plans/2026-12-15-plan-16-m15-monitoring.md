@@ -860,6 +860,8 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 - **P29 Minor exact-text review fixes** (two sentences in L07) were applied by the run session without another review round. Cost if wrong: two sentences.
 
+- **P30 Deadlock lesson split; M15 is 34 lessons.** The deadlock lesson needed 22 steps (28-32 min). It becomes L12 "Cause a deadlock" and L13 "Record it and read the report", both DP-800 2.2.4. Old L13..L33 -> L14..L34. Totals: M15 34 lessons, 231 in the course. Cost if wrong: renumbering back.
+
 ## Execution record
 
 (Filled in by Task 20.)

@@ -280,7 +280,7 @@ describe('SwiftShip M15 answers (Plan 16 Task 3)', () => {
   it('the FreshMart table names are not allowed in a SwiftShip cell', () => {
     expect(cellProblems('%%sql\nDESCRIBE DETAIL gold.daily_store_sales;', 'swiftship', 'sql')).toEqual(['unknown table gold.daily_store_sales']);
   });
-  it('the SwiftShip join notebook no longer reads the table early (L25): no action before the write cell', () => {
+  it('the SwiftShip join notebook no longer reads the table early (L26): no action before the write cell', () => {
     const file = join(SS_NB, 'nb_silver_parcel_shipments.ipynb');
     expect(fileProblems(file, ROOT)).toEqual([]);
     const cells = notebookCodeCells(file);

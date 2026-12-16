@@ -564,10 +564,10 @@ describe.each([
   });
 });
 
-// Plan 16 MO14: the Best Practice Analyzer finding fixed in M15-L30. The rule is "Set IsAvailableInMdx to false on
+// Plan 16 MO14: the Best Practice Analyzer finding fixed in M15-L31. The rule is "Set IsAvailableInMdx to false on
 // non-attribute columns" (Performance): a hidden column that is not a sort-by column or in a hierarchy is not
 // something an Excel user slices by, so its attribute hierarchy is never needed. A metadata-only change.
-describe('freshmart: the M15-L30 model fix (BPA, MO14)', () => {
+describe('freshmart: the M15-L31 model fix (BPA, MO14)', () => {
   const folder = join(REF, 'freshmart', 'm10-semantic-model', 'sm_sales.SemanticModel', 'definition');
   const MDX_OFF = ['date_key', 'store_key', 'product_key', 'customer_key', 'order_id', 'line_no'];
 
@@ -601,7 +601,7 @@ describe('freshmart: the M15-L30 model fix (BPA, MO14)', () => {
 });
 
 // Plan 16 Task 3: SwiftShip's answer to the same Best Practice Analyzer finding (sm_parcels, the Parcels table).
-describe('swiftship: the M15-L30 model fix (BPA, MO14)', () => {
+describe('swiftship: the M15-L31 model fix (BPA, MO14)', () => {
   const folder = join(REF, 'swiftship', 'm10-semantic-model', 'sm_parcels.SemanticModel', 'definition');
   const MDX_OFF = ['date_key', 'depot_key', 'route_key', 'customer_key', 'shipment_id', 'parcel_id'];
   const columnsOf = (text: string) =>

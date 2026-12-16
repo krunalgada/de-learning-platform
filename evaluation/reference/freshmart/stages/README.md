@@ -24,4 +24,4 @@ the same for the `dax`, `powerquery` and `json` blocks of M10.
 procedure as M05-L15 shows it; M15-L06/L07 replace it with a set-based version, so the
 final project holds the new text.
 `stages/M08-L11/m08-transform/nb_silver_sales_lines/02-read.py` is the read cell with the
-extra `lines.count()`; M15-L25 removes that count, so the final notebook holds the new cell.
+extra `lines.count()`; M15-L26 removes that count, so the final notebook holds the new cell.

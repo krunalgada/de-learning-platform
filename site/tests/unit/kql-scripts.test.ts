@@ -71,7 +71,7 @@ const m15Commands = (parseFunction: string) => [
   /^\.show\s+table\s+\w+\s+policy\s+(ingestionbatching|caching)\s*$/,
   /^\.alter\s+table\s+\w+\s+policy\s+(ingestionbatching|caching)\b/,
 ];
-/** Columns of the two .show commands, and the one extra column L23 adds on purpose. */
+/** Columns of the two .show commands, and the one extra column L24 adds on purpose. */
 const M15_WORDS = ['ingestion', 'failures', 'queries', 'ingestionbatching', 'caching', 'FailedOn', 'Table', 'FailureKind', 'OriginatesFromUpdatePolicy', 'Details', 'StartedOn', 'Text', 'Duration', 'TotalCpu', 'MemoryPeak', 'extra_column'];
 interface Rules {
   commands: RegExp[];

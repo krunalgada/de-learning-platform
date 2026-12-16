@@ -502,7 +502,7 @@ describe('FreshMart M15 KQL', () => {
   });
   it('the check query filters run_id', () => {
     const q = stripKql(read(join(M15, 'kql', 'eventhouse', '21-null-quantity.kql')));
-    expect(q).toMatch(/\brun_id\s*==\s*"M15-L22"/);
+    expect(q).toMatch(/\brun_id\s*==\s*"M15-L23"/);
     expect(q).toContain('isnull(toint(quantity))');
   });
   it('the policy file sets a batching time of 10 seconds or more, and the show file shows both policies', () => {
@@ -578,7 +578,7 @@ describe('FreshMart nb_table_health', () => {
     expect(text('03-vacuum.sql')).toBe('%%sql VACUUM silver.orders;');
     expect(text('04-describe-stream.sql')).toBe('%%sql DESCRIBE DETAIL bronze.till_events;');
   });
-  it('the notebook cell M15-L25 improves does not read the table early any more, and the old one is the stage snapshot', () => {
+  it('the notebook cell M15-L26 improves does not read the table early any more, and the old one is the stage snapshot', () => {
     const now = read(join(FM, 'm08-transform', 'nb_silver_sales_lines', '02-read.py'));
     const old = read(join(FM, 'stages', 'M08-L11', 'm08-transform', 'nb_silver_sales_lines', '02-read.py'));
     expect(old).toContain('lines.count()');
@@ -832,7 +832,7 @@ describe('SwiftShip M15 KQL', () => {
   it('the failures query reads the typed table, and the check query filters run_id on the latitude', () => {
     expect(stripKql(eh('21-ingestion-failures.kql'))).toContain('| where Table == "VanStatus"');
     const q = stripKql(eh('21-null-lat.kql'));
-    expect(q).toMatch(/\brun_id\s*==\s*"M15-L22"/);
+    expect(q).toMatch(/\brun_id\s*==\s*"M15-L23"/);
     expect(q).toContain('isnull(todouble(lat))');
   });
   it('the policy file sets a batching time of 10 seconds or more, and the show file shows both policies', () => {

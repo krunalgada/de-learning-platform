@@ -21,7 +21,7 @@
 
 ## Fabric
 
-- nb_silver_parcel_shipments (L25): one Spark action fewer after removing a count that read the whole table early.
-- df_silver_reference (L26): staging turned off for the queries that write straight to the lakehouse.
-- pl_bronze_to_gold (L27): independent activities run side by side, and notebook activities share a session.
-- Performance analyzer (L31): the slowest visual on rep_parcels was the one that showed a measure over many routes. Most of its time was in the formula engine.
+- nb_silver_parcel_shipments (L26): one Spark action fewer after removing a count that read the whole table early.
+- df_silver_reference (L27): staging turned off for the queries that write straight to the lakehouse.
+- pl_bronze_to_gold (L28): independent activities run side by side, and notebook activities share a session.
+- Performance analyzer (L32): the slowest visual on rep_parcels was the one that showed a measure over many routes. Most of its time was in the formula engine.

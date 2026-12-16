@@ -1,12 +1,12 @@
-# SwiftShip monitoring review (M15-L33)
+# SwiftShip monitoring review (M15-L34)
 
 ## R17, line by line
 
 | The test says | Where I proved it |
 |---|---|
-| A failed pipeline is noticed within minutes | The Activator rule fired in L19 |
-| Someone can find the cause of a failure | L19 to L23: each failure found in the Monitor hub or the eventhouse |
-| Slow queries are found and made faster | L03 to L08 for the report procedure, L28 to L29 for the warehouse |
+| A failed pipeline is noticed within minutes | The Activator rule fired in L20 |
+| Someone can find the cause of a failure | L20 to L24: each failure found in the Monitor hub or the eventhouse |
+| Slow queries are found and made faster | L03 to L08 for the report procedure, L29 to L30 for the warehouse |
 | Nothing is left running | The off-list below |
 
 ## The off-list
