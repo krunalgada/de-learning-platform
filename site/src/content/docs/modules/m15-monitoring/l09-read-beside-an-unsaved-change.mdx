@@ -1,0 +1,561 @@
+---
+title: "Read beside an unsaved change"
+description: Use two query windows on FreshMart's dev database to see why a reader does not wait for a writer, make it wait on purpose, and end with no open transaction.
+sidebar:
+  order: 9
+lessonId: M15-L09
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. A few tiny queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You close the tabs and disconnect so it pauses. The one price change is inside a transaction that you roll back, so no data is changed."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.2" }
+prerequisites: [M15-L08]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will open two query windows, change one FreshMart price without saving it, and watch what the other window can see.
+- Time: about 24 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The change is undone with `ROLLBACK`.
+:::
+
+**Why this matters:** FreshMart's tills write prices and sales all day, and the managers run reports at the same time. You need to know whether a report waits for the till, or sees a half-finished change.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's **dev** database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, with the saved connection from M05-L03, signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [transaction](/glossary/#transaction) is a group of changes treated as one. `BEGIN TRAN` starts it. **Commit** saves everything in it. **Rollback** (`ROLLBACK TRAN`) throws it all away. While it is **open** (neither yet), the changes are not saved.
+- A **session** is one connection to the database. Each query tab in VS Code is its own session.
+- A **lock** is a "keep off for now" mark the database puts on data that a transaction is changing.
+- The **isolation level** is a session's rule for what it may see of other people's unsaved and just-saved changes.
+- **Row versioning** means the database keeps the last saved copy of a changed row, so a reader can use that copy instead of waiting.
+- **Read committed snapshot isolation (RCSI)** is the everyday level (called read committed) using row versions. It is on by default in Azure SQL Database.
+- **Optimized locking** is a newer way Azure SQL holds locks: mostly one lock for the whole transaction instead of one for every row.
+
+### The levels side by side
+
+A **dirty read** means seeing a change that is not saved. A **phantom** is a new row that appears when you run the same query again. These four levels mostly use locks. The next lesson compares the ones that use row versions.
+
+<Compare id="m15-l09-isolation-levels" />
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open query tab keeps it awake and keeps using them, so steps 15 and 16 close the tabs and disconnect. If you skip them, the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never run these files in test or production.
+
+</CostNote>
+
+### Ask the database what it has switched on
+
+<Step id="create-check" title="1. Create the check script">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/08-check-isolation.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below into it, then press **Ctrl+S**. It only reads.
+
+```sql title="m15-monitoring/sql/08-check-isolation.sql"
+-- 08-check-isolation.sql: which isolation settings does your database have? Read only.
+-- is_read_committed_snapshot_on = 1 means RCSI is on: a plain read never waits for a writer.
+SELECT
+    name,
+    is_read_committed_snapshot_on,
+    snapshot_isolation_state_desc,
+    DATABASEPROPERTYEX(DB_NAME(), 'IsOptimizedLockingOn') AS optimized_locking_on
+FROM sys.databases
+WHERE name = DB_NAME();
+```
+
+`sys.databases` is the database's own list of settings. `DB_NAME()` means "the database I am connected to". `DATABASEPROPERTYEX` reads one setting of a database; here, whether optimized locking is on. The `snapshot_isolation_state_desc` column says whether snapshot isolation (a level for a whole transaction, used in the next lesson) is allowed.
+
+You should now see: the script in a tab `08-check-isolation.sql`, with no dot beside the tab name.
+
+</Step>
+
+<Step id="run-check" title="2. Run the check">
+
+Press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. A paused database wakes now.
+
+You should now see: one row for `{{SQL_DB}}` with `is_read_committed_snapshot_on` = 1, `snapshot_isolation_state_desc` = `ON` and `optimized_locking_on` = 1.
+
+</Step>
+
+Wait until the row appears. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- A message says your IP address is not allowed: click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The row is for `master`: the connection points at the wrong database. Disconnect, edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+
+</Troubleshoot>
+
+### Make the two windows
+
+<Step id="create-a" title="3. Create the Window A script">
+
+Make a new file named `m15-monitoring/sql/08-window-a.sql`, paste this into it and press **Ctrl+S**. Do not run it yet. You run it one numbered part at a time.
+
+- Part 1 opens a transaction and adds 0.01 (one penny) to product 1's price.
+- Part 3 rolls it back. `@@TRANCOUNT` is the number of open transactions in this session.
+
+```sql title="m15-monitoring/sql/08-window-a.sql"
+-- 08-window-a.sql: WINDOW A. Run one numbered part at a time (select its lines, then Run).
+-- Every change here is undone in part 3. This is the only file in M15 that changes a value: by 0.01, and only until part 3.
+
+-- Part 1: start a transaction and raise the price of product 1 by one penny. Leave the transaction OPEN.
+BEGIN TRAN;
+UPDATE dbo.products SET unit_price = unit_price + 0.01 WHERE product_id = 1;
+SELECT product_id, unit_price AS price_inside_window_a FROM dbo.products WHERE product_id = 1;
+
+-- Part 2: go to Window B and run its parts 1 and 2. Come back here when Window B is waiting.
+
+-- Part 3: undo the change. Then check that nothing is left open.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SELECT @@TRANCOUNT AS open_transactions_in_window_a; -- must be 0
+```
+
+You should now see: a tab `08-window-a.sql`, with no dot beside the tab name. This tab is **Window A**.
+
+</Step>
+
+<Step id="create-b" title="4. Create the Window B script">
+
+Make a new file named `m15-monitoring/sql/08-window-b.sql`, paste this into it and press **Ctrl+S**. Do not run it yet.
+
+- Part 1 is a plain read.
+- Part 2 adds `WITH (READCOMMITTEDLOCK)`. A **table hint** is an instruction written after a table name. This one says "use locks, not the saved copy".
+- `SET LOCK_TIMEOUT 60000` means "give up after 60 seconds of waiting". `-1` puts it back to waiting with no limit.
+
+```sql title="m15-monitoring/sql/08-window-b.sql"
+-- 08-window-b.sql: WINDOW B. Run one numbered part at a time.
+-- Run these after Window A part 1, with Window A's transaction still open.
+
+-- Part 1: a normal read. With RCSI it does not wait: it shows the OLD price, from the last committed version.
+SELECT product_id, unit_price AS price_seen_by_window_b FROM dbo.products WHERE product_id = 1;
+
+-- Part 2: ask for the old waiting behaviour. This read waits for Window A, because Window A's open transaction holds a lock that covers this changed row.
+-- LOCK_TIMEOUT 60000 means "give up after 60 seconds" (error 1222), so it can never wait for ever.
+-- While it waits, go to Window A and run part 3. Then this read finishes and shows the old price again.
+SET LOCK_TIMEOUT 60000;
+SELECT product_id, unit_price AS price_after_window_a_rolled_back FROM dbo.products WITH (READCOMMITTEDLOCK) WHERE product_id = 1;
+SET LOCK_TIMEOUT -1;
+
+-- Part 3: check that nothing is left open.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SELECT @@TRANCOUNT AS open_transactions_in_window_b; -- must be 0
+```
+
+You should now see: a tab `08-window-b.sql`. This tab is **Window B**.
+
+</Step>
+
+<Step id="side-by-side" title="5. Put the windows side by side">
+
+Drag the tab `08-window-b.sql` towards the right edge of the editor, and drop it when the right half is shaded.
+
+You should now see: Window A (`08-window-a.sql`) on the left and Window B on the right.
+
+</Step>
+
+<Troubleshoot>
+
+If both tabs are still in one column, or Window B is on the left, drag the `08-window-b.sql` tab onto the right half until it is shaded.
+
+</Troubleshoot>
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. Only the highlighted lines run. If a list of connections opens, choose the same FreshMart one.
+
+If you ever get stuck, close the Window A tab: closing its session rolls the change back.
+
+### Read while a change is open
+
+<Step id="b-note" title="6. Window B: note the normal price">
+
+In **Window B**, highlight the `SELECT` line of part 1 and press **Ctrl+Shift+E**. Write the number down on paper.
+
+You should now see: the saved price of product 1 in `price_seen_by_window_b`.
+
+</Step>
+
+<Step id="a-part-1" title="7. Window A: change the price, do not save it">
+
+In **Window A**, highlight the three lines of part 1 (`BEGIN TRAN;` to the `SELECT`) and press **Ctrl+Shift+E**.
+
+You should now see: `price_inside_window_a`, one penny higher than the normal price. The transaction stays open.
+
+</Step>
+
+<Troubleshoot>
+
+- You do not see the penny added, or you are not sure what ran: run `SELECT @@TRANCOUNT;` in Window A (type it at the end, highlight it, press **Ctrl+Shift+E**).
+- Only if `@@TRANCOUNT` is 0: run Window B part 1 again. Run `UPDATE dbo.products SET unit_price = unit_price - 0.01 WHERE product_id = 1;` in Window A, once only, if the price is 0.01 above your note. If it matches, nothing was saved. Then do step 7 again.
+- Delete any line you typed, without saving it.
+
+</Troubleshoot>
+
+<Step id="b-part-1" title="8. Window B: read the same row">
+
+In **Window B**, highlight the `SELECT` line of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: the answer at once, with the **old** price (your note) in `price_seen_by_window_b`. It did not wait, and it did not see the unsaved penny.
+
+</Step>
+
+<Troubleshoot>
+
+- Window B shows the higher price: you highlighted part 1 in Window A, not Window B, so the same session read its own change. Check which tab is in front.
+- Window B waits: step 2 showed RCSI as off, or you ran part 2. Press the **Cancel** button for the running query and run part 1 only.
+
+</Troubleshoot>
+
+The next two steps have a 60-second limit, so read both before you start.
+
+<Step id="b-part-2" title="9. Window B: read with a lock, and watch it wait">
+
+In **Window B**, highlight the three lines of part 2 (`SET LOCK_TIMEOUT 60000;` to `SET LOCK_TIMEOUT -1;`) and press **Ctrl+Shift+E**.
+
+You should now see: a running indicator and no rows. Window B is waiting for Window A.
+
+</Step>
+
+<Step id="a-part-3" title="10. Window A: roll back">
+
+Straight away, in **Window A**, highlight the two lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0 in Window A. Window B finishes by itself and shows the old price in `price_after_window_a_rolled_back`.
+
+</Step>
+
+<Troubleshoot>
+
+- Window B shows `Lock request time out period exceeded` (error 1222): you took longer than 60 seconds. Nothing is broken. If Window A is not yet rolled back, run its part 3 now. Then repeat steps 7, 9 and 10.
+- Window A's part 3 shows a number above 0: highlight both lines of part 3 again and run them.
+
+</Troubleshoot>
+
+<Step id="b-part-3" title="11. Window B: check nothing is open">
+
+In **Window B**, highlight the two lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0.
+
+</Step>
+
+### Save your scripts
+
+<Step id="git-add" title="12. Mark the three files for the next commit">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. `git add` marks only these files for the next commit.
+
+```powershell
+git add m15-monitoring/sql/08-check-isolation.sql m15-monitoring/sql/08-window-a.sql m15-monitoring/sql/08-window-b.sql
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message. This is a Git commit, not a database commit.
+
+```powershell
+git commit -m "M15-L09: read beside an unsaved change"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="15. Close the query tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save** (your scripts were saved before the commit).
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="16. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you saw a reader that does not wait, made one wait on purpose, and left no transaction open.
+
+## Stage 2 — Check yourself
+
+<QA q="Window A changed a price and did not commit. Why did Window B's plain read not wait?">
+
+RCSI is on. The database gave Window B the last saved copy of the row (a row version), so it did not need Window A's lock.
+
+</QA>
+
+<QA q="What changed when you added WITH (READCOMMITTEDLOCK)?">
+
+The read asked for locks instead of a saved copy, so it had to wait until Window A's transaction ended.
+
+</QA>
+
+<QA q="Why does Window B's script set LOCK_TIMEOUT?">
+
+So a wait cannot last for ever. After 60 seconds the read stops with error 1222. The script then sets it back to -1, which means wait without limit.
+
+</QA>
+
+<QA q="Does a reader's isolation level stop two tills changing the same price at once?">
+
+No. A change is always protected by a lock until its transaction ends, whatever the level. The level mostly decides what a reader is protected from.
+
+</QA>
+
+<QA q="Why run SELECT @@TRANCOUNT at the end of each window?">
+
+An open transaction keeps its locks, so other people wait. 0 proves that nothing is left open.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart is still running before you start. You delete nothing. An open query tab holds a session, which keeps FreshMart's database awake and can hold a lock.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session and rolling back anything still open.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's planners edit routes while the depot reports run. Show how a report behaves beside an unsaved change, using route 1 in `dbo.routes`.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Create these three files in `m15-monitoring/sql/` of that repo. Press **Ctrl+S** in each file before you run or close it.
+
+- `08-check-isolation.sql`: the same question as FreshMart's, about your own database.
+- `08-window-a.sql`: in an open transaction, add 1 to `distance_km` of route 1, then a separate last part that rolls back and shows `@@TRANCOUNT`.
+- `08-window-b.sql`: a plain read of route 1, then a read with the lock hint and a 60-second lock timeout, then the `@@TRANCOUNT` check.
+
+Run them in this order, one part at a time:
+
+1. Run the check.
+2. Window B: run the plain read and write down the distance.
+3. Window A: make the change.
+4. Window B: run the plain read again.
+5. Window B: run the locked read.
+6. Window A: roll back (within 60 seconds of step 5).
+7. Window B: run the check.
+
+Rules:
+
+- Never write `COMMIT`. The only change is the 1 km inside Window A's open transaction.
+- At the end, `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B.
+- Finish with the submit steps below.
+
+Done looks like: you saw the old distance, saw a read wait and then finish, both windows show 0, the files are pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- After Window A's change, run `SELECT @@TRANCOUNT;` in Window A. Only if it is 0: run the plain read in Window B again. Run `UPDATE dbo.routes SET distance_km = distance_km - 1 WHERE route_id = 1;` once only if the distance is 1 above your note. If it matches, nothing was saved.
+- Error 1222: you waited more than 60 seconds. Roll back in Window A, then make the change again and repeat the locked read.
+- A read keeps running: run Window A's rollback part.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which column of `dbo.routes` identifies a route, and which one are you allowed to change?
+- The roll back line should work even if nothing is open. Which counter can you test first?
+- The lock hint goes straight after the table name, in `WITH (...)`.
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark the three files. `git add` marks only these for the next commit.
+
+   ```powershell
+   git add m15-monitoring/sql/08-check-isolation.sql m15-monitoring/sql/08-window-a.sql m15-monitoring/sql/08-window-b.sql
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L09: SwiftShip read beside an unsaved change"
+   ```
+
+   You should now see: `3 files changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to your database.
+
+   ```powershell
+   python check.py M15-L09
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L09`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that `08-window-a.sql` exists. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [SET TRANSACTION ISOLATION LEVEL](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql?view=azuresqldb-current), [optimized locking](https://learn.microsoft.com/en-us/sql/relational-databases/performance/optimized-locking?view=azuresqldb-current) and [blocking in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/understand-resolve-blocking?view=azuresql-db) (checked 2026-12-15).
+
+### The picture
+
+<Flow id="m15-l09-read-beside" />
+
+Unconfirmed on a real screen:
+
+- **Ctrl+Shift+E** running only the highlighted lines, and keeping one session per tab across runs
+- dragging a tab into a second column, and a moved tab keeping its connection
+- the **Cancel** button and the running indicator for a waiting query
+- closing a tab ending its session, the **Results** pane, and the portal word **Paused**
+- the exact text of error 1222
+
+### Why each step was there
+
+- **Steps 1 and 2** read the settings first, so you know why the windows behave as they do. All three are on by default in Azure SQL Database. Alternative: the same columns in the portal's query editor.
+- **Steps 3 to 5** make two sessions you can see at once. Alternative: two separate VS Code windows.
+- **Steps 6 to 8** show the key idea: a plain read uses the saved copy. Alternative: run Window B's plain read in the portal query editor in a second browser tab, while Window A stays open in VS Code.
+- **Steps 9 to 11** show the same data read with locks, then proof that nothing is open. Alternative: press **Cancel** on the waiting query instead of relying on the timeout.
+- **Steps 12 to 16** keep the scripts and release the database. Alternative: use the **Source Control** view, and close the tabs one by one.
+
+### What happens under the covers
+
+With row versioning, a change keeps the earlier saved copy. A reader that uses versions picks up that copy. Azure SQL Database also runs **accelerated database recovery**, a feature that keeps these old copies so that a rollback is quick.
+
+With optimized locking, a change does not keep a lock on every row until the end. The transaction holds one lock on its own ID, and each changed row is marked with that ID. A locking reader waits for the ID lock, so Window B still waited. In the blocking lesson you will see this kind of wait by name. Writers on the same row still wait for each other.
+
+With row versions on, a writer can also test its filter against the last saved copy of a row, and skip a row that does not match without waiting. If a job depends on changes happening in a strict order, use a stricter level.
+
+### The price trigger
+
+FreshMart's trigger `tr_products_price_change` (M05-L16) wrote a log row each time Window A changed the price. It ran inside the same transaction, so `ROLLBACK` removed that row too. The log's ID numbers may show a gap afterwards, because numbers used by a rolled-back row are not given out again.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.2](/exam-map/), choose transaction isolation levels and manage concurrency.
+
+<QA q="DP-800 2.2.2: FreshMart's managers' reports are blocked by till updates on a SQL Server with READ_COMMITTED_SNAPSHOT off. What change helps most?">
+
+Turn `READ_COMMITTED_SNAPSHOT` on, so readers use row versions. In Azure SQL Database it is already on. It is a database-wide change, so test it first.
+
+</QA>
+
+<QA q="DP-800 2.2.2: SwiftShip must stop new shipments appearing in a range it is checking. Which level?">
+
+Serializable. It locks the range. Repeatable read protects rows already read but allows new ones.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.2](/exam-map/). Microsoft's [transaction locking and row versioning guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=azuresqldb-current) goes deeper. See the [Exam Map](/exam-map/).

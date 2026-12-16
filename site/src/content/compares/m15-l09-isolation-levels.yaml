@@ -1,0 +1,47 @@
+title: "Four lock-based levels: how much should FreshMart's reader be protected?"
+options:
+  - id: read-uncommitted
+    name: Read uncommitted
+    summary: The reader does not wait, and it can see changes that are not saved yet (a dirty read).
+    goodFor:
+      - A rough count on a log that nobody makes a decision from
+    watchOut:
+      - It can show a price that is later thrown away
+      - Never use it for money or stock
+  - id: read-committed
+    name: Read committed with locks
+    summary: The reader sees only saved changes and waits while another transaction holds the row. FreshMart asks for this later in this lesson with an extra instruction in the query.
+    goodFor:
+      - A single read that must wait for the change that is in progress
+    watchOut:
+      - Readers wait behind writers
+      - The same row read twice can differ, because other transactions may save a change between the two reads
+  - id: repeatable-read
+    name: Repeatable read
+    summary: Rows you have read cannot be changed by others until your transaction ends.
+    goodFor:
+      - A short job that reads a row, works out a value and must find the row unchanged
+    watchOut:
+      - New rows that match can still appear (phantom rows)
+      - It holds locks for longer, so others wait more
+  - id: serializable
+    name: Serializable
+    summary: Nobody can change the rows you read, or add new rows into the range you read, until you finish.
+    goodFor:
+      - A rule that must hold over a whole set of rows, such as a limit on how many parcels one SwiftShip route may carry
+    watchOut:
+      - The most waiting, so other sessions queue behind it
+      - Use it only when you need it
+picker:
+  questions:
+    - id: need
+      text: What must FreshMart's job be sure of?
+      answers:
+        - text: Nothing much, it is a rough look
+          points: { read-uncommitted: 3 }
+        - text: It must see only saved changes, one read at a time
+          points: { read-committed: 3 }
+        - text: A row it read stays the same until the job ends
+          points: { repeatable-read: 3 }
+        - text: No new matching rows may appear either
+          points: { serializable: 3 }

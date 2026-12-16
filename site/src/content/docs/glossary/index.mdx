@@ -19,17 +19,47 @@ Switches that let Azure SQL force plans, or create and drop indexes, by itself.
 
 **FreshMart example:** the course leaves automatic index creation off, so every change to FreshMart's database comes through the release path.
 
+## Dirty read
+
+Seeing a change that is not saved yet.
+
+**FreshMart example:** a report that shows a price the clerk later rolls back.
+
 ## Forced plan
 
 A plan the database is told to keep using for one query, instead of choosing again.
 
 **FreshMart example:** you could force the older plan of the top-customers report while you fix the real cause.
 
+## Isolation level
+
+A session's rule for what it may see of other sessions' unsaved and just-saved changes.
+
+**FreshMart example:** the price report reads at the read committed level, so it never shows a half-finished price change.
+
+## Lock
+
+A "keep off for now" mark the database puts on data a transaction is changing.
+
+**FreshMart example:** while a price change is open, another session cannot change the same product's price.
+
 ## .NET tool
 
 A command-line program that the [.NET SDK](/glossary/#net-sdk) can download and install. A global one works from any folder.
 
 **FreshMart example:** `dotnet tool install -g microsoft.sqlpackage` puts SqlPackage on the laptop.
+
+## Optimized locking
+
+Azure SQL holds mostly one lock per transaction instead of one for every row.
+
+**FreshMart example:** a big price update holds few locks, so it blocks less.
+
+## Phantom read
+
+A new matching row appearing when the same query is run again in one transaction.
+
+**FreshMart example:** a new order appearing between two runs of the same North region report.
 
 ## Plan regression
 
@@ -43,11 +73,23 @@ The page in the Azure portal that charts the Query Store history of a database.
 
 **FreshMart example:** it shows which of FreshMart's queries used the most processor time.
 
+## Read committed snapshot isolation (RCSI)
+
+The read committed level using row versions; on by default in Azure SQL Database.
+
+**FreshMart example:** a plain read in Window B shows the saved price and does not wait.
+
 ## Regression test
 
 A test that fails if a later change breaks something that used to work.
 
 **FreshMart example:** the unit test for the top-customers procedure fails if a rewrite ever returns a different spend.
+
+## Row versioning
+
+Keeping the last saved copy of a changed row so a reader can use it instead of waiting.
+
+**FreshMart example:** a report can show the old price while a new price is still unsaved.
 
 ## @@ROWCOUNT
 
@@ -3435,6 +3477,12 @@ The plan an Azure SQL database runs on. It decides which features and how much m
 
 **FreshMart example:** the free FreshMart database runs on General Purpose, which cannot hold memory-optimized tables.
 
+## Session
+
+One connection to the database.
+
+**FreshMart example:** Window A and Window B in VS Code are two sessions.
+
 ## Session window
 
 A time window that opens with an event and closes after a quiet gap or a maximum length.
@@ -3506,6 +3554,12 @@ A dimension whose rows change over time, plus the rule for handling a change. Ty
 A table split into many tiny files reads slowly, because opening each file costs time whatever its size. Too many partitions on a small table is a common cause; `OPTIMIZE` rewrites small files into bigger ones.
 
 **FreshMart example:** partitioning `gold.daily_store_sales` by day would make dozens of folders with one tiny file each.
+
+## Snapshot isolation
+
+A level where a whole transaction reads the data as it was saved at its first read.
+
+**FreshMart example:** a month-end stock report sees one picture from start to finish.
 
 ## Soft delete
 
@@ -3727,6 +3781,12 @@ Another name for [seed data](/glossary/#seed-data): invented by a script, not re
 
 **FreshMart example:** the FreshMart orders you download.
 
+## Table hint
+
+An instruction after a table name that changes how that table is read.
+
+**FreshMart example:** `WITH (READCOMMITTEDLOCK)` makes Window B wait instead of reading the old version.
+
 ## Table variable
 
 A temporary table that lives only while one batch or procedure runs. Its name starts with `@`.
@@ -3933,6 +3993,12 @@ A ready-made dimension row with key `-1`, used when a fact row has no match.
 The permission to see the real value in a masked column. It can be granted for the whole database, one schema, one table or one column, and it works only together with SELECT.
 
 **FreshMart example:** the role `customer_service` has UNMASK on `email` in `dbo.customer_contacts`, so its members would see real email addresses and masked phone numbers.
+
+## Update conflict (error 3960)
+
+A snapshot transaction trying to change a row another transaction changed and saved since its picture was taken.
+
+**FreshMart example:** two clerks changing the same product's price from two old pictures.
 
 ## Update policy
 
