@@ -1,0 +1,496 @@
+---
+title: "Delta file sizes: compact, V-Order, vacuum"
+description: See how many files sit behind FreshMart's lakehouse tables, join small files into bigger ones, apply V-Order and remove old files safely.
+sidebar:
+  order: 25
+lessonId: M15-L25
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. One short Spark session and one table maintenance job use a little trial capacity. Nothing is scheduled and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-gold
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.3.1" }
+  - { exam: DP-600, skill: "2.4.3" }
+prerequisites: [M15-L24]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will count the files behind FreshMart's lakehouse tables, join small ones together and remove old ones safely.
+- Time: about 25 minutes of your time, plus a short wait or two. Your SwiftShip turn: about 18 more minutes.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** every load adds files. A table made of many tiny files reads slowly, even when it holds few rows.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your workspace `{{WORKSPACE}}`, connected to Git since M14, and the lakehouse `{{LAKEHOUSE}}`
+- the tables `gold.daily_store_sales`, `silver.orders` and `bronze.till_events` (M08 and M11)
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A lakehouse [Delta table](/glossary/#delta-table) is a folder of **Parquet** files (a file format that stores a table column by column) plus a log of changes.
+- The [small-file problem](/glossary/#small-file-problem): opening each file costs time, whatever its size.
+- [Compaction](/glossary/#compaction) rewrites many small files into fewer big ones. The command is `OPTIMIZE`.
+- [V-Order](/glossary/#v-order) is a Fabric way of sorting and compressing data inside the files, so reading is faster. Writing takes a bit longer.
+- [VACUUM](/glossary/#vacuum-delta-table) deletes old files that the table no longer uses.
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace. `OPTIMIZE` and the maintenance job rewrite files, never rows.
+
+</CostNote>
+
+### Make the health notebook
+
+<Step id="check-clean" title="1. Check Source control">
+
+In Fabric, open `{{WORKSPACE}}` and select [Source control](/glossary/#source-control) (it lists items that differ from Git).
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+`kqs_till` is listed (your query tabs from M15-L24): tick only it, type `M15-L24: queries` and select **Commit**. Anything else: commit it under its own lesson first. Never commit or **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+<Step id="new-notebook" title="2. Create the notebook">
+
+In `{{WORKSPACE}}`, select **New item**, choose **Notebook**, and name it `nb_table_health`.
+
+You should now see: an empty notebook with `nb_table_health` at the top. It saves by itself.
+
+</Step>
+
+<Troubleshoot>
+
+You were not asked for a name: select the name at the top left (such as **Notebook 1**), type `nb_table_health` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="add-lakehouse" title="3. Add the lakehouse as the default">
+
+In the **Explorer** pane, select **Add data items** (older screens: **Lakehouses**, then **Add**), choose an existing lakehouse, pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** beside it, the [default lakehouse](/glossary/#default-lakehouse) your code reads from.
+
+</Step>
+
+<Step id="describe-gold" title="4. Count the files of the gold table">
+
+Paste this into the first cell and select **Run cell**. `%%sql` says the cell is SQL. `DESCRIBE DETAIL` shows facts about the table's files. In the result, find `numFiles` (how many files) and `sizeInBytes` (their total size), and write both down on paper.
+
+```sql title="m15-monitoring/nb_table_health/01-describe.sql"
+%%sql
+-- numFiles and sizeInBytes: how many files hold this table, and how big they are in total
+DESCRIBE DETAIL gold.daily_store_sales;
+```
+
+You should now see: one row with `numFiles` and `sizeInBytes`. The `partitionColumns` column says `order_month`: M08-L12 split the table into one folder per month.
+
+</Step>
+
+<Troubleshoot>
+
+- The session takes minutes to start: wait, then run the cell again if it failed.
+- Table not found: check the pin from step 3. Still missing: run `nb_gold_daily_sales` (M08-L12) first.
+
+</Troubleshoot>
+
+<Step id="count-rows" title="5. Count the rows">
+
+Add a code cell (**+ Code**), paste this and run it. It counts rows, so you can prove later that nothing was lost. Write the number down.
+
+```sql
+%%sql
+SELECT COUNT(*) AS daily_rows FROM gold.daily_store_sales;
+```
+
+You should now see: one number.
+
+</Step>
+
+### Compact and check
+
+<Step id="optimize" title="6. Join the small files">
+
+Add another cell, paste this and run it. `OPTIMIZE` compacts the table, and `VORDER` applies V-Order to the files it rewrites.
+
+```sql title="m15-monitoring/nb_table_health/02-optimize.sql"
+%%sql
+-- OPTIMIZE joins many small files into fewer big ones. VORDER also sorts and compresses them for faster reads.
+-- It rewrites files only: the rows stay exactly the same.
+OPTIMIZE gold.daily_store_sales VORDER;
+```
+
+You should now see: the cell finishes, with a result showing the table's path and a `metrics` column.
+
+</Step>
+
+<Troubleshoot>
+
+An error about `VORDER`: check the cell starts with `%%sql` on its own first line, then run it again.
+
+</Troubleshoot>
+
+<Step id="describe-again" title="7. Count the files again">
+
+Run the cell from step 4 again.
+
+You should now see: `numFiles` is fewer than your note, or the same. Each month keeps its own folder, so it cannot drop below one file per month. The same number means there was nothing small left to join.
+
+</Step>
+
+<Step id="count-again" title="8. Count the rows again">
+
+Run the cell from step 5 again.
+
+You should now see: the same number as before. Only the files changed.
+
+</Step>
+
+<Step id="vacuum" title="9. Remove old files">
+
+Add a cell, paste this and run it. **Retention** is how long old files are kept before `VACUUM` may delete them. `VACUUM` with no extra words keeps the default of 7 days (168 hours).
+
+```sql title="m15-monitoring/nb_table_health/03-vacuum.sql"
+%%sql
+-- VACUUM deletes files no version of the table needs any more. The default keeps 7 days (168 hours) of history.
+VACUUM silver.orders;
+```
+
+You should now see: the cell finishes without an error. It may remove nothing, if no unused file is older than 7 days.
+
+</Step>
+
+<Troubleshoot>
+
+Never type a shorter time, and never switch off Fabric's retention safety check. Old files let you read an earlier version of the table (called **time travel**), and a running query may still be reading them.
+
+</Troubleshoot>
+
+### The stream table
+
+<Step id="describe-stream" title="10. Look at the streaming table">
+
+Add a cell, paste this and run it, then write down `numFiles`. The eventstream from M11-L10 saves till lines in small batches, and each batch adds new files.
+
+```sql title="m15-monitoring/nb_table_health/04-describe-stream.sql"
+%%sql
+-- The table the eventstream writes to: every small batch adds files, so numFiles grows
+DESCRIBE DETAIL bronze.till_events;
+```
+
+You should now see: one row.
+
+</Step>
+
+<Step id="maintenance" title="11. Run Maintenance from the lakehouse">
+
+Open `{{LAKEHOUSE}}`, then under **Tables** open `bronze`, select the **...** beside `till_events` and choose **Maintenance**. Set these, then select **Run now**:
+
+- compaction (**OPTIMIZE**) on
+- **Apply V-order** ticked
+- **VACUUM** on
+- retention 7 days
+
+You should now see: a notice that the maintenance job started.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Maintenance** on `bronze.till_events`: if it is a shortcut (M11-L10), open `dbo`, then `till_events`, and use its menu.
+- A message about retention under 7 days: set the retention back to 7 days.
+
+</Troubleshoot>
+
+**Wait:** a few minutes.
+
+<Step id="check-job" title="12. Check the job finished">
+
+Select **Monitor** in the left bar and find the activity whose name contains `TableMaintenance`.
+
+You should now see: status **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+**Failed**: open it and read the message. If it says the capacity is busy, wait a few minutes and run step 11 again.
+
+</Troubleshoot>
+
+<Step id="stream-again" title="13. Count the stream files again">
+
+Open `nb_table_health` and run the cell from step 10 again.
+
+You should now see: `numFiles` fewer than your note, or the same if it was already small.
+
+</Step>
+
+<Step id="stop-session" title="14. Stop the session">
+
+Select **Stop session** in the notebook toolbar. A running session keeps using trial capacity.
+
+You should now see: the session status shows stopped.
+
+</Step>
+
+<Step id="commit-notebook" title="15. Commit the notebook">
+
+In `{{WORKSPACE}}`, select **Source control**, tick only `nb_table_health`, type `M15-L25: table health notebook` and select **Commit**. This saves the notebook to Git, where your team can find it.
+
+You should now see: no changes listed, apart from `act_job_alerts`.
+
+</Step>
+
+<Troubleshoot>
+
+The commit fails because your GitHub token has expired (it lasts 30 days, M14-L20): make a new token and reconnect as M14-L20 shows, then commit again.
+
+</Troubleshoot>
+
+What you have now: a notebook that shows your tables' file health, and tidier files.
+
+## Stage 2 — Check yourself
+
+<QA q="Why can FreshMart's gold table with few rows still read slowly?">
+
+Because it may be split into many tiny files, and opening each file costs time.
+
+</QA>
+
+<QA q="What does OPTIMIZE change in gold.daily_store_sales, and what stays the same?">
+
+It rewrites the files into fewer, bigger ones. The rows stay the same.
+
+</QA>
+
+<QA q="What does VORDER add, and what does it cost?">
+
+It sorts and compresses data inside the files for faster reading. Writing takes a bit longer.
+
+</QA>
+
+<QA q="Why is FreshMart's VACUUM of silver.orders allowed to remove nothing?">
+
+It only deletes unused files older than 7 days, and there may be none yet.
+
+</QA>
+
+<QA q="Why should the retention never go below 7 days here?">
+
+It would delete history for time travel and could break a query still reading those files.
+
+</QA>
+
+<QA q="Why does a streaming table like bronze.till_events collect small files?">
+
+The eventstream saves arriving lines in small batches, and each batch writes its own files.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus a short wait.
+
+Cost: free on the trial.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not edit or tidy the wrong company's tables. You delete nothing.
+
+1. In each open FreshMart notebook, select **Stop session**. It frees the capacity the session holds.
+
+   You should now see: the session stopped.
+2. In the browser, close the FreshMart notebook and lakehouse tabs.
+
+   You should now see: no FreshMart item open.
+3. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `kqs_vans` is listed, commit only it first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's route reports are getting slower, and you are asked to tidy the files behind them.
+
+- In your SwiftShip workspace, make a notebook `nb_table_health` with `{{LAKEHOUSE}}` as its default.
+- For `gold.daily_route_shipments`: read `numFiles` and `sizeInBytes`, count the rows, run `OPTIMIZE` with V-Order, then read both again. Prove the row count is unchanged.
+- Vacuum `silver.shipments` with the default retention of 7 days.
+- Read `numFiles` of `bronze.van_pings`, run the lakehouse **Maintenance** on it (compaction, V-Order, vacuum at 7 days), and read it again.
+- Stop the session, then commit only `nb_table_health` from **Source control**.
+- In VS Code, run `git pull`, so your laptop gets Fabric's commit.
+- In your SwiftShip repo `{{REPO}}`, create the file `m15-monitoring/nb_table_health/02-optimize.sql` (make the folder if it is missing), paste your `OPTIMIZE` cell into it, and press **Ctrl+S**.
+- Commit that file and push it.
+
+Done looks like: the same row count, `numFiles` fewer or the same, a **Succeeded** maintenance job, and the file on GitHub.
+
+<Troubleshoot>
+
+- `gold.daily_route_shipments` not found: run `nb_gold_daily_routes` (M08) first.
+- No **Maintenance** on `bronze.van_pings`: it may be a shortcut. Use `van_pings` under `dbo`.
+- `git push` says `rejected`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- One `%%sql` statement per cell.
+- The row count uses `SELECT COUNT(*)`.
+- Maintenance is in the table's **...** menu in the lakehouse.
+- Saving your file takes `git add` (chooses the file), `git commit` (saves it in history with a message), then `git push` (sends it to GitHub).
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L25
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L25`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the file is missing or in the wrong folder. It must be `m15-monitoring/nb_table_health/02-optimize.sql`.
+
+</Troubleshoot>
+
+The script cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [table maintenance in the lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-table-maintenance), [table compaction](https://learn.microsoft.com/en-us/fabric/data-engineering/table-compaction), [V-Order](https://learn.microsoft.com/en-us/fabric/data-engineering/delta-optimization-and-v-order) and [tune file size](https://learn.microsoft.com/en-us/fabric/data-engineering/tune-file-size).
+
+Unconfirmed on a real screen:
+
+- the **New item**, **Add data items**, **+ Code**, **Run cell** and **Stop session** labels
+- how `DESCRIBE DETAIL` and the `OPTIMIZE` result look in the output
+- whether the file counts actually drop with FreshMart's small tables
+- the **Maintenance** menu entry, the toggle names, the **Apply V-order** box, the retention field and **Run now**
+- whether **Maintenance** is offered on a shortcut table
+- the **Monitor** entry name and its status words
+- **Source control** and **Commit**, and whether the lakehouse item is listed after maintenance
+
+### Why each step was there
+
+- **Steps 1 to 3** gave a clean start and a notebook pointed at the right lakehouse. Alternative: an exploration notebook you already have.
+- **Steps 4 and 5** took a before picture. Alternative: `DESCRIBE HISTORY` (the table's change log).
+- **Steps 6 to 8** compacted and proved the rows were untouched. Alternative: the **Maintenance** menu.
+- **Step 9** tidied old files. Alternative: the same menu.
+- **Steps 10 to 13** did the same for a stream table without code. Alternative: an `OPTIMIZE` cell.
+- **Steps 14 and 15** freed capacity and kept the notebook in Git. Alternative: stop the session from **Monitor**.
+
+### What happens to the files
+
+<Flow id="m15-l25-file-cleanup" />
+
+### V-Order is off by default
+
+In new Fabric workspaces V-Order writing is **off**, so loads write faster. You turn it on where reading matters most, such as tables behind reports. `OPTIMIZE ... VORDER` applies it to the files that command rewrites, whatever the setting. A plain `OPTIMIZE` follows the table's and session's settings.
+
+### Too many partitions
+
+M08-L12 partitioned `gold.daily_store_sales` by month. For a table this small, that is more structure than it needs: each folder holds little data, and `OPTIMIZE` cannot join files across folders. A small table is usually better unpartitioned. Partition by day and it would be worse.
+
+### Other ways to arrange files
+
+<Compare id="m15-l25-file-layout" />
+
+Read more in the glossary: [Z-order](/glossary/#z-order), [liquid clustering](/glossary/#liquid-clustering) and [auto compaction](/glossary/#auto-compaction).
+
+FreshMart's tables are small, so you need none of these yet.
+
+### How the exam asks about this
+
+Skills: [DP-700 3.3.1](/exam-map/), tune Delta tables, and [DP-600 2.4.3](/exam-map/), find and fix Delta table file size problems. DP-600 asks about Delta file sizes too, not only DP-700.
+
+<QA q="DP-600 2.4.3: A FreshMart stream table has thousands of tiny files and queries are slow. What do you run?">
+
+`OPTIMIZE`, from a notebook or the lakehouse **Maintenance** menu.
+
+</QA>
+
+<QA q="DP-700 3.3.1: SwiftShip's gold table feeds reports all day and is written once a night. Which extra option helps reading?">
+
+V-Order, for example with `OPTIMIZE ... VORDER`.
+
+</QA>
+
+<QA q="DP-700 3.3.1: A query filters SwiftShip pings on one van and one date, without partitions. Which option arranges the files for it?">
+
+Z-order (`ZORDER BY`), or liquid clustering on those columns.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.3.1 and DP-600 2.4.3](/exam-map/). See the [Exam Map](/exam-map/).
