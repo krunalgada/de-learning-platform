@@ -866,6 +866,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P33 P1 confirmed.** The L15 writer confirmed `AzureDiagnostics` and the column names used by the queries on Learn. Database watcher (MO5) is being retired (2027-04-30), and L15 says so.
 
 - **P34 The alert item stays out of Git.** `act_job_alerts` holds the learner's email, so M15-L19 says never to commit or Undo it; every later lesson that checks Source control says "clean except `act_job_alerts`" (narrows MO8's clean proof). Cost if wrong: a committed email address or one extra sentence per lesson.
+- **P35 L20 keeps 19 Stage 1 steps** (guide 11-13): small one-action steps, about 22-25 active minutes plus a stated wait; the reviewer found no split needed. Cost if wrong: one lesson split and renumbering.
 
 ## Execution record
 
