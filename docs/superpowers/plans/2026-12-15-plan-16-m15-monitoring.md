@@ -861,6 +861,10 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P29 Minor exact-text review fixes** (two sentences in L07) were applied by the run session without another review round. Cost if wrong: two sentences.
 
 - **P30 Deadlock lesson split; M15 is 34 lessons.** The deadlock lesson needed 22 steps (28-32 min). It becomes L12 "Cause a deadlock" and L13 "Record it and read the report", both DP-800 2.2.4. Old L13..L33 -> L14..L34. Totals: M15 34 lessons, 231 in the course. Cost if wrong: renumbering back.
+- **P31 Deadlock report query.** Query 3 of both `10-read-deadlocks.sql` reads the table name from `UnderlyingResource` when `object_name` is empty (`xactlock` under optimized locking). XML shape UNCONFIRMED. Cost if wrong: a NULL column.
+- **P32 SwiftShip has its own Log Analytics workspace** (its resource group is separate), not the plan's shared one; L15 deletes both. Cost if wrong: one extra workspace.
+- **P33 P1 confirmed.** The L15 writer confirmed `AzureDiagnostics` and the column names used by the queries on Learn. Database watcher (MO5) is being retired (2027-04-30), and L15 says so.
+
 
 ## Execution record
 

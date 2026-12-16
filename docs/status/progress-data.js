@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-16 — Plan 16 run: batch 5 (M15-L11 to L13) written; DP-800 2.2.4 covered",
+  updated: "2026-12-16 — Plan 16 run: batch 6 (M15-L14, L15) written; DP-800 2.4.6 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L13 done (L12 was split in two); next batch L14 and L15",
+  now: "Plan 16 run session: M15-L01 to L15 of 34 done; next batch L16 (Monitor hub) and L17 (semantic model refreshes), in a new run session",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16 batch 6: M15-L14 (send the database logs to Log Analytics) and L15 (read them, then switch off) reviewed PASS; DP-800 2.4.6 covered (rulings P32, P33)" },
     { when: "2026-12-16", what: "Plan 16 batch 5: M15-L11 (find and end blocking), L12 (cause a deadlock) and L13 (record it and read the report) reviewed PASS; L12 split, so M15 is 34 lessons (rulings P30, P31); DP-800 2.2.4 covered" },
     { when: "2026-12-16", what: "Plan 16 batch 4: M15-L08 (release to production), L09 (read beside an unsaved change) and L10 (snapshot isolation) reviewed PASS; DP-800 2.2.2 covered" },
     { when: "2026-12-16", what: "Plan 16: M15-L07 (ship the faster procedure to test) reviewed PASS; L07 and the isolation lesson were each split, so M15 is 33 lessons (rulings P27-P29)" },
