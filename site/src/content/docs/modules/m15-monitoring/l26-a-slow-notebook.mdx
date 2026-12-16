@@ -1,0 +1,558 @@
+---
+title: "A slow notebook: find it, fix it"
+description: Read the Spark jobs behind FreshMart's sales lines notebook, remove one job that nobody needs, and prove the table is unchanged.
+sidebar:
+  order: 26
+lessonId: M15-L26
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. Two short Spark sessions use a little trial capacity, and each one is stopped. Nothing is scheduled and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-silver
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.4.1" }
+  - { exam: DP-600, skill: "2.4.2" }
+prerequisites: [M15-L25]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will look at the work Spark does for one FreshMart notebook, remove some work nobody needs, and check the result is the same.
+- Time: about 25 minutes of your time, plus two waits for a Spark session. Your SwiftShip turn: about 18 more minutes, plus its two waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team can find and fix a slow load. A notebook that does extra work makes the night load longer and uses [capacity](/glossary/#capacity) (the shared computing power of your Fabric trial) that other work needs.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the notebook `nb_silver_sales_lines` (M08) in your workspace `{{WORKSPACE}}`, connected to Git since M14, with `{{LAKEHOUSE}}` as its default lakehouse
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md` from M15-L03
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A **transformation** is a line that only describes a new table in memory, such as "read this table". Spark is **lazy**: it writes the line into a plan and does not run it yet.
+- A Spark [action](/glossary/#action-spark) is a line that needs a real answer, such as `count()` or saving a table. Only then does Spark do the work.
+- A [Spark job](/glossary/#spark-job) is the work one action starts. One action can start more than one job.
+- A [Spark stage](/glossary/#stage-spark) is one step inside a job. This is not the stage of a pipeline.
+- A [Spark application](/glossary/#spark-application) is one running session of Spark, with its own page of jobs.
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace. The notebook overwrites `silver.sales_lines`, so running it again adds no duplicate rows.
+
+</CostNote>
+
+### Measure before you change
+
+<Step id="check-clean" title="1. Check Source control">
+
+In Fabric, open `{{WORKSPACE}}` and select [Source control](/glossary/#source-control) (it lists items that differ from Git).
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+`nb_silver_sales_lines` is listed: you have an earlier change. Tick only that notebook, type `before M15-L26` and select **Commit**. Never commit or **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+<Step id="run-before" title="2. Run the notebook as it is">
+
+Open `nb_silver_sales_lines` and, on the **Home** tab, select **Run all**. Have paper ready: when it finishes, write down the number under cell 4.
+
+You should now see: every cell queued or running. A session starts first.
+
+</Step>
+
+**Wait:** a few minutes, until every cell has finished. Then you should see:
+
+- a number under cell 2, printed by the line `lines.count()`
+- a table with one number under cell 4
+
+<Troubleshoot>
+
+- `Table or view not found`: the pin is not beside `{{LAKEHOUSE}}`. Select the pin, then **Run all** again.
+- The session does not start, or an error mentions capacity or too many requests: select **Stop session** in any other open notebook, wait a few minutes, then **Run all** again.
+- Cell 2 shows no number: your notebook may already lack `lines.count()`. Read on; the step 7 cell is then already yours.
+
+</Troubleshoot>
+
+<Step id="stop-before" title="3. Stop the session">
+
+On the **Home** tab, select **Stop session**. This ends this Spark application, so its page shows only this run.
+
+You should now see: no running session at the bottom left.
+
+</Step>
+
+<Troubleshoot>
+
+No **Stop session**: look under a **...** menu on the **Home** tab.
+
+</Troubleshoot>
+
+<Step id="open-run" title="4. Open that run's Spark application">
+
+Select **Monitor**, then **Job runs**, select the `nb_silver_sales_lines` row, and open the newest run's detail page.
+
+You should now see: a page for one Spark application, with tabs such as **Jobs** and **Logs**.
+
+</Step>
+
+<Troubleshoot>
+
+No notebook row: in `{{WORKSPACE}}`, select the three dots (**...**) beside `nb_silver_sales_lines`, choose **Recent runs**, and select the newest run.
+
+</Troubleshoot>
+
+<Step id="read-jobs" title="5. Read the jobs">
+
+Select the **Jobs** tab. You are only reading. Write down how many jobs there are and which has the longest **Duration**.
+
+You should now see:
+
+- a list of jobs
+- a **Duration** for each one
+- a **Code snippet** for a job: the one for cell 2 shows `lines.count()`, a job that exists only to print a number
+
+</Step>
+
+<Troubleshoot>
+
+The list is empty or short: wait a minute and reload the page. The page fills in after the session ends.
+
+</Troubleshoot>
+
+<Step id="read-stages" title="6. Find the longest stage">
+
+In the **Jobs** list, select the **Job ID** of the longest job to open its details. Write down the name of the longest stage.
+
+A **task** is one small piece of a stage's work, done on one slice of the data.
+
+You should now see:
+
+- its stages, with a duration or a task count for each
+- one stage that takes longer than the others, or stages that look about equal
+
+Optional, for later: Stage 4 shows how to open this job in the Spark UI (Spark's own web page for jobs and stages).
+
+</Step>
+
+<Troubleshoot>
+
+The job details do not open: select the job's **Description** instead, which opens Spark's own web page for that job (the Spark UI).
+
+</Troubleshoot>
+
+### Fix one thing
+
+<Step id="edit-cell" title="7. Remove the extra count">
+
+In `nb_silver_sales_lines` (still open in your workspace), this is your cell 2 now:
+
+```python
+# Read the five silver tables we join
+lines = spark.read.table("silver.order_lines")
+orders = spark.read.table("silver.orders")
+products = spark.read.table("silver.products")
+stores = spark.read.table("silver.stores")
+customers = spark.read.table("silver.customers")
+lines.count()
+```
+
+Select all the code in cell 2 and paste this over it.
+
+```python title="m08-transform/nb_silver_sales_lines/02-read.py"
+# Read the five silver tables we join (reading is lazy: nothing is loaded until cell 4 writes)
+lines = spark.read.table("silver.order_lines")
+orders = spark.read.table("silver.orders")
+products = spark.read.table("silver.products")
+stores = spark.read.table("silver.stores")
+customers = spark.read.table("silver.customers")
+```
+
+You should now see: cell 2 ending at the `customers` line. The notebook saves by itself. Cell 4 still counts the table it writes, so you keep a proof of the result.
+
+</Step>
+
+<Step id="run-after" title="8. Run the notebook again">
+
+On the **Home** tab, select **Run all**.
+
+You should now see: every cell queued or running. A new session starts first.
+
+</Step>
+
+**Wait:** a few minutes, until every cell has finished. Then you should see:
+
+- nothing printed under cell 2
+- the same number under cell 4 as the one on your paper
+
+<Troubleshoot>
+
+- A different number under cell 4: a silver table changed between your runs, for example a pipeline ran. Select **Run all** once more. The number under cell 4 should match the one from your second run.
+- An error naming `lines`: the paste removed a line. Paste the cell from step 7 again.
+
+</Troubleshoot>
+
+<Step id="stop-after" title="9. Stop the session">
+
+On the **Home** tab, select **Stop session**.
+
+You should now see: no running session at the bottom left.
+
+</Step>
+
+<Step id="compare-runs" title="10. Compare the two runs">
+
+Open the newest run's Spark application the same way as in step 4, and select **Jobs**.
+
+You should now see:
+
+- **fewer jobs** than the number on your paper
+- no job whose code snippet shows `lines.count()`
+
+</Step>
+
+<Troubleshoot>
+
+- The same number of jobs: check that you opened the newest run, and that cell 2 has no `lines.count()`. Spark can also split other work in different ways; read the code snippets to see that the count is gone.
+- The durations are not shorter: a session start and a shared capacity change times from run to run. Judge by the jobs, not the clock.
+
+</Troubleshoot>
+
+### Keep the fix
+
+<Step id="commit-fabric" title="11. Commit the notebook from the workspace">
+
+In `{{WORKSPACE}}`, select **Source control**, tick only `nb_silver_sales_lines`, type `M15-L26: remove an extra count` and select **Commit**.
+
+You should now see: no changes listed, apart from `act_job_alerts`.
+
+</Step>
+
+<Troubleshoot>
+
+The notebook is not listed: wait a moment and refresh the panel. If it stays away, open the notebook and check the change is there.
+
+</Troubleshoot>
+
+<Step id="git-pull" title="12. Bring Fabric's commit to your laptop">
+
+In VS Code, open a terminal (**Terminal**, **New Terminal**) and run this. `git pull` downloads what GitHub has and your laptop lacks, which now includes the commit Fabric made.
+
+```powershell
+git pull
+```
+
+You should now see: a list of updated files that includes `nb_silver_sales_lines`.
+
+</Step>
+
+<Troubleshoot>
+
+- Your branch is not `main` (look at the bottom-left of VS Code): run `git switch main` (moves to the shared branch), then `git pull`.
+- A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="13. Write the tuning note">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add this at the end, and press **Ctrl+S**.
+
+```markdown
+## L26: nb_silver_sales_lines
+
+- What I saw: the longest job, and a job that only counted the order lines.
+- One change: removed lines.count() from cell 2.
+- After: fewer Spark jobs. silver.sales_lines has the same row count.
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="14. Mark the file for the next commit">
+
+`git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="15. Save the commit">
+
+`git commit -m "..."` saves the marked file in your history, with a message.
+
+```powershell
+git commit -m "M15-L26: tuning note for the sales lines notebook"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run steps 14 and 15 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="16. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: the same table, made with less work, and the fix saved in Git. No session is left running, and no Azure SQL database was woken. The change is in your dev workspace only; Test gets it with your next deployment, the M14 way.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did the line lines.count() in FreshMart's notebook start a job?">
+
+`count()` is an action. It needs a real answer, so Spark reads the whole table to get it.
+
+</QA>
+
+<QA q="The five spark.read.table lines load FreshMart's tables. When does Spark do that work?">
+
+Only when an action needs the data, here when cell 4 writes and counts the table. Reading is lazy.
+
+</QA>
+
+<QA q="Why was it safe to remove lines.count() from the FreshMart notebook?">
+
+Its number was only printed. No other cell used it, and cell 4 still counts the table that is written.
+
+</QA>
+
+<QA q="How do you prove that FreshMart's table did not change?">
+
+The number under cell 4 is the same before and after.
+
+</QA>
+
+<QA q="Why do you compare jobs and not run times?">
+
+Run times change with the session start and with how busy the capacity is. The job list shows the work itself.
+
+</QA>
+
+<QA q="Why did you stop the session between the two runs?">
+
+One session is one Spark application. Stopping it gives each run its own page, so the two job lists do not mix.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus two waits for a Spark session.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not edit or run the wrong company's notebook. You delete nothing.
+
+1. In any open FreshMart notebook, select **Stop session**. It frees the capacity the session holds.
+
+   You should now see: no running session.
+2. In the browser, close the FreshMart notebook and Spark application tabs.
+
+   You should now see: no FreshMart item open.
+3. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `nb_silver_parcel_shipments` is listed, commit only it first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's night load is too slow, and you are asked to look at one notebook: `nb_silver_parcel_shipments`.
+
+- Run it once with **Run all**. Write down the row count under cell 4, then **Stop session**.
+- Open that run's Spark application. Note how many jobs there are, the longest job and its longest stage.
+- Find the job that only counts the parcels in cell 2, and remove that count (`parcels.count()` in your cell).
+- Run the notebook again, stop the session, and check two things: the row count is the same, and there are fewer jobs.
+- Commit only `nb_silver_parcel_shipments` from **Source control**.
+- In VS Code, run `git pull`, so your laptop gets Fabric's commit.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/tuning-notes.md` (create the file if it is missing), add an entry headed `## L26: nb_silver_parcel_shipments`: what you saw, the one change, and what changed afterwards. Press **Ctrl+S**.
+- Commit that file and push it.
+
+Done looks like: the same row count, fewer jobs, a stopped session, a clean **Source control** apart from `act_job_alerts`, and the note on GitHub.
+
+<Troubleshoot>
+
+- Cell 2 has no `count()`: your notebook counts somewhere else, or already has none. Look for another `count()` or `display()` whose answer nothing uses. Keep the check that shows the row count.
+- The number of jobs did not go down: check you opened the newest run, and that you removed the line.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The order is the same as FreshMart: run, stop, read, change one thing, run, stop, compare.
+- The Spark application opens from **Monitor**, or from the notebook's recent runs.
+- Saving your note takes `git add` (chooses the file), `git commit` (saves it in history with a message), then `git push` (sends it to GitHub).
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L26
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L26`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the note does not name the notebook. Check the entry in `m15-monitoring/tuning-notes.md`, save it and run the script again.
+
+</Troubleshoot>
+
+The script only reads your note. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [Spark application detail monitoring](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-detail-monitoring), [the Spark history server](https://learn.microsoft.com/en-us/fabric/data-engineering/apache-spark-history-server) and [how to use notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook).
+
+Unconfirmed on a real screen:
+
+- the **Monitor** and **Job runs** labels, the run detail page, and whether an interactive notebook run appears there
+- the **Recent runs** menu entry
+- the **Jobs** tab columns **Job ID**, **Description**, **Duration** and **Code snippet**, and whether a snippet shows `lines.count()`
+- how a job's stages are shown, and the **Spark history server** button
+- the exact number of jobs each version starts, and whether it drops on your tables
+- the **Home** tab, the **Logs** tab and the lakehouse pin
+- **Run all**, **Stop session**, **Source control** and **Commit**
+
+### Why each step was there
+
+- **Step 1** made sure the only change later would be yours. Alternative: commit first whatever is listed.
+- **Steps 2 and 3** made a before run with its own page. Alternative: use the last pipeline run of the notebook.
+- **Steps 4 to 6** found where the work goes. Alternative: the progress line under each cell, which also lists Spark jobs. To go deeper, select a job's **Description** to open it in the Spark UI (Spark's own web page for jobs and stages). For a finished run, the [Spark history server](/glossary/#spark-history-server) button on the application page opens the same thing.
+
+<Flow id="m15-l26-action-to-job" />
+
+- **Step 7** changed one thing only, so the effect is clear. Alternative: cache (keep a saved copy of) a DataFrame (a table held by Spark).
+- **Steps 8 to 10** proved the result and the saving. Alternative: compare in the Spark history server.
+- **Steps 11 and 12** saved the notebook in Git from its home, the workspace. Alternative: a branch and a pull request, as in M14.
+- **Steps 13 to 16** kept the lesson for the team. Alternative: the **Source Control** view in VS Code.
+
+### Other ways to speed up a notebook
+
+A [cache](/glossary/#cache) is a saved copy of an answer. It helps only when the same data is read more than once.
+
+<Compare id="m15-l26-notebook-speed" />
+
+The M08-L11 lesson still shows the old cell, which is right for that lesson: you added the count there to see the rows arrive.
+
+### Where the time really goes
+
+The write in cell 4 usually does the most work, because it runs the joins. Removing a small count saves a little. The habit matters more: every action costs a job, so keep only the ones you need.
+
+### How the exam asks about this
+
+Skills: [DP-600 2.4.1 and 2.4.2](/exam-map/), find and improve slow points in notebooks.
+
+<QA q="DP-600 2.4.1: A FreshMart notebook is slow. Where do you look to see which part takes the time?">
+
+The Spark application of the run: its jobs, their stages and durations, and the Spark UI.
+
+</QA>
+
+<QA q="DP-600 2.4.2: A SwiftShip notebook calls count() on a large table only to print it. What is the cheapest fix?">
+
+Remove the call. It starts Spark jobs that nothing uses.
+
+</QA>
+
+<QA q="DP-600 2.4.2: Several actions read the same heavy join in a FreshMart notebook. What can help?">
+
+Caching the joined DataFrame, so Spark does not repeat the join for each action.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-600 2.4.1 and 2.4.2](/exam-map/). See the [Exam Map](/exam-map/).
