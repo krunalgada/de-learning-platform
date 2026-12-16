@@ -516,3 +516,8 @@ later on GitHub as a *pull request*.
 - `git fetch origin` downloaded GitHub's latest state without changing any file.
 - `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`4fd43b6`); `--ff-only` refuses if it would need a real merge.
 - Each lesson gets its own `git add` + `git commit`; after the full check passes, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch. `main` is not touched.
+
+## 2026-12-16 — Plan 16 run session (batch 7 onwards)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`3d715ba`); `--ff-only` refuses if it would need a real merge.
+- Each lesson gets its own `git add` + `git commit`; after the full check passes, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch. `main` is not touched.

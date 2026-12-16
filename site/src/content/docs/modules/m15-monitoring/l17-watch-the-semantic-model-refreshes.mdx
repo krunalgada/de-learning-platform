@@ -1,0 +1,469 @@
+---
+title: "Watch the semantic model refreshes"
+description: Refresh FreshMart's Direct Lake sales model, read its refresh history, find the run in the Monitor hub, and compare it with the large composite model.
+sidebar:
+  order: 17
+lessonId: M15-L17
+module: M15
+useCase: both
+estMinutes: 22
+costNote: "Free on the Fabric trial. Refreshing a Direct Lake model uses a little of the trial capacity. No database is woken, no schedule is switched on and nothing keeps running."
+lastVerified: 2026-12-15
+whereAmI: semantic-model
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams:
+  - { exam: DP-700, skill: "3.1.3" }
+prerequisites: [M15-L16]
+---
+
+import QA from '../../../../components/QA.astro';
+import Step from '../../../../components/Step.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will refresh FreshMart's sales model, read what happened, and write its normal time into your monitoring plan.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: free on the Fabric trial, and nothing is left running.
+:::
+
+**Why this matters:** FreshMart's managers open their sales report at 7am. If the [semantic model](/glossary/#semantic-model) behind it stopped updating, the report still opens, but it shows old numbers.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- a live Fabric trial, with your work user signed in at [app.fabric.microsoft.com](https://app.fabric.microsoft.com)
+- the dev workspace `{{WORKSPACE}}` with the models `sm_sales` and `sm_sales_large` (M10)
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/monitoring-plan.md` in it
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A **refresh** brings a model up to date with its source. What it does depends on how the model stores data.
+- `sm_sales` uses [Direct Lake](/glossary/#direct-lake): it reads the warehouse's files straight from storage. Its refresh is called [framing](/glossary/#framing), or a reframe: it notes which files make up each table now, and copies no rows.
+- `sm_sales_large` is a [composite model](/glossary/#composite-model): its sales rows stay in the warehouse ([DirectQuery](/glossary/#directquery)), while the summary table `Sales agg` and the dimension tables can keep copies ([import mode](/glossary/#import-mode)). A refresh reloads those copies.
+- **Refresh history** is the list of a model's past refreshes, with how each one ended.
+
+<CostNote>
+
+**Free on the trial.** You start one refresh of `sm_sales`. You do not start one for `sm_sales_large`, and you switch on no schedule.
+
+</CostNote>
+
+### Refresh the small model
+
+<Step id="open-settings" title="1. Open the settings of sm_sales">
+
+In `{{WORKSPACE}}`, find `sm_sales` with the type **Semantic model**, select its three dots (**...**) and choose **Settings**.
+
+You should now see: a settings page for `sm_sales`.
+
+</Step>
+
+<Troubleshoot>
+
+- No `sm_sales` in the list: press **F5**, and check you are in `{{WORKSPACE}}`, not the test or production workspace.
+- No **Settings** in the menu: you opened the menu of a report. Use the row typed **Semantic model**.
+- The page offers **Take over**: another account owns the model. Do not select it until you have checked you are signed in as your work user.
+
+</Troubleshoot>
+
+<Step id="read-auto-update" title="2. Read the automatic update setting">
+
+Expand the **Refresh** section and find **Keep your Direct Lake data up to date**. Look only; change nothing.
+
+You should now see: the setting, normally **On**.
+
+</Step>
+
+While it is on, the model frames itself when the tables change. So new sales can appear without any button.
+
+<Troubleshoot>
+
+- There is no such setting: check the page title says `sm_sales`. The page for `sm_sales_large` is a different model; go back and open `sm_sales`.
+
+</Troubleshoot>
+
+<Step id="refresh-now" title="3. Start one refresh">
+
+Select **Refresh now** at the top of the settings page.
+
+You should now see: a sign that the refresh has started, such as a message or a running indicator.
+
+</Step>
+
+Wait a minute before the next step.
+
+<Troubleshoot>
+
+- No **Refresh now** there: go to the `{{WORKSPACE}}` item list, hover over `sm_sales` and select its refresh icon.
+- It asks you to start a trial or says the capacity is not available: your trial has ended (M07-L01). Stop here; this lesson needs a live trial.
+
+</Troubleshoot>
+
+<Step id="read-history" title="4. Read the refresh history">
+
+On the settings page, select **Refresh history**.
+
+You should now see: a list of refreshes. The newest one is yours, with the status **Completed** and a start and end time.
+
+</Step>
+
+Keep those two times in mind. Step 9 writes down how long it took.
+
+<Troubleshoot>
+
+- Still running: close the window, wait a minute and open **Refresh history** again.
+- **Failed**: open the entry and read the message. A message that tables do not exist or access was denied means the model's owner cannot read the warehouse tables; check you are the owner and that the warehouse still has them. Then select **Refresh now** again.
+- The list is empty: wait a minute, press **F5** and open it again.
+
+</Troubleshoot>
+
+### Find it in the Monitor hub
+
+<Step id="open-job-runs" title="5. Open the job runs">
+
+Close the history window, select **Monitor** in the left navigation, then **Job runs**.
+
+You should now see: a list of runs with a **Last run status** column.
+
+</Step>
+
+<Step id="filter-models" title="6. Show only semantic models">
+
+Open the **Item type** filter and choose **Semantic model**.
+
+You should now see: only semantic models, including `sm_sales` with a **Succeeded** or completed status.
+
+</Step>
+
+The [Monitor hub](/glossary/#monitor-monitoring-hub) lists model refreshes beside pipeline and notebook runs, so one page covers the night's work.
+
+<Troubleshoot>
+
+- `sm_sales` is missing: widen the **Time** range, or choose `{{WORKSPACE}}` in the **Workspace** filter. Then reload the list.
+- You see the classic Monitor hub: switch to the new experience, or look for the same list there.
+
+</Troubleshoot>
+
+### Read the large model, without refreshing it
+
+<Step id="large-history" title="7. Read the history of sm_sales_large">
+
+Back in `{{WORKSPACE}}`, select the three dots of the semantic model `sm_sales_large`, choose **Settings**, then **Refresh history**. Do **not** select **Refresh now**.
+
+You should now see: the refresh you made in M10, with the status **Completed**.
+
+</Step>
+
+Its service copy holds history that was built by that refresh. You only read it today.
+
+<Troubleshoot>
+
+- No `sm_sales_large`: you did not publish it, or you removed it. Skip this step and write "not published" in step 10. Do not publish it now.
+- No entry: old history can drop off the list. Write "no history shown" in step 10, and do not start a refresh.
+
+</Troubleshoot>
+
+<Step id="read-policy" title="8. Read its incremental refresh rule">
+
+In the VS Code Explorer, open `m10-semantic-model`, then `sm_sales_large.SemanticModel`, `definition`, `tables` and the file `Sales agg.tmdl`. Read only; do not edit or save.
+
+You should now see: a block starting `refreshPolicy`, with `rollingWindowPeriods: 3` (years kept) and `incrementalPeriods: 10` (days reloaded).
+
+</Step>
+
+[Incremental refresh](/glossary/#incremental-refresh) means a refresh reloads only the newest slice of a table (here 10 days) and leaves older rows alone. This file is the text form of the rule.
+
+<Troubleshoot>
+
+- The folder is not there: your large model was saved in another format or not at all. Check `m10-semantic-model/incremental-refresh.md` from M10 instead.
+
+</Troubleshoot>
+
+### Write it into the plan
+
+<Step id="fill-baseline" title="9. Write the normal time of sm_sales">
+
+Open `m15-monitoring/monitoring-plan.md`. In the `sm_sales` row, type your refresh's start-to-end time in the **Baseline** cell, for example "Completed, took about ... (my reading)".
+
+You should now see: the `sm_sales` row with your own words in the third column.
+
+</Step>
+
+A [baseline](/glossary/#baseline) is what normal looks like while healthy. Later, a much longer refresh stands out against it.
+
+<Step id="add-large-row" title="10. Add the large model and save">
+
+Under the `sm_sales` row, paste this line, replace `...` with what step 7 showed, and press **Ctrl+S**.
+
+```markdown
+| sm_sales_large | The latest refresh in its history is Completed; I start no new ones | ... | The data team |
+```
+
+You should now see: a fifth row in the table, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="11. Mark the plan for the next commit">
+
+In the terminal, run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/monitoring-plan.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L17: semantic model refresh baseline"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="13. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run steps 11 and 12 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you know where each model's refreshes are listed, and your plan says what normal looks like. No schedule is on and nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What does a refresh of `sm_sales` do, and what does a refresh of `sm_sales_large` do?">
+
+`sm_sales` is Direct Lake, so it frames: it notes the current files of each table and copies no rows. `sm_sales_large` is a composite model: a refresh reloads its stored copies, such as `Sales agg`; the detailed sales rows stay in the warehouse.
+
+</QA>
+
+<QA q="The pipeline loaded new sales, nobody pressed anything, and the sales report shows them. Why can that happen?">
+
+**Keep your Direct Lake data up to date** is on. The model notices the changed tables and frames itself.
+
+</QA>
+
+<QA q="FreshMart's report shows yesterday's numbers. Where do you look first for the model?">
+
+Its **Refresh history**, or the Monitor hub filtered to **Semantic model**. A **Failed** entry carries the error message. If the refresh is fine, check whether the pipeline that loads the data ran.
+
+</QA>
+
+<QA q="Why do you not press Refresh now on `sm_sales_large` in this lesson?">
+
+Its service copy holds the history built by its incremental refresh rule, and nothing here needs new data. Reading its history is enough, and republishing or rebuilding it is work you do not want.
+
+</QA>
+
+<QA q="What does the incremental refresh rule of `Sales agg` keep and reload?">
+
+It keeps 3 years of rows and reloads the last 10 days on each refresh.
+
+</QA>
+
+<QA q="A refresh says Completed. Does that prove the numbers are right?">
+
+No. It proves the model framed or loaded without an error. If the source is wrong or old, the refresh still completes. That is why FreshMart also checks the pipeline and the data.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you work on SwiftShip's things, not FreshMart's. It deletes nothing and costs nothing. If you skip it, a note could land in FreshMart's repo.
+
+1. In VS Code, press **Ctrl+S** to save any open file.
+
+   You should now see: no dots beside the tab names.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In Fabric, close the FreshMart settings page by selecting **Workspaces**, then your SwiftShip workspace `{{WORKSPACE}}`.
+
+   You should now see: the SwiftShip item list.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R17](/use-cases/swiftship/requirements/) needs the team to know whether its parcel model is up to date. Work in `{{WORKSPACE}}`. In VS Code, open your SwiftShip repo `{{REPO}}` (**File**, **Open Folder**).
+
+- Read the automatic update setting of `sm_parcels`, and change nothing.
+- Start one refresh of `sm_parcels`, read its refresh history, and find it in the Monitor hub filtered to semantic models.
+- Read the refresh history of `sm_parcels_large`. Start no refresh of it, and do not publish it. If it is not published, say so in your plan.
+- In VS Code, read its rule in `m10-semantic-model/sm_parcels_large.SemanticModel/definition/tables/Parcels agg.tmdl`. Do not edit it.
+- Never open or publish `sm_parcels.pbip`: it would overwrite the workspace model.
+- In `m15-monitoring/monitoring-plan.md`, write your normal time in the Baseline cell of the `sm_parcels` row, add a row for `sm_parcels_large`, and press **Ctrl+S**.
+
+Done looks like: the plan has both models, and the file is committed and pushed.
+
+<Troubleshoot>
+
+- `sm_parcels` is not in the list: you are in the FreshMart workspace. Choose `{{WORKSPACE}}`.
+- A refresh is **Failed**: open the entry and read the message before you try again. Check that you are the model's owner and the warehouse still has its tables.
+- No plan file: you have not finished the first lesson of this module in the SwiftShip repo.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The path to each setting is the same as for FreshMart. Only the model names change.
+- The Monitor hub has a filter for the kind of item.
+- The rule's file is named after the table that holds the parcel totals.
+
+</details>
+
+### How to submit
+
+1. In the terminal, in your SwiftShip repo, mark the plan. `git add` marks only this file.
+
+   ```powershell
+   git add m15-monitoring/monitoring-plan.md
+   ```
+
+   You should now see: no message.
+2. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L17: SwiftShip model refresh baseline"
+   ```
+
+   You should now see: `1 file changed`.
+3. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. Run the check script. It looks in your repo only.
+
+   ```powershell
+   python check.py M15-L17
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L17`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the plan must contain the name `sm_parcels`. Check the file is in `m15-monitoring/`, save it and run the check again.
+
+   </Troubleshoot>
+
+The script only checks that your plan names the model. Tick what you saw yourself below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [how Direct Lake works](https://learn.microsoft.com/en-us/fabric/fundamentals/direct-lake-how-it-works), [data refresh in Power BI](https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data), [configure scheduled refresh](https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-scheduled-refresh) and [job runs in the Monitor hub](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-jobs) (checked 2026-12-15). The Monitor hub was marked **preview** on that date; each model's own **Refresh history** is the other way to see the same refreshes.
+
+Unconfirmed on a real screen:
+
+- the menu names **Settings**, **Refresh**, **Refresh now** and **Refresh history** as shown for these two models
+- the wording of **Keep your Direct Lake data up to date** and its default on your model
+- that a refresh of a Direct Lake model appears in **Refresh history** as **Completed** with start and end times
+- the **Item type** filter, the **Semantic model** choice and the status word shown in **Job runs**
+- the message text for a refresh that fails on access
+- what the history of `sm_sales_large` still lists weeks after M10
+- the **Monitor** and **Job runs** labels, the **Last run status** column, the **Time** and **Workspace** filters, **Take over**, the workspace refresh icon and warning icon, **Configure a refresh schedule** and **Apply**
+
+### Why each step was there
+
+- **Step 1** opens the place where a model is managed. Alternative: the model's own page in the workspace, then its refresh menu.
+- **Step 2** shows that framing can happen on its own. Alternative: switch it off if a half-finished load must never be shown, then refresh when the load is done. You did not change it.
+- **Step 3** starts a refresh you can see. Alternative: the refresh icon in the workspace list.
+- **Step 4** reads how it ended. Alternative: a script that asks the Power BI REST API for the history.
+- **Steps 5 and 6** show the same run among all other runs. Alternative: the workspace list, which marks a model that failed to refresh with a warning icon.
+- **Step 7** reads the large model without touching it. Alternative: skip it, and you would not know whether its last load succeeded.
+- **Step 8** shows the rule in text, without opening any project. Alternative: the partitions view from M10, which shows the slices the rule made.
+- **Steps 9 and 10** turn a reading into a baseline. Alternative: query many weeks of refreshes with workspace monitoring, in the next lesson.
+- **Steps 11 to 13** keep the plan in Git and on GitHub. Alternative: the **Source Control** view in VS Code.
+
+### Scheduled refresh and failure emails
+
+You did not set up a schedule. This is what one gives you.
+
+- In the model's settings, you turn **Configure a refresh schedule** on, pick days and times, and select **Apply**. A model on a Fabric or Premium capacity can have up to 48 scheduled refreshes a day; with a Pro licence, up to 8. A start can be later than the chosen time.
+- By default the model's owner gets an email when a **scheduled** refresh fails, and you can add more addresses. A refresh that you start by hand sends no email.
+- The service switches the schedule off after four failures in a row, or after an error that needs a change, such as expired sign-in details. It also pauses it after two months in which nobody views a report built on the model.
+- Your work user may have no mailbox, so an email can go nowhere. Later lessons' alerts are proved by their history instead.
+
+<Compare id="m15-l17-refresh-starts" />
+
+### When automatic updates stop
+
+If a refresh fails with an error the service cannot recover from, it pauses automatic updates. A later refresh you start yourself, ending without error, turns them on again. That is why a **Failed** entry matters even when yesterday's numbers look right.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.1.3](/exam-map/), monitor semantic model refresh.
+
+<QA q="DP-700 3.1.3: a FreshMart Direct Lake model must not show a half-finished nightly load. What can you do?">
+
+Switch off **Keep your Direct Lake data up to date**, and refresh the model once the load has finished, for example as the last pipeline step.
+
+</QA>
+
+<QA q="DP-700 3.1.3: SwiftShip's scheduled refresh stopped running after several failed nights. What happened, and what do you do?">
+
+The service switched the schedule off after consecutive failures. Fix the cause shown in **Refresh history**, then switch the schedule on again and apply it.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.1.3](/exam-map/). Microsoft's [data refresh overview](https://learn.microsoft.com/en-us/power-bi/connect-data/refresh-data) goes further. See the [Exam Map](/exam-map/).
