@@ -1,0 +1,572 @@
+---
+title: "Rewrite the slow procedure and prove the answer"
+description: Rewrite FreshMart's slow top-customers report as one set-based query, run it next to the old procedure in dev, prove it returns the same rows with EXCEPT, and compare the logical reads. The database is not changed.
+sidebar:
+  order: 6
+lessonId: M15-L06
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. A few read-only queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You disconnect at the end so it pauses. No object in the database is created, changed or deleted."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: test
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.3" }
+prerequisites: [M15-L05]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will rewrite FreshMart's slow report as one query with a `JOIN` and a `GROUP BY`, run it beside the old procedure, and prove that both return the same rows.
+- Time: about 24 minutes. Your SwiftShip turn: about 20 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. Everything only reads. You change no object in the database, and you disconnect at the end.
+:::
+
+**Why this matters:** you found that FreshMart's "top customers in the North" report is slow because it asks one question per customer. A faster query is only useful if it gives the same answer. A report that is quick and wrong is worse than a slow one, so you prove it before anyone ships it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code (choose **File**, **Open Folder**), with the mssql extension from M05-L01
+- FreshMart's database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, the saved connection from M05-L03 (signed in as your work user), and the procedure `usp_top_customers_by_region`
+- the files `m15-monitoring/sql/03-plan.sql` and `m15-monitoring/tuning-notes.md` from L03
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+Six short terms. Each is explained once here and again in Stage 4.
+
+- A **set-based** query asks for the whole answer in one statement and lets the database work on all the rows together. The opposite asks one question for each row, one after another.
+- A [correlated subquery](/glossary/#correlated-subquery) is the old report's way: a `SELECT` inside a `SELECT` that runs again for every customer (M05-L15).
+- An **ad hoc query** is a query you type and run once, without saving it inside the database as an object.
+- A [table variable](/glossary/#table-variable) is a temporary table that lives only while one run of a script lasts. Its name starts with `@`.
+- [`EXCEPT`](/glossary/#except) compares two result sets and returns the rows that are in the first one and not in the second.
+- A **logical read** is one data page (a block of 8 KB) read from memory. You met it in L03. Fewer logical reads means less work.
+
+### What you are about to do
+
+The old procedure stays exactly as it is. You run a new query next to it and compare the two:
+
+1. **Same answer?** Two `EXCEPT` checks.
+2. **Less work?** The logical reads.
+
+You do not change the procedure by hand. In M14 you learned that a database changes only through the project and the pipelines. So you test the new query first, and you ship it in M15-L07.
+
+You also do not add an index. The existing `ix_orders_customer_id` and `ix_order_lines_product_id` are enough, and a new near-copy could never be removed later, because the release check blocks a change that removes an object (L04).
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open connection keeps it awake and keeps using them, so step 12 disconnects. If you skip it, the database stays awake and the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never change test or production by hand (M14).
+
+</CostNote>
+
+### Write the new query
+
+<Step id="create-rewrite" title="1. Create the rewrite script with this content">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/06-top-customers-rewrite.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below into it, then press **Ctrl+S**. It only reads.
+
+- A line starting `--` is a comment, which SQL ignores.
+- The two `DECLARE` lines make variables that stand in for the procedure's two inputs: the region and how many customers to show.
+- `JOIN` links customers to orders, orders to order lines, and orders to stores, all in one pass.
+- `dbo.fn_line_total` is the function that works out quantity times price. The money rule stays in that one place.
+- `GROUP BY` adds up one total per customer.
+- `TOP (@top_n)` with `ORDER BY` keeps the biggest spenders. `customer_id` breaks ties, so the order never changes by chance.
+
+```sql title="m15-monitoring/sql/06-top-customers-rewrite.sql"
+-- 06-top-customers-rewrite.sql: the same report as dbo.usp_top_customers_by_region, written with one JOIN and one GROUP BY.
+-- It runs as a plain query, so nothing in the database changes. The two DECLARE lines stand in for the procedure's parameters.
+DECLARE @region nvarchar(20) = N'North';
+DECLARE @top_n  int = 5;
+
+SELECT TOP (@top_n)
+    c.customer_id,
+    c.first_name,
+    SUM(dbo.fn_line_total(l.quantity, l.unit_price)) AS total_spent
+FROM dbo.customers AS c
+JOIN dbo.orders AS o ON o.customer_id = c.customer_id
+JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+JOIN dbo.stores AS s ON s.store_id = o.store_id
+WHERE s.region = @region
+GROUP BY c.customer_id, c.first_name
+ORDER BY total_spent DESC, c.customer_id;
+```
+
+You should now see: the script in the editor, a tab `06-top-customers-rewrite.sql` in the folder `sql`, and no dot beside the tab name.
+
+</Step>
+
+### Run both and compare the work
+
+<Step id="run-old" title="2. Run the old procedure">
+
+Open `m15-monitoring/sql/03-plan.sql` from L03 and press **Ctrl+Shift+E**. It runs the old procedure and counts its reads. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. A paused database wakes now.
+
+You should now see: five North customers in the **Results** pane, and in the **Messages** tab a line per table that starts `Table '...'`.
+
+</Step>
+
+Wait until the results appear. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- A message says your IP address is not allowed: your address changed. Click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The first attempt fails once while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- `Could not find stored procedure 'dbo.usp_top_customers_by_region'`: the connection points at the wrong database. Disconnect, edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+
+</Troubleshoot>
+
+On a scrap of paper, note the `logical reads` number for `orders` and for `order_lines` from the **Messages** tab. They are your own numbers, so do not compare them with anyone else's.
+
+<Step id="count-on" title="3. Ask the new tab to count reads too">
+
+Click the tab `06-top-customers-rewrite.sql`. Each query tab counts separately, so this tab needs to be told. Add this as a new first line, above the comments. Do **not** save.
+
+```sql
+SET STATISTICS IO ON;
+```
+
+It asks the database to print how many pages it reads from each table.
+
+You should now see: the new line at the top, and a dot beside the tab name because the change is not saved.
+
+</Step>
+
+<Step id="run-new" title="4. Run the rewrite">
+
+Press **Ctrl+Shift+E** with this tab in front. Choose the same connection if a list opens.
+
+You should now see: five customers with `customer_id`, `first_name` and `total_spent`, and `Table` lines in the **Messages** tab.
+
+</Step>
+
+Now compare the `orders` and `order_lines` reads with the ones on your paper. You will usually see **fewer** for the rewrite, because it asks one question instead of one per customer. If yours are about the same or higher, open the box below; the lesson still works.
+
+<Troubleshoot>
+
+- No `Table` lines in **Messages**: the `SET STATISTICS IO ON;` line is missing or was added after you ran. Check step 3 and run again.
+- `Must declare the scalar variable "@region"`: you highlighted part of the script, so only that part ran. Click once without selecting and run again.
+- The reads are about the same or higher: the database may have joined the old query itself. Do not call the rewrite faster. In step 8, replace the Work line with `- Work: logical reads on orders and order_lines were not lower than the procedure's.` Carry on: the same-answer proof still counts, and M15-L07 still ships the simpler query.
+
+</Troubleshoot>
+
+<Step id="count-off" title="5. Take the counting line out again">
+
+Click on the `SET STATISTICS IO ON;` line, press **Ctrl+Shift+K** (deletes that line), then press **Ctrl+S**. The saved file must hold only the query.
+
+You should now see: the first line is the `-- 06-top-customers-rewrite.sql` comment again, and no dot beside the tab name.
+
+</Step>
+
+<Troubleshoot>
+
+- Part of the script has gone too: press **Ctrl+Z** once, so the deleted lines come back. Then click on the `SET STATISTICS IO ON;` line only, press **Ctrl+Shift+K**, and press **Ctrl+S**.
+
+</Troubleshoot>
+
+### Prove it is the same answer
+
+<Step id="create-same" title="6. Create the comparison script with this content">
+
+Make a new file named `m15-monitoring/sql/06-same-answer.sql`. Paste the script below into it, then press **Ctrl+S**. It only reads: the only things it fills are table variables, which disappear when the run ends.
+
+- `@old` and `@new` are two table variables with the same three columns.
+- `INSERT INTO @old EXEC ...` runs the procedure and stores what it returns. `EXEC` runs a stored procedure (a saved query with a name).
+- `INSERT INTO @new SELECT ...` stores what the rewrite returns.
+- The two `COUNT(*)` lines show how many rows each one holds.
+- The first `EXCEPT` shows rows only the procedure returned. The second shows rows only the rewrite returned. You check both directions, because one direction alone misses extra rows on the other side.
+
+```sql title="m15-monitoring/sql/06-same-answer.sql"
+-- 06-same-answer.sql: prove the rewrite returns the same rows as the procedure.
+-- Both results go into table variables (they vanish when the query ends), then EXCEPT shows rows that are in one and not the other.
+-- You want 0 rows from each of the two last SELECTs.
+DECLARE @region nvarchar(20) = N'North';
+DECLARE @top_n  int = 5;
+
+DECLARE @old TABLE (customer_id int, first_name nvarchar(50), total_spent decimal(12, 2));
+DECLARE @new TABLE (customer_id int, first_name nvarchar(50), total_spent decimal(12, 2));
+
+-- The procedure as it stands today
+INSERT INTO @old
+EXEC dbo.usp_top_customers_by_region @region = @region, @top_n = @top_n;
+
+-- The rewrite, as a plain query
+INSERT INTO @new
+SELECT TOP (@top_n)
+    c.customer_id,
+    c.first_name,
+    SUM(dbo.fn_line_total(l.quantity, l.unit_price)) AS total_spent
+FROM dbo.customers AS c
+JOIN dbo.orders AS o ON o.customer_id = c.customer_id
+JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+JOIN dbo.stores AS s ON s.store_id = o.store_id
+WHERE s.region = @region
+GROUP BY c.customer_id, c.first_name
+ORDER BY total_spent DESC, c.customer_id;
+
+SELECT COUNT(*) AS rows_in_old FROM @old;
+SELECT COUNT(*) AS rows_in_new FROM @new;
+
+-- Rows only the procedure returns (want 0)
+SELECT customer_id, first_name, total_spent FROM @old
+EXCEPT
+SELECT customer_id, first_name, total_spent FROM @new;
+
+-- Rows only the rewrite returns (want 0)
+SELECT customer_id, first_name, total_spent FROM @new
+EXCEPT
+SELECT customer_id, first_name, total_spent FROM @old;
+```
+
+You should now see: the script in the editor, a tab `06-same-answer.sql`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="run-same" title="7. Run the comparison">
+
+Press **Ctrl+Shift+E** with this tab in front, on the same connection. Run the whole file, so do not highlight any part of it.
+
+You should now see: four result grids. `rows_in_old` and `rows_in_new` show the same number (5, the top five you asked for). The last two grids are empty: 0 rows each.
+
+</Step>
+
+<Troubleshoot>
+
+- One of the last two grids shows rows: the answers differ. Check that you pasted the whole query into `06-same-answer.sql` and that the region is `North` in both places. Do not ship a query that differs.
+- `rows_in_old` is 0: the region matched nothing. Check the line `DECLARE @region ... N'North'`.
+- `Must declare the table variable "@old"`: you highlighted part of the script. Table variables live only for one full run, so run the whole file.
+
+</Troubleshoot>
+
+### Write it down
+
+<Step id="add-notes" title="8. Add the result to your tuning notes">
+
+Open `m15-monitoring/tuning-notes.md`. Put the cursor at the end of the file, paste the lines below, then press **Ctrl+S**. If your reads were not lower, use the Work line from the box under step 4.
+
+```markdown
+
+## usp_top_customers_by_region: the rewrite (L06)
+
+- Rewrite: one JOIN and one GROUP BY, still using dbo.fn_line_total.
+- Same answer: both EXCEPT checks returned 0 rows, and the row counts were equal.
+- Work: the rewrite showed fewer logical reads on orders and order_lines than the procedure.
+- No new index. The dev procedure is unchanged: it ships in L07.
+```
+
+You should now see: the new heading at the bottom of the notes, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="9. Mark the three files for the next snapshot">
+
+Open the terminal with **Terminal**, **New Terminal**, and run this command. `git add` marks only these three files, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/sql/06-top-customers-rewrite.sql m15-monitoring/sql/06-same-answer.sql m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="10. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L06: rewrite of the top customers report, proved equal"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Step id="git-push" title="11. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+These files are read-only scripts and a note, so they go straight to `main` and deploy nothing, because `sql-cd.yml` only fires for changes under `m05-source-db/`. The procedure itself will go through a pull request in M15-L07.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the three file names, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save the files with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="12. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item (not **Disconnect**) the next time you right-click.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**. Paused means no compute and no free seconds used.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, close the query tabs (each tab can hold its own connection), check that no other tool is connected, wait another 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a set-based query proved to give the same answer, a note of the proof and of the reads, and a database that has not changed. M15-L07 ships it.
+
+## Stage 2 — Check yourself
+
+<QA q="Why is the rewrite run as a separate query instead of changing the procedure in dev?">
+
+A database changes only through the project and the pipelines (M14). A change made by hand in dev would be drift: the live database would no longer match the files. Running the query on its own lets you test it without changing anything.
+
+</QA>
+
+<QA q="What does set-based mean, in FreshMart's report?">
+
+You ask one question, with one `JOIN` and one `GROUP BY`, and the database adds up all customers together. The old report asked a separate question for each customer.
+
+</QA>
+
+<QA q="Why do you run EXCEPT in both directions?">
+
+`A EXCEPT B` only finds rows that are in A and missing from B. It would not notice an extra row that only B has. Running both ways catches differences on either side. Both must return 0 rows.
+
+</QA>
+
+<QA q="Both EXCEPT checks return 0 rows. Why also compare the row counts?">
+
+`EXCEPT` removes duplicate rows before it compares. If one result held the same row twice and the other once, the two checks would still be empty. Equal row counts help catch that.
+
+</QA>
+
+<QA q="Why does the lesson say fewer logical reads and not quote a number?">
+
+The number depends on your own data and database, so a friend's will differ. What matters is the direction: did the new query read less than the old one on the same data?
+
+</QA>
+
+<QA q="The rewrite asks one question instead of many, so why not also add an index for it?">
+
+The existing indexes on `orders.customer_id` and `order_lines.product_id` are enough, and the plan showed the cost came from repeating the work. A new near-copy index would slow writes, and the release check blocks a release that removes an object, so it could stay for ever.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart work in a safe state before you start. You delete nothing. You only check that nothing is still connected to FreshMart's database, because an open connection keeps it awake and uses up its free seconds. If you skip it, FreshMart's database stays awake and the free seconds run out early.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark next to the FreshMart server.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder, so SwiftShip's files do not land in it.
+
+   You should now see: the left panel says "NO FOLDER OPENED".
+
+<Troubleshoot>
+
+- `Close Folder` asks to save: a FreshMart file has unsaved changes. Choose **Save**, then finish the FreshMart commit in Stage 1 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's "late shipments by depot" report, `dbo.usp_late_shipments_by_depot`, counts shipments once for every route of the depot. Rewrite it, and prove the rewrite gives the same answer. Change nothing in the database: no `ALTER PROCEDURE` and no index.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Then:
+
+- Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Choose this connection for every run.
+- Create the file `m15-monitoring/sql/06-late-shipments-rewrite.sql` in your SwiftShip repo `{{REPO}}`, in VS Code. It holds a set-based query for depot 9:
+  - one `DECLARE` line for `@depot_id`
+  - one `JOIN` and one `GROUP BY`, with no subquery in the `SELECT` list
+  - the columns `route_id`, `to_depot_id` and `late_shipments`, in that order
+  - the same meaning of **late** as M05-L15: delivered, and on a later day than `promised_date`
+  - the most late shipments first, then by `route_id`
+- Run your `m15-monitoring/sql/03-plan.sql` and note the logical reads.
+- Run the rewrite: add `SET STATISTICS IO ON;` at the top without saving, run, compare the reads, delete that line, then press **Ctrl+S**.
+- Create the file `m15-monitoring/sql/06-same-answer.sql` in the same repo. It compares the procedure and your rewrite, with `EXCEPT` in both directions. Also show both row counts. They must be equal and above 0.
+- Add an entry to `m15-monitoring/tuning-notes.md` saying whether the answers matched, whether the reads were fewer, and that you changed nothing in the database.
+- Disconnect from the database, then commit and push the three files.
+
+Done looks like: both `EXCEPT` checks return 0 rows, the row counts are equal and above 0, the three files are pushed, and after at least 15 minutes the portal shows `{{SQL_DB}}` as **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which table holds the routes, and which holds the shipments? Join them on the column they share.
+- The depot belongs to the route: it is where the route starts, `from_depot_id`.
+- Only late rows should be counted, so the late test belongs in the `WHERE` clause.
+- A route with no late shipment then has no row left, so it is not listed. Check that your old procedure does the same.
+- `GROUP BY` must name every column in the `SELECT` list that is not counted.
+- For the comparison, copy the shape of FreshMart's script: two table variables with your three columns, then two counts and two `EXCEPT` checks. Your variable is a whole number.
+- If an `EXCEPT` shows rows, compare the meaning of late in your query and in your procedure.
+
+</details>
+
+### How to submit
+
+1. Disconnect from the database. In the **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+2. Save all three files with **Ctrl+S**.
+
+   You should now see: no dot beside the tab names.
+3. In the terminal, in your SwiftShip repo, mark the three files. `git add` marks only these.
+
+   ```powershell
+   git add m15-monitoring/sql/06-late-shipments-rewrite.sql m15-monitoring/sql/06-same-answer.sql m15-monitoring/tuning-notes.md
+   ```
+
+   You should now see: no message.
+4. Save the snapshot. `git commit` saves the marked files with your message.
+
+   ```powershell
+   git commit -m "M15-L06: SwiftShip rewrite proved equal"
+   ```
+
+   You should now see: `3 files changed`.
+5. Copy it to GitHub. `git push` backs the snapshot up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the files, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script:
+
+   ```powershell
+   python check.py M15-L06
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere and does not connect to your database. If `python` opens the Microsoft Store, type `py check.py M15-L06` instead.
+
+   You should now see: a `[PASS]` line for `06-same-answer.sql`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge your query or your results, so tick those yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, close the query tabs, check that no other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about the comparison were read on [EXCEPT and INTERSECT](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/set-operators-except-and-intersect-transact-sql?view=azuresqldb-current), [table data type](https://learn.microsoft.com/en-us/sql/t-sql/data-types/table-transact-sql?view=azuresqldb-current) and the [MSSQL extension](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-extension-visual-studio-code?view=azuresqldb-current) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the tab names **Results** and **Messages**, and the shortcut **Ctrl+Shift+E** with its connection list
+- that each query tab has its own connection, so `SET STATISTICS IO ON` must be run in the same tab
+- that `SET STATISTICS IO` lines appear in the **Messages** tab of the mssql extension
+- that the rewrite reads clearly less than the procedure on your data. The optimizer (the part of the database that picks how to run a query) can sometimes rewrite a correlated query itself
+- the Azure portal word **Paused** on the **Overview** page
+
+Steps:
+
+- **Step 1, the rewrite file.** What: saved the new query as a script. Why: you can run it again and compare before shipping. Alternative: type it into a new tab, which leaves nothing to commit.
+- **Step 2, the old procedure.** What: ran it with its counters. Why: you need a "before" measured on the same data at the same moment. Alternative: Query Store (L05) holds the history of past runs.
+- **Steps 3 to 5, count the reads of the rewrite.** What: switched the counter on for one tab, ran, and removed the line. Why: the saved file must stay only the query, because L07 builds the procedure from it. Alternative: keep a second script for counting, which adds a file to keep in step.
+- **Steps 6 and 7, the proof.** What: stored both answers and compared them both ways. Why: a faster query is worthless if the answer changed. Alternative: read both lists by eye, which fails as soon as there are many rows.
+- **Step 8, the notes.** What: recorded the result. Why: the pull request in L07 and your team need the proof. Alternative: only the commit message, which holds less.
+- **Steps 9 to 12, add, commit, push, disconnect.** What: stored the files and ended the session. Why: the files survive your laptop, and a closed connection lets the database pause. Alternative: the **Source Control** view in VS Code.
+
+### Why a set-based query usually does less work
+
+The old report finds one customer, then searches that customer's orders, then moves to the next. The same table is opened again and again. The new query hands the database the whole question: join these four tables, keep the region, add up per customer. The database can then choose how to join them, often reading far fewer pages. It is the same idea as reading a shopping list once, instead of going back to the shop for each item.
+
+A correlated subquery is not always wrong. It can read well and be fast when the outer query returns few rows. Here the outer query returns every customer.
+
+### Customers who bought nothing
+
+The old procedure kept a row for every customer and then removed the rows with no total. The new query uses an inner `JOIN`, so a customer with no order in the region never appears. That gives the same rows, which is what `EXCEPT` confirms.
+
+### Limits of the proof
+
+`EXCEPT` compares values, not order. It treats two `NULL`s as equal, and it removes duplicates. That is why you also compare the row counts. The proof is for one region and one top number. A stronger proof runs the same comparison for every region, and a lasting one is a unit test that runs on every change. M15-L07 adds that test.
+
+### Table variables
+
+A table variable vanishes at the end of the run, so this script is safe to run again and again with no cleanup. It suits a handful of rows. For large sets, a temporary table is often the better choice, because the database keeps statistics (summaries of how values are spread) on it.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.3](/exam-map/), find and fix slow queries.
+
+<QA q="DP-800 2.2.3: FreshMart's plan shows a correlated subquery running once per customer. Which change usually helps first, a new index or a set-based rewrite?">
+
+The rewrite. The cost comes from repeating the work, and the existing indexes are already used. An index is an answer when the plan shows a missing one, not when the query asks the same question many times.
+
+</QA>
+
+<QA q="DP-800 2.2.3: SwiftShip rewrote a report and it reads much less. How do you show the answer did not change?">
+
+Run the old and new versions on the same data and compare them with `EXCEPT` in both directions, plus the row counts. Each direction should return 0 rows.
+
+</QA>
+
+<QA q="DP-800 2.2.3: after testing, how should the new procedure reach production?">
+
+Through the project: a branch, a pull request with tests, deployment to test, then the release with approval. Never by altering the procedure by hand on the live database.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.3](/exam-map/): find and fix slow queries. Microsoft's [EXCEPT and INTERSECT](https://learn.microsoft.com/en-us/sql/t-sql/language-elements/set-operators-except-and-intersect-transact-sql?view=azuresqldb-current) and [SET STATISTICS IO](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-statistics-io-transact-sql?view=azuresqldb-current) pages explain the tools. See the [Exam Map](/exam-map/).

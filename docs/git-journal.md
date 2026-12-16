@@ -505,3 +505,7 @@ later on GitHub as a *pull request*.
 - Each task was saved with `git add` + `git commit` (one snapshot per task: simulator scenario, tested code, rubrics).
 - `git push origin HEAD:feat/m15-monitoring` sent this worktree's commits to the plan branch on GitHub. `main` is not touched; it changes only through a pull request you merge.
 - Batches 1 and 2 (lessons M15-L01 to L04) were each saved with `git add` + `git commit` and sent with `git push origin HEAD:feat/m15-monitoring`; the plan branch on GitHub is now at the batch 2 commit. `main` is untouched.
+
+## 2026-12-16 — Plan 16 run session (batch 3 onwards)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`8bb3dfa`); `--ff-only` refuses if it would need a real merge.

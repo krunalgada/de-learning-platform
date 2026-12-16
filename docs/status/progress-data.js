@@ -5,7 +5,7 @@
 window.PROGRESS = {
   updated: "2026-12-15 — Plan 16 run: batch 2 (M15-L03, L04) written; DP-800 2.2.3 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 31 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: batches 1-2 done (L01-L04); batch 3 (L05, L06) next",
+  now: "Plan 16 run session: L01-L04 and L06 done; L05 in review",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16: M15-L06 (rewrite the slow procedure and prove the answer) reviewed PASS" },
     { when: "2026-12-15", what: "Plan 16 batch 2: M15-L03 (read an execution plan) and M15-L04 (find slow queries with DMVs) reviewed PASS; L01-L02 re-reviewed PASS; DP-800 2.2.3 covered" },
     { when: "2026-12-15", what: "Plan 16 batch 1: M15-L01 (monitoring plan, R16) and M15-L02 (is the database the right size) written and reviewed; DP-800 2.2.1 covered" },
     { when: "2026-12-15", what: "Plan 16 Task 3 done: 31 M15 rubrics, SwiftShip answers, samples (broken sample fails only L17); rulings P18-P24 recorded" },
