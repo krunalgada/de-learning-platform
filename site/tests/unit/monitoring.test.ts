@@ -246,14 +246,14 @@ describe('FreshMart M15 Azure SQL scripts', () => {
     const others = sql.filter((f) => basename(f) !== '08-window-a.sql').map((f) => code(read(f))).join('\n');
     expect(others).not.toMatch(/\+\s*0\.01/);
   });
-  it('the demos touch the two fixed products of m15-expected.json, in opposite order in L10', () => {
+  it('the demos touch the two fixed products of m15-expected.json, in opposite order in L12', () => {
     const { product_a: a, product_b: b } = expected.freshmart.concurrency;
     const order = (f: string) => [...code(read(join(sqlDir, f))).matchAll(/product_id = (\d+)/g)].map((m) => Number(m[1]));
     expect(order('10-window-a.sql')).toEqual([a, b]);
     expect(order('10-window-b.sql')).toEqual([b, a]);
     for (const f of ['09-window-a.sql', '09-window-b.sql']) expect(order(f)).toEqual([a]);
   });
-  it('the isolation file reads the two settings L08 names', () => {
+  it('the isolation file reads the two settings L09 names', () => {
     const c = read(join(sqlDir, '08-check-isolation.sql'));
     expect(c).toContain('is_read_committed_snapshot_on');
     expect(c).toContain('snapshot_isolation_state_desc');
@@ -502,7 +502,7 @@ describe('FreshMart M15 KQL', () => {
   });
   it('the check query filters run_id', () => {
     const q = stripKql(read(join(M15, 'kql', 'eventhouse', '21-null-quantity.kql')));
-    expect(q).toMatch(/\brun_id\s*==\s*"M15-L20"/);
+    expect(q).toMatch(/\brun_id\s*==\s*"M15-L22"/);
     expect(q).toContain('isnull(toint(quantity))');
   });
   it('the policy file sets a batching time of 10 seconds or more, and the show file shows both policies', () => {
@@ -578,7 +578,7 @@ describe('FreshMart nb_table_health', () => {
     expect(text('03-vacuum.sql')).toBe('%%sql VACUUM silver.orders;');
     expect(text('04-describe-stream.sql')).toBe('%%sql DESCRIBE DETAIL bronze.till_events;');
   });
-  it('the notebook cell M15-L23 improves does not read the table early any more, and the old one is the stage snapshot', () => {
+  it('the notebook cell M15-L25 improves does not read the table early any more, and the old one is the stage snapshot', () => {
     const now = read(join(FM, 'm08-transform', 'nb_silver_sales_lines', '02-read.py'));
     const old = read(join(FM, 'stages', 'M08-L11', 'm08-transform', 'nb_silver_sales_lines', '02-read.py'));
     expect(old).toContain('lines.count()');
@@ -698,7 +698,7 @@ describe('SwiftShip M15 Azure SQL scripts', () => {
     expect(others).not.toMatch(/distance_km\s*\+/);
     expect(others).not.toMatch(/\bdbo\.(shipments|parcels|customers|depots)\b[^;]*\bSET\b/i);
   });
-  it('the demos touch the two fixed routes of m15-expected.json, in opposite order in L10, and nothing else', () => {
+  it('the demos touch the two fixed routes of m15-expected.json, in opposite order in L12, and nothing else', () => {
     const { route_a: a, route_b: b } = ssExpected.concurrency;
     const order = (f: string) => [...code(read(join(sqlDir, f))).matchAll(/route_id = (\d+)/g)].map((m) => Number(m[1]));
     expect(order('10-window-a.sql')).toEqual([a, b]);
@@ -832,7 +832,7 @@ describe('SwiftShip M15 KQL', () => {
   it('the failures query reads the typed table, and the check query filters run_id on the latitude', () => {
     expect(stripKql(eh('21-ingestion-failures.kql'))).toContain('| where Table == "VanStatus"');
     const q = stripKql(eh('21-null-lat.kql'));
-    expect(q).toMatch(/\brun_id\s*==\s*"M15-L20"/);
+    expect(q).toMatch(/\brun_id\s*==\s*"M15-L22"/);
     expect(q).toContain('isnull(todouble(lat))');
   });
   it('the policy file sets a batching time of 10 seconds or more, and the show file shows both policies', () => {

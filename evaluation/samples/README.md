@@ -34,7 +34,7 @@ A copy of `good/` without `.github/workflows/sql-cd.yml`, so `python check.py M1
 
 ## `broken-m15/`
 
-A copy of `good/` with one more commit that drops the `## L17` pipeline entry from `m15-monitoring/incident-log.md` (the L18 to L21 entries stay). `python check.py M15` then fails only `incident-names-pipeline` (M15-L17). The good repo has the two M15 branches merged (`perf/late-shipments` for the faster report, `perf/model-bpa` for the model fix), and its `m15-monitoring/` folder is a copy of `evaluation/reference/swiftship/m15-monitoring/`.
+A copy of `good/` with one more commit that drops the `## L19` pipeline entry from `m15-monitoring/incident-log.md` (the L20 to L23 entries stay). `python check.py M15` then fails only `incident-names-pipeline` (M15-L19). The good repo has the two M15 branches merged (`perf/late-shipments` for the faster report, `perf/model-bpa` for the model fix), and its `m15-monitoring/` folder is a copy of `evaluation/reference/swiftship/m15-monitoring/`.
 
 ## What the Git checks look for (plain English)
 

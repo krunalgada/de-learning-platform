@@ -854,6 +854,10 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P25 e2e check moved.** `overview.spec.ts` "not written yet" check moved from M15 to M16 in batch 1 (as Plan 13 P9), because M15 now has lessons.
 - **P26 L01 and L02 shapes.** L01 Compare merges Query Store and Azure Monitor into one option (cap is 4). L02 has two Compares (`m15-l02-sql-tiers`, `m15-l02-sql-compute`) for the same reason; its Stage 1 was cut to 12 steps and Stage 2 to 6 questions to fit 25 minutes. The FreshMart `sql-config-notes.md` has no reference file (learner-written).
 
+- **P27 L07 split; M15 is 32 lessons.** L07 needs about 25 one-action steps (32-35 min). It becomes L07 "ship it to test" (branch, project file, unit test, pull request, merge, CD; keeps the planned L07 rubric and DP-800 2.2.3; a free-trial learner ends here, CD16) and L08 "release it to production" (release.yml, prod approval, checks, closes tuning-notes; new rubric, no new exam skill). Every later lesson moves up one (old L08 to L31 become L09 to L32). Lesson numbers in the plan's text above mean the OLD numbers. Learner-repo file names keep their old prefixes (08-window-a.sql, 21-null-quantity.kql and so on): they are names, not lesson ids. Totals: M15 32 lessons, 229 lessons in the course. Cost if wrong: renumbering back.
+
+- **P28 Isolation lesson split; M15 is 33 lessons.** The isolation lesson needed 21 steps (30-35 min). It becomes L09 "Read beside an unsaved change" and L10 "Snapshot isolation: one picture for a whole transaction", both DP-800 2.2.2. Final numbering (old -> new): L01-L07 unchanged, L08 is the new release lesson (P27), old L08 -> L09 (+ new L10), old L09..L31 -> L11..L33. Run ids and incident-log headings follow the new numbers; learner-repo file names keep their old prefixes. Totals: M15 33 lessons, 230 in the course. Cost if wrong: renumbering back.
+
 ## Execution record
 
 (Filled in by Task 20.)

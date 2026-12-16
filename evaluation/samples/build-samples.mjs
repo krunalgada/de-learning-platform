@@ -124,7 +124,7 @@ const m14Files = (skip = []) => {
 
 // ... and so are the M15 monitoring files (SQL, scripts, KQL, notebook cells, warehouse queries and notes). Two
 // changes arrive on their own branches, as in the lessons: the unit test for the faster report procedure (L07,
-// `perf/late-shipments`) and the model fix for one Best Practice Analyzer finding (L30, `perf/model-bpa`).
+// `perf/late-shipments`) and the model fix for one Best Practice Analyzer finding (L32, `perf/model-bpa`).
 const REFERENCE_MON = join(REFERENCE_SS, 'm15-monitoring');
 const M15 = 'm15-monitoring/';
 const M15_UNIT_TEST = 'm14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql';
@@ -369,15 +369,15 @@ export async function buildSamples(outDir) {
   // M14's broken repo is the good one without sql-cd.yml, so only M14-L08 fails. It cannot be `broken`: the L09
   // check needs a merged feature branch, and `broken` must have none (the M02 planted mistakes).
   buildGood(brokenM14, { skip: [SQL_CD] });
-  // M15's broken repo is the good one without the pipeline entry (L17) of the incident log: a copy, with its history,
-  // and one more commit. The L18-L21 entries stay and name no pipeline, so only L17 fails.
+  // M15's broken repo is the good one without the pipeline entry (L19) of the incident log: a copy, with its history,
+  // and one more commit. The L20-L23 entries stay and name no pipeline, so only L19 fails.
   const brokenM15 = join(out, 'broken-m15');
   rmSync(brokenM15, { recursive: true, force: true });
   cpSync(good, brokenM15, { recursive: true });
   const logPath = join(brokenM15, M15 + 'incident-log.md');
   const log = readFileSync(logPath, 'utf8');
-  const trimmed = log.replace(/## L17: pl_bronze_to_gold failed[\s\S]*?(?=## L18)/, '');
-  if (trimmed === log) throw new Error('the L17 incident entry was not found');
+  const trimmed = log.replace(/## L19: pl_bronze_to_gold failed[\s\S]*?(?=## L20)/, '');
+  if (trimmed === log) throw new Error('the L19 incident entry was not found');
   writeFileSync(logPath, trimmed, 'utf8');
   git(brokenM15, ['commit', '-q', '-am', 'Drop the pipeline incident entry']);
   return { good, broken, brokenM14, brokenM15 };

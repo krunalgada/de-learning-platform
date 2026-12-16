@@ -1,25 +1,33 @@
 lessonId: M15-L12
-title: "SwiftShip logs read, then switched off"
+title: "SwiftShip deadlock caught and the session removed"
 checks:
-  - id: stop-logs-script-exists
+  - id: drop-session-script-exists
     type: file_exists
-    path: m15-monitoring/scripts/12-stop-logs.ps1
+    path: m15-monitoring/sql/10-drop-session.sql
     section: "M15-L12 Stage 3, brief"
-    label: "12-stop-logs.ps1 exists"
-    hint: "Save the script that switches the logs off in m15-monitoring/scripts."
-  - id: deadlocks-query-exists
-    type: file_exists
-    path: m15-monitoring/kql/log-analytics/02-deadlocks.kql
+    label: "10-drop-session.sql exists"
+    hint: "Save the script that removes the Extended Events session in m15-monitoring/sql."
+  - id: deadlock-fix-written
+    type: text_has
+    path: m15-monitoring/tuning-notes.md
+    patterns:
+      - 'deadlock'
     section: "M15-L12 Stage 3, brief"
-    label: "02-deadlocks.kql exists"
-    hint: "Save your deadlock query in m15-monitoring/kql/log-analytics."
+    label: "tuning-notes.md explains the deadlock and how to prevent it"
+    hint: "Add the cause of the deadlock and the rule that prevents it to tuning-notes.md."
 selfCheck:
-  - id: deadlock-row
-    question: "Did your deadlock query return a row for the deadlock you caused?"
-    goodExample: "FreshMart: one row, with the report as XML text, a few minutes after the deadlock"
-  - id: both-deleted
-    question: "After the stop script, do the portal and the CLI show the setting and the workspace as gone?"
-    goodExample: "FreshMart: az monitor log-analytics workspace list for the group shows nothing"
+  - id: error-number
+    question: "Which error number did the victim window show?"
+    goodExample: "1205"
+  - id: report-names-both
+    question: "Does the deadlock report in the ring buffer name both statements and both resources?"
+    goodExample: "FreshMart: yes, one row per statement, with the victim marked"
+  - id: sessions-left
+    question: "What does the last query of 10-drop-session.sql return?"
+    goodExample: "0 sessions left"
+  - id: trancount-zero
+    question: "What does SELECT @@TRANCOUNT return in each of your two windows at the end?"
+    goodExample: "0 in both"
   - id: dev-paused
     question: "Does the Azure portal show your dev database as Paused at the end?"
     goodExample: "The Overview page of sqldb-fm-dev shows Status: Paused"

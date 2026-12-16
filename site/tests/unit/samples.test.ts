@@ -546,11 +546,11 @@ describe('M14 rubrics and samples', () => {
 });
 
 describe('M15 rubrics and samples', () => {
-  const ids = Array.from({ length: 31 }, (_, i) => `M15-L${String(i + 1).padStart(2, '0')}`);
+  const ids = Array.from({ length: 33 }, (_, i) => `M15-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
-  it('all 31 M15 lessons have a rubric with checks and a self-check, and every rubric has a self-check about a real run', () => {
+  it('all 33 M15 lessons have a rubric with checks and a self-check, and every rubric has a self-check about a real run', () => {
     for (const id of ids) {
       expect(rubrics[id], id).toBeDefined();
       expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
@@ -566,21 +566,22 @@ describe('M15 rubrics and samples', () => {
       'M15-L02': ['file_exists', 'file_exists'],
       'M15-L03': ['file_exists', 'text_has'],
       'M15-L07': ['git_branch_merged', 'file_exists', 'text_has'],
-      'M15-L10': ['file_exists', 'text_has'],
-      'M15-L12': ['file_exists', 'file_exists'],
-      'M15-L13': ['text_has'],
-      'M15-L14': ['text_has'],
+      'M15-L08': ['text_has'],
+      'M15-L12': ['file_exists', 'text_has'],
+      'M15-L14': ['file_exists', 'file_exists'],
+      'M15-L15': ['text_has'],
       'M15-L16': ['text_has'],
-      'M15-L17': ['text_has'],
       'M15-L18': ['text_has'],
       'M15-L19': ['text_has'],
       'M15-L20': ['text_has'],
-      'M15-L21': ['kql_defines', 'text_has'],
-      'M15-L23': ['text_has'],
-      'M15-L24': ['text_has'],
+      'M15-L21': ['text_has'],
+      'M15-L22': ['text_has'],
+      'M15-L23': ['kql_defines', 'text_has'],
       'M15-L25': ['text_has'],
-      'M15-L29': ['text_has'],
-      'M15-L30': ['git_branch_merged', 'text_has'],
+      'M15-L26': ['text_has'],
+      'M15-L27': ['text_has'],
+      'M15-L31': ['text_has'],
+      'M15-L32': ['git_branch_merged', 'text_has'],
     };
     for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
   });
@@ -604,14 +605,14 @@ describe('M15 rubrics and samples', () => {
     expect(merges).toContain("Merge branch 'perf/late-shipments'");
     expect(merges).toContain("Merge branch 'perf/model-bpa'");
   });
-  it('the broken sample lacks only the pipeline entry of the incident log, so only L17 fails', () => {
+  it('the broken sample lacks only the pipeline entry of the incident log, so only L19 fails', () => {
     const log = readFileSync(join(brokenM15, 'm15-monitoring', 'incident-log.md'), 'utf8');
     expect(log).not.toContain('pl_bronze_to_gold');
     expect(log).toContain('nb_gold_daily_routes');
     const r = py(['M15'], brokenM15);
     expect(r.code).toBe(1);
-    expect(failLine(r.out, 'M15-L17', 'incident-names-pipeline'), r.out).toBe(true);
-    expect(fails(r.out).length, r.out).toBe(1); // L17 is the only M15 failure
+    expect(failLine(r.out, 'M15-L19', 'incident-names-pipeline'), r.out).toBe(true);
+    expect(fails(r.out).length, r.out).toBe(1); // L19 is the only M15 failure
   }, 60_000);
 });
 
