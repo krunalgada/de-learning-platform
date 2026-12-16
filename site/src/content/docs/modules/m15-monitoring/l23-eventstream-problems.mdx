@@ -1,0 +1,535 @@
+---
+title: Eventstream problems
+description: Send FreshMart's eventstream some bad events on purpose, find the errors in three places, stop the bad sender and prove the errors stop rising.
+sidebar:
+  order: 23
+lessonId: M15-L23
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free on the Fabric trial. Four short simulator runs in all (two per turn), each about a minute, use a little trial capacity. You switch the lakehouse destination on for this lesson and off again at the end. No Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: eventhouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.2.5" }
+prerequisites: [M15-L22]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will send FreshMart's till eventstream some bad events on purpose, find the errors, stop the bad sender and prove the errors stop rising.
+- Time: about 24 minutes of your time, plus short waits (about 6 minutes in all, longer if monitoring records are late). Your SwiftShip turn: about 16 more minutes, plus the same waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** one day a till will send nonsense. FreshMart's eventstream keeps running, so nobody notices unless you know where the errors are counted.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the published [eventstream](/glossary/#eventstream) `es_till` with its destination `till_lakehouse` (M11-L10), in your dev [workspace](/glossary/#workspace) `{{WORKSPACE}}`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` with `m11-real-time/.env`, open in VS Code
+- workspace monitoring still collecting, with logging on for `es_till` (M15-L18)
+- `m15-monitoring/incident-log.md` in `{{REPO}}` (M15-L20)
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [simulator](/glossary/#simulator) is a small program that makes up events and sends them.
+- A [destination](/glossary/#destination-eventstream) is where an eventstream delivers events. `till_lakehouse` writes them into a lakehouse table.
+- A [deserialization error](/glossary/#deserialization-error) means Fabric cannot read an event at all, for example a plain sentence where [JSON](/glossary/#json) was expected.
+- A [data conversion error](/glossary/#data-conversion-error) means Fabric can read the event, but a value does not fit its column, such as the word `two` in a number column.
+- [Data insights](/glossary/#data-insights-eventstream) is a tab that charts counts for one box of the eventstream. [Runtime logs](/glossary/#runtime-logs-eventstream) is the tab with its messages.
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace. The bad events stay in your practice tables, and nothing in Azure SQL is touched. `till_lakehouse` goes back to off at the end.
+
+</CostNote>
+
+### Get ready
+
+<Step id="new-simulator" title="1. Download the newer till simulator">
+
+The course added a `bad` mode to the simulator. Right-click [till_simulator.py](/streaming/till_simulator.py), choose **Save link as**, and save it over the old file in `{{REPO}}\m11-real-time`. Confirm **Replace**.
+
+You should now see: one `till_simulator.py` under `m11-real-time` in the VS Code Explorer.
+
+</Step>
+
+<Troubleshoot>
+
+The file saved as `till_simulator (1).py` or `.py.txt`: delete the old `till_simulator.py`, then rename the new file to `till_simulator.py`.
+
+</Troubleshoot>
+
+<Step id="activate-lakehouse" title="2. Switch till_lakehouse on">
+
+In `{{WORKSPACE}}`, open `es_till`, stay in **live view** (the picture of the running eventstream), and turn the switch on the `till_lakehouse` box on. If it asks where to start, choose **Now**, which skips what arrived while it was off.
+
+You should now see: the `till_lakehouse` box marked **Active**. Wait until it does before step 3.
+
+</Step>
+
+<Troubleshoot>
+
+- The box was already **Active**: change nothing and go on.
+- It shows **Loading**: wait a minute and refresh the page.
+- There is no `till_lakehouse` box: do M11-L10 first.
+
+</Troubleshoot>
+
+### Break it
+
+<Step id="send-bad" title="3. Send the bad events">
+
+Open **Terminal**, **New Terminal** in VS Code. This runs the simulator for FreshMart:
+
+- `--scenario bad` swaps some normal events for bad ones
+- `--run-id M15-L23` labels this run, so you can find its events again
+- `--seed 1515` makes the same events every time
+- `--max-events 300` stops after 300, about a minute
+
+```powershell
+python m11-real-time/till_simulator.py --scenario bad --run-id M15-L23 --seed 1515 --max-events 300
+```
+
+Among the 300 are 6 events whose quantity is a word and 3 lines that are not JSON.
+
+You should now see: `Sent 300 events in run M15-L23`.
+
+</Step>
+
+<Troubleshoot>
+
+- `invalid choice: 'bad'`: you still have the old script. Do step 1 again.
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as your work user), then run the command again. If you used the key fallback in M11-L03, add `--auth key`.
+- `Missing EVENTSTREAM_...`: check `m11-real-time/.env` (M11-L03, step 6).
+
+</Troubleshoot>
+
+**Wait:** about 3 minutes, so the counts can appear.
+
+### Find it
+
+<Step id="data-insights" title="4. Read Data insights">
+
+In `es_till`, select the `till_lakehouse` box, then the **Data insights** tab below the canvas. Tick the checkboxes **Deserialization errors** and **Data conversion errors**.
+
+You should now see: a chart with errors above zero at the time of your run. Note the time.
+
+</Step>
+
+<Troubleshoot>
+
+- The chart is empty or flat: wait two minutes, then refresh the page and select the box again. Check that the chart's time range covers your run.
+- Still nothing: check the box was **Active** before you sent. If it was not, switch it on and run step 3 again with `--run-id M15-L23-b`.
+
+</Troubleshoot>
+
+<Step id="runtime-logs" title="5. Read the Runtime logs">
+
+With `till_lakehouse` still selected, open the **Runtime logs** tab and select **Refresh**.
+
+You should now see: at least one warning or error message from about the time of your run. It tells you more than a count does.
+
+</Step>
+
+<Troubleshoot>
+
+Nothing listed: clear any filter on severity or keyword, wait a minute and select **Refresh** again. Still nothing: carry on with step 6. Data insights already shows the errors.
+
+</Troubleshoot>
+
+### Fix it
+
+<Step id="stop-sender" title="6. Stop the bad sender">
+
+A [custom endpoint](/glossary/#custom-endpoint), the address your simulator sends to, has no pause switch. The only way to stop bad events is to stop whatever sends them. Your bad run already stopped by itself after 300 events. A real faulty till would keep sending.
+
+Click in the terminal. If it is still sending, press **Ctrl+C**.
+
+You should now see: an empty prompt, so nothing is still sending.
+
+</Step>
+
+<Step id="send-normal" title="7. Send normal events">
+
+This stands for the fixed till. `--scenario normal` sends only good events, and a new `--run-id` keeps them apart from the bad run.
+
+```powershell
+python m11-real-time/till_simulator.py --scenario normal --run-id M15-L23-fixed --seed 1515 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M15-L23-fixed`.
+
+</Step>
+
+<Troubleshoot>
+
+The send fails: see the Troubleshoot box under step 3.
+
+</Troubleshoot>
+
+**Wait:** about 3 minutes. Do Stage 2 now, then come back to step 8.
+
+<Step id="check-stopped" title="8. See the errors stop rising">
+
+On the `till_lakehouse` box, open **Data insights** again and look at the two error lines after your normal run.
+
+You should now see: no new errors after the bad run. The old ones stay on the chart, because they happened.
+
+</Step>
+
+<Troubleshoot>
+
+New errors after the normal run: check step 7 says `--scenario normal`, and that no other terminal is still sending.
+
+</Troubleshoot>
+
+<Step id="open-monitoring" title="9. Open a query on the monitoring database">
+
+In `{{WORKSPACE}}`, open the monitoring item, open its monitoring KQL database (its name ends `_Database`) and select **Query data**.
+
+You should now see: an editor where you can type KQL.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the database: look in the workspace list for an item typed **KQL Database** whose name ends `_Database`.
+- Access is refused: you need at least the **Contributor** role in the workspace.
+
+</Troubleshoot>
+
+<Step id="ask-monitoring" title="10. Ask for the errors">
+
+Replace the editor's text with this and press **Shift+Enter**. It keeps the last hour and shows the 50 newest error records from your eventstreams.
+
+```kql title="m15-monitoring/kql/workspace-monitoring/04-eventstream-errors.kql"
+// The newest error numbers the eventstream reported in the last hour
+EventStreamErrorMetrics
+| where Timestamp > ago(1h)
+| order by Timestamp desc
+| take 50
+```
+
+You should now see: rows with `ItemName` `es_till`. The `MetricsName` column names the kind of error, and `Value` says how many.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows, or the table is not found: records arrive late. Wait 10 minutes and run it again.
+- Still nothing: in `es_till`'s settings, check **Log Eventstream activity** is **On**, and that collection is on in the monitoring item (M15-L18). Logging records only what happens after it is on, so repeat steps 3 and 7 with run ids `M15-L23-b` and `M15-L23-fixed-b`, and leave `till_lakehouse` on while you do.
+
+</Troubleshoot>
+
+### Switch off and record
+
+<Step id="deactivate-lakehouse" title="11. Switch till_lakehouse off">
+
+In `es_till`, in **live view**, turn the switch on the `till_lakehouse` box off.
+
+You should now see: the box marked **Inactive**.
+
+</Step>
+
+<Troubleshoot>
+
+You cannot find the switch: refresh the page, or look in the box's **...** menu.
+
+</Troubleshoot>
+
+<Step id="write-log" title="12. Write the incident entry">
+
+Open `m15-monitoring/incident-log.md`, press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**.
+
+```markdown
+## L23: es_till received bad events
+
+- What failed: till_lakehouse could not read or convert some events. The eventstream kept running.
+- Where it showed: Data insights (deserialization and data conversion errors), Runtime logs, EventStreamErrorMetrics.
+- Cause: I sent the simulator's bad scenario on purpose.
+- Fix: made sure the bad sender had stopped, then sent normal events. The errors stopped rising.
+- Prevention: check the sender's values before sending, and watch the error counts.
+```
+
+You should now see: the new entry at the bottom, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="13. Mark the files for the next commit">
+
+`git add` chooses the files for the next snapshot: your log and the newer simulator.
+
+```powershell
+git add m15-monitoring/incident-log.md m11-real-time/till_simulator.py
+```
+
+You should now see: no error message.
+
+</Step>
+
+<Step id="git-commit" title="14. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message.
+
+```powershell
+git commit -m "M15-L23: incident, bad till events"
+```
+
+You should now see: a line saying files changed.
+
+</Step>
+
+<Step id="git-push" title="15. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save with **Ctrl+S**, then run steps 13 and 14 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you can find an eventstream's errors in three places, and `till_lakehouse` is off again.
+
+## Stage 2 — Check yourself
+
+<QA q="FreshMart's till sends a plain sentence instead of JSON. Which kind of error is that?">
+
+A deserialization error: the event cannot be read at all.
+
+</QA>
+
+<QA q="A till sends quantity as the word two. Which kind of error is that?">
+
+A data conversion error: the event can be read, but the value does not fit a number column.
+
+</QA>
+
+<QA q="The errors are still on the chart after the fix. Does that mean the fix failed?">
+
+No. They are history. What matters is that no new ones appear after the fix.
+
+</QA>
+
+<QA q="Why could you not just pause the source to stop the bad events?">
+
+A custom endpoint source has no pause switch. You stop whatever sends to it.
+
+</QA>
+
+<QA q="Where do you read why an event was rejected: Data insights or Runtime logs?">
+
+Runtime logs. Data insights gives the counts.
+
+</QA>
+
+<QA q="The eventstream showed no alarm while events were failing. Why does that matter?">
+
+The stream keeps running, so bad data can be lost quietly unless someone watches the counts.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 16 more minutes, plus the same waits.
+
+Cost: nothing on the trial.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not send to the wrong company or leave something running. You delete nothing.
+
+1. In each VS Code terminal, press **Ctrl+C**. It ends a program that is still sending.
+
+   You should now see: a prompt waiting for a command.
+2. In Fabric, open FreshMart's `es_till` and look at `till_lakehouse`.
+
+   You should now see: **Inactive**. If not, turn its switch off.
+3. In VS Code, save open files with **Ctrl+S**, then choose **File**, **Close Folder**. It only stops showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+4. In the browser, close the FreshMart eventstream and query tabs.
+
+   You should now see: no FreshMart item open.
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**, and run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+One of SwiftShip's vans starts sending nonsense, and you are on duty.
+
+- Save the newer [gps_simulator.py](/streaming/gps_simulator.py) over the old one in `{{REPO}}\m11-real-time`.
+- In `es_vans`, in your SwiftShip workspace `{{WORKSPACE}}`, switch `van_lakehouse` on from **Now**, and wait until it is **Active**. No `van_lakehouse` box: do M11-L10's SwiftShip turn first. Check **Log Eventstream activity** is **On** for `es_vans` (M15-L18).
+- From `{{REPO}}`, send the bad scenario: run id `M15-L23`, seed 1515, at most 300 pings. This time the latitude is sometimes a word.
+- Find the errors in **Data insights** and **Runtime logs** on `van_lakehouse`.
+- Stop the bad sender, then send the normal scenario with run id `M15-L23-fixed`, and show that the errors stop rising.
+- Read `EventStreamErrorMetrics` for `es_vans` in the workspace monitoring database.
+- Switch `van_lakehouse` off.
+- In `m15-monitoring/incident-log.md` in `{{REPO}}` (create it if it is missing), add the heading `## L23: es_vans received bad events` and five lines: what failed, where it showed, cause, fix, prevention. Press **Ctrl+S**.
+- Commit the log and the simulator, then push.
+
+Done looks like: no new errors after the normal run, `van_lakehouse` **Inactive**, and the log on GitHub.
+
+<Troubleshoot>
+
+- `invalid choice: 'bad'`: the old script is still there. Save the new one again.
+- No errors in the chart: check `van_lakehouse` was **Active** before you sent, wait, and refresh. If it was not, switch it on and send again with run id `M15-L23-b`.
+- A sign-in message: run `az login`, then send again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The script is `m11-real-time/gps_simulator.py`, with the same options as FreshMart's.
+- The `.env` in your SwiftShip repo must hold the `es_vans` values, not the till ones.
+- The monitoring query is the FreshMart one. Look for `es_vans` in `ItemName`.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L23
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L23`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: check that `m15-monitoring/incident-log.md` names `es_vans`, save it and run the script again.
+
+</Troubleshoot>
+
+The script only reads your log. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [monitor an eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/monitor), [pause and resume data streams](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/pause-resume-data-streams) and [eventstream workspace monitoring](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/fabric-workspace-monitoring) (marked preview).
+
+Unconfirmed on a real screen:
+
+- what `till_lakehouse` counts for a word in a number column or a non-JSON line, and whether the two counts match the 6 and 3 you sent
+- what happens to a rejected event: whether the row is left out or written with an empty value
+- the text in **Runtime logs**, and whether it shows these errors
+- the **Data insights**, **Runtime logs**, **Refresh**, **Active**, **Inactive** and **Now** labels, and where the switch and the chart's time range sit
+- whether workspace monitoring writes rows with a `Value` of 0, and how long records take to arrive
+- `EventStreamErrorMetrics` columns `ItemName`, `MetricsName`, `Value`
+- **Query data**, `_Database`, **Shift+Enter**
+- **Log Eventstream activity**
+
+### The path of a bad event
+
+<Flow id="m15-l23-eventstream-error-path" />
+
+### Why each step was there
+
+- **Step 1** got the version that can make bad events. Alternative: edit a JSON file by hand and send it.
+- **Step 2** switched on a destination that processes events, so it has error counts and logs. Alternative: an eventhouse destination with processing first.
+- **Step 3** made a small, repeatable break. Alternative: rename a field in a real sender, which you cannot undo as easily.
+- **Steps 4 and 5** went from counts to messages. Alternative: start with the messages if you already know the box.
+- **Steps 6 and 7** removed the cause, then sent good data. Alternative: fix the sender's code and start it again.
+- **Step 8** proved the fix by looking for new errors, not old ones. Alternative: the monitoring query, later.
+- **Steps 9 and 10** found the same errors in one searchable place. Alternative: an alert on that table.
+- **Step 11** stopped a destination you only needed for practice. Alternative: keep it on in a real shop.
+- **Steps 12 to 15** recorded the incident where the team can read it. Alternative: a work item.
+
+### Three places to look
+
+<Compare id="m15-l23-where-eventstream-errors" />
+
+Workspace monitoring also has `EventStreamDiagnosticLogs`, which holds readable messages with a severity. Learn says repeated errors may be combined, so the number of rows is not the number of bad events.
+
+### Things to know
+
+The till events also went to the eventhouse by [direct ingestion](/glossary/#direct-ingestion). That path has no switch and no Runtime logs, so the eventhouse needs its own checks. That is the next lesson, which counts the events of run `M15-L23`.
+
+Stopping the sender does not repair events that were already rejected. In a real shop you would ask the till team to send them again.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.2.5](/exam-map/), identify and resolve eventstream errors.
+
+<QA q="DP-700 3.2.5: FreshMart's lakehouse table gets fewer rows than the tills sent, and the eventstream is still running. Where do you look first?">
+
+At the destination's Data insights, for deserialization and data conversion errors, then its Runtime logs.
+
+</QA>
+
+<QA q="DP-700 3.2.5: SwiftShip's van app sends the word north as a latitude. What type of error do you expect, and where is the fix?">
+
+A data conversion error. The fix is in the app that sends, not in the eventstream.
+
+</QA>
+
+<QA q="DP-700 3.2.5: A SwiftShip manager wants eventstream error counts for the last week across the workspace. What must already be true?">
+
+Workspace monitoring must have been collecting, with logging on for that eventstream, because it does not fill in the past. Query `EventStreamErrorMetrics`.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.2.5](/exam-map/). See the [Exam Map](/exam-map/).

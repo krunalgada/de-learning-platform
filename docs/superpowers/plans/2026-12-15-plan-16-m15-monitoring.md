@@ -867,6 +867,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 - **P34 The alert item stays out of Git.** `act_job_alerts` holds the learner's email, so M15-L19 says never to commit or Undo it; every later lesson that checks Source control says "clean except `act_job_alerts`" (narrows MO8's clean proof). Cost if wrong: a committed email address or one extra sentence per lesson.
 - **P35 L20 keeps 19 Stage 1 steps** (guide 11-13): small one-action steps, about 22-25 active minutes plus a stated wait; the reviewer found no split needed. Cost if wrong: one lesson split and renumbering.
+- **P36 L22 (16 steps) and L23 (15 steps) keep their length**; reviewers found the 25-minute fit holds. L23 uses run ids `M15-L23` and `M15-L23-fixed` (supersedes the `M15-L20` text in P16 and P21); retries add `-b`. Cost if wrong: one split, or a query returning 0 rows.
 
 ## Execution record
 
