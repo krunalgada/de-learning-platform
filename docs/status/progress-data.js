@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-16 — Plan 16 run: batch 9 (M15-L20, L21) written; DP-700 3.2.1 and 3.2.3 covered",
+  updated: "2026-12-16 — Plan 16 run: batch 10 (M15-L22, L23) written; DP-700 3.2.2 and 3.2.5 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L21 of 34 done; next batch L22 (fix a failing dataflow) and L23 (eventstream problems)",
+  now: "Plan 16 run session: M15-L01 to L23 of 34 done; next batch L24 (eventhouse problems) and L25 (Delta file sizes), in a new run session",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16 batch 10: M15-L22 (fix a failing dataflow) and L23 (eventstream problems) reviewed PASS; DP-700 3.2.2 and 3.2.5 covered; ruling P36; full verify passed" },
     { when: "2026-12-16", what: "Plan 16 batch 9: M15-L20 (fix a failing pipeline) and L21 (fix a failing notebook) reviewed PASS; DP-700 3.2.1 and 3.2.3 covered; ruling P35; full verify passed" },
     { when: "2026-12-16", what: "Plan 16 batch 8: M15-L18 (workspace monitoring with KQL) and L19 (an alert when a job fails) reviewed PASS; DP-700 3.1.4 covered; ruling P34 (the alert item stays out of Git)" },
     { when: "2026-12-16", what: "Plan 16 batch 7: M15-L16 (the Monitor hub) and L17 (watch the semantic model refreshes) reviewed PASS; DP-700 3.1.1, 3.1.2 and 3.1.3 covered" },
