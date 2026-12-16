@@ -1,0 +1,607 @@
+---
+title: "Find and end blocking"
+description: Make one FreshMart update wait for another on the dev database, find the blocker with three queries, end the block with a rollback, and leave no open transaction.
+sidebar:
+  order: 11
+lessonId: M15-L11
+module: M15
+useCase: both
+estMinutes: 23
+costNote: "Free. A few tiny queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You close the tabs and disconnect so it pauses. The updates change no values and are rolled back."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.4" }
+prerequisites: [M15-L10]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make one FreshMart update wait for another, find which session is holding it up, and end the wait.
+- Time: about 23 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The updates change no values, and you roll them back.
+:::
+
+**Why this matters:** when a FreshMart price update "just hangs", somebody else is usually holding a lock. You need to find that somebody quickly and end it safely.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's **dev** database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, with the saved connection from M05-L03, signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [transaction](/glossary/#transaction) is a group of changes treated as one. `BEGIN TRAN` starts it and `ROLLBACK TRAN` throws it away. While it is **open**, it is not finished. `@@TRANCOUNT` counts the open ones in your session.
+- A [session](/glossary/#session) is one connection to the database. Each query tab is its own session, with a number called its **session ID**.
+- A [lock](/glossary/#lock) is a "keep off for now" mark on data that a transaction is changing.
+- **Blocking** is one session waiting because another session holds a lock it needs.
+- A **blocking chain** is several sessions waiting in a line: C waits for B, and B waits for A. The one at the front, which waits for nobody, is the **head blocker**.
+- A [DMV](/glossary/#dmv-dynamic-management-view) (dynamic management view) is a built-in view that shows what the database is doing right now.
+
+The plan: **Window A** holds a lock, **Window B** waits for it, and **Window C** only looks. The two updates set a column to itself, so no value changes, but the lock is still taken.
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open query tab keeps it awake, so steps 16 and 17 close the tabs and disconnect. If you skip them, the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never run these files in test or production.
+
+</CostNote>
+
+### Get ready
+
+<Step id="connect" title="1. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection. A paused database wakes now.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+Wait until the green mark appears. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and expand it again.
+- A message says your IP address is not allowed: click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+
+</Troubleshoot>
+
+<Step id="create-c" title="2. Create the Window C script">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/09-find-blocking.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below into it, then press **Ctrl+S**. It only reads. This tab is **Window C**.
+
+- Query 1 lists every session that is waiting, the session it waits for, and the kind of wait (the **wait type**). It reads `sys.dm_exec_requests`, which lists the statements running now.
+- Query 2 shows the last thing each blocker ran, using `sys.dm_exec_input_buffer`.
+- Query 3 lists the locks of the sessions involved, from `sys.dm_tran_locks`.
+
+```sql title="m15-monitoring/sql/09-find-blocking.sql"
+-- 09-find-blocking.sql: WINDOW C (a third query window). Read only. Run it while Window B is waiting.
+
+-- 1. Who is waiting, for whom, and for what?
+SELECT
+    r.session_id AS waiting_session,
+    r.blocking_session_id AS blocked_by_session,
+    r.wait_type,
+    r.wait_time AS waited_ms,
+    r.wait_resource
+FROM sys.dm_exec_requests AS r
+WHERE r.blocking_session_id <> 0;
+
+-- 2. What did each blocker last run? (It is idle now: it ran a statement and is waiting for you.)
+SELECT
+    s.session_id,
+    s.status,
+    s.open_transaction_count,
+    ib.event_info AS last_statement
+FROM sys.dm_exec_sessions AS s
+CROSS APPLY sys.dm_exec_input_buffer(s.session_id, NULL) AS ib
+WHERE s.session_id IN (SELECT blocking_session_id FROM sys.dm_exec_requests WHERE blocking_session_id <> 0);
+
+-- 3. The locks involved: the blocker holds one, the waiter asks for one.
+SELECT
+    l.request_session_id,
+    l.resource_type,
+    l.request_mode,
+    l.request_status
+FROM sys.dm_tran_locks AS l
+WHERE l.resource_database_id = DB_ID()
+  AND l.resource_type <> 'DATABASE'
+  AND l.request_session_id IN (
+        SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id <> 0
+        UNION
+        SELECT blocking_session_id FROM sys.dm_exec_requests WHERE blocking_session_id <> 0)
+ORDER BY l.request_session_id, l.request_status;
+```
+
+You should now see: a tab `09-find-blocking.sql`, with no dot beside the tab name.
+
+</Step>
+
+<Step id="run-c-empty" title="3. Run Window C once, while all is calm">
+
+Press **Ctrl+Shift+E** with nothing highlighted, so the whole file runs. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`.
+
+You should now see: three result grids with no rows, because nobody is waiting.
+
+</Step>
+
+<Troubleshoot>
+
+An error names the database `master`: edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+
+</Troubleshoot>
+
+<Step id="create-a" title="4. Create the Window A script">
+
+Make a new file named `m15-monitoring/sql/09-window-a.sql`, paste this into it and press **Ctrl+S**. Do not run it yet.
+
+- Part 1 opens a transaction, updates product 1 and shows `@@SPID`, this tab's session ID.
+- Part 3 rolls the transaction back, which ends the block.
+
+```sql title="m15-monitoring/sql/09-window-a.sql"
+-- 09-window-a.sql: WINDOW A, the blocker. Run one numbered part at a time.
+-- The update changes nothing (a column set to itself), but it still takes a lock on the row.
+
+-- Part 1: start a transaction, touch product 1 and leave the transaction OPEN.
+BEGIN TRAN;
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 1;
+SELECT @@SPID AS window_a_session_id;
+
+-- Part 2: go to Window B and run its part 1. It will wait. Open a third window and run 09-find-blocking.sql.
+
+-- Part 3: end the block. This is how you end it; there is no KILL in this course.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SELECT @@TRANCOUNT AS open_transactions_in_window_a; -- must be 0
+```
+
+You should now see: a tab `09-window-a.sql`. This tab is **Window A**.
+
+</Step>
+
+<Step id="create-b" title="5. Create the Window B script">
+
+Make a new file named `m15-monitoring/sql/09-window-b.sql`, paste this into it and press **Ctrl+S**. Do not run it yet.
+
+- `SET LOCK_TIMEOUT 120000` means "give up after 2 minutes of waiting". `-1` puts it back to waiting with no limit.
+- Part 1 opens a transaction and tries to update the same row.
+
+```sql title="m15-monitoring/sql/09-window-b.sql"
+-- 09-window-b.sql: WINDOW B, the one that waits. Run one numbered part at a time.
+
+-- Part 1: try to change the same row. It waits for Window A.
+-- LOCK_TIMEOUT 120000 means "give up after 2 minutes" (error 1222), so the wait can never last for ever.
+SET LOCK_TIMEOUT 120000;
+BEGIN TRAN;
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 1;
+
+-- Part 2: after Window A has run its part 3, this update finishes by itself. Then end this transaction too.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SET LOCK_TIMEOUT -1;
+SELECT @@TRANCOUNT AS open_transactions_in_window_b; -- must be 0
+```
+
+You should now see: a tab `09-window-b.sql`. This tab is **Window B**.
+
+</Step>
+
+<Step id="side-by-side" title="6. Put Window A and Window B side by side">
+
+Drag the tab `09-window-b.sql` towards the right edge of the editor, and drop it when the right half is shaded.
+
+You should now see: Window A on the left and Window B on the right. Window C is a tab on the left.
+
+</Step>
+
+<Troubleshoot>
+
+If Window A is not the tab showing on the left, click its tab. If Window B opened on the left, drag its tab to the right half.
+
+</Troubleshoot>
+
+### Make the block
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. Only the highlighted lines run. If a list of connections opens, choose the FreshMart one.
+
+Read steps 7 to 10 before you start. Window B gives up after 2 minutes, so do steps 8 to 10 without a break.
+
+If you ever get stuck, close the Window A tab: closing its session rolls the change back.
+
+<Step id="a-part-1" title="7. Window A: update and stay open">
+
+In **Window A**, highlight the three lines of part 1 (`BEGIN TRAN;` to `SELECT @@SPID`) and press **Ctrl+Shift+E**.
+
+You should now see: a number in `window_a_session_id`. Write it down. The transaction stays open.
+
+</Step>
+
+<Troubleshoot>
+
+- You are not sure what ran: in Window A, run `SELECT @@TRANCOUNT;` (type it at the end, highlight it, press **Ctrl+Shift+E**). If it shows 0, do step 7 again. If it shows 1, carry on.
+- It shows 2 or more: run part 3, then do step 7 again. Delete any line you typed, without saving it.
+
+</Troubleshoot>
+
+<Step id="b-part-1" title="8. Window B: update the same row">
+
+In **Window B**, highlight the three lines of part 1 (`SET LOCK_TIMEOUT 120000;` to the `UPDATE`) and press **Ctrl+Shift+E**.
+
+You should now see: a running indicator and no finished message. Window B is blocked.
+
+</Step>
+
+<Troubleshoot>
+
+- Window B finishes at once: Window A's transaction is not open. Run Window B's part 2, check in Window A that `SELECT @@TRANCOUNT;` shows 1 (if not, run step 7 again), then repeat step 8.
+
+</Troubleshoot>
+
+<Step id="run-c" title="9. Window C: look at the block">
+
+Click the tab `09-find-blocking.sql`, make sure nothing is highlighted, and press **Ctrl+Shift+E**.
+
+You should now see: rows in the result grids. Do not read them yet. The results stay on the screen.
+
+</Step>
+
+<Troubleshoot>
+
+The grids are empty: Window B is no longer waiting. Run part 2 in Window B, then repeat steps 8 and 9.
+
+</Troubleshoot>
+
+<Step id="a-part-3" title="10. Window A: roll back">
+
+Click the tab `09-window-a.sql`, highlight the two lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0. Window B stops waiting and its update finishes.
+
+</Step>
+
+<Troubleshoot>
+
+- Window B shows `Lock request time out period exceeded` (error 1222): you took longer than 2 minutes. Nothing is broken, but Window B's transaction is still open. Run its part 2, then repeat steps 8 to 10 (and step 7 first if Window A is already rolled back).
+- Window A shows a number above 0: highlight both lines of part 3 again and run them.
+
+</Troubleshoot>
+
+<Step id="b-part-2" title="11. Window B: end its transaction">
+
+In **Window B**, highlight the three lines of part 2 (`IF @@TRANCOUNT` to the `SELECT`) and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0. Both windows are clean.
+
+</Step>
+
+<Step id="read-c" title="12. Window C: read what you caught">
+
+Click the tab `09-find-blocking.sql` again. The grids still show the moment you ran it. Read them, without running anything.
+
+- Grid 1: one row. You should now see: `blocked_by_session` equals the number you wrote down, and a `wait_type` that starts with `LCK_M` (a lock wait).
+- Grid 2: the blocker. You should now see: `open_transaction_count` above 0 and, in `last_statement`, Window A's `BEGIN TRAN` and `UPDATE`. If you ran `SELECT @@TRANCOUNT;` in Window A after step 7, you see that line instead. That is also correct.
+- Grid 3: the locks. You should now see: a row with `request_status` = `GRANT` (held) for the blocker, and a row with `WAIT` for Window B's session.
+
+</Step>
+
+### Save your scripts
+
+<Step id="git-add" title="13. Mark the three files for the next commit">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. `git add` marks only these files for the next commit.
+
+```powershell
+git add m15-monitoring/sql/09-find-blocking.sql m15-monitoring/sql/09-window-a.sql m15-monitoring/sql/09-window-b.sql
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="14. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message. This is a Git commit, not a database commit.
+
+```powershell
+git commit -m "M15-L11: find and end blocking"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Step id="git-push" title="15. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="16. Close the query tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save** (your scripts were saved before the commit).
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="17. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you made an update wait, named the session holding it up, ended the wait with a rollback and left no transaction open.
+
+## Stage 2 — Check yourself
+
+<QA q="Window B's update hung. Why?">
+
+Window A's open transaction held a lock on the same row, so Window B had to wait for it. That is blocking.
+
+</QA>
+
+<QA q="Which column in Window C told you who the blocker was?">
+
+`blocked_by_session` (in the database, `blocking_session_id`). It holds the session ID of the session that Window B is waiting for, which was Window A's `@@SPID`.
+
+</QA>
+
+<QA q="Window A was not running anything at that moment. How could it still block?">
+
+Locks are kept until the transaction ends, not until the statement finishes. An idle session with an open transaction still blocks. Grid 2 shows its last statement.
+
+</QA>
+
+<QA q="The row did not change. Why was there still a lock?">
+
+An update takes a lock on the row whether or not the new value differs from the old one.
+
+</QA>
+
+<QA q="How did you end the block, and why not with KILL?">
+
+`ROLLBACK` in Window A, the session that owned the lock. `KILL` ends somebody's whole session and undoes their unfinished work, so it is a last resort.
+
+</QA>
+
+<QA q="What did LOCK_TIMEOUT protect you from?">
+
+A wait with no end. After 2 minutes Window B would stop with error 1222. Its transaction would still be open, so you would still roll it back.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart is still running before you start. You delete nothing. An open query tab holds a session, which keeps FreshMart's database awake and can hold a lock.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session and rolling back anything still open.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+A SwiftShip planner's route update "hangs". Recreate that on route 1 in `dbo.routes`, find the blocker and end the block.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Create these three files in `m15-monitoring/sql/` of that repo. Press **Ctrl+S** in each file before you run or close it.
+
+- `09-find-blocking.sql`: read only. Who waits for whom, the wait type, the blocker's last statement, and the locks.
+- `09-window-a.sql`: open a transaction, set `distance_km` of route 1 to itself, show the session ID. A separate last part rolls back and shows `@@TRANCOUNT`.
+- `09-window-b.sql`: with a 2-minute lock timeout, open a transaction and run the same update. A separate second part rolls back, sets the timeout back and shows `@@TRANCOUNT`.
+
+Run them in this order, one part at a time. Window B gives up after 2 minutes, so do items 3 to 5 without a break.
+
+1. Window C once, while nobody is blocked.
+2. Window A: part 1.
+3. Window B: part 1 (it waits).
+4. Window C: the whole file.
+5. Window A: roll back.
+6. Window B: part 2.
+7. Window C: read the results still on screen.
+
+Rules:
+
+- Never write `COMMIT` or `KILL`.
+- In `m15-monitoring/tuning-notes.md` (started in L03), add a heading `## Concurrency` with one line: why the second update on route 1 waited and how you ended it. Press **Ctrl+S**.
+- At the end, `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B.
+- Finish with the submit steps below.
+
+Done looks like: you named the blocker's session ID and wait type, both windows show 0, the files and your note are pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- Error 1222: you waited more than 2 minutes. Run Window B's part 2, then start the block again.
+- Window B does not wait: check `SELECT @@TRANCOUNT;` in Window A shows 1, and that you ran part 1 of each file in its own tab.
+- Window C's grids are empty: Window B has already finished or given up. Start the block again.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which system view lists running requests, and which of its columns names the session that another one is waiting for?
+- The blocker is idle. Which function shows the last thing a session sent?
+- The rollback line should work even if nothing is open. Which counter can you test first?
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark the four files. `git add` marks only these for the next commit.
+
+   ```powershell
+   git add m15-monitoring/sql/09-find-blocking.sql m15-monitoring/sql/09-window-a.sql m15-monitoring/sql/09-window-b.sql m15-monitoring/tuning-notes.md
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L11: SwiftShip find and end blocking"
+   ```
+
+   You should now see: `4 files changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to your database.
+
+   ```powershell
+   python check.py M15-L11
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L11`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that `09-find-blocking.sql` exists. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [blocking in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/understand-resolve-blocking?view=azuresql-db) and [optimized locking](https://learn.microsoft.com/en-us/sql/relational-databases/performance/optimized-locking?view=azuresqldb-current) (checked 2026-12-15).
+
+### The picture
+
+<Flow id="m15-l11-blocking-chain" />
+
+Unconfirmed on a real screen:
+
+- **Ctrl+Shift+E** running only the highlighted lines, one session per tab, and results staying visible when you return to a tab
+- the green mark, dragging a tab into a second column, and a moved tab keeping its connection
+- the running indicator, closing a tab ending its session, and the portal word **Paused**
+- the exact `wait_type` and the lock rows you get, the columns of the grids, and the text of error 1222
+
+### What the wait really is
+
+Azure SQL has optimized locking switched on. Each transaction holds one lock on its own transaction ID, shown as resource type `XACT`. Window B asked for a shared lock (a read-style lock that several sessions can hold together) on Window A's ID and waited for it. That is why grid 3 shows `XACT` rows, and why you may see the wait type `LCK_M_S_XACT_MODIFY`.
+
+### Why each step was there
+
+- **Steps 1 to 3** wake the database and prove Window C works before anything is stuck, so your first look at a block is not also your first run. Alternative: skip it and pick the connection while Window B waits.
+- **Steps 4 to 6** build two sessions you can see at once. Alternative: two separate VS Code windows.
+- **Steps 7 to 9** make the block and capture it. Alternative: run the Window C queries from the portal's query editor in a browser tab.
+- **Steps 10 and 11** end the block from the owner's side and prove it. Alternative: close Window A's tab, which ends its session and rolls back.
+- **Step 12** reads the evidence at your own speed.
+- **Steps 13 to 17** keep the scripts and release the database. Alternative: use the **Source Control** view, and close the tabs one by one.
+
+### KILL, and preventing blocking
+
+`KILL <session id>` ends another session. The database rolls its unfinished work back. You need permission, you must be sure of the number, and the person loses their work. Ask them to commit or roll back first. This course never uses it.
+
+Real blocking is usually prevented, not ended:
+
+- Keep transactions **short**. Never leave one open while you wait for a person.
+- Give update filters a suitable index, so an update touches only the rows it needs.
+- In applications, roll back after an error or a cancelled query, so no transaction is left open. `SET XACT_ABORT ON` rolls back on most run-time errors.
+
+In a long chain, find the head blocker first. Ending it frees the whole line.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.4](/exam-map/), identify and resolve blocking and deadlocks. A deadlock is two sessions each waiting for the other; M15-L12 covers it.
+
+<QA q="DP-800 2.2.4: FreshMart's updates hang. Which DMV column shows which session is blocking?">
+
+`blocking_session_id` in `sys.dm_exec_requests`. 0 means the request is not blocked.
+
+</QA>
+
+<QA q="DP-800 2.2.4: the head blocker is sleeping with an open transaction. What happened, and what is the fix?">
+
+An application opened a transaction and did not commit or roll back, perhaps after a cancelled query. End it properly in the application (`ROLLBACK` on errors, `SET XACT_ABORT ON`). `KILL` only as a last resort.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.4](/exam-map/). Microsoft's [transaction locking and row versioning guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=azuresqldb-current) goes deeper. See the [Exam Map](/exam-map/).
