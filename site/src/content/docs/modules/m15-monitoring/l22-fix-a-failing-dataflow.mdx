@@ -1,0 +1,506 @@
+---
+title: Fix a failing dataflow
+description: Rename one column too early in FreshMart's promotions dataflow on purpose, find the failure in the workspace and the editor, remove the bad step, prove the refresh works again and write the incident down.
+sidebar:
+  order: 22
+lessonId: M15-L22
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free on your Fabric trial. Up to two dataflow refreshes of a few minutes use some trial capacity. Nothing is created or scheduled, and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-silver
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.2.2" }
+prerequisites: [M15-L21]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will break a FreshMart dataflow on purpose by renaming one column, find the error, remove the bad step and refresh it again.
+- Time: about 24 minutes of your time, plus two short waits. Your SwiftShip turn: about 15 more minutes, plus its two waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team can find and fix a failed load. A small tidy-up such as renaming a column can stop a dataflow, and then silver stops getting new data.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the [Dataflow Gen2](/glossary/#dataflow-gen2) `df_silver_promotions` from M08-L09 in your workspace `{{WORKSPACE}}`, connected to Git since M14, with its schedule off
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/incident-log.md` from M15-L20
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- An [applied step](/glossary/#applied-step) is one change in a dataflow query, listed on the right of the editor. Each step works on the result of the step above it.
+- A [step-level error](/glossary/#step-level-error) means one step cannot run at all, so the whole query stops. A common cause is a step that names a column that is no longer there.
+- [Validation](/glossary/#validation-dataflow-gen2) is the check Fabric runs when you save a dataflow: does every query still produce its columns?
+
+<CostNote>
+
+**Free on the trial.** A refresh uses a little trial capacity for a few minutes. A dataflow has no session to stop, and you set no schedule. This is the dev workspace only.
+
+</CostNote>
+
+### Break it on purpose
+
+<Step id="check-clean-first" title="1. Check that Source control is clean">
+
+In Fabric, open `{{WORKSPACE}}` and select **Source control** (it lists items that differ from Git).
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+`df_silver_promotions` is listed: you have a change from earlier. Tick only that dataflow and select **Commit** before you go on, so that a later undo cannot lose it.
+
+</Troubleshoot>
+
+<Step id="open-dataflow" title="2. Open the dataflow">
+
+In the item list of `{{WORKSPACE}}`, select `df_silver_promotions`. In the editor, select the `promotions` query in the **Queries** pane.
+
+You should now see: the data preview, and **Applied steps** on the right, ending with **Filtered rows** (the `discount_pct > 0` rule from M08).
+
+</Step>
+
+<Troubleshoot>
+
+The dataflow opens a details page and not the editor: select **Edit**.
+
+</Troubleshoot>
+
+<Step id="pick-step" title="3. Select the step above the filter">
+
+In **Applied steps**, select the step just above **Filtered rows** (usually **Expanded products**).
+
+You should now see: the preview with the column `discount_pct`, and `product_name` at the end.
+
+</Step>
+
+<Step id="rename-column" title="4. Rename the column the filter uses">
+
+Double-click the `discount_pct` column header, type `discount_percent`, press **Enter**, and in the box that asks about inserting a step, select **Insert**.
+
+You should now see: a new **Renamed columns** step above **Filtered rows**, and the header `discount_percent`.
+
+</Step>
+
+<Troubleshoot>
+
+The new step lands at the bottom, below **Filtered rows**: delete it with the **X** beside it, then do step 3 again before renaming. Below the filter, nothing would break.
+
+</Troubleshoot>
+
+<Step id="save-broken" title="5. Save and run the broken dataflow">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: either the workspace again with a refresh or a check in progress, or a message that the dataflow has an error. Both are fine: that is the lesson.
+
+</Step>
+
+<Troubleshoot>
+
+Only **Save** is offered: select **Save**. Then, in `{{WORKSPACE}}`, select the three dots (**...**) beside `df_silver_promotions` and choose **Refresh now**.
+
+</Troubleshoot>
+
+**Wait:** a few minutes, so Fabric can check the dataflow. Do Stage 2 now, then come back to step 6.
+
+### Find it
+
+<Step id="read-status" title="6. Read the workspace status">
+
+Open `{{WORKSPACE}}` and look at the row for `df_silver_promotions`.
+
+- Hover over the red exclamation mark in the **Status** column. You should now see: a message that the save check or the refresh failed.
+- Select the three dots (**...**) beside the dataflow, then **Recent runs**. You should now see: a newest run marked **Failed**, or no new run at all, because Fabric stopped the change before any run started.
+- If there is a failed run, select its **Start time**. You should now see: an error naming the `promotions` table or a column.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Status** column or no red mark: reload the page. Still none: go on to step 7.
+- The run is **In progress**: wait until it ends.
+
+</Troubleshoot>
+
+<Step id="reopen" title="7. Open the dataflow again">
+
+In `{{WORKSPACE}}`, select `df_silver_promotions`, then select the `promotions` query.
+
+You should now see: the editor, with your **Renamed columns** step still there.
+
+</Step>
+
+<Troubleshoot>
+
+**Renamed columns** is missing: the editor discarded the change. The dataflow is already healthy, so jump to step 10.
+
+</Troubleshoot>
+
+<Step id="read-error" title="8. Read the error at the failing step">
+
+In **Applied steps**, select **Filtered rows**.
+
+You should now see: a yellow error box, saying roughly that the column `discount_pct` of the table was not found. The step that fails names the column the step above it renamed.
+
+</Step>
+
+<Troubleshoot>
+
+No error box: select **Refresh** above the preview, and check that the renamed header really is `discount_percent`.
+
+</Troubleshoot>
+
+### Fix it and prove it
+
+<Step id="delete-step" title="9. Remove the rename">
+
+In **Applied steps**, select the **X** beside **Renamed columns** (confirm if it asks).
+
+You should now see: the **Renamed columns** step gone and the header `discount_pct` back.
+
+</Step>
+
+<Troubleshoot>
+
+You deleted the wrong step: close the editor, choose **Discard changes** when asked, and open the dataflow again.
+
+</Troubleshoot>
+
+<Step id="save-fixed" title="10. Save and run again">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: the workspace again, or a message that the refresh started.
+
+</Step>
+
+<Troubleshoot>
+
+Only **Save** is offered: select **Save**. Then in `{{WORKSPACE}}`, select the three dots (**...**) beside `df_silver_promotions` and choose **Refresh now**.
+
+</Troubleshoot>
+
+**Wait:** a few minutes, until the refresh ends.
+
+<Step id="check-fixed" title="11. Check that the dataflow is healthy">
+
+In `{{WORKSPACE}}`, check both:
+
+- **Recent runs** of `df_silver_promotions`. You should now see: a newest run marked **Succeeded**, with a **Start time** after you did step 10.
+- The **Status** column. You should now see: no red exclamation mark.
+
+</Step>
+
+<Troubleshoot>
+
+Still failing: open the error again. A second **Renamed columns** step, or a changed header, means the rename is not fully removed.
+
+</Troubleshoot>
+
+<Step id="check-clean-after" title="12. Check that Source control is clean again">
+
+Open `{{WORKSPACE}}` and select **Source control**.
+
+You should now see: no changes, apart from `act_job_alerts`.
+
+</Step>
+
+<Troubleshoot>
+
+`df_silver_promotions` is still listed: Fabric may have saved the same steps in a slightly different form. Tick only that dataflow and select **Undo**, which puts back the version from Git that you checked in step 1. Then select **Refresh now** and check for **Succeeded**. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+### Write it down
+
+<Step id="write-incident" title="13. Add an entry to the incident log">
+
+An [incident](/glossary/#incident) is a failure that someone has to find and fix. In VS Code, open `m15-monitoring/incident-log.md`, add this at the end, and press **Ctrl+S**.
+
+```markdown
+## L22: df_silver_promotions failed
+
+- What failed: the promotions query in the dataflow.
+- Where it showed: the Status column, Recent runs and the error at the Filtered rows step.
+- Cause: a column used by a later step was renamed.
+- Fix: removed the rename step, saved and ran again. Source control clean.
+- Prevention: change one step at a time, and select the last step to check for errors before saving.
+```
+
+You should now see: the new heading under the L21 entry, and no dot beside the tab name.
+
+</Step>
+
+<Troubleshoot>
+
+Your branch is not `main` (look at the bottom-left of VS Code): run `git switch main` (moves to the shared branch) before step 14.
+
+</Troubleshoot>
+
+<Step id="git-add" title="14. Mark the file for the next commit">
+
+Open a terminal in VS Code (**Terminal**, **New Terminal**) and run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/incident-log.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="15. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L22: failed dataflow incident"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="16. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a healthy dataflow again, proof that nothing changed in Git, and a written incident. Nothing is scheduled or running, and no Azure SQL database was woken, so there is no Paused check.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did renaming discount_pct break FreshMart's dataflow?">
+
+The later step **Filtered rows** still asks for `discount_pct`. After the rename, no column has that name.
+
+</QA>
+
+<QA q="Would the same rename below Filtered rows have failed?">
+
+The filter would still work, because it runs before the rename. The column would just reach silver under a new name, which could break whoever reads it.
+
+</QA>
+
+<QA q="What does Fabric check when you save a dataflow?">
+
+That every query can still produce its columns. This is validation. It does not load the rows.
+
+</QA>
+
+<QA q="Recent runs shows no new run after your broken save. Where else do you look?">
+
+The **Status** column in the workspace, where a failed save check also shows a red exclamation mark.
+
+</QA>
+
+<QA q="Which step shows the error: the one that renames, or the one that uses the old name?">
+
+The one that uses the old name, **Filtered rows**. So look one or more steps above the failing one for the cause.
+
+</QA>
+
+<QA q="How do you know the dataflow is back to how it was?">
+
+The newest run is **Succeeded**, there is no red mark, and **Source control** lists no change for it.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus two short waits.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not edit the wrong company's items. You delete nothing. Skipping it costs no money, but you may change or commit FreshMart's files by mistake.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the browser, close the FreshMart dataflow editor tabs.
+
+   You should now see: no FreshMart item open.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a terminal in your SwiftShip folder.
+6. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+8. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `df_silver_fuel_surcharges` is listed, commit it from **Source control** first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [fuel surcharge](/glossary/#fuel-surcharge) load must survive the same mistake.
+
+- In `df_silver_fuel_surcharges`, insert one rename, above the step that removes duplicates, of the column that step uses.
+- **Save and run**, then find the failure in the **Status** column, in **Recent runs** if a run started, and at the failing step in the editor.
+- Remove the rename step, **Save and run**, and check the newest run is **Succeeded**.
+- Check **Source control** is clean apart from `act_job_alerts`. Never select **Undo** on `act_job_alerts`.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/incident-log.md` (create the file if it is missing), add an entry headed `## L22: df_silver_fuel_surcharges failed`: what failed, where it showed, the cause, the fix, and how to prevent it. Press **Ctrl+S**.
+- Commit the file and push it.
+
+Done looks like: a **Succeeded** run, no red mark, a clean **Source control**, and the entry on GitHub.
+
+<Troubleshoot>
+
+- The save succeeds and nothing fails: the rename sits below the step that uses the column, or you renamed a column no later step uses.
+- You cannot find the duplicate step: it may be called **Removed duplicates**.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+- `df_silver_fuel_surcharges` still listed after a **Succeeded** run: tick only it, select **Undo** (puts back the Git version), then **Refresh now**. Never **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Open the duplicate step's settings or read its description to see which column it uses.
+- Select the step above it before you rename.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L22
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L22`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the log does not name the dataflow. Check the entry in `m15-monitoring/incident-log.md`, save it and run the script again.
+
+   </Troubleshoot>
+
+The script only reads your log. It cannot see Fabric, so tick those results yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [Dataflow Gen2 monitoring and refresh history](https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-monitor), [refresh](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-refresh), [CI/CD and Git integration](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-cicd-and-git-integration), [applied steps](https://learn.microsoft.com/en-us/power-query/applied-steps) and [dealing with errors](https://learn.microsoft.com/en-us/power-query/dealing-with-errors).
+
+Unconfirmed on a real screen:
+
+- whether **Save and run** closes the editor, shows a message, or starts a run that fails, and whether a failed check appears in **Recent runs** at all
+- the exact error text, and whether the yellow box also shows while you edit
+- the **Edit**, **Insert**, **Refresh**, **Discard changes**, **Save and run**, **Save**, **Refresh now**, **Recent runs**, **Start time**, **Status**, **Download detailed logs** and **Monitor** labels, and the step names **Expanded products**, **Renamed columns**, **Filtered rows** and **Removed duplicates**
+- whether removing the rename leaves **Source control** clean without **Undo**
+- **Source control**, **Commit** and **Undo**
+
+### What Fabric does with a broken save
+
+Microsoft Learn says a save that fails validation is reported in the workspace view, and also says a refresh can fail when Fabric cannot publish (make ready to run) the latest saved version. That is why you check both the **Status** column and **Recent runs**, and why your screen may show one or both. Either way, do not trust silver to be up to date until a run is **Succeeded**.
+
+### Why each step was there
+
+- **Step 1** made sure any later change was yours. Alternative: commit whatever is listed first.
+- **Steps 2 to 4** made a realistic tidy-up that breaks a later step. Alternative: change the column type to one the filter cannot compare.
+- **Step 5** made the break reach the saved dataflow. Alternative: **Save** and wait for the schedule, which you do not have.
+- **Step 6** showed where a failure appears without opening anything. Alternative: the **Monitor** page, which lists runs from many items.
+- **Steps 7 and 8** found the failing step. Alternative: **Download detailed logs** on a failed run, which is long and meant for hard cases.
+- **Step 9** removed the cause. Alternative: change the filter to use `discount_percent`, which also changes the silver column name.
+- **Steps 10 and 11** proved the load works again. Alternative: count rows in the lakehouse's SQL analytics endpoint.
+- **Step 12** proved the item is as it was. Alternative: read the difference in Git before undoing.
+- **Steps 13 to 16** kept the lesson for the team. Alternative: the **Source Control** view in VS Code.
+
+### Where to read a dataflow failure
+
+<Compare id="m15-l22-dataflow-error-places" />
+
+FreshMart starts with the status, then the run, and opens the editor to find the exact step.
+
+### Preventing it
+
+Renaming a column is safe when you do it in the last step, and when every reader of the table knows. Before saving, select the last step of each query: any step-level error shows there. In a team, make this change on a branch and review it (M14), not directly in a workspace that others use.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.2.2](/exam-map/), identify and resolve Dataflow Gen2 errors.
+
+<QA q="DP-700 3.2.2: FreshMart's dataflow shows a red exclamation mark in the workspace, but no new run. What happened and what do you open?">
+
+The save check (validation) failed. Open the dataflow in the editor and look for the step with the error.
+
+</QA>
+
+<QA q="DP-700 3.2.2: A SwiftShip query fails with a message that a column of the table was not found. What do you check?">
+
+The steps above the failing one, for a rename or a removed column, or a source column that changed.
+
+</QA>
+
+<QA q="DP-700 3.2.2: Where do you read which table or activity failed in one FreshMart refresh?">
+
+In **Recent runs**: select the run's **Start time** and open the failed table or activity.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.2.2](/exam-map/). See the [Exam Map](/exam-map/).
