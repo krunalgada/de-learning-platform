@@ -38,7 +38,9 @@ WITH ring AS
 SELECT
     e.x.value('@timestamp', 'datetime2') AS deadlock_time,
     r.x.value('local-name(.)', 'nvarchar(50)') AS resource_kind,
-    r.x.value('@objectname', 'nvarchar(200)') AS object_name,
+    -- With optimized locking the lock is an xactlock, and the table name sits one level down, under it.
+    COALESCE(r.x.value('@objectname', 'nvarchar(200)'),
+             r.x.value('(UnderlyingResource/*/@objectname)[1]', 'nvarchar(200)')) AS object_name,
     r.x.value('@mode', 'nvarchar(10)') AS lock_mode
 FROM ring
 CROSS APPLY data.nodes('RingBufferTarget/event[@name="database_xml_deadlock_report"]') AS e(x)
