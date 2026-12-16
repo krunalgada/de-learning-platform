@@ -1,0 +1,28 @@
+title: "Row versions: which way should FreshMart's reader use them?"
+options:
+  - id: rcsi
+    name: Read committed with row versions (RCSI)
+    summary: Each statement sees the data as it was saved when that statement started. It is on by default in Azure SQL Database.
+    goodFor:
+      - Everyday reports that must not wait for the till's writes
+      - Code that needs no change, because it is what plain reads already do
+    watchOut:
+      - Two statements in one transaction can see different saved data
+      - A reader may act on a value that is about to change
+  - id: snapshot
+    name: Snapshot isolation
+    summary: The whole transaction sees the data as it was saved when the transaction first read something. You ask for it with SET TRANSACTION ISOLATION LEVEL SNAPSHOT.
+    goodFor:
+      - A report with several queries that must agree with each other
+    watchOut:
+      - If it updates a row that somebody else changed and saved in the meantime, it fails with error 3960 and you run it again
+      - A long snapshot transaction makes the database keep old versions for longer
+picker:
+  questions:
+    - id: queries
+      text: How many queries must agree with each other?
+      answers:
+        - text: One query at a time is enough
+          points: { rcsi: 3 }
+        - text: Several queries in one report must match
+          points: { snapshot: 3 }

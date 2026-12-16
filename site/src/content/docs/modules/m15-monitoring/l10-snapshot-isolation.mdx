@@ -1,0 +1,506 @@
+---
+title: "Snapshot isolation: one picture for a whole transaction"
+description: Use two query windows on FreshMart's dev database to run a snapshot transaction beside an unsaved change, and learn when it differs from everyday reads.
+sidebar:
+  order: 10
+lessonId: M15-L10
+module: M15
+useCase: both
+estMinutes: 18
+costNote: "Free. A few tiny queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You close the tabs and disconnect so it pauses. The one price change is inside a transaction that you roll back, so no data is changed."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.2" }
+prerequisites: [M15-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run a transaction that reads one fixed picture of FreshMart's data while another window holds an unsaved change.
+- Time: about 18 minutes. Your SwiftShip turn: about 12 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The change is undone with `ROLLBACK`.
+:::
+
+**Why this matters:** a FreshMart report often asks several questions in a row, and the answers must agree even while the tills keep writing.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's **dev** database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, with the saved connection from M05-L03, signed in as your work user
+- `m15-monitoring/sql/08-window-a.sql` from the previous lesson
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [transaction](/glossary/#transaction) is a group of changes treated as one. `BEGIN TRAN` starts it and `ROLLBACK TRAN` throws it away. **Commit** saves it. While it is **open**, nothing is saved. `@@TRANCOUNT` counts the open ones in your session.
+- A **session** is one connection to the database. Each query tab is its own session.
+- A **lock** is a "keep off for now" mark on data that a transaction is changing.
+- The **isolation level** is a session's rule for what it may see of other people's changes.
+- **Row versioning** keeps the last saved copy of a changed row, so a reader can use it instead of waiting.
+- **Read committed snapshot isolation (RCSI)** is the everyday level using row versions: each statement sees what was saved when it started.
+- **Snapshot isolation** is a level where a whole transaction reads the data as it was saved at its first read.
+
+### The two row-version levels side by side
+
+<Compare id="m15-l10-row-versions" />
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open query tab keeps it awake, so steps 13 and 14 close the tabs and disconnect. If you skip them, the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never run these files in test or production.
+
+</CostNote>
+
+### Open what you already have
+
+<Step id="connect" title="1. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection. A paused database wakes now.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+Wait until the green mark appears. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and expand it again.
+- A message says your IP address is not allowed: click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+
+</Troubleshoot>
+
+<Step id="open-a" title="2. Open the Window A script">
+
+In the VS Code Explorer, click `m15-monitoring/sql/08-window-a.sql`. This tab is **Window A**.
+
+You should now see: the script, with its three parts.
+
+</Step>
+
+<Troubleshoot>
+
+The file is missing: create it again with step 3 of the lesson "Read beside an unsaved change".
+
+</Troubleshoot>
+
+### Run a snapshot transaction
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. Only the highlighted lines run. If a list of connections opens, choose the FreshMart one.
+
+<Step id="create-snap" title="3. Create the snapshot script">
+
+Make a new file named `m15-monitoring/sql/08-window-b-snapshot.sql`, paste this into it and press **Ctrl+S**. This new tab is your **Window B**. Do not run it yet.
+
+It uses a level for the whole transaction: the first read decides what the rest of the transaction sees. `SET TRANSACTION ISOLATION LEVEL SNAPSHOT` picks the level for this tab; `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` puts the everyday level back.
+
+```sql title="m15-monitoring/sql/08-window-b-snapshot.sql"
+-- 08-window-b-snapshot.sql: WINDOW B again, with SNAPSHOT isolation (the whole transaction reads one frozen picture).
+-- The order is: Window B part 1, then Window A part 1, then Window B parts 2 and 3, then Window A part 3.
+
+-- Part 1: start a snapshot transaction and take the picture by reading the row.
+SET TRANSACTION ISOLATION LEVEL SNAPSHOT;
+BEGIN TRAN;
+SELECT product_id, unit_price AS price_in_my_picture FROM dbo.products WHERE product_id = 1;
+
+-- Now go to Window A and run its part 1 (the +0.01 change, still open). Come back here.
+
+-- Part 2: read again. The picture has not changed, and nothing waits.
+SELECT product_id, unit_price AS price_in_my_picture_again FROM dbo.products WHERE product_id = 1;
+
+-- Part 3: end this transaction, then go to Window A and run its part 3. Check nothing is left open.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT @@TRANCOUNT AS open_transactions_in_window_b; -- must be 0
+```
+
+You should now see: a tab `08-window-b-snapshot.sql`, with no dot beside the tab name.
+
+</Step>
+
+<Step id="side-by-side" title="4. Put the windows side by side">
+
+Drag the tab `08-window-b-snapshot.sql` towards the right edge of the editor, and drop it when the right half is shaded.
+
+You should now see: Window A on the left and Window B on the right.
+
+</Step>
+
+<Troubleshoot>
+
+If it opens on the left, drag its tab to the right half.
+
+</Troubleshoot>
+
+If you ever get stuck, close the Window A tab: closing its session rolls the change back.
+
+<Step id="snap-1" title="5. Window B: take the picture">
+
+In **Window B**, highlight the three lines of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: the saved price in `price_in_my_picture`; write it down. This transaction is open.
+
+</Step>
+
+<Troubleshoot>
+
+If you see an error: run part 3 first. If the error says snapshot isolation is not allowed, then run `08-check-isolation.sql`: `snapshot_isolation_state_desc` must show `ON`. Check that you are connected to `{{SQL_DB}}`. Then do step 5 again.
+
+</Troubleshoot>
+
+<Step id="snap-a1" title="6. Window A: change the price, do not save it">
+
+In **Window A**, highlight the three lines of part 1 and press **Ctrl+Shift+E**. Ignore the comment in this file about Window B's parts 1 and 2: it belongs to the previous lesson.
+
+You should now see: `price_inside_window_a`, 0.01 higher than `price_in_my_picture`. The transaction stays open.
+
+</Step>
+
+<Troubleshoot>
+
+- You are not sure what ran: run `SELECT @@TRANCOUNT;` in Window A (type it at the end, highlight it, press **Ctrl+Shift+E**).
+- Only if `@@TRANCOUNT` is 0: in a new line, run `SELECT unit_price FROM dbo.products WHERE product_id = 1;` (in Window A, outside the snapshot). Run `UPDATE dbo.products SET unit_price = unit_price - 0.01 WHERE product_id = 1;` once only if it is 0.01 above `price_in_my_picture`. Then do step 6 again.
+- Delete any line you typed, without saving it.
+
+</Troubleshoot>
+
+<Step id="snap-2" title="7. Window B: read again">
+
+In **Window B**, highlight the `SELECT` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: the same price as in step 5, with no waiting.
+
+</Step>
+
+An everyday read would also show the old price here, because Window A has not saved. Stage 4 explains when the two levels differ.
+
+<Step id="snap-3" title="8. Window B: end its transaction">
+
+In **Window B**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0.
+
+</Step>
+
+<Step id="snap-a3" title="9. Window A: roll back">
+
+In **Window A**, highlight the two lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0. Both windows are clean.
+
+</Step>
+
+<Troubleshoot>
+
+- Any check shows a number above 0: run `IF @@TRANCOUNT > 0 ROLLBACK TRAN;` in that window until `SELECT @@TRANCOUNT;` shows 0.
+
+</Troubleshoot>
+
+### Save your script
+
+<Step id="git-add" title="10. Mark the file for the next commit">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/sql/08-window-b-snapshot.sql
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="11. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message. This is a Git commit, not a database commit.
+
+```powershell
+git commit -m "M15-L10: snapshot isolation demo script"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="12. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="13. Close the query tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save** (your scripts were saved before the commit).
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="14. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you ran a whole transaction on one picture of the data, beside an open change, and left nothing open.
+
+## Stage 2 — Check yourself
+
+<QA q="A FreshMart report runs three queries that must add up to each other. Which level helps?">
+
+Snapshot isolation. All three read the data as saved at the first read. Under RCSI each statement gets its own picture, so a change saved in between could make them disagree.
+
+</QA>
+
+<QA q="When does a snapshot transaction take its picture?">
+
+At its first read of data, not at `BEGIN TRAN`. That is why part 1 reads the row straight away.
+
+</QA>
+
+<QA q="In step 7, would an everyday RCSI read have shown a different price?">
+
+No. Window A had not committed, so both levels show the old price. They differ only when another transaction saves a change after the picture was taken.
+
+</QA>
+
+<QA q="Does Window B's snapshot read stop Window A from changing the price?">
+
+No. A snapshot reader asks for no lock on the data it reads, so the writer goes ahead. Window A changed the price while Window B's transaction was open.
+
+</QA>
+
+<QA q="Why does part 3 set the level back to READ COMMITTED?">
+
+The level stays on the session after the transaction ends. Setting it back stops a later query in that tab from using snapshot by surprise.
+
+</QA>
+
+<QA q="What must be true of the database before you can use snapshot isolation?">
+
+Snapshot isolation must be allowed: `snapshot_isolation_state_desc` shows `ON`. It is on by default in Azure SQL Database.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart is still running before you start. You delete nothing. An open query tab holds a session, which keeps FreshMart's database awake and can hold a lock.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session and rolling back anything still open.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+A SwiftShip depot report reads route 1 more than once and its answers must agree. Show a snapshot transaction beside an unsaved change.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Open your `m15-monitoring/sql/08-window-a.sql` from the previous lesson: it is Window A again. Create one new file in the same folder. Press **Ctrl+S** in the new file before you run or close it.
+
+- `08-window-b-snapshot.sql`: a snapshot transaction that reads route 1, reads it again while Window A's change is open, rolls back, sets the level back and shows `@@TRANCOUNT`. Split it into three parts.
+
+Run in this order, one part at a time:
+
+1. Window B: snapshot part 1.
+2. Window A: part 1 (the change).
+3. Window B: parts 2 and 3.
+4. Window A: roll back.
+
+Rules:
+
+- Never write `COMMIT`. The only change is the 1 km inside Window A's open transaction.
+- At the end, `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B.
+- Finish with the submit steps below.
+
+Done looks like: Window B saw the same distance twice, both windows show 0, the file is pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- After Window A's change, run `SELECT @@TRANCOUNT;` in Window A. Only if it is 0: run `SELECT distance_km FROM dbo.routes WHERE route_id = 1;` in Window A. Run `UPDATE dbo.routes SET distance_km = distance_km - 1 WHERE route_id = 1;` once only if the distance is 1 above the value from Window B part 1.
+- An error says snapshot isolation is not allowed: run part 3 first, check that you are connected to `{{SQL_DB}}`, then start again from part 1.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which `SET` command picks the level for a session, and does it go before or after the transaction starts?
+- A snapshot takes its picture at the first read. So what must part 1 do?
+- The roll back line should work even if nothing is open. Which counter can you test first?
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark the new file. `git add` marks only this one for the next commit.
+
+   ```powershell
+   git add m15-monitoring/sql/08-window-b-snapshot.sql
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L10: SwiftShip snapshot isolation demo"
+   ```
+
+   You should now see: `1 file changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to your database.
+
+   ```powershell
+   python check.py M15-L10
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L10`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that `08-window-b-snapshot.sql` exists. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [SET TRANSACTION ISOLATION LEVEL](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql?view=azuresqldb-current) and [blocking in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/understand-resolve-blocking?view=azuresql-db) (checked 2026-12-15).
+
+### The picture
+
+<Flow id="m15-l10-snapshot" />
+
+Unconfirmed on a real screen:
+
+- **Ctrl+Shift+E** running only the highlighted lines, and keeping one session and its isolation level per tab across runs
+- the green mark, dragging a tab into a second column, and a moved tab keeping its connection
+- closing a tab ending its session, the **Results** pane, and the portal word **Paused**
+- the exact text of the snapshot-not-allowed error
+
+### Why each step was there
+
+- **Steps 1 and 2** bring back the writer you already built, so only the reader is new. Alternative: open a new query and paste the Window A script into it.
+- **Steps 3 and 4** make a second session you can see beside it. Alternative: two separate VS Code windows.
+- **Steps 5 to 7** take the picture, change the price, and read again. Alternative: for comparison, run a plain read in a third query tab, which uses RCSI.
+- **Steps 8 and 9** end both transactions and prove it. Alternative: close the tabs, which ends the sessions and rolls back.
+- **Steps 10 to 14** keep the script and release the database. Alternative: use the **Source Control** view, and close the tabs one by one.
+
+### Snapshot and error 3960
+
+With RCSI, a second statement sees changes saved since the first. With snapshot, the whole transaction keeps the first picture. You did not see that difference, because Window A never saved anything.
+
+Snapshot has one extra risk. Suppose a snapshot transaction reads a price, then another session changes and commits it, then the snapshot transaction tries to update the same row. The database stops it with **error 3960**, an update conflict. The fix is to run the whole transaction again. This lesson does not produce it, because that needs a committed change.
+
+The price trigger `tr_products_price_change` (M05-L16) ran inside Window A's open transaction, so `ROLLBACK` removed its log row too.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.2](/exam-map/), choose transaction isolation levels and manage concurrency.
+
+<QA q="DP-800 2.2.2: an app using snapshot isolation gets error 3960. What should it do?">
+
+Retry the whole transaction. Another transaction changed the row and committed first.
+
+</QA>
+
+<QA q="DP-800 2.2.2: a SQL Server database answers a SNAPSHOT transaction with an error saying snapshot isolation is not allowed. What do you change?">
+
+Set the database option `ALLOW_SNAPSHOT_ISOLATION` to `ON`. It is a database-wide change, so test it first. In Azure SQL Database it is on by default.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.2](/exam-map/). Microsoft's [transaction locking and row versioning guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=azuresqldb-current) goes deeper. See the [Exam Map](/exam-map/).
