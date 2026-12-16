@@ -1,0 +1,546 @@
+---
+title: "Query Store and Query Performance Insight"
+description: Read the history of queries and plans that the database keeps, see it in the Azure portal, and check what automatic tuning is allowed to change.
+sidebar:
+  order: 5
+lessonId: M15-L05
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. Two read-only scripts and two portal pages wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You disconnect and close the portal tab so it pauses. Nothing is created, changed or deleted."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.3" }
+prerequisites: [M15-L04]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will read the history of FreshMart's slow report that the database keeps on disk, see it in the Azure portal, and check that the database is not allowed to create indexes by itself.
+- Time: about 24 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. You only read. You change no setting and create no index.
+:::
+
+**Why this matters:** in L04 the list of hard-working statements was lost every time the database paused. FreshMart's managers ask "it was fine last week, what changed?". To answer that, the data team needs a history that survives a pause.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, and the saved connection from M05-L03, signed in as your work user
+- the runs of the report from L03 and L04, and the file `m15-monitoring/sql/03-plan.sql`
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+Six short terms. Each is explained once here and again in Stage 4.
+
+- **[Query Store](/glossary/#query-store)** is a history book inside the database. It saves the text of each query, the plans used for it (a plan is the list of steps the database chose to run a query), and how each run went. It is stored on disk, so a pause does not empty it.
+- **Runtime statistics** are the facts about the runs: how many there were, how long they took and how much they read.
+- A **plan regression** is when the database starts using a different plan for the same query, and the new plan is slower.
+- A **forced plan** is a plan you (or the database) tell it to keep using for one query.
+- **Automatic tuning** is a set of switches that let the database make some speed changes on its own, such as forcing a plan or creating an [index](/glossary/#index).
+- **Query Performance Insight** is a page in the Azure portal that draws charts from Query Store.
+
+### What you are about to do
+
+You read Query Store with a script, then look at the same history as charts in the portal. Last, you read the automatic tuning switches. Every part only reads.
+
+<CostNote>
+
+**Free.** The scripts and the portal pages wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open connection keeps it awake, so step 10 disconnects and step 9 closes the portal tab. If you skip them, the database stays awake and the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never change test or production by hand (M14).
+
+</CostNote>
+
+### Read Query Store with a script
+
+<Step id="create-qs" title="1. Create the script file with this content">
+
+In VS Code, in the Explorer, make a new file named `m15-monitoring/sql/05-query-store.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below into it, then press **Ctrl+S**. It only reads.
+
+- `sys.database_query_store_options` is a view (a saved `SELECT` that you read like a table) that says whether Query Store is on.
+- The four `sys.query_store_...` views hold the queries, their text, their plans and their runtime statistics. `JOIN` glues the matching rows together.
+- `q.object_id = OBJECT_ID(N'dbo.usp_top_customers_by_region')` keeps only the statements inside FreshMart's report procedure (a saved query you run by name, from M05-L15).
+- `ORDER BY rs.last_execution_time DESC` puts the newest runs first.
+
+```sql title="m15-monitoring/sql/05-query-store.sql"
+-- 05-query-store.sql: Query Store keeps the history of every query and plan. This file only reads it.
+
+-- 1. Is it on, and how full is it?
+SELECT actual_state_desc, desired_state_desc, readonly_reason, query_capture_mode_desc,
+       current_storage_size_mb, max_storage_size_mb
+FROM sys.database_query_store_options;
+
+-- 2. The runs of FreshMart's report procedure: one row per plan per time interval.
+SELECT
+    q.query_id,
+    p.plan_id,
+    LEFT(t.query_sql_text, 60) AS query_start,
+    rs.count_executions,
+    rs.avg_duration,
+    rs.avg_logical_io_reads,
+    rs.last_execution_time
+FROM sys.query_store_query AS q
+JOIN sys.query_store_query_text AS t ON t.query_text_id = q.query_text_id
+JOIN sys.query_store_plan AS p ON p.query_id = q.query_id
+JOIN sys.query_store_runtime_stats AS rs ON rs.plan_id = p.plan_id
+WHERE q.object_id = OBJECT_ID(N'dbo.usp_top_customers_by_region')
+ORDER BY rs.last_execution_time DESC;
+```
+
+You should now see: a tab `05-query-store.sql` inside the folder `sql`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="run-qs" title="2. Run the script">
+
+Press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. This wakes the database on purpose. You run no report first: you want to see what was saved from earlier lessons.
+
+You should now see: two result tables in the **Results** pane, one with the column `actual_state_desc` and one with the column `query_id`.
+
+</Step>
+
+Wait until both tables appear. After a pause this can take about a minute.
+
+<Troubleshoot>
+
+- A message says your IP address is not allowed: your address changed. Click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The first attempt fails once while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- `The user does not have permission to perform this action`: sign in as the work user that owns the database, the account from M05-L03.
+
+</Troubleshoot>
+
+<Step id="read-qs" title="3. Read the two tables">
+
+The numbers belong to your database, so do not compare them with a friend's.
+
+- **The state.** Look at the first table.
+
+  You should now see: `actual_state_desc` reading `READ_WRITE` (Query Store is on and saving). `query_capture_mode_desc` is usually `AUTO`, which means it skips rare, tiny queries.
+- **The runs.** Look at the second table. `avg_duration` is the average time of one run in microseconds (millionths of a second). `avg_logical_io_reads` is the average number of data pages one run read. One row covers one plan in one time slot, an hour by default.
+
+  You should now see: at least one row, with a `query_start` that begins like a `SELECT`, and a `last_execution_time` from an earlier lesson or today.
+- **The plans.** For one `query_id`, count the different `plan_id` values. Several rows with the same `plan_id` are the same plan at different times.
+
+  You should now see: usually one `plan_id` for each `query_id`. One plan means there is no older plan to go back to, so this query was not regressed by a plan change.
+
+</Step>
+
+<Troubleshoot>
+
+- The second table is empty: Query Store skips rare, tiny queries and has not saved yours. Open `m15-monitoring/sql/03-plan.sql`, press **Ctrl+Shift+E** a few times, then run `05-query-store.sql` again.
+- `actual_state_desc` reads `READ_ONLY`: Query Store has stopped saving, usually because it is full. Old rows still show. Note the `readonly_reason` number and carry on. Do not change settings in this lesson.
+
+</Troubleshoot>
+
+### When a plan goes bad
+
+Suppose tomorrow Query Store shows two plans for the report, and the newer one reads far more. That is a plan regression. FreshMart would have three choices:
+
+<Compare id="m15-l05-plan-regression-choices" />
+
+In short: **forcing is a quick bandage, fixing the cause is the cure.** You force nothing today. FreshMart's report has always been heavy, so L06 rewrites it.
+
+### Read what the advisor suggests
+
+<Step id="create-rec" title="4. Create the second script file with this content">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/05-tuning-recommendations.sql`. Paste this into it, then press **Ctrl+S**.
+
+- `sys.dm_db_tuning_recommendations` is a view holding what the database's own advisor suggests, such as forcing an earlier plan.
+- `JSON_VALUE(state, '$.currentValue')` reads one word out of a piece of text in JSON format (names with values), here the status of the suggestion.
+- `ORDER BY score DESC` puts the most valuable suggestion first.
+
+```sql title="m15-monitoring/sql/05-tuning-recommendations.sql"
+-- 05-tuning-recommendations.sql: what the database's own advisor suggests (it may be empty on a quiet database).
+-- Read only. Automatic index creation stays off in this course: an index it adds would be a change M14 never saw.
+SELECT
+    name,
+    type,
+    reason,
+    score,
+    JSON_VALUE(state, '$.currentValue') AS state_now,
+    valid_since,
+    last_refresh
+FROM sys.dm_db_tuning_recommendations
+ORDER BY score DESC;
+```
+
+You should now see: a tab `05-tuning-recommendations.sql` inside the folder `sql`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="run-rec" title="5. Run the advisor script">
+
+Press **Ctrl+Shift+E** with this tab in front, on the same connection. You check the automatic tuning switches in step 8.
+
+You should now see: a **Results** pane with the columns `name`, `type`, `reason`, `score`, `state_now`, `valid_since` and `last_refresh`. It is often empty on a small, quiet database, and that is a real answer.
+
+</Step>
+
+### See the same history in the portal
+
+<Step id="open-qpi" title="6. Open Query Performance Insight">
+
+In [portal.azure.com](https://portal.azure.com), signed in as your work user, open the database `{{SQL_DB}}`. In its left menu, under **Intelligent Performance**, select **Query Performance Insight**.
+
+You should now see: a page with a chart and, below it, a grid of queries with a **Query ID** column. The chart can be empty, because the portal needs a couple of hours of saved history.
+
+</Step>
+
+<Troubleshoot>
+
+- The chart and grid are empty: select the **Custom** tab, choose the past week, then select **Go >**. If it is still empty, come back tomorrow. Your script in step 2 already showed the history.
+- A message says Query Store is not properly configured: check that you opened `{{SQL_DB}}` and that step 3 showed `READ_WRITE`. Do not select a button that clears Query Store, because that deletes the history.
+
+</Troubleshoot>
+
+<Step id="find-query" title="7. Find your report's query in the grid">
+
+Look for the `query_id` you saw in step 3 among the **Query ID** values. The first tab lists only the five queries that used the most processor time, so it can be missing. Select the query to open its details.
+
+You should now see: a detail view with charts of processor time, duration and number of runs for that query. If your ID is not listed, that is a fair answer too: other queries used more time.
+
+</Step>
+
+### Check what automatic tuning may change
+
+<Step id="read-tuning" title="8. Open the Automatic tuning page and read it">
+
+In the same left menu, under **Intelligent Performance**, select **Automatic tuning**. Read only. Do not select **Apply**.
+
+You should now see: three options, for forcing plans, creating indexes and dropping indexes. Creating indexes and dropping indexes are **off**. Forcing plans is usually **on**, because that is Azure's default.
+
+</Step>
+
+**Why creating indexes stays off:** an index the database adds by itself would be a change that your project and your pipelines never saw. That is **drift** (the real database no longer matches the project), which M14-L10 had to find and repair.
+
+<Troubleshoot>
+
+If creating indexes shows **On**, someone turned it on. Do this in the Azure portal as your work user.
+
+1. Set **Create index** to **Off**.
+2. Select **Apply**.
+
+   You should now see: **Create index** reading **Off**.
+
+</Troubleshoot>
+
+<Step id="close-portal" title="9. Close the portal tab">
+
+Close the browser tab that shows the database. A page left open can keep asking the database questions and keep it awake.
+
+You should now see: the tab gone.
+
+</Step>
+
+### Finish
+
+<Step id="disconnect" title="10. Disconnect so the database can pause">
+
+In VS Code, in the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item when you right-click again.
+
+</Step>
+
+<Step id="git-add" title="11. Mark both files for the next snapshot">
+
+Open the terminal with **Terminal**, **New Terminal**, and run this command. `git add` marks only these two files, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/sql/05-query-store.sql m15-monitoring/sql/05-tuning-recommendations.sql
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L05: FreshMart Query Store and tuning recommendation scripts"
+```
+
+You should now see: `2 files changed`.
+
+</Step>
+
+<Step id="git-push" title="13. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+These are read-only scripts, so they go straight to `main`. They deploy nothing.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check both file names, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save both files with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look only at the **Overview** page. The **Status** should read **Paused**. Paused means no compute and no free seconds used.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no VS Code connection or other portal tab is open on this database, wait another 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a history of your slow report that survives a pause, the same history as portal charts, and proof that the database creates no indexes behind your back.
+
+## Stage 2 — Check yourself
+
+<QA q="The plan cache list from L04 is lost on a pause. Why does Query Store still know about the report?">
+
+Query Store saves the queries, plans and runtime statistics on disk inside the database. The plan cache is memory, and memory is emptied when the database pauses.
+
+</QA>
+
+<QA q="The second table shows four rows with the same query_id and plan_id. Does that mean four plans?">
+
+No. There is one plan. Query Store keeps one row for each plan in each time slot, so the rows are the same plan at different times. Count the different `plan_id` values.
+
+</QA>
+
+<QA q="What is a plan regression, and what would you look for in Query Store to spot one?">
+
+The same query starts using a different plan that is slower. Look for one `query_id` with more than one `plan_id`, and compare their `avg_duration` and `avg_logical_io_reads`.
+
+</QA>
+
+<QA q="FreshMart's report has one plan and has always read a lot. Would forcing a plan help?">
+
+No. Forcing picks a plan that already exists. With one plan there is nothing better to go back to. The query itself has to be rewritten, which is L06.
+
+</QA>
+
+<QA q="Why does the course leave automatic index creation off?">
+
+An index the database adds would be a change outside the project and the pipelines. That is drift. An index that does reach the project is hard to remove, because the release check blocks a release that drops an object (M14).
+
+</QA>
+
+<QA q="Query Performance Insight is empty just after you ran the report. Is something broken?">
+
+Not necessarily. The portal needs a couple of hours of saved history, and it shows only the top few queries. The script that reads Query Store shows the same history directly.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart work in a safe state before you start. You delete nothing. You only make sure nothing is still connected to FreshMart's database, because an open connection keeps it awake and uses up its free seconds. If you skip it, the free seconds can run out early.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark next to the FreshMart server.
+2. Close any browser tab that still shows the FreshMart database in the Azure portal. This only closes the page.
+
+   You should now see: no FreshMart database page open.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder, so SwiftShip's files do not land in it.
+
+   You should now see: the left panel says "NO FOLDER OPENED".
+
+<Troubleshoot>
+
+- `Close Folder` asks to save: a FreshMart file has unsaved changes. Choose **Save**, then finish the FreshMart commit in Stage 1 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's slow report is `dbo.usp_late_shipments_by_depot`. Read its history, see it in the portal and check the automatic tuning switches. Change nothing in the database.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Then:
+
+- Create the file `m15-monitoring/sql/05-query-store.sql` in your SwiftShip repo `{{REPO}}`. Start from the Stage 1 script and point it at SwiftShip's report.
+- Create the file `m15-monitoring/sql/05-tuning-recommendations.sql` in the same repo, with the second script.
+- Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user and run both.
+- Open Query Performance Insight and the Automatic tuning page for `{{SQL_DB}}` in the portal. Read them.
+- Add a short entry to `m15-monitoring/tuning-notes.md` that says:
+  - how many plans Query Store holds for your report
+  - whether Query Performance Insight listed it
+  - whether automatic index creation is on or off, and why we keep it that way
+- Close the portal tab, disconnect, then commit and push the three files.
+
+Done looks like: the three files are committed and pushed, no setting or index was added, and after at least 15 minutes the portal shows `{{SQL_DB}}` as **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Only one line of the first script names the procedure. Change that one, and the comment above it.
+- If the second table is empty, run your `m15-monitoring/sql/03-plan.sql` a few times, then try again.
+- Count different `plan_id` values, not rows.
+- For the reason about indexes, think about what M14 calls a change made outside the project.
+
+</details>
+
+### How to submit
+
+1. Close the portal tab.
+
+   You should now see: the tab gone.
+2. In the **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. Save all three files with **Ctrl+S**.
+
+   You should now see: no dot beside the tab names.
+4. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m15-monitoring/sql/05-query-store.sql m15-monitoring/sql/05-tuning-recommendations.sql m15-monitoring/tuning-notes.md
+   git commit -m "M15-L05: SwiftShip Query Store scripts and notes"
+   git push
+   ```
+
+   - `git add` marks your three files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `3 files changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save all three files, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+5. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M15-L05
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere and does not connect to your database. If `python` opens the Microsoft Store, type `py check.py M15-L05` instead.
+
+   You should now see: a `[PASS]` line for `05-query-store.sql`, then `1 passed, 0 failed`.
+
+The script only checks that the file exists. It cannot judge what you wrote, so tick that yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+6. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that nothing is connected and no other portal page for this database is open, wait another 15 minutes, and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts were read on [Monitor performance by using the Query Store](https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store?view=azuresqldb-current), [Query Performance Insight](https://learn.microsoft.com/en-us/azure/azure-sql/database/query-performance-insight-use?view=azuresql), [Automatic tuning](https://learn.microsoft.com/en-us/azure/azure-sql/database/automatic-tuning-overview?view=azuresql), [Enable automatic tuning](https://learn.microsoft.com/en-us/azure/azure-sql/database/automatic-tuning-enable?view=azuresql) and [Serverless auto-pause and auto-resume](https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-auto-pause-resume?view=azuresql) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- that the report's statements are saved in Query Store after the few runs of L03 and L04, and how many `query_id` and `plan_id` rows you see
+- the portal labels **Intelligent Performance**, **Query Performance Insight**, **Custom**, **Go >**, **Query ID** and **Automatic tuning**, and how the three options and their on or off states are worded
+- whether the advisor view has any rows on your database
+- that the mssql **Results** pane shows the two tables, and the shortcut **Ctrl+Shift+E**
+- that closing the portal tab is needed for the database to pause, and the word **Paused** on the **Overview** page
+
+Steps:
+
+- **Steps 1 to 3, the Query Store script.** What: saved a read-only script, ran it and read it. Why: you can rerun it any day and compare with today. Alternative: the portal charts in step 6, which hide `plan_id` details.
+- **Steps 4 and 5, the advisor script.** What: asked what the database suggests. Why: you should know before you change anything. Alternative: the **Performance recommendations** page in the portal.
+- **Steps 6 and 7, Query Performance Insight.** What: looked at the history as charts. Why: a chart shows a change over days faster than rows do. Alternative: the script only.
+- **Step 8, automatic tuning.** What: read the switches. Why: you need to know what the database may change without you. Alternative: the T-SQL view `sys.database_automatic_tuning_options`.
+- **Steps 9 and 10, close and disconnect.** What: ended your activity. Why: the free database pauses only when nothing is using it.
+- **Steps 11 to 13, add, commit, push.** What: stored the two files on GitHub. Why: they survive your laptop and are dated. Alternative: the **Source Control** view in VS Code.
+
+### How Query Store works
+
+Query Store has three parts: queries with their text, plans, and runtime statistics (plus wait statistics, the time spent waiting for something such as a lock (a hold that stops two users changing the same data at once)). The statistics are added up in fixed time slots, so the store stays small. It is on by default in Azure SQL Database. In the `AUTO` capture mode it ignores queries that run rarely and cost almost nothing, which is why a tiny test query may not show.
+
+Viewing or changing Query Store settings, viewing recommendations and automatic tuning's own work can wake a paused serverless database. That is why this lesson does its portal looks while the database is already awake, and the Paused check looks only at **Overview**.
+
+### Plan regression and forcing
+
+Why would a plan change? The optimizer (the part of the database that picks the plan) chooses from what it knows at that moment, such as how many rows a table seems to have. New data or changed indexes can lead to a new choice, and sometimes a worse one.
+
+Forcing is done with the stored procedure `sp_query_store_force_plan`, which takes a `query_id` and a `plan_id`. `sp_query_store_unforce_plan` undoes it. You ran neither. A forced plan is a change to the database, so a team writes it down and reviews it.
+
+### Automatic tuning, one option at a time
+
+- **Force last good plan** (also called automatic plan correction) watches for a regression and forces the earlier plan. It is on by default and changes no object in your database, so it does not cause drift.
+- **Create index** can add indexes and removes them again if they do not help. It is off by default.
+- **Drop index** removes unused or duplicate indexes. It is off by default.
+
+The server can set these for all its databases, and a database can inherit or override them.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.3](/exam-map/), find and fix slow queries.
+
+<QA q="DP-800 2.2.3: SwiftShip's depot report was fast last week and is slow today. Which feature shows whether its plan changed?">
+
+Query Store. It keeps each query's plans and runtime statistics over time, so you can compare the plans for one `query_id`.
+
+</QA>
+
+<QA q="DP-800 2.2.3: you want the database to fix a plan regression by itself. Which automatic tuning option do you use?">
+
+**Force last good plan** (`FORCE_LAST_GOOD_PLAN`). It forces the earlier plan and verifies that it helps. **Create index** is a different thing.
+
+</QA>
+
+<QA q="DP-800 2.2.3: you need the top queries by duration for the past week, in the Azure portal. Where do you go?">
+
+Query Performance Insight, on the **Custom** tab, with the metric set to duration and the interval set to the past week.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.3](/exam-map/): find slow queries with Query Store and Query Performance Insight. Microsoft's [Query Store](https://learn.microsoft.com/en-us/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store?view=azuresqldb-current) and [Query Performance Insight](https://learn.microsoft.com/en-us/azure/azure-sql/database/query-performance-insight-use?view=azuresql) pages explain them. See the [Exam Map](/exam-map/).
