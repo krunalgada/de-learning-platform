@@ -1,0 +1,618 @@
+---
+title: "Ship the faster procedure to test"
+description: Put FreshMart's faster top-customers report into the database project, add a unit test, open a pull request, and let the pipeline deploy it to the test database.
+sidebar:
+  order: 7
+lessonId: M15-L07
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. The two runs use a few minutes of GitHub's free monthly allowance, and the free test database wakes up and uses some free seconds. You end by checking it shows Paused. Production is not touched."
+lastVerified: 2026-12-15
+whereAmI: git-repo
+lifecycle:
+  project: deploy
+  sdlc: release
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.3" }
+prerequisites: [M15-L06, M14-L09]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will put the faster report into FreshMart's database project, add a test for it, and let your pipeline carry it to the **test** database. Production waits for the next lesson.
+- Time: about 24 minutes, plus two waits of 2 to 5 minutes for the runs and a Paused check at least 15 minutes later. Cost: nothing.
+- Your SwiftShip turn: about 22 more minutes.
+:::
+
+**Why this matters:** you proved in M15-L06 that the faster query gives the same answer. FreshMart's managers get nothing from it until it is in the database, and it gets there only through the project and the pipeline.
+
+## Stage 1 — Follow along (FreshMart)
+
+The route, which you built in M14:
+
+1. Change the files on a new [branch](/glossary/#branch).
+2. A [pull request](/glossary/#pull-request) runs `sql-ci`, which builds the [database project](/glossary/#sql-database-project).
+3. Merging runs `sql-cd`, which [publishes](/glossary/#publish) to the **test** database `{{SQL_DB_TEST}}` and runs the tests there.
+
+You need your FreshMart folder `{{REPO}}` with your notes from M15-L06, and [github.com](https://github.com) signed in with your own account. You do not connect to any database in this lesson.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+<CostNote>
+
+**Free.** The runs use a few minutes of your free [GitHub Actions](/glossary/#github-actions) allowance. The test database wakes up and uses a few free [vCore seconds](/glossary/#vcore-second) (units of computing time). No pay-as-you-go is needed for this lesson.
+
+</CostNote>
+
+### Start a branch
+
+<Step id="open-folder" title="1. Open your FreshMart folder">
+
+In VS Code, click **File** > **Open Folder...** and pick your `{{REPO}}` folder.
+
+You should now see: your folder's name at the top of the Explorer.
+
+</Step>
+
+<Step id="open-terminal" title="2. Open a terminal">
+
+Click **Terminal** > **New Terminal**.
+
+You should now see: a terminal panel at the bottom whose path ends with your folder's name.
+
+</Step>
+
+<Step id="switch-main" title="3. Go to the main branch">
+
+Run this. `git switch main` moves you to your shared branch, so the new work starts from there.
+
+```powershell
+git switch main
+```
+
+You should now see: `Switched to branch 'main'` or `Already on 'main'`.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes ... would be overwritten`: run `git status` (lists changed files), then `git add <file>` (picks one), then `git commit -m "Save earlier work"` (saves it). Run the switch again.
+
+</Troubleshoot>
+
+<Step id="pull-main" title="4. Download the newest work">
+
+Run this. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+```powershell
+git pull
+```
+
+You should now see: a list of files, or `Already up to date.`
+
+</Step>
+
+<Step id="make-branch" title="5. Make the branch">
+
+Run this. `git switch -c` creates a new branch and moves you onto it. `perf` is short for performance, which says why the branch exists.
+
+```powershell
+git switch -c perf/top-customers
+```
+
+You should now see: `Switched to a new branch 'perf/top-customers'`.
+
+</Step>
+
+<Troubleshoot>
+
+`a branch named 'perf/top-customers' already exists`: run `git switch perf/top-customers` (moves you onto it) and carry on.
+
+</Troubleshoot>
+
+### Change the project
+
+<Step id="change-procedure" title="6. Replace the procedure file">
+
+In the Explorer, open `m05-source-db/Procedures/usp_top_customers_by_region.sql`. Press **Ctrl+A** (selects everything), paste this over it and press **Ctrl+S**.
+
+It is the query you proved in M15-L06, inside the [stored procedure](/glossary/#stored-procedure) again. It still says `CREATE PROCEDURE`: the file describes how the database should look, and the publish works out how to change what is there.
+
+```sql title="m05-source-db/Procedures/usp_top_customers_by_region.sql"
+-- usp_top_customers_by_region: the biggest-spending loyalty customers in one region.
+-- Example:  EXEC dbo.usp_top_customers_by_region @region = N'North', @top_n = 5;
+-- One JOIN and one GROUP BY: the database reads the orders and lines once and adds up
+-- every customer in a single pass. (M15 rewrote the version that ran a subquery per customer.)
+-- dbo.fn_line_total stays, so the money rule (quantity x price) lives in one place.
+CREATE PROCEDURE dbo.usp_top_customers_by_region
+    @region nvarchar(20),
+    @top_n  int = 5
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT TOP (@top_n)
+        c.customer_id,
+        c.first_name,
+        SUM(dbo.fn_line_total(l.quantity, l.unit_price)) AS total_spent
+    FROM dbo.customers AS c
+    JOIN dbo.orders AS o ON o.customer_id = c.customer_id
+    JOIN dbo.order_lines AS l ON l.order_id = o.order_id
+    JOIN dbo.stores AS s ON s.store_id = o.store_id
+    WHERE s.region = @region
+    GROUP BY c.customer_id, c.first_name
+    ORDER BY total_spent DESC, c.customer_id;
+END;
+```
+
+You should now see: the new text in the editor, and no dot beside the tab name.
+
+</Step>
+
+Your M15-L06 check ran once, by hand. A [unit test](/glossary/#unit-test) repeats a check like it on every later deployment. This one is a **regression test**: it fails if a later change breaks the answer.
+
+<Step id="create-test" title="7. Create the unit test">
+
+Right-click the empty space below the file list, click **New File**, type `m14-cicd/sql-tests/unit/06-top-customers-same-answer.sql`, press **Enter**, paste this and press **Ctrl+S**.
+
+```sql title="m14-cicd/sql-tests/unit/06-top-customers-same-answer.sql"
+-- Unit test: dbo.usp_top_customers_by_region returns a customer with the total of their lines, in the North region.
+-- Everything happens inside a transaction that is rolled back, so no customer, order or line is left behind.
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+
+BEGIN TRAN;
+
+-- Setup: one test customer (the id is not used by the seed data) and two orders in store 1, which is in the North region.
+-- The price of each product is read from dbo.products, never typed here: you may have changed a price in M05.
+IF NOT EXISTS (SELECT 1 FROM dbo.customers WHERE customer_id = 900001)
+    INSERT INTO dbo.customers (customer_id, first_name, city, loyalty_tier, joined_on)
+    VALUES (900001, N'Test', N'Leeds', N'None', '2026-01-01');
+
+DECLARE @price_10 decimal(10, 2) = (SELECT unit_price FROM dbo.products WHERE product_id = 10);
+DECLARE @price_20 decimal(10, 2) = (SELECT unit_price FROM dbo.products WHERE product_id = 20);
+DECLARE @order_a int = (SELECT ISNULL(MAX(order_id), 0) + 1 FROM dbo.orders);
+DECLARE @order_b int = @order_a + 1;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.orders WHERE order_id = @order_a)
+    INSERT INTO dbo.orders (order_id, store_id, customer_id, order_ts, payment_method)
+    VALUES (@order_a, 1, 900001, SYSUTCDATETIME(), N'card');
+
+IF NOT EXISTS (SELECT 1 FROM dbo.orders WHERE order_id = @order_b)
+    INSERT INTO dbo.orders (order_id, store_id, customer_id, order_ts, payment_method)
+    VALUES (@order_b, 1, 900001, SYSUTCDATETIME(), N'card');
+
+IF NOT EXISTS (SELECT 1 FROM dbo.order_lines WHERE order_id = @order_a AND line_no = 1)
+    INSERT INTO dbo.order_lines (order_id, line_no, product_id, quantity, unit_price)
+    VALUES (@order_a, 1, 10, 2, @price_10);
+
+IF NOT EXISTS (SELECT 1 FROM dbo.order_lines WHERE order_id = @order_b AND line_no = 1)
+    INSERT INTO dbo.order_lines (order_id, line_no, product_id, quantity, unit_price)
+    VALUES (@order_b, 1, 20, 1, @price_20);
+
+DECLARE @expected decimal(12, 2) = dbo.fn_line_total(2, @price_10) + dbo.fn_line_total(1, @price_20);
+DECLARE @result TABLE (customer_id int, first_name nvarchar(50), total_spent decimal(12, 2));
+
+-- A top_n larger than the number of customers returns every customer in the region, so the test customer is in the list.
+IF NOT EXISTS (SELECT 1 FROM @result)
+    INSERT INTO @result
+    EXEC dbo.usp_top_customers_by_region @region = N'North', @top_n = 100000;
+
+IF NOT EXISTS (SELECT 1 FROM @result WHERE customer_id = 900001)
+    THROW 50100, N'usp_top_customers_by_region: the test customer is missing from the North report.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM @result WHERE customer_id = 900001 AND total_spent = @expected)
+    THROW 50100, N'usp_top_customers_by_region: the test customer has the wrong total.', 1;
+
+PRINT N'PASS: usp_top_customers_by_region';
+ROLLBACK;
+```
+
+| Part | What it does |
+|---|---|
+| `BEGIN TRAN` ... `ROLLBACK` | opens a [transaction](/glossary/#transaction) and undoes it, so no test rows stay |
+| `SET XACT_ABORT ON` | an error undoes it too |
+| `IF NOT EXISTS (...) INSERT` | adds a row only if it is not there already |
+| `DECLARE @expected` | the total the report must show, worked out from today's prices |
+| `DECLARE @result TABLE (...)` | a [table variable](/glossary/#table-variable): a temporary table that lasts only while the script runs |
+| `INSERT INTO @result EXEC ...` | runs the procedure and puts the rows it returns into that table |
+| `THROW 50100` | fails the test with a message |
+
+You should now see: the file in the `unit` folder, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+The file landed in the wrong folder: drag it into `m14-cicd/sql-tests/unit`. The pipeline only runs tests it finds there.
+
+</Troubleshoot>
+
+<Step id="add-note" title="8. Note the route in your tuning notes">
+
+Open `m15-monitoring/tuning-notes.md`, click at the end of the file, paste this and press **Ctrl+S**. The entry stays **open** until production has the change.
+
+```markdown
+
+## usp_top_customers_by_region: shipping (L07)
+
+- Route: branch perf/top-customers, pull request, sql-ci, merge, then sql-cd to the test database.
+- New unit test: m14-cicd/sql-tests/unit/06-top-customers-same-answer.sql.
+- Status: OPEN. Production still has the old procedure. It closes after the release (M15-L08).
+```
+
+You should now see: the new heading at the bottom of the notes, and no dot on the tab.
+
+</Step>
+
+### Send it through the pipeline
+
+<Step id="git-add" title="9. Mark the three files">
+
+Run this. `git add` picks only these three files for the next snapshot.
+
+```powershell
+git add m05-source-db/Procedures/usp_top_customers_by_region.sql m14-cicd/sql-tests/unit/06-top-customers-same-answer.sql m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Troubleshoot>
+
+`pathspec ... did not match any files`: check the file names, and that the terminal is in `{{REPO}}`.
+
+</Troubleshoot>
+
+<Step id="git-commit" title="10. Save the snapshot">
+
+Run this. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message.
+
+```powershell
+git commit -m "M15-L07: faster top customers report, with a unit test"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Troubleshoot>
+
+Fewer than 3 files: one file was not saved. Press **Ctrl+S** in it, run step 9 again, then `git commit -m "Add the missing file"` (saves it).
+
+</Troubleshoot>
+
+<Step id="git-push" title="11. Send the branch to GitHub">
+
+Run this. `git push` copies the branch to GitHub (`origin`). `-u` remembers the pairing.
+
+```powershell
+git push -u origin perf/top-customers
+```
+
+You should now see: a line including `[new branch]`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in window opens: sign in with your own GitHub account.
+- `Authentication failed`: run the same push line again and finish the sign-in.
+
+</Troubleshoot>
+
+<Step id="open-pr" title="12. Open a pull request">
+
+On your `{{REPO}}` page on GitHub, click **Compare & pull request** in the yellow banner, check that **base** says `main`, then click **Create pull request**.
+
+You should now see: your pull request, with your checklist in the description and a check named `sql-ci / build`.
+
+</Step>
+
+<Troubleshoot>
+
+No yellow banner: click **Pull requests**, then **New pull request**, and set **compare** to `perf/top-customers`.
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="merge-pr" title="13. Merge when the build is green">
+
+Check that `sql-ci / build` has a green tick, click **Merge pull request**, then **Confirm merge**.
+
+You should now see: a purple **Merged** label. The merge has just started `sql-cd`.
+
+</Step>
+
+<Troubleshoot>
+
+**A red cross?** Do not merge. Click the check's name, open the step with the red cross and find the file it names. Fix it and save. Then run `git add <file>` (picks it), `git commit -m "Fix the build"` (saves it) and `git push` (sends it to the same pull request).
+
+</Troubleshoot>
+
+Wait for the run to finish (2-5 minutes).
+
+<Step id="read-run" title="14. Read the deployment run">
+
+On GitHub, click **Actions** > **sql-cd** > the newest run > **deploy-test**.
+
+- Open the step **Publish to the test database**. You should now see: a line about altering `[dbo].[usp_top_customers_by_region]`, and `Successfully published database.`
+- Open the step **Run the unit tests in the test database**. You should now see: `PASS: usp_top_customers_by_region`, and a green tick on `deploy-test`.
+
+</Step>
+
+<Troubleshoot>
+
+**`deploy-test` is red?** Open the step with the red cross.
+
+- A timeout, or the database is not available: it was still waking. Click **Re-run jobs** > **Re-run failed jobs**, then **Re-run jobs**.
+- A test message: a file needs fixing, and a re-run would use the old one. Run these one at a time:
+  1. `git switch main` (your shared branch).
+  2. `git pull` (gets what you merged).
+  3. `git switch -c fix/top-customers` (a new branch for the fix).
+  4. Fix the file, save it, then `git add <file>` (picks it).
+  5. `git commit -m "Fix the top customers change"` (saves it).
+  6. `git push -u origin fix/top-customers` (sends it). Then open a pull request and merge it.
+
+</Troubleshoot>
+
+<Step id="back-to-main" title="15. Go back to main">
+
+In the VS Code terminal, run this. `git switch main` leaves the finished branch.
+
+```powershell
+git switch main
+```
+
+You should now see: `Switched to branch 'main'`.
+
+</Step>
+
+<Step id="pull-merged" title="16. Download the merge">
+
+Run this. `git pull` brings the merge you made on GitHub to your laptop, so the next lesson starts from it.
+
+```powershell
+git pull
+```
+
+You should now see: a list of files that includes `06-top-customers-same-answer.sql`.
+
+</Step>
+
+Wait at least 15 minutes after the run finished (do Stage 2 meanwhile).
+
+<Step id="paused-test" title="17. Check the test database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB_TEST}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: check that no run is going and no VS Code connection uses it, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: test runs the faster report, with a test that guards its answer. Production is unchanged. The next lesson, M15-L08, releases it to production. Without pay-as-you-go you have no release pipeline, so for you the shipping stops here, at test.
+
+## Stage 2 — Check yourself
+
+<QA q="Which database has the faster report now, and which do not?">
+
+Test (`{{SQL_DB_TEST}}`) has it. Production still has the old procedure until the release. Your dev database `{{SQL_DB}}` has the old one too: the M14 pipelines never publish to dev.
+
+</QA>
+
+<QA q="The file says `CREATE PROCEDURE`, but the procedure already exists in test. Why did that work?">
+
+The project describes how the database should look. The publish compares it with the database, sees a different procedure and alters it for you.
+
+</QA>
+
+<QA q="Would the new unit test also pass with the old, slow procedure?">
+
+Yes. Both give the same answer, which is what you wanted. The test guards the answer, not the speed.
+
+</QA>
+
+<QA q="Why does the test read prices from `dbo.products` instead of typing them?">
+
+A price can differ between databases, for example if you changed one in M05. Reading it keeps the test right everywhere.
+
+</QA>
+
+<QA q="The test adds a customer and two orders to the test database. Why are they not there afterwards?">
+
+Everything happens inside a transaction, and `ROLLBACK` undoes it.
+
+</QA>
+
+<QA q="`sql-ci` was green. Did that show the unit test passes?">
+
+No. `sql-ci` only builds the project. The tests run in `sql-cd`, against the test database, after the merge.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 22 more minutes. The two runs (2-5 minutes each) and the Paused check, at least 15 minutes later, are extra.
+
+<Cleanup>
+
+You have never cleaned up before, so here is why: your laptop still has FreshMart's folder open, and new files could land in it. Nothing here deletes anything in Azure, and nothing costs money.
+
+1. Close every editor tab.
+
+   You should now see: no tabs. If you skip this, you may edit a FreshMart file by mistake.
+
+2. If a terminal panel is open, click the bin icon (**Kill Terminal**).
+
+   You should now see: no terminal panel. If you skip this, your Git commands may run in the FreshMart folder.
+
+3. Click **File** > **Close Folder**.
+
+   You should now see: **Open Folder** offered in the Explorer. If you skip this, your new files land in the FreshMart folder.
+
+</Cleanup>
+
+### The brief
+
+Ship SwiftShip's faster "late shipments by depot" report, the one you proved in M15-L06, to SwiftShip's **test** database.
+
+Open your SwiftShip folder `{{REPO}}` in VS Code (**File** > **Open Folder...**), then open a new terminal. Start a branch named `perf/late-shipments` from an up-to-date `main`.
+
+Make these changes in VS Code, inside `{{REPO}}`.
+
+**1. Change `m05-source-db/Procedures/usp_late_shipments_by_depot.sql`.** It still starts with `CREATE PROCEDURE` and takes `@depot_id`. Its query is your M15-L06 rewrite: one `JOIN`, one `GROUP BY`, and the same three columns in the same order.
+
+**2. Create `m14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql`.** Right-click the empty space below the file list, click **New File** and type the whole path. The test must:
+
+- work inside a transaction that it rolls back
+- add one customer with `customer_id` 900001 (`first_name`, `city`, `account_type` `personal`, `joined_on`), only if missing
+- keep the report's result for depot 9 **before** adding anything
+- add two delivered shipments for that customer, one on route 1 and one on route 28, both booked 2026-12-01, promised for 2026-12-03 and delivered on 2026-12-05 (`shipment_id`, `customer_id`, `route_id`, `booked_ts`, `promised_date`, `delivered_ts`, `status`)
+- add one parcel to each, 2.0 kg and 3.0 kg (columns `parcel_id`, `shipment_id`, `weight_kg`, `length_cm`, `width_cm`, `height_cm`; any sizes will do, for example 30, 20 and 10 cm)
+- run the report again, and `THROW 50100` unless route 1 and route 28 each gained exactly one late shipment
+- print `PASS: usp_late_shipments_by_depot`
+
+**3. Add to `m15-monitoring/tuning-notes.md`** a heading for this shipping, with the route and the word **OPEN**: production still has the old procedure.
+
+Then:
+
+- Commit the three files, push the branch, open a pull request, and merge it with **Merge pull request** when the build is green.
+- Wait for `deploy-test` to go green and find your `PASS:` line.
+- Run `git switch main` (your shared branch), then `git pull` (downloads the merge).
+- After at least 15 minutes, check that SwiftShip's `{{SQL_DB_TEST}}` shows **Paused**.
+
+Done looks like: a green `sql-ci` and `sql-cd`, the change on `main`, the note marked OPEN, and the test database **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- To make the branch: `git switch main` (your shared branch), then `git pull` (gets the newest work), then `git switch -c perf/late-shipments` (creates the branch and moves you onto it).
+- The procedure: keep the lines around the query (`CREATE PROCEDURE`, the parameter, `BEGIN`, `SET NOCOUNT ON;`, `END;`) and replace what is between. Your `DECLARE` line is not needed, because the parameter does that job.
+- The test has the shape of FreshMart's in Stage 1. Use two table variables (temporary tables, as `@result` in Stage 1), `@before` and `@after`, with `route_id`, `to_depot_id` and `late_shipments`.
+- Fill each with `INSERT INTO @before` followed by `EXEC` of your procedure.
+- A new shipment or parcel needs an id nobody uses: take the largest id plus 1.
+- A route with no late shipment has no row, so treat a missing row as 0 with `ISNULL(MAX(late_shipments), 0)`.
+- Put `IF NOT EXISTS` before each `INSERT`, as FreshMart's test does.
+- To send your work, use the block below. `git add` picks your three files, `git commit -m` saves them as one snapshot with a message, and `git push -u origin` sends the branch to GitHub so you can open a pull request.
+
+  ```powershell
+  git add m05-source-db/Procedures/usp_late_shipments_by_depot.sql m14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql m15-monitoring/tuning-notes.md
+  git commit -m "M15-L07: faster late shipments report, with a unit test"
+  git push -u origin perf/late-shipments
+  ```
+
+- If the test fails in `deploy-test`, fix it on a new branch: `git switch main` (your shared branch), `git pull` (gets what you merged), `git switch -c fix/late-shipments` (a new branch for the fix). Then `git add <file>` (picks it), `git commit -m "Fix late shipments"` (saves it), `git push -u origin fix/late-shipments` (sends it). Open a pull request and merge it.
+
+</details>
+
+### How to submit
+
+In a terminal at the top of the SwiftShip folder, on an up-to-date `main`, run:
+
+```powershell
+python check.py M15-L07
+```
+
+It reads your files and your Git history and prints a pass or fail for each. It sends nothing anywhere.
+
+You should now see: lines starting `[PASS]` and a last line `3 passed, 0 failed`.
+
+<Troubleshoot>
+
+- `python` opens the Microsoft Store or is not recognized: run `py check.py M15-L07`.
+- The merged-branch check fails: run `git switch main`, then `git pull`, then check again.
+- A file check fails: compare the file name and folder with the brief.
+
+</Troubleshoot>
+
+The script cannot see GitHub's runs or your database, so tick those after looking yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** The pages behind this lesson are Microsoft's [SqlPackage Publish](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage-publish) and [SQL database projects](https://learn.microsoft.com/en-us/sql/tools/sql-database-projects/sql-database-projects), read for M14.
+
+Unconfirmed on a real screen:
+
+- the wording of the publish line for an altered procedure
+- the check name `sql-ci / build` as GitHub displays it
+- the labels **Compare & pull request**, **Re-run failed jobs** and **Kill Terminal**
+- the Azure portal word **Paused** on the **Overview** page
+
+### Why each Stage 1 step was there
+
+- **Steps 1 and 2, folder and terminal.** What: opened the project and a terminal. Why: commands run in the folder you are in. Alternative: the terminal's `cd` command, which moves the terminal to another folder.
+- **Steps 3 to 5, the branch.** What: a new branch from the newest `main`. Why: unfinished work stays away from what gets deployed. Alternative: create the branch from the branch name at the bottom left of VS Code.
+- **Step 6, the procedure.** What: changed the file, not the database. Why: a hand change in a database is [drift](/glossary/#schema-drift), and the next publish would undo it. Alternative: none that keeps the project true.
+- **Step 7, the test.** What: wrote a check of the answer. Why: the M15-L06 comparison ran once, and this runs on every deployment. Alternative: compare by hand each time.
+- **Step 8, the note.** What: recorded the route and left the entry open. Why: the team can see production is still waiting. Alternative: an issue on GitHub.
+- **Steps 9 to 11, add, commit, push.** What: stored the change and sent the branch. Why: a pull request needs the branch on GitHub. Alternative: the **Source Control** view in VS Code.
+- **Steps 12 and 13, pull request and merge.** What: the project was built, then accepted. Why: `main` should only get code that builds. Alternative: push straight to `main`, which skips the check.
+- **Step 14, the run.** What: saw the change arrive and the test pass. Why: a green build never runs your code. Alternative: wait for GitHub's email about failures.
+- **Steps 15 and 16, back to main.** What: brought your laptop up to date. Why: later work starts from the merged code. Alternative: do it at the start of the next lesson and risk forgetting.
+- **Step 17, Paused.** What: the database went back to sleep. Why: awake time uses free seconds. Alternative: the free amount on the **Overview** page.
+
+### How the change travels
+
+<Flow id="m15-l07-ship-route" />
+
+### A tuning change is a normal change
+
+It is tempting to fix a slow procedure by hand on the live database, because it feels urgent. The route you used costs a few minutes and gives you:
+
+- a record of who changed what, and why
+- a build before the change reaches any database
+- a test that stays behind and guards the answer
+- the same code in test now and, later, in production
+
+### What this test does not show
+
+It checks one new customer in one region. It does not measure speed, and it does not prove every customer's total. It catches a change that drops the customer or adds up their lines wrongly. Speed you check with plans and Query Store (M15-L03 to M15-L05).
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.3](/exam-map/), find and fix slow queries.
+
+<QA q="DP-800 2.2.3: FreshMart proved a rewrite of a slow report in dev. How should it reach the shared databases?">
+
+Through the database project: a branch, a pull request that builds it, and a pipeline that publishes and tests it. Not by altering the procedure by hand.
+
+</QA>
+
+<QA q="DP-800 2.2.3: SwiftShip made a report faster. What guards against a later edit changing its numbers?">
+
+An automated test with known input rows that checks the report's result, run on every deployment.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.3](/exam-map/): find and fix slow queries, here by shipping the fix safely. See the [Exam Map](/exam-map/).

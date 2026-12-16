@@ -1,0 +1,32 @@
+title: "FreshMart's faster report travelling to the test database"
+nodes:
+  - { id: branch, label: "perf branch", x: 80, y: 50 }
+  - { id: pr, label: "Pull request", x: 260, y: 50 }
+  - { id: ci, label: "sql-ci build", x: 440, y: 50 }
+  - { id: main, label: "main branch", x: 440, y: 160 }
+  - { id: cd, label: "sql-cd", x: 260, y: 160 }
+  - { id: testdb, label: "Test database", x: 80, y: 160 }
+edges:
+  - { from: branch, to: pr }
+  - { from: pr, to: ci }
+  - { from: ci, to: main }
+  - { from: main, to: cd }
+  - { from: cd, to: testdb }
+steps:
+  - narration: "On the branch perf/top-customers, you change FreshMart's procedure file and add a unit test."
+    highlight: [branch]
+  - narration: "You push the branch and open a pull request. No database is touched."
+    highlight: [branch, pr]
+    token: { from: branch, to: pr }
+  - narration: "The sql-ci workflow builds the database project and shows green or red."
+    highlight: [pr, ci]
+    token: { from: pr, to: ci }
+  - narration: "The build is green, so you merge. The change is now on main."
+    highlight: [ci, main]
+    token: { from: ci, to: main }
+  - narration: "The merge starts sql-cd, which builds the project again."
+    highlight: [main, cd]
+    token: { from: main, to: cd }
+  - narration: "sql-cd publishes to the test database and runs the tests there. Production waits."
+    highlight: [cd, testdb]
+    token: { from: cd, to: testdb }

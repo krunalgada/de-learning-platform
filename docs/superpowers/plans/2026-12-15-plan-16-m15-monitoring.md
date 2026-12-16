@@ -858,6 +858,8 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 
 - **P28 Isolation lesson split; M15 is 33 lessons.** The isolation lesson needed 21 steps (30-35 min). It becomes L09 "Read beside an unsaved change" and L10 "Snapshot isolation: one picture for a whole transaction", both DP-800 2.2.2. Final numbering (old -> new): L01-L07 unchanged, L08 is the new release lesson (P27), old L08 -> L09 (+ new L10), old L09..L31 -> L11..L33. Run ids and incident-log headings follow the new numbers; learner-repo file names keep their old prefixes. Totals: M15 33 lessons, 230 in the course. Cost if wrong: renumbering back.
 
+- **P29 Minor exact-text review fixes** (two sentences in L07) were applied by the run session without another review round. Cost if wrong: two sentences.
+
 ## Execution record
 
 (Filled in by Task 20.)

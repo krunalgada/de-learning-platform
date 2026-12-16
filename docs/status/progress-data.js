@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-16", what: "Plan 16: M15-L07 (ship the faster procedure to test) reviewed PASS; L07 and the isolation lesson were each split, so M15 is 33 lessons (rulings P27-P29)" },
     { when: "2026-12-16", what: "Plan 16: M15-L05 (Query Store and Query Performance Insight) reviewed PASS" },
     { when: "2026-12-16", what: "Plan 16: M15-L06 (rewrite the slow procedure and prove the answer) reviewed PASS" },
     { when: "2026-12-15", what: "Plan 16 batch 2: M15-L03 (read an execution plan) and M15-L04 (find slow queries with DMVs) reviewed PASS; L01-L02 re-reviewed PASS; DP-800 2.2.3 covered" },
