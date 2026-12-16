@@ -19,11 +19,12 @@ test('each exam has real skills and no coming-soon text', async ({ page }) => {
 
 test('DP-700 skill rows show status, module name and Learn links', async ({ page }) => {
   await page.goto(PAGE);
-  // M07 and M14 covered DP-700 1.x, so the planned example is an M15 skill.
-  const planned = page.locator('[id="DP-700-3.1.1"]');
+  // M15 is being written, so the planned example is an M24 skill.
+  const planned = page.locator('[id="DP-700-3.2.6"]');
   await expect(planned).toContainText('Planned');
   await expect(planned).toContainText(/M\d\d — \S/);
-  const learn = planned.getByRole('link').first();
+  // 3.2.6 has no Learn module, so the link is checked on 3.3.1 (it keeps its link once covered).
+  const learn = page.locator('[id="DP-700-3.3.1"]').getByRole('link').first();
   await expect(learn).toHaveAttribute('href', /^https:\/\/learn\.microsoft\.com\//);
   await expect(page.locator('[id="DP-700-2.1.2"]')).toContainText('M09-L03');
   await expect(page.locator('[id="DP-700-2.2.2"]')).toContainText('M08-L07');
