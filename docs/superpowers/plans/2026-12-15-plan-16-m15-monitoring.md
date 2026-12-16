@@ -865,6 +865,7 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P32 SwiftShip has its own Log Analytics workspace** (its resource group is separate), not the plan's shared one; L15 deletes both. Cost if wrong: one extra workspace.
 - **P33 P1 confirmed.** The L15 writer confirmed `AzureDiagnostics` and the column names used by the queries on Learn. Database watcher (MO5) is being retired (2027-04-30), and L15 says so.
 
+- **P34 The alert item stays out of Git.** `act_job_alerts` holds the learner's email, so M15-L19 says never to commit or Undo it; every later lesson that checks Source control says "clean except `act_job_alerts`" (narrows MO8's clean proof). Cost if wrong: a committed email address or one extra sentence per lesson.
 
 ## Execution record
 
