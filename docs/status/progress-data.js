@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-17 — Plan 16 run: batch 14 (M15-L30, L31) written; DP-700 3.3.3 and 3.3.4 covered",
+  updated: "2026-12-17 — Plan 16 run: batch 15 (M15-L32, L33, L34) written; BPA lesson split, M15 now 35 lessons; DP-600 3.2.1 and 3.2.3 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L31 of 34 done; next batch L32 (slow visuals) and L33 (Best Practice Analyzer)",
+  now: "Plan 16 run session: M15-L01 to L34 of 35 done; next L35 (review: what runs, what is off), then Task 20",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -147,7 +147,7 @@ window.PROGRESS = {
       ["T4–T13 twenty-eight lessons in batches (done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (34 lessons planned; 24 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (35 lessons planned; 24 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
       ["Write the plan (done, plan session; rulings MO1–MO16)", "Opus 5.5 (high)"],
       ["T1 simulator bad scenario, m15-expected.json, R16/R17", "implementer (Sonnet 5.5)"],
       ["T2 monitoring and tuning code is tested; monitoring lint; LOG_WORKSPACE token", "implementer (Sonnet 5.5)"],
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-17", what: "Plan 16 batch 15: M15-L32 (slow visuals), L33 (find a model problem) and L34 (fix it through a pull request) reviewed PASS; the BPA lesson was split (ruling P39), so M15 has 35 lessons; P40, P41; DP-600 3.2.1 and 3.2.3 covered; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 14: M15-L30 (tune warehouse tables and queries) and L31 (tune the real-time path) reviewed PASS; DP-700 3.3.3 and 3.3.4 covered; new reference 28-restore-policy.kql; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 13: M15-L28 (faster pipeline runs) and L29 (watch the warehouse) reviewed PASS; DP-700 3.3.2 and 3.3.6 covered; ruling P38 (L29 trimmed to 13 steps, not split); full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 12: M15-L26 (a slow notebook) and L27 (a slow dataflow) reviewed PASS; DP-600 2.4.1 and 2.4.2 covered; ruling P37; full verify passed" },
