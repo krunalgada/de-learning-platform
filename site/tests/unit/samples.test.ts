@@ -546,11 +546,11 @@ describe('M14 rubrics and samples', () => {
 });
 
 describe('M15 rubrics and samples', () => {
-  const ids = Array.from({ length: 34 }, (_, i) => `M15-L${String(i + 1).padStart(2, '0')}`);
+  const ids = Array.from({ length: 35 }, (_, i) => `M15-L${String(i + 1).padStart(2, '0')}`);
   const fails = (text: string) => text.split(/\r?\n/).filter((l) => l.includes('[FAIL]'));
   const swiftship = join(ROOT, 'evaluation', 'reference', 'swiftship');
 
-  it('all 34 M15 lessons have a rubric with checks and a self-check, and every rubric has a self-check about a real run', () => {
+  it('all 35 M15 lessons have a rubric with checks and a self-check, and every rubric has a self-check about a real run', () => {
     for (const id of ids) {
       expect(rubrics[id], id).toBeDefined();
       expect(rubrics[id].checks.length, id).toBeGreaterThan(0);
@@ -582,7 +582,8 @@ describe('M15 rubrics and samples', () => {
       'M15-L28': ['text_has'],
       'M15-L31': ['file_exists', 'file_exists'],
       'M15-L32': ['text_has'],
-      'M15-L33': ['git_branch_merged', 'text_has'],
+      'M15-L33': ['text_has'],
+      'M15-L34': ['git_branch_merged', 'text_has'],
     };
     for (const l of ids) expect(types(l), l).toEqual(special[l] ?? ['file_exists']);
   });

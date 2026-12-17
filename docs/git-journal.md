@@ -541,3 +541,4 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit` for M15-L29 (watch the warehouse): one more local commit; nothing is pushed until the batch verify passes.
 - `git add` + `git commit` for M15-L30 (tune warehouse tables and queries).
 - `git add` + `git commit` for M15-L31 (tune the real-time path), which also adds one reference file (28-restore-policy.kql) and its test updates.
+- `git add` + `git commit`: ruling P39 renumbering (rubrics L33/L34/L35, references, samples test), then M15-L32 (slow visuals) as its own commit.

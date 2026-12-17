@@ -24,4 +24,5 @@
 - nb_silver_parcel_shipments (L26): one Spark action fewer after removing a count that read the whole table early.
 - df_silver_reference (L27): staging turned off for the queries that write straight to the lakehouse.
 - pl_bronze_to_gold (L28): independent activities run side by side, and notebook activities share a session.
-- Performance analyzer (L32): the slowest visual on rep_parcels was the one that showed a measure over many routes. Most of its time was in the formula engine.
+- Performance analyzer (L32: slow visual found): the slowest visual on rep_parcels was the one that showed a measure over many routes. Most of its time was in the formula engine.
+- Best Practice Analyzer (L33): the rule "Set IsAvailableInMdx to false on non-attribute columns" flagged hidden key columns of Parcels. I will fix the key columns of Parcels in L34.

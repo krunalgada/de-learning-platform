@@ -124,7 +124,7 @@ const m14Files = (skip = []) => {
 
 // ... and so are the M15 monitoring files (SQL, scripts, KQL, notebook cells, warehouse queries and notes). Two
 // changes arrive on their own branches, as in the lessons: the unit test for the faster report procedure (L07,
-// `perf/late-shipments`) and the model fix for one Best Practice Analyzer finding (L33, `perf/model-bpa`).
+// `perf/late-shipments`) and the model fix for one Best Practice Analyzer finding (L34, `perf/model-bpa`).
 const REFERENCE_MON = join(REFERENCE_SS, 'm15-monitoring');
 const M15 = 'm15-monitoring/';
 const M15_UNIT_TEST = 'm14-cicd/sql-tests/unit/06-late-shipments-same-answer.sql';
