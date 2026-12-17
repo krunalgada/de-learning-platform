@@ -580,6 +580,7 @@ describe('M15 rubrics and samples', () => {
       'M15-L26': ['text_has'],
       'M15-L27': ['text_has'],
       'M15-L28': ['text_has'],
+      'M15-L31': ['file_exists', 'file_exists'],
       'M15-L32': ['text_has'],
       'M15-L33': ['git_branch_merged', 'text_has'],
     };

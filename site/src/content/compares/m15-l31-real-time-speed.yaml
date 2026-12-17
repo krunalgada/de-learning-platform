@@ -1,0 +1,45 @@
+title: "Ways to make the real-time path sooner or cheaper"
+options:
+  - id: keep-default
+    name: "Keep the default batching time"
+    summary: "The eventhouse collects arriving rows for up to the default batching time, then stores them together in one go."
+    goodFor:
+      - "A stream where a few minutes of delay is fine"
+      - "Keeping the eventhouse's storage work low"
+    watchOut:
+      - "A new row can wait for the whole batching time before a query sees it"
+  - id: shorter-batching
+    name: "Shorten the batching time"
+    summary: "The eventhouse stores arriving rows sooner, so new rows can be queried sooner."
+    goodFor:
+      - "A dashboard or alert that must see a row within seconds"
+    watchOut:
+      - "More, smaller pieces of stored data, so more work and more cost"
+      - "On a very busy table batches are sealed by size, so changing the time does nothing"
+  - id: read-the-view
+    name: "Read a materialized view, not the raw rows"
+    summary: "A view such as SalesPerStore5m keeps the totals up to date, so a report reads a few summary rows."
+    goodFor:
+      - "The same per-store question asked again and again"
+    watchOut:
+      - "It answers only the question it was built for"
+  - id: write-better-query
+    name: "Write the query so it reads less"
+    summary: "Filter on time first, and use has instead of contains when you look for a whole word."
+    goodFor:
+      - "Any query that is slow or uses much CPU, with no change to the stream"
+    watchOut:
+      - "On a small table the difference is hard to see"
+picker:
+  questions:
+    - id: question
+      text: "What is your situation?"
+      answers:
+        - text: "Nobody needs a new row within the last few minutes"
+          points: { keep-default: 3 }
+        - text: "An alert must fire within seconds of a till event"
+          points: { shorter-batching: 3 }
+        - text: "A dashboard asks the same per-store question every few seconds"
+          points: { read-the-view: 3 }
+        - text: "One query uses much more CPU than it should"
+          points: { write-better-query: 3 }

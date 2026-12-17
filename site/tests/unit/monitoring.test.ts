@@ -476,7 +476,7 @@ describe('FreshMart M15 KQL', () => {
     expect(list('workspace-monitoring')).toEqual(['01-jobs.kql', '02-semantic-model.kql', '03-failures.kql', '04-eventstream-errors.kql']);
     expect(list('eventhouse')).toEqual([
       '21-break-parse.kql', '21-ingestion-failures.kql', '21-null-quantity.kql', '21-restore-parse.kql',
-      '28-batching-policy.kql', '28-compare-queries.kql', '28-show-policy.kql',
+      '28-batching-policy.kql', '28-compare-queries.kql', '28-restore-policy.kql', '28-show-policy.kql',
     ]);
   });
   it('log-analytics reads AzureDiagnostics only, with no control command', () => {
@@ -513,6 +513,13 @@ describe('FreshMart M15 KQL', () => {
     const show = read(join(M15, 'kql', 'eventhouse', '28-show-policy.kql'));
     expect(show).toContain('.show table TillEvents policy ingestionbatching');
     expect(show).toContain('.show table TillEvents policy caching');
+  });
+  it('28-restore-policy.kql puts the Fabric default batching policy back', () => {
+    const restore = read(join(M15, 'kql', 'eventhouse', '28-restore-policy.kql'));
+    expect(restore).toMatch(/\.alter table TillEvents policy ingestionbatching/);
+    expect(restore).toContain('"MaximumBatchingTimeSpan": "00:05:00"');
+    expect(restore).toContain('"MaximumNumberOfItems": 500');
+    expect(restore).toContain('"MaximumRawDataSizeMB": 1024');
   });
   it('the compare file has the two pairs and the .show queries call', () => {
     const c = stripKql(read(join(M15, 'kql', 'eventhouse', '28-compare-queries.kql')));
@@ -806,7 +813,7 @@ describe('SwiftShip M15 KQL', () => {
     expect(list('workspace-monitoring')).toEqual(['01-jobs.kql', '02-semantic-model.kql', '03-failures.kql', '04-eventstream-errors.kql']);
     expect(list('eventhouse')).toEqual([
       '21-break-parse.kql', '21-ingestion-failures.kql', '21-null-lat.kql', '21-restore-parse.kql',
-      '28-batching-policy.kql', '28-compare-queries.kql', '28-show-policy.kql',
+      '28-batching-policy.kql', '28-compare-queries.kql', '28-restore-policy.kql', '28-show-policy.kql',
     ]);
   });
   it('the Log Analytics and workspace monitoring queries name no company: they are FreshMart\'s files', () => {
@@ -843,6 +850,13 @@ describe('SwiftShip M15 KQL', () => {
     const show = eh('28-show-policy.kql');
     expect(show).toContain('.show table VanPings policy ingestionbatching');
     expect(show).toContain('.show table VanPings policy caching');
+  });
+  it('28-restore-policy.kql puts the Fabric default batching policy back', () => {
+    const restore = eh('28-restore-policy.kql');
+    expect(restore).toMatch(/\.alter table VanPings policy ingestionbatching/);
+    expect(restore).toContain('"MaximumBatchingTimeSpan": "00:05:00"');
+    expect(restore).toContain('"MaximumNumberOfItems": 500');
+    expect(restore).toContain('"MaximumRawDataSizeMB": 1024');
   });
   it('the compare file has the two pairs and the .show queries call', () => {
     const c = stripKql(eh('28-compare-queries.kql'));

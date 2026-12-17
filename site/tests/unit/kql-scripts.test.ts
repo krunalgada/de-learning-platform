@@ -256,7 +256,7 @@ describe('FreshMart M15 eventhouse reference KQL', () => {
   const dir = join(REF, 'freshmart', 'm15-monitoring', 'kql', 'eventhouse');
   it('every file follows the M11 name rules plus the M15 allow-list', () => {
     const files = walk(dir).filter((f) => f.endsWith('.kql'));
-    expect(files.length).toBe(7);
+    expect(files.length).toBe(8);
     expect(filesProblems(files, 'freshmart', M15_RULES)).toEqual([]);
   });
   it('the null-quantity file is a check query: it filters run_id', () => {
@@ -268,7 +268,7 @@ describe('SwiftShip M15 eventhouse answer KQL (Plan 16 Task 3)', () => {
   const dir = join(REF, 'swiftship', 'm15-monitoring', 'kql', 'eventhouse');
   it('every file follows the M11 SwiftShip name rules plus the M15 allow-list', () => {
     const files = walk(dir).filter((f) => f.endsWith('.kql'));
-    expect(files.length).toBe(7);
+    expect(files.length).toBe(8);
     expect(filesProblems(files, 'swiftship', M15_SS_RULES)).toEqual([]);
   });
   it('the null-latitude file is a check query: it filters run_id', () => {
