@@ -1,0 +1,559 @@
+---
+title: "Tune warehouse tables and queries"
+description: Create statistics on FreshMart's fact table by hand, rewrite one report query so it reads less, and compare the two versions by label in query insights.
+sidebar:
+  order: 30
+lessonId: M15-L30
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. The scripts use a little trial capacity and nothing keeps running. No Azure SQL database is woken."
+lastVerified: 2026-12-17
+whereAmI: warehouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.3.3" }
+  - { exam: DP-700, skill: "3.3.6" }
+  - { exam: DP-600, skill: "2.4.2" }
+prerequisites: [M15-L29]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will create statistics on FreshMart's fact table by hand, write one report query two ways (one reads the wide report view, one reads less), and compare the two by label in query insights.
+- Time: about 25 minutes of your time, plus a wait of up to 15 minutes. Your SwiftShip turn: about 20 more minutes, plus the same wait.
+- Cost: free on the Fabric trial. No Azure SQL database is woken.
+:::
+
+**Why this matters:** requirement R16 says the data team can fix a slow report before the managers complain. Last lesson you learned to see the warehouse. Today you change two things that make report queries cheaper, and you prove the change with the labels you already know.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the warehouse `{{WAREHOUSE}}` in your workspace `{{WORKSPACE}}`, with the star tables and the view `rpt.v_sales` from M09
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- The **optimizer** is the part of the warehouse that, before a query runs, chooses how to run it. Its chosen recipe is the **execution plan**.
+- A **statistic** is a small summary the warehouse keeps about one column: roughly how many rows there are and how the values are spread out. The optimizer reads it to guess how many rows each step will touch. A good guess gives a good plan.
+- Learn says the warehouse makes statistics **automatically** when a query needs one and none exists, and refreshes them when the data has changed a lot. A query that has to wait for a missing statistic takes a little longer. You can also create them **by hand**.
+- A **wide** query reads through many tables or columns it does not need. A **narrow** query keeps only the rows and columns it needs, as early as it can.
+- A **histogram** is a count of how many rows fall into each range of values. Learn says the statistics you make by hand are histogram-based, one column each.
+- A **view** is a saved query that you read like a table. `rpt.v_sales` is one.
+- Result set caching is mentioned in Stage 4. You do nothing about it today.
+
+### What you are about to do
+
+You change only the warehouse's own statistics, which is safe. You do not change a table, a view or a row. You save two scripts, run them, compare two queries, and write one sentence.
+
+Learn warns that the optimizer may choose the same plan for the wide and the narrow query, so on a small table the two may take about the same time. That is a fine answer. You write down what you see.
+
+<CostNote>
+
+**Free on the trial.** The scripts are small. No Azure SQL database is touched, so there is no Paused check today.
+
+</CostNote>
+
+### Save the two scripts
+
+Each of these two steps does the same thing: create a file, paste, save. `--` starts a comment, which SQL ignores.
+
+<Step id="create-stats" title="1. Create the statistics script">
+
+In VS Code, make a new file `m09-warehouse/17-statistics.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below and press **Ctrl+S**.
+
+- `IF NOT EXISTS (SELECT 1 FROM sys.stats ...)` asks the warehouse's list of statistics whether this one exists. It makes the script safe to run twice.
+- `CREATE STATISTICS st_sales_date_key ON fact.sales (date_key)` makes a statistic on one column. `WITH FULLSCAN` reads every row, not a sample.
+- The four columns are the keys that report queries join and filter on.
+- `UPDATE STATISTICS fact.sales;` refreshes them. You do it after a big load, so the numbers match the new data.
+
+```sql title="m09-warehouse/17-statistics.sql"
+-- Statistics tell the warehouse how the values in a column are spread out, so it can choose a good plan.
+-- The warehouse makes some by itself. These are for the fact table's join columns, made by hand.
+-- Safe to run twice: each one is made only if it is missing.
+IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = 'st_sales_date_key' AND object_id = OBJECT_ID('fact.sales'))
+    CREATE STATISTICS st_sales_date_key ON fact.sales (date_key) WITH FULLSCAN;
+
+IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = 'st_sales_store_key' AND object_id = OBJECT_ID('fact.sales'))
+    CREATE STATISTICS st_sales_store_key ON fact.sales (store_key) WITH FULLSCAN;
+
+IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = 'st_sales_product_key' AND object_id = OBJECT_ID('fact.sales'))
+    CREATE STATISTICS st_sales_product_key ON fact.sales (product_key) WITH FULLSCAN;
+
+IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = 'st_sales_customer_key' AND object_id = OBJECT_ID('fact.sales'))
+    CREATE STATISTICS st_sales_customer_key ON fact.sales (customer_key) WITH FULLSCAN;
+
+-- Refresh them after a big load
+UPDATE STATISTICS fact.sales;
+```
+
+You should now see: the script saved in the folder `m09-warehouse`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="create-rewrite" title="2. Create the rewrite script">
+
+Make a new file `m15-monitoring/warehouse/27-rewrite.sql`, paste the script below and press **Ctrl+S**.
+
+- Both queries give the same answer: sales for each store in the North region.
+- The first reads the report view `rpt.v_sales`, which joins five tables and carries many columns, then filters. The second picks the North stores first and joins only the fact table to them.
+- `OPTION (LABEL = '...')` names each query, so you can find it in query insights.
+
+```sql title="m15-monitoring/warehouse/27-rewrite.sql"
+-- 27-rewrite.sql: the same answer (sales per store in the North region) written two ways.
+-- The labels let you compare the two runs in query insights. Run each query on its own.
+
+-- Wider: goes through the whole report view, which joins five tables, then filters
+SELECT v.store_name, SUM(v.line_amount) AS sales_amount
+FROM rpt.v_sales AS v
+WHERE v.region = 'North'
+GROUP BY v.store_name
+OPTION (LABEL = 'm15-27-wide');
+
+-- Narrower: keeps only the North stores first, then joins just the fact table to them
+SELECT st.store_name, SUM(f.line_amount) AS sales_amount
+FROM (SELECT store_key, store_name FROM dim.store WHERE region = 'North') AS st
+INNER JOIN fact.sales AS f ON f.store_key = st.store_key
+GROUP BY st.store_name
+OPTION (LABEL = 'm15-27-narrow');
+```
+
+You should now see: the script saved, and no dot beside the tab name.
+
+</Step>
+
+### Create the statistics
+
+<Step id="run-stats" title="3. Create the statistics in the warehouse">
+
+Do these one at a time:
+
+- In VS Code, open a terminal (**Terminal**, **New Terminal**); if one is already open in your repo folder, use it. Run this. `Get-Content` reads the file and `Set-Clipboard` puts its text on your clipboard. It changes no file.
+
+  ```powershell
+  Get-Content m09-warehouse/17-statistics.sql | Set-Clipboard
+  ```
+
+  You should now see: the prompt back, with no message.
+- In Fabric, open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**. Click inside the editor and press **Ctrl+V**.
+
+  You should now see: `{{WAREHOUSE}}` in the **Explorer** pane, and 17 lines of SQL in the editor.
+- Select **Run** (with nothing selected it runs the whole editor).
+
+  You should now see: a message that the commands completed successfully, and no error.
+
+</Step>
+
+<Troubleshoot>
+
+- `Cannot find path`: the terminal is not in your repo folder. Close it, open it again from **Terminal**, **New Terminal**, and run the line again.
+- You see `{{LAKEHOUSE}}` and not the warehouse: you opened the wrong item. Go back to the workspace list and select `{{WAREHOUSE}}`.
+- `Invalid object name 'fact.sales'`: the M09 star was not loaded. Check **Explorer** shows a schema `fact`.
+- A statistic already exists: nothing breaks. Each `CREATE` is guarded, so an earlier try is simply skipped.
+
+</Troubleshoot>
+
+<Step id="check-stats" title="4. Check the statistics exist">
+
+Open a second query on the warehouse (**New SQL query**) and paste this. It asks the list of statistics (`sys.stats`) for the ones on `fact.sales` whose name starts `st_sales_`. In `LIKE`, `%` stands for any text. Then select **Run**.
+
+```sql
+SELECT name FROM sys.stats WHERE object_id = OBJECT_ID('fact.sales') AND name LIKE 'st_sales_%';
+```
+
+You should now see: four rows: `st_sales_date_key`, `st_sales_store_key`, `st_sales_product_key` and `st_sales_customer_key`.
+
+</Step>
+
+<Troubleshoot>
+
+No rows: step 3 did not run, or you ran it in another item. Go back to the first query tab and select **Run** again.
+
+</Troubleshoot>
+
+### Compare two versions of one query
+
+<Step id="open-rewrite" title="5. Put the rewrite script in a new query">
+
+Do these one at a time:
+
+- In the VS Code terminal, run this. It copies the rewrite script's text to your clipboard and changes no file.
+
+  ```powershell
+  Get-Content m15-monitoring/warehouse/27-rewrite.sql | Set-Clipboard
+  ```
+
+  You should now see: the prompt back, with no message.
+- In Fabric, in `{{WAREHOUSE}}`, select **New SQL query**, click inside the editor and press **Ctrl+V**.
+
+  You should now see: 16 lines of SQL, with `OPTION (LABEL = 'm15-27-wide');` on line 9.
+
+</Step>
+
+<Troubleshoot>
+
+The line numbers in the next steps do not match: you pasted twice, or typed in the editor. Press **Ctrl+A**, **Ctrl+V** to start again.
+
+</Troubleshoot>
+
+<Step id="run-wide" title="6. Run the wide query">
+
+Select lines 5 to 9 (`SELECT v.store_name` to `OPTION (LABEL = 'm15-27-wide');`) with the mouse, then select **Run**.
+
+You should now see: one row for each North store, with a `sales_amount` beside each.
+
+</Step>
+
+<Troubleshoot>
+
+- `Invalid object name 'rpt.v_sales'`: the view is missing. Run the M09 script `09-report-objects.sql` again.
+- Several result tabs, or an error near the label: you selected extra or too few lines. Select exactly the five lines named, and run again.
+
+</Troubleshoot>
+
+<Step id="run-narrow" title="7. Run the narrow query">
+
+Select lines 12 to 16 (`SELECT st.store_name` to `OPTION (LABEL = 'm15-27-narrow');`) with the mouse, then select **Run**.
+
+You should now see: the same rows and the same `sales_amount` values as in step 6.
+
+</Step>
+
+**Wait:** until 15 minutes have passed since step 7. A finished query can take up to 15 minutes to appear in query insights.
+
+<Step id="read-insights" title="8. Compare the two runs in query insights">
+
+Open a new query on the warehouse and paste this. It lists your two labelled runs, newest first, with how long each took. Then select **Run**.
+
+```sql
+SELECT label, start_time, total_elapsed_time_ms, row_count, status
+FROM queryinsights.exec_requests_history
+WHERE label LIKE 'm15-27-%'
+ORDER BY start_time DESC;
+```
+
+You should now see: two rows, `m15-27-narrow` and `m15-27-wide`, each with the same `row_count` and a `status` of `Succeeded`. Compare `total_elapsed_time_ms`: the narrow one is shorter, or about the same.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the history is not ready. Wait five minutes and run again.
+- The wide query looks shorter: the first query you run can pay for a **cold start** (extra time while the warehouse loads data it has not used recently), and a small table hides differences. That is an honest answer. Write it down as it is.
+- `Invalid object name 'queryinsights.exec_requests_history'`: you are not connected to a warehouse. Check **Explorer**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="9. Write your finding in your notes">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add the lines below at the end, replace the words in `< >` and press **Ctrl+S**. Do not copy numbers from the result, only words.
+
+```markdown
+## L30: warehouse tuned
+
+- Statistics: four made by hand on fact.sales; running the script twice changes nothing.
+- Rewrite: the narrow query took <less time or about the same time> than the wide query for the same answer.
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+### Keep the scripts
+
+<Step id="source-control" title="10. Check Fabric has nothing to commit">
+
+In Fabric, open `{{WORKSPACE}}` and select **Source control** at the top.
+
+You should now see: no change, or only `act_job_alerts` listed.
+
+</Step>
+
+<Troubleshoot>
+
+- The warehouse `{{WAREHOUSE}}` is listed as changed: commit it from there (select it, add a message, select **Commit**), so Git and the workspace agree.
+- Never commit or **Undo** `act_job_alerts`: it holds your email address.
+
+</Troubleshoot>
+
+<Step id="git-add" title="11. Mark the files for the next commit">
+
+`git add` marks files for the next commit. Here it marks the statistics script, the warehouse folder and your notes.
+
+```powershell
+git add m09-warehouse/17-statistics.sql m15-monitoring/warehouse m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the commit">
+
+`git commit -m "..."` saves the marked files in your history, with a message.
+
+```powershell
+git commit -m "M15-L30: warehouse statistics and a rewritten query"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save each file with **Ctrl+S**, then run steps 11 and 12 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="13. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: four hand-made statistics, a script that is safe to run twice, a narrower query that gives the same answer, and a note of what you saw. The warehouse has no other change. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What does a statistic tell the warehouse, and who reads it?">
+
+It summarises how the values in a column are spread out. The optimizer reads it to guess how many rows each step of a query will touch, and so to choose a good plan.
+
+</QA>
+
+<QA q="The warehouse already makes statistics by itself. Why create some by hand?">
+
+So they exist before the first report query. A missing statistic is made while the query waits, so the first query after a load can be slower. Hand-made statistics on the fact table's join and filter columns avoid that.
+
+</QA>
+
+<QA q="You run the statistics script a second time. What happens?">
+
+Nothing changes. Each `CREATE STATISTICS` sits behind `IF NOT EXISTS`, so one that exists is skipped. Only `UPDATE STATISTICS` runs again, and it refreshes them.
+
+</QA>
+
+<QA q="When do you run UPDATE STATISTICS?">
+
+After a big load that changes many rows, so the numbers match the new data.
+
+</QA>
+
+<QA q="Both of your queries gave the same rows. What did the narrow one change?">
+
+It kept only the North stores first and joined only the fact table to them, so it read fewer columns and fewer rows. The answer is the same, and the work is the same or less.
+
+</QA>
+
+<QA q="Why compare the two queries by label and not by their text?">
+
+The label is a name you chose, so you find your two runs at once. The text of two versions differs, which makes a search for it error-prone.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus the same wait of up to 15 minutes.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only, and no Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not run SwiftShip's scripts against the wrong warehouse. You delete nothing.
+
+1. In the browser, close the FreshMart warehouse and query tabs.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, open its warehouse `{{WAREHOUSE}}`, and select **New SQL query**.
+
+   You should now see: an empty editor, with `{{WAREHOUSE}}` in the **Explorer** pane.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatchers run parcel reports against the warehouse. You are asked to give the fact table statistics and to make one report query cheaper. The fact table is `fact.parcels` (columns `date_key`, `depot_key`, `route_key`, `customer_key`, `weight_kg`). The view `rpt.v_parcels` has `depot_id`, `depot_name` and `weight_kg`, and the table `dim.depot` has `depot_key`, `depot_id` and `depot_name`.
+
+All files go in your SwiftShip repo `{{REPO}}`: the statistics script in `m09-warehouse/`, the rewrite in `m15-monitoring/warehouse/` (create the folders if they are missing).
+
+- Create `m09-warehouse/17-statistics.sql`. It makes four statistics on `fact.parcels`, named `st_parcels_date_key`, `st_parcels_depot_key`, `st_parcels_route_key` and `st_parcels_customer_key`, each on its column with `WITH FULLSCAN`, and each made only if missing. It ends with `UPDATE STATISTICS fact.parcels;`. Run it in `{{WAREHOUSE}}`, and then run it a second time. Nothing changes the second time.
+- Check in `sys.stats` that the four statistics exist.
+- Create `m15-monitoring/warehouse/27-rewrite.sql` with two queries that both return the total `weight_kg` as `total_weight_kg` for depot 9, by `depot_name`. The first goes through `rpt.v_parcels` and filters `depot_id = 9`, with the label `m15-27-wide`. The second keeps the depot with `depot_id = 9` from `dim.depot` first, then joins `fact.parcels` to it on `depot_key`, with the label `m15-27-narrow`. Run each on its own.
+- Wait up to 15 minutes. Then read both labels in `queryinsights.exec_requests_history` and write one sentence in `m15-monitoring/tuning-notes.md` under `## L30: warehouse tuned`: whether the narrow query took less time or about the same.
+- Commit the two scripts and the notes and push them.
+
+Done looks like: four `st_parcels_` statistics in `sys.stats`, the same answer from both queries, your sentence saved, **Source control** in Fabric showing no change (or only `act_job_alerts`), and the files on GitHub.
+
+<Troubleshoot>
+
+- An error that a column is not found: open `rpt.v_parcels` or `dim.depot` in **Explorer** and read the column names, then fix your script.
+- The history shows no rows: wait until 15 minutes have passed since the second query.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Copy FreshMart's script and change the table name, the statistic names and the four column names.
+- A guard has the shape `IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = '...' AND object_id = OBJECT_ID('fact.parcels'))`, with the `CREATE STATISTICS` line right below it.
+- For the narrow query, put the filter inside a small `SELECT ... FROM dim.depot WHERE ...` in the `FROM` clause, and join the fact table to it.
+- The label goes at the very end of each query, after `GROUP BY`.
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L30
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L30`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the file `m09-warehouse/17-statistics.sql` is missing. Check its folder and name, save it and run the script again.
+
+</Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: [statistics in the Fabric warehouse](https://learn.microsoft.com/en-us/fabric/data-warehouse/statistics), [result set caching](https://learn.microsoft.com/en-us/fabric/data-warehouse/result-set-caching) and [query insights](https://learn.microsoft.com/en-us/fabric/data-warehouse/query-insights).
+
+Unconfirmed on a real screen:
+
+- the **New SQL query**, **Run** and **Explorer** labels
+- whether you can select lines of a pasted script and run only those
+- the line numbers in steps 6 and 7 (they assume the rewrite script pasted alone, as in step 5)
+- the **Source control** label and the **Commit** button
+- whether `Set-Clipboard` output pastes with its line breaks intact
+- the columns of `exec_requests_history` (read on Learn, not seen on screen)
+- whether the narrow query is really shorter on your data: on a small table the two may take about the same time, and the optimizer may pick the same plan
+- the columns `store_name`, `region` and `line_amount` of `rpt.v_sales` and `dim.store`, which come from the M09 scripts
+
+### Why each step was there
+
+- **Steps 1 and 2** (create, paste, save) saved the scripts first, so the wait later is not idle time.
+- **Steps 3 and 4** made the statistics in their own tab and proved they exist.
+- **Steps 5 to 7** ran the same question two ways. The first query goes through a view that joins five tables and returns many columns the answer does not use. The second drops all that.
+- **Step 8** compared by label, not by text. Compare, never quote: numbers differ between runs and between trial capacities.
+- **Steps 9 to 13** kept your finding, checked Fabric had nothing to commit, and kept the files in Git.
+
+### What the warehouse does without you
+
+Learn says the warehouse creates statistics when a query needs them (names start `_WA_Sys_`), refreshes them when the data has changed enough, and refreshes some of them in the background after a load. So hand-made statistics are for columns that matter on a big table. Learn also says only single-column statistics can be made by hand, which is why the script has four. Check your statistics with `sys.stats`, and `DBCC SHOW_STATISTICS` shows a histogram.
+
+### Statistics choices compared
+
+<Compare id="m15-l30-statistics-choices" />
+
+### Result set caching
+
+Learn says result set caching (the warehouse keeping the final answer of a query, so the next identical run is fast) is on by default in a warehouse, and shows no preview label on its page (read 2026-12-17). It stores the final result of a repeatable `SELECT`, so the next identical run is answered without redoing the work. A query is eligible only if it reads a table of at least 100,000 rows, returns no more than about 10,000 rows, and avoids things like `GETDATE()`, row-level security (rules that show each user only some rows) and time travel (reading a table as it was earlier). The column `result_cache_hit` in `exec_requests_history` says whether a run used or created the cache. You did nothing about it today. If you run the same query twice and the second is much faster, it may have come from the cache, so compare different versions by label, once each, and not the same text twice.
+
+### What else makes a warehouse query cheaper
+
+- Select only the columns you need, never `SELECT *` on a fact table.
+- Filter early, on the column that is in the dimension (as the narrow query does).
+- Keep data types small and exact. The M09 rules (no `nvarchar`, no `datetime`) already follow this.
+- Avoid a function wrapped around a filter column, such as `YEAR(order_date) = 2026`: use a range on the column instead.
+
+### How the exam asks about this
+
+Skills: [DP-700 3.3.3](/exam-map/), optimize a data warehouse, [DP-700 3.3.6](/exam-map/), optimize query performance, and [DP-600 2.4.2](/exam-map/), optimize a warehouse.
+
+<QA q="DP-700 3.3.3: A SwiftShip report is slow right after the nightly load. Which two things on the fact table can help?">
+
+Create single-column statistics on its join and filter columns, and run `UPDATE STATISTICS` after the load, so the optimizer plans with numbers that match the new data.
+
+</QA>
+
+<QA q="DP-600 2.4.2: Can you create a statistic over several columns in a Fabric warehouse?">
+
+No. Only single-column histogram statistics can be created by hand. The warehouse creates the others itself.
+
+</QA>
+
+<QA q="DP-700 3.3.6: How do you tell whether a rewrite of a report query helped?">
+
+Give each version a label with `OPTION (LABEL = '...')`, run each once, and compare the two rows in `queryinsights.exec_requests_history`.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.3.3](/exam-map/), [DP-700 3.3.6](/exam-map/) and [DP-600 2.4.2](/exam-map/). See the [Exam Map](/exam-map/).

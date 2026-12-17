@@ -1,0 +1,38 @@
+title: "Who looks after a warehouse table's statistics?"
+options:
+  - id: automatic-only
+    name: "Leave it to the warehouse"
+    summary: "The warehouse makes a statistic the first time a query needs one, and refreshes it when the data has changed a lot."
+    goodFor:
+      - "Small tables, and tables that few queries touch"
+      - "When you have no slow query to explain"
+    watchOut:
+      - "The first query that needs a missing statistic waits while it is made"
+      - "You do not choose which columns get one"
+  - id: create-by-hand
+    name: "Create statistics by hand"
+    summary: "You create a one-column statistic on the join and filter columns of the big fact table, so they exist before the first report query."
+    goodFor:
+      - "A fact table that many report queries join and filter"
+      - "Making the first query after a load no slower than the next"
+    watchOut:
+      - "One column at a time: a statistic over several columns is not supported"
+      - "Guard each one so a second run changes nothing"
+  - id: update-after-load
+    name: "Refresh them after a big load"
+    summary: "After a load that changes many rows, run UPDATE STATISTICS so the numbers match the new data."
+    goodFor:
+      - "A fact table that is reloaded every night"
+    watchOut:
+      - "A refresh reads the table again, so do it after the load, not before every query"
+picker:
+  questions:
+    - id: question
+      text: "What is your situation?"
+      answers:
+        - text: "A small table that is rarely queried"
+          points: { automatic-only: 3 }
+        - text: "A big fact table that every report joins"
+          points: { create-by-hand: 3 }
+        - text: "The table was just reloaded with many new rows"
+          points: { update-after-load: 3 }

@@ -539,3 +539,4 @@ later on GitHub as a *pull request*.
 - `git fetch origin` then `git merge --ff-only origin/feat/m15-monitoring`: downloaded what was on GitHub and moved this worktree's branch forward to it (a fast-forward cannot lose work). Head was b1288d3.
 - `git add` + `git commit` for M15-L28 (faster pipeline runs): saves that lesson, its flow, compare, rubric, glossary terms and exam coverage as one commit on this local branch.
 - `git add` + `git commit` for M15-L29 (watch the warehouse): one more local commit; nothing is pushed until the batch verify passes.
+- `git add` + `git commit` for M15-L30 (tune warehouse tables and queries).
