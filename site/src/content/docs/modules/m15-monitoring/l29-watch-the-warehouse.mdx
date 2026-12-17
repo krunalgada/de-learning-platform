@@ -1,0 +1,557 @@
+---
+title: "Watch the warehouse: capacity, DMVs, query insights"
+description: See who is connected to FreshMart's warehouse, label two report queries and find them in query insights, and read how much capacity the warehouse uses in the Capacity Metrics app.
+sidebar:
+  order: 29
+lessonId: M15-L29
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. The scripts only read, and the two report queries use a little trial capacity. The Capacity Metrics app is free to install. No Azure SQL database is woken."
+lastVerified: 2026-12-17
+whereAmI: warehouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: serve
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.3.6" }
+  - { exam: DP-600, skill: "2.4.1" }
+prerequisites: [M15-L28]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will see who is connected to FreshMart's warehouse and what is running, label two report queries and find them in the warehouse's query history, and read how much shared capacity the warehouse uses.
+- Time: about 25 minutes of your time, plus a wait of up to 15 minutes (the app steps fill about half of it). Your SwiftShip turn: about 20 more minutes, plus the same wait.
+- Cost: free on the Fabric trial. Nothing changes in Fabric, and no Azure SQL database is woken.
+:::
+
+**Why this matters:** requirement R16 says the data team can find a slow report before the managers complain. FreshMart's analysts run reports against the warehouse all day. You need three answers: what is running now, which finished query was slow, and whether the warehouse is using more than its share of the capacity.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the warehouse `{{WAREHOUSE}}` in your workspace `{{WORKSPACE}}`, with the view `rpt.v_sales` from M09
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user (a workspace admin), and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A [DMV](/glossary/#dmv-dynamic-management-view) (dynamic management view) is a read-only table that the database fills in itself, with facts about what it is doing. You read it with a normal `SELECT`. In the warehouse, three DMVs show **connections** (who is plugged in), **sessions** (one sign-in's work) and **requests** (what is running now).
+- **Query insights** are views in a schema called `queryinsights` that the warehouse fills in itself with a history of finished queries: when each ran, how long it took, how many rows it returned, and whether it succeeded. A finished query can take up to 15 minutes to appear.
+- A **query label** is a name you attach to a query with `OPTION (LABEL = '...')` at its end. The warehouse stores it, so you can find that query later by name.
+- A **capacity unit (CU)** is one unit of the shared computing power your trial [capacity](/glossary/#capacity) gives every Fabric item. A bigger job uses more CU. The **Capacity Metrics app** is a free Microsoft Power BI app that shows which items used how much.
+- **Throttling** is Fabric slowing or refusing new work when the items use more than the capacity allows. **Smoothing** spreads a short burst of use over the next minutes (and hours for background jobs), so one busy moment does not trigger throttling at once.
+
+### What you are about to do
+
+You read and run only. You change nothing in Fabric, and nothing goes in Git from Fabric. You save three small scripts in your repo, run them in the warehouse, and write one sentence in your notes.
+
+Which tool answers which question? Live DMVs say what is running now. Query insights say which finished query was slow. The Capacity Metrics app says how much shared capacity an item uses. The Monitor hub (M15-L16) says whether a job succeeded. Stage 4 has the full comparison.
+
+<CostNote>
+
+**Free on the trial.** The two report queries are small. The warehouse is part of your trial capacity, and no Azure SQL database is touched, so there is no Paused check today.
+
+</CostNote>
+
+### Save the three scripts
+
+Each of these three steps does the same thing: create a file, paste, save. `--` starts a comment, which SQL ignores.
+
+<Step id="create-live" title="1. Create the live-activity script">
+
+In VS Code, make a new file `m15-monitoring/warehouse/26-live-activity.sql` (select the **New File** icon, type the name, press **Enter**). Paste the script below and press **Ctrl+S**.
+
+- `sys.dm_exec_connections` lists each connection. `sys.dm_exec_sessions` says who signed in. `sys.dm_exec_requests` says what is running.
+- `INNER JOIN` keeps a connection only when its session exists. `LEFT JOIN` keeps every connection, and leaves the request columns empty when nothing is running.
+- `ORDER BY c.connect_time DESC` puts the newest connection first.
+
+```sql title="m15-monitoring/warehouse/26-live-activity.sql"
+-- 26-live-activity.sql: who is connected to the warehouse and what is running right now. Read only.
+SELECT
+    c.session_id,
+    s.login_name,
+    s.status AS session_status,
+    c.connect_time,
+    r.status AS request_status,
+    r.command,
+    r.start_time,
+    r.total_elapsed_time AS elapsed_ms
+FROM sys.dm_exec_connections AS c
+INNER JOIN sys.dm_exec_sessions AS s ON s.session_id = c.session_id
+LEFT JOIN sys.dm_exec_requests AS r ON r.session_id = c.session_id
+ORDER BY c.connect_time DESC;
+```
+
+You should now see: the script saved in the folder `warehouse` of `m15-monitoring`, and no dot beside the tab name.
+
+</Step>
+
+<Step id="create-labelled" title="2. Create the labelled-queries script">
+
+Make a new file `m15-monitoring/warehouse/26-labelled-queries.sql`, paste the script below and press **Ctrl+S**.
+
+- `SUM(line_amount)` with `GROUP BY` adds up the sales of each region (or category).
+- `rpt.v_sales` is the report [view](/glossary/#view) you built in M09.
+- `OPTION (LABEL = '...')` at the end attaches a name to the query. It changes nothing in the answer.
+
+```sql title="m15-monitoring/warehouse/26-labelled-queries.sql"
+-- 26-labelled-queries.sql: two report queries, each with a label so you can find them later in query insights.
+-- Run each one on its own.
+SELECT region, SUM(line_amount) AS sales_amount
+FROM rpt.v_sales
+GROUP BY region
+OPTION (LABEL = 'm15-sales-by-region');
+
+SELECT category, SUM(line_amount) AS sales_amount
+FROM rpt.v_sales
+GROUP BY category
+OPTION (LABEL = 'm15-sales-by-category');
+```
+
+You should now see: the script saved, and no dot beside the tab name.
+
+</Step>
+
+<Step id="create-insights" title="3. Create the query-insights script">
+
+Make a new file `m15-monitoring/warehouse/26-query-insights.sql`, paste the script below and press **Ctrl+S**.
+
+- `queryinsights.exec_requests_history` has one row for each finished query.
+- `WHERE label LIKE 'm15-%'` keeps only queries whose label starts `m15-`. `%` stands for any text.
+- `ORDER BY start_time DESC` puts the newest first.
+- `long_running_queries` and `frequently_run_queries` are summaries: queries of the same shape are counted together.
+
+```sql title="m15-monitoring/warehouse/26-query-insights.sql"
+-- 26-query-insights.sql: what the warehouse remembers about finished queries. Read only.
+-- A finished query can take up to 15 minutes to show up here. Run each SELECT on its own.
+
+-- 1. Your two labelled queries
+SELECT TOP (10) label, start_time, total_elapsed_time_ms, row_count, status
+FROM queryinsights.exec_requests_history
+WHERE label LIKE 'm15-%'
+ORDER BY start_time DESC;
+
+-- 2. The queries with the longest typical run time
+SELECT TOP (10) *
+FROM queryinsights.long_running_queries;
+
+-- 3. The queries that run most often
+SELECT TOP (10) *
+FROM queryinsights.frequently_run_queries;
+```
+
+You should now see: the script saved, and no dot beside the tab name.
+
+</Step>
+
+### Run them in the warehouse
+
+<Step id="copy-scripts" title="4. Copy the three scripts at once">
+
+In VS Code, open a terminal (**Terminal**, **New Terminal**); if one is already open in your repo folder, use it. Then run this. `Get-Content` reads the three files in name order, and `Set-Clipboard` puts all their text on your clipboard, so you can paste once. It changes no file.
+
+```powershell
+Get-Content m15-monitoring/warehouse/26-*.sql | Set-Clipboard
+```
+
+You should now see: the prompt back, with no message.
+
+</Step>
+
+<Troubleshoot>
+
+`Cannot find path`: the terminal is not in your repo folder. Close the terminal, open it again from **Terminal**, **New Terminal**, and run the line again.
+
+</Troubleshoot>
+
+<Step id="open-paste" title="5. Open a new query on the warehouse and paste">
+
+In Fabric, open `{{WORKSPACE}}`, open the warehouse `{{WAREHOUSE}}`, and in the ribbon select **New SQL query**. Click inside the editor and press **Ctrl+V**.
+
+You should now see: `{{WAREHOUSE}}` in the **Explorer** pane, and about 40 lines of SQL in the editor. The file names are in the first comment of each script.
+
+</Step>
+
+<Troubleshoot>
+
+- You see `{{LAKEHOUSE}}` and not the warehouse: you opened the wrong item. Go back to the workspace list and select `{{WAREHOUSE}}`.
+- The line numbers in the next steps do not match: you pasted twice, or typed in the editor. Press **Ctrl+A**, **Ctrl+V** to start again.
+
+</Troubleshoot>
+
+<Step id="run-three" title="6. Run the live activity and the two labelled queries">
+
+Run one piece at a time: select its lines with the mouse, then select **Run**.
+
+- Select lines 12 to 25 (the live-activity script). You should now see: at least one row with your own work-user name in `login_name`, a `request_status` of `running` and a `command` of `SELECT`. That row is this very query.
+- Select lines 3 to 6 (the first labelled query, `SELECT region` to `m15-sales-by-region');`). You should now see: one row for each FreshMart region, with a `sales_amount` beside each.
+- Select lines 8 to 11 (the second labelled query, `SELECT category` to `m15-sales-by-category');`). You should now see: one row for each product category, with a `sales_amount` beside each.
+
+</Step>
+
+<Troubleshoot>
+
+- Several result tabs appear: you ran more than the lines you selected. That is harmless. Read the first tab, and note that both labelled queries are in the history.
+- An error says you lack permission for `sys.dm_exec_connections`: only a workspace **Admin** may read connections. A **Member**, **Contributor** or **Viewer** reads only their own sessions. Sign in as your work user.
+- `Invalid object name 'rpt.v_sales'`: the view is missing, or you are in the lakehouse editor. Check **Explorer** shows `{{WAREHOUSE}}`. If the view is missing, run the M09 script `09-report-objects.sql` again.
+
+</Troubleshoot>
+
+**Wait:** until 15 minutes have passed since step 6. The next three steps fill about half of it. If you cannot use the Capacity Metrics app (see the Troubleshoot under step 7), read Stage 4, "Who can see what" now instead.
+
+### Read the capacity
+
+Two words first. A **capacity admin** is the person who manages the capacity: on your trial, the account that started it. **OAuth2** is a way to sign in with your work account, without typing a password into the app. **Organizational** is the privacy setting that lets the app read data from your own organisation.
+
+<Step id="install-app" title="7. Install the Capacity Metrics app">
+
+In Fabric, select the experience switcher at the bottom-left of the left bar and choose **Power BI**. Select **Apps**, then **Get apps**. Search for `Microsoft Fabric Capacity Metrics`, select the app from Microsoft, select **Get it now**, and select **Install**.
+
+You should now see: a message that the app is installed, or the app listed on the **Apps** page.
+
+</Step>
+
+<Troubleshoot>
+
+- No **Apps** item, or a message says you need a Power BI licence or must be a capacity admin: the app cannot run for you, because it needs a Power BI licence and your trial licence may have ended. Read Microsoft's [Capacity Metrics app compute page](https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-compute-page) and look at its screenshots: find the table of items with **CU (s)** and **Duration (s)**, and the **Throttling** tab. Skip step 8. In step 9 write that you read the walkthrough. The DMVs and query insights stay hands-on.
+- You cannot find the switcher: select your picture at the top-right and look for **Power BI** in the product list.
+- The install shows **Install** twice (AppSource, then Fabric): select both in turn.
+
+</Troubleshoot>
+
+<Step id="connect-find" title="8. Connect the app and find the warehouse">
+
+Select **Microsoft Fabric Capacity Metrics** on the **Apps** page. Work through these, one at a time:
+
+- When it says you have to connect to your own data, select **Connect**. In **UTC_offset** type your time zone's hours from UTC (India is `5.5`), leave the rest, and select **Next**. You should now see: a second window titled **Connect to Microsoft Fabric Capacity Metrics**.
+- Set **Authentication method** to **OAuth2** and **Privacy level setting for this data source** to **Organizational**, then select **Sign in and continue** and sign in as your work user. You should now see: the report, with **Capacity Name** at the top.
+- In **Capacity Name**, choose your trial capacity. You should now see: a table of items.
+- Set the table's **Item kind** filter to **Warehouse**. You should now see: a row for `{{WAREHOUSE}}` with numbers under **CU (s)** (how much capacity it used) and **Duration (s)** (how long it worked).
+
+</Step>
+
+<Troubleshoot>
+
+- The report is empty: a first run can take a few minutes to fetch data. Wait two minutes and refresh the page.
+- **Capacity Name** is empty: only a capacity admin sees capacities. Sign in as the account that started your trial.
+- No row for `{{WAREHOUSE}}`: the app shows the last 14 days and may not have caught up. Refresh in a few minutes.
+- You see **Fabric Capacity Metrics Preview**: Microsoft ships two reports. Use the one named **Microsoft Fabric Capacity Metrics**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="9. Write one sentence in your notes">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add the lines below, replace the words in `< >` and press **Ctrl+S**. Do not copy the numbers from the app, only say larger or smaller.
+
+```markdown
+## L29: warehouse watched
+
+- Capacity: {{WAREHOUSE}} looks like a <larger or smaller> user of the capacity than the other items (or: I read the walkthrough).
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+### Read the query history
+
+<Step id="read-history" title="10. Read the history">
+
+Back in the Fabric editor, only once at least 15 minutes have passed since step 6. Select lines and **Run** one at a time:
+
+- Select lines 30 to 33 (the first query of the insights script, `SELECT TOP (10) label` to `ORDER BY start_time DESC;`). You should now see: two rows, labelled `m15-sales-by-category` and `m15-sales-by-region`, each with a `status` of `Succeeded`.
+- Select lines 36 to 37 (`SELECT TOP (10) *` from `long_running_queries`). You should now see: query shapes with a typical run time each, the slowest first.
+- Select lines 40 to 41 (`SELECT TOP (10) *` from `frequently_run_queries`). You should now see: query shapes with how often each ran.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows in the first query: the history is not ready. Wait five minutes and run again.
+- `Invalid object name 'queryinsights.exec_requests_history'`: you are not connected to a warehouse. Check **Explorer**.
+- An empty result in the other two is fine on a young warehouse: the summaries need history to build.
+- Several result tabs, or the wrong rows: you selected extra lines. Select only the lines named and run again.
+
+</Troubleshoot>
+
+### Keep the scripts
+
+<Step id="git-add" title="11. Mark the files for the next commit">
+
+`git add` marks files for the next commit. Here it marks the warehouse folder and your notes.
+
+```powershell
+git add m15-monitoring/warehouse m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the commit">
+
+`git commit -m "..."` saves the marked files in your history, with a message.
+
+```powershell
+git commit -m "M15-L29: warehouse live activity, labelled queries, query insights"
+```
+
+You should now see: `4 files changed`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save each file with **Ctrl+S**, then run steps 11 and 12 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="13. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: three scripts in Git, a view of who was connected to the warehouse, a history that shows your two labelled queries, and a first look at how much shared capacity the warehouse uses. Nothing in Fabric changed, and nothing is running. Next lesson you tune a warehouse query and use these labels to prove it.
+
+## Stage 2 — Check yourself
+
+<QA q="A manager says the warehouse is slow right now. Which tool shows what is running at this moment?">
+
+The live DMVs: `sys.dm_exec_requests` (with sessions and connections) lists the requests that are running now.
+
+</QA>
+
+<QA q="Your labelled query finished a minute ago, yet the query history shows nothing. Is something broken?">
+
+No. A finished query can take up to 15 minutes to appear in query insights. Wait and run the history query again.
+
+</QA>
+
+<QA q="Why did you add a label to your queries?">
+
+So you can find them by name in the history, and compare two versions of a query by label later. The label changes nothing in the answer.
+
+</QA>
+
+<QA q="A Viewer in the workspace runs the live-activity script and gets an error. Why?">
+
+Only a workspace Admin may read `sys.dm_exec_connections`. A Viewer can read only their own sessions and requests.
+
+</QA>
+
+<QA q="The Monitor hub says last night's pipeline succeeded, yet the Capacity Metrics app shows the capacity under strain. Which question does each answer?">
+
+The Monitor hub answers whether a job succeeded. The Capacity Metrics app answers how much of the shared capacity the items use, and whether Fabric slowed or refused work.
+
+</QA>
+
+<QA q="What is smoothing, and why does it matter for throttling?">
+
+Smoothing spreads a short burst of capacity use over the next minutes, so one busy moment does not cause throttling at once. Throttling only starts when the spread-out use stays above what the capacity allows.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus the same wait of up to 15 minutes.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only, and no Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not run SwiftShip's scripts against the wrong warehouse. You delete nothing.
+
+1. In the browser, close the FreshMart warehouse and query tabs.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`, open its warehouse `{{WAREHOUSE}}`, and select **New SQL query**.
+
+   You should now see: an empty editor, with `{{WAREHOUSE}}` in the **Explorer** pane.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatchers run parcel reports against the warehouse all day, and you are asked to show what the warehouse is doing and how heavy it is. The warehouse has the view `rpt.v_parcels`, with the columns `depot_name`, `account_type` and `weight_kg`.
+
+All files go in your SwiftShip repo `{{REPO}}`, in the folder `m15-monitoring/warehouse/` (create the folder if it is missing).
+
+- Create `26-live-activity.sql`, with the same content as FreshMart's, and run it in `{{WAREHOUSE}}`. Your own session shows with a running request.
+- Create `26-labelled-queries.sql` with two queries on `rpt.v_parcels`. The first adds up `weight_kg` as `total_weight_kg` for each `depot_name`, with the label `m15-weight-by-depot`. The second does the same for each `account_type`, with the label `m15-weight-by-account`. Run each query on its own.
+- Wait up to 15 minutes. Meanwhile, open the Capacity Metrics app (installed in Stage 1, or read as a walkthrough) and find SwiftShip's `{{WAREHOUSE}}` among the items. Write down in words whether it is a larger or smaller user.
+- Create `26-query-insights.sql` with the same content as FreshMart's, and run its three queries. Your two `m15-` labels appear in the first.
+- Commit the three files and push them.
+
+Done looks like: your two labels listed in query insights with a `status` of `Succeeded`, the three scripts on GitHub, and nothing changed in Fabric.
+
+<Troubleshoot>
+
+- The history shows no rows: wait until 15 minutes have passed since the second labelled query.
+- A column is not found in `rpt.v_parcels`: open the view in **Explorer** and read its column names, then fix your script.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The label goes at the very end of the query, after `GROUP BY`: `OPTION (LABEL = '...')`.
+- To run one query, select only its lines and then select **Run**.
+- The history view is `queryinsights.exec_requests_history`. Filter it with `WHERE label LIKE 'm15-%'`.
+- Saving your scripts takes `git add` (chooses the files), `git commit` (saves them in history with a message), then `git push` (sends them to GitHub).
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L29
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L29`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the file `m15-monitoring/warehouse/26-query-insights.sql` is missing. Check its folder and name, save it and run the script again.
+
+</Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: [query insights](https://learn.microsoft.com/en-us/fabric/data-warehouse/query-insights), [monitor with DMVs](https://learn.microsoft.com/en-us/fabric/data-warehouse/monitor-using-dmv), [install the Capacity Metrics app](https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-install) and [its compute page](https://learn.microsoft.com/en-us/fabric/enterprise/metrics-app-compute-page).
+
+Unconfirmed on a real screen:
+
+- the **New SQL query**, **Run**, **Explorer** and **Item kind** labels
+- the experience switcher at the bottom-left, the **Apps** and **Get apps** pages, and the **Get it now** and **Install** buttons
+- the **UTC_offset**, **Authentication method**, **Privacy level setting for this data source**, **Sign in and continue** and **Capacity Name** labels
+- whether the app still shows the default report named **Microsoft Fabric Capacity Metrics** first, and whether a **Warehouse** value exists in the **Item kind** filter
+- whether you can select a few lines of a pasted script and run only those
+- whether a work user who is a workspace admin and the trial's owner needs any extra licence for the app
+- the line numbers in steps 6 and 10 (they assume the three scripts pasted in name order: labelled queries 1 to 11, live activity 12 to 25, query insights 26 to 41)
+- whether `Set-Clipboard` output pastes with its line breaks intact
+- the columns `label`, `start_time`, `total_elapsed_time_ms`, `row_count` and `status` of `exec_requests_history` (read on Learn, not seen on screen)
+
+### Why each step was there
+
+- **Steps 1 to 3** saved the scripts first, so the wait later is not idle time. The DMVs forget a query the moment it ends, so the saved script is what you keep.
+- **Steps 4 and 5** put all three scripts in one editor with one paste. Alternative: one editor tab for each script.
+- **Step 6** looked at the present (who, since when, doing what) and ran two labelled queries. Alternative: search `command LIKE '%v_sales%'` in the history, which also finds unlabelled queries but also your own history queries.
+- **Steps 7 and 8** read the capacity side. Alternative: the walkthrough in step 7's Troubleshoot, if the licence is missing.
+- **Step 9** kept your finding in words. Compare, never quote: numbers differ between runs.
+- **Step 10** read the history. The first query is the one you care about; the other two are summaries by query shape.
+- **Steps 11 to 13** kept the files in Git.
+
+### Who can see what
+
+Learn says a workspace **Admin** can read all three live DMVs and see every user's sessions and requests. A **Member**, **Contributor** or **Viewer** reads only sessions and requests, and only their own. Only an Admin can run `KILL <session_id>`, which cancels a session and rolls its work back. You did not use `KILL` today, because nothing was running that you wanted to stop. Query insights needs Contributor or higher, and shows complete query text to Admin, Member and Contributor.
+
+### What query insights keeps
+
+Query insights keeps 30 days of history, only for queries run in a user's context (not the system's own). Queries of the same shape count as one in the summary views, even if their filter values differ. That is why `frequently_run_queries` can show one row for hundreds of runs. A label shows in `exec_requests_history` only for some `SELECT` statements, so always label the query, never rely on it for `INSERT` or `COPY INTO`.
+
+### Capacity, smoothing and throttling
+
+Every item in a Fabric workspace draws on the one capacity. The app shows two kinds of use: **interactive** (a person opens a report) and **background** (a refresh or a pipeline). Fabric allows a capacity to borrow from the future: a short burst is spread over the next minutes (smoothing). Only when future use grows past set limits does Fabric first delay interactive work, then reject it, and last reject background jobs. Learn names the limits as roughly 10 minutes, 60 minutes and 24 hours of future use. For the trial, a small warehouse is unlikely to reach any of them.
+
+### Monitoring tools compared
+
+<Compare id="m15-l29-warehouse-tools" />
+
+### How the exam asks about this
+
+Skills: [DP-700 3.3.6](/exam-map/), monitor and troubleshoot a warehouse, and [DP-600 2.4.1](/exam-map/), identify performance bottlenecks.
+
+<QA q="DP-700 3.3.6: A FreshMart analyst reports a stuck query. Which view lists the requests running right now?">
+
+`sys.dm_exec_requests`, joined to `sys.dm_exec_sessions` for the user's name.
+
+</QA>
+
+<QA q="DP-700 3.3.6: A SwiftShip analyst wants the slowest typical queries of the last month. Which view?">
+
+`queryinsights.long_running_queries`, which summarises finished queries by shape. Query insights keeps 30 days.
+
+</QA>
+
+<QA q="DP-600 2.4.1: How can you tell whether a warehouse is using a large share of the shared capacity?">
+
+Use the Fabric Capacity Metrics app: its table of items shows the CU each item used, and its throttling view shows whether Fabric ever slowed work down.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.3.6](/exam-map/) and [DP-600 2.4.1](/exam-map/). See the [Exam Map](/exam-map/).
