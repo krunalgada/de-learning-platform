@@ -533,3 +533,8 @@ later on GitHub as a *pull request*.
 - Lessons get one `git add` + `git commit` each, then `git push origin HEAD:feat/m15-monitoring` after the full check passes. `main` is not touched.
 - `git push origin HEAD:feat/m15-monitoring` uploaded batch 11 (L24, L25) to the plan branch on GitHub.
 - `git push origin HEAD:feat/m15-monitoring` uploaded batch 12 (L26, L27).
+
+## 2026-12-17 - Plan 16 batch 13 (run session)
+
+- `git fetch origin` then `git merge --ff-only origin/feat/m15-monitoring`: downloaded what was on GitHub and moved this worktree's branch forward to it (a fast-forward cannot lose work). Head was b1288d3.
+- `git add` + `git commit` for M15-L28 (faster pipeline runs): saves that lesson, its flow, compare, rubric, glossary terms and exam coverage as one commit on this local branch.

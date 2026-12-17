@@ -1,0 +1,43 @@
+title: "Ways to make a pipeline run faster or cheaper"
+options:
+  - id: session-sharing
+    name: "Session sharing (high concurrency)"
+    summary: "Notebook activities with the same session tag use one Spark session, so they do not each wait for a new one."
+    goodFor:
+      - "FreshMart's notebooks in pl_bronze_to_gold: same user, same lakehouse, same settings"
+    watchOut:
+      - "A shared session is for notebooks of one user, one workspace and one default lakehouse; one session holds at most 5 notebooks with the same tag"
+  - id: side-by-side
+    name: "Run independent activities side by side"
+    summary: "Drop the link between two activities that do not need each other, so they run at the same time."
+    goodFor:
+      - "Two notebooks that read bronze and write different silver tables"
+    watchOut:
+      - "A link you remove must not hide a real need: if one reads what the other writes, keep it"
+  - id: copy-throughput
+    name: "Copy activity speed settings"
+    summary: "Intelligent throughput optimization and degree of copy parallelism tune how a Copy activity moves rows."
+    goodFor:
+      - "A large copy, such as the full load in pl_sql_full_to_bronze"
+    watchOut:
+      - "Higher settings use more capacity, and small tables gain nothing"
+  - id: smaller-load
+    name: "Load less each run"
+    summary: "Copy only the rows that changed since the last run instead of the whole table."
+    goodFor:
+      - "A big table that grows by date, such as FreshMart's orders"
+    watchOut:
+      - "Needs a reliable watermark column, as in M07"
+picker:
+  questions:
+    - id: problem
+      text: "What is slow or wasteful in the pipeline run?"
+      answers:
+        - text: "Every notebook waits for its own Spark session to start"
+          points: { session-sharing: 3 }
+        - text: "Two boxes wait in line but do not need each other"
+          points: { side-by-side: 3 }
+        - text: "One Copy activity takes most of the run"
+          points: { copy-throughput: 3 }
+        - text: "The whole table is copied again each night"
+          points: { smaller-load: 3 }
