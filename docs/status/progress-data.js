@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-17 — Plan 16 run: batch 13 (M15-L28, L29) written; DP-700 3.3.2 and 3.3.6 covered",
+  updated: "2026-12-17 — Plan 16 run: batch 14 (M15-L30, L31) written; DP-700 3.3.3 and 3.3.4 covered",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L29 of 34 done; next batch L30 and L31 (plan old L27, L28)",
+  now: "Plan 16 run session: M15-L01 to L31 of 34 done; next batch L32 (slow visuals) and L33 (Best Practice Analyzer)",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-17", what: "Plan 16 batch 14: M15-L30 (tune warehouse tables and queries) and L31 (tune the real-time path) reviewed PASS; DP-700 3.3.3 and 3.3.4 covered; new reference 28-restore-policy.kql; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 13: M15-L28 (faster pipeline runs) and L29 (watch the warehouse) reviewed PASS; DP-700 3.3.2 and 3.3.6 covered; ruling P38 (L29 trimmed to 13 steps, not split); full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 12: M15-L26 (a slow notebook) and L27 (a slow dataflow) reviewed PASS; DP-600 2.4.1 and 2.4.2 covered; ruling P37; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 11: M15-L24 (eventhouse problems) and L25 (Delta file sizes) reviewed PASS; DP-700 3.2.4 and 3.3.1 and DP-600 2.4.3 covered; full verify passed after one test selector fix" },
