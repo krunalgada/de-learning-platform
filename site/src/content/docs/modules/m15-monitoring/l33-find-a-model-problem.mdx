@@ -1,0 +1,451 @@
+---
+title: "Find a model problem with Best Practice Analyzer"
+description: Install Tabular Editor 2 if you need it, connect to FreshMart's sm_sales read only, load Microsoft's rule list, run Best Practice Analyzer, and note the finding about the hidden fact keys of Sales.
+sidebar:
+  order: 33
+lessonId: M15-L33
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free. Tabular Editor 2 and the rule file are free downloads. The model is only read, on the Fabric trial. Nothing is saved, deployed or left running. No Azure SQL database is woken."
+lastVerified: 2026-12-17
+whereAmI: semantic-model
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams:
+  - { exam: DP-600, skill: "3.2.3" }
+prerequisites: [M15-L32]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run a checklist program over FreshMart's `sm_sales` model, read the one finding you will fix next lesson, and write it in your notes.
+- Time: about 25 minutes if Tabular Editor 2 is already installed (M10-L14); add about 10 if not. Your SwiftShip turn: about 20 more minutes.
+- Cost: free. You only read the model. You change nothing and save nothing in the workspace.
+:::
+
+**Why this matters:** last lesson found a slow visual. Some model problems show up in no timing at all: a setting that quietly wastes memory. A checklist finds them before anyone complains. Today you only find and write down the problem. The next lesson fixes it the safe way.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the [semantic model](/glossary/#semantic-model) `sm_sales` in `{{WORKSPACE}}`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- the [workspace connection address](/glossary/#workspace-connection-address) you used in M10-L15 (it starts `powerbi://` and is on your workspace settings page)
+- your Fabric trial still running, and your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Programs change their menus now and then. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- **[Tabular Editor 2](/glossary/#tabular-editor-2)** is a free program that shows the objects inside a model: tables, columns and measures.
+- The **Best Practice Analyzer** (BPA for short) is a tool inside Tabular Editor 2. It checks a model against a list of rules, and lists every object that breaks a rule.
+- A **rule** is one sentence of good practice, such as "set this switch on columns of this kind". Each rule also says which objects it applies to.
+- Microsoft keeps a free list of rules in a file called `BPARules.json`. A file ending `.json` is plain text in a fixed layout that programs read.
+- The [XMLA endpoint](/glossary/#xmla-endpoint) is the connection address tools use to reach a model in the workspace. Yours is set to **Read Only**, so tools should be able to read the model but not write to it.
+- A [hidden column](/glossary/#hidden-column) is a column that report builders do not see in the field list. FreshMart hides its **key** columns (the columns that link one table to another, such as `store_key`), because nobody should drag them onto a chart.
+- **MDX** is an older query language that some old tools still use to read models. Today's reports use DAX instead.
+- **IsAvailableInMdx** is a switch on each column. When it is true, the model keeps extra data in memory so an MDX tool can read that column. A hidden key nobody queries does not need it.
+- [TMDL](/glossary/#tmdl) is the text format your model is stored in, in the `fabric/` folder of your repo. The next lesson edits it.
+
+### What you are about to do
+
+You install the program if it is missing, connect to `sm_sales` read only, load the rule file and run the checklist. You read the finding about the hidden keys of the `Sales` table and write it in your notes. You never press a **Fix** button and you never save into the model.
+
+<CostNote>
+
+**Free.** Both downloads are free. The model is only read, using a little trial capacity, and nothing keeps running. No Azure SQL database is woken, so there is no Paused check today. The XMLA endpoint stays **Read Only**.
+
+</CostNote>
+
+Two rules for today:
+
+1. **Never save in Tabular Editor 2 while `sm_sales` is open from the workspace.** Saving would write into the workspace model, and your Git copy would no longer match it. A Read Only endpoint should refuse a save. Still answer **No** to any save prompt, and never rely on that.
+2. **Never open or publish `sm_sales.pbip`.** It lacks `Average basket` and the M parameters, and it would overwrite the workspace model.
+
+### Get the tools
+
+You may already have Tabular Editor 2 from M10-L14. Select **Start** and type `Tabular Editor`. If **Tabular Editor 2** is listed, skip steps 1 and 2.
+
+<Step id="download-te2" title="1. Download the Tabular Editor 2 installer">
+
+An **installer** is a small program whose job is to put another program on your laptop. In your browser, open [github.com/TabularEditor/TabularEditor/releases](https://github.com/TabularEditor/TabularEditor/releases). Under the newest release, select the file `TabularEditor.Installer.msi`. It comes from Tabular Editor's own project page and is about 8.5 MB (version 2.29.0 when this was written). Do not pick a file with `3` in its name: that is a different, paid product.
+
+You should now see: a file called `TabularEditor.Installer.msi` in your **Downloads** folder.
+
+</Step>
+
+<Troubleshoot>
+
+- The browser says the file is uncommon or blocked: only continue if the page address starts `github.com/TabularEditor/`. Choose **Keep**.
+- The release list has no `.msi`: open **Assets** at the bottom of the newest release to see its files.
+
+</Troubleshoot>
+
+<Step id="install-te2" title="2. Run the installer">
+
+Double-click `TabularEditor.Installer.msi`, then follow its windows with **Next** and **Install**, and finish with **Close**.
+
+You should now see: **Tabular Editor 2** when you select **Start** and type `Tabular Editor`.
+
+</Step>
+
+<Troubleshoot>
+
+- Windows asks to allow changes: select **Yes**.
+- A blue **Windows protected your PC** box: select **More info**, then **Run anyway**. Do this only for the file you just downloaded from the project page.
+- A message about **.NET Framework 4.8**: follow its link to Microsoft's download page (it is a Microsoft component the program is built on), then run the installer again.
+
+</Troubleshoot>
+
+<Step id="download-rules" title="3. Download the rule file">
+
+In your browser, open [raw.githubusercontent.com/microsoft/Analysis-Services/master/BestPracticeRules/BPARules.json](https://raw.githubusercontent.com/microsoft/Analysis-Services/master/BestPracticeRules/BPARules.json). This is Microsoft's own project on GitHub, and the file is about 56 KB. Press **Ctrl+S**, keep the name `BPARules.json`, and save it in your **Downloads** folder. Do not save it inside your repo.
+
+You should now see: `BPARules.json` in your **Downloads** folder.
+
+</Step>
+
+<Troubleshoot>
+
+- The saved name ends `.txt`: in the **Save as type** list choose **All files**, retype the name `BPARules.json` and save again.
+- The page shows nothing: wait a few seconds for the text to load, then press **Ctrl+S**.
+
+</Troubleshoot>
+
+### Connect read only
+
+<Step id="open-connect" title="4. Open the connection window and fill it in">
+
+Select **Start**, type `Tabular Editor`, open **Tabular Editor 2**, then choose **File**, **Open**, **From DB...** ("DB" means database: here, a model on a server). In the **Connect to Tabular Server** window, fill in:
+
+- **Server**: paste the workspace address
+- **Authentication**: **Microsoft Entra MFA** (sign in with your work account, with the [second check](/glossary/#mfa) if asked)
+
+Then select **OK**.
+
+You should now see: a Microsoft sign-in window.
+
+</Step>
+
+<Troubleshoot>
+
+- No sign-in window, and a list of models appears: you are signed in already. Skip to step 5's second part.
+- "Could not connect to server": check the address ends with your workspace's exact name `{{WORKSPACE}}`, with `%20` for each space.
+- You see no Entra option: pick the one that opens a Microsoft sign-in window. Never choose **Username and Password**, and never type a key or password.
+
+</Troubleshoot>
+
+<Step id="sign-in-choose" title="5. Sign in and choose sm_sales">
+
+Choose your **work user** in the sign-in window. Then, in the **Choose Database** window, select `sm_sales` and select **OK**.
+
+You should now see: Tabular Editor's main window, with a tree of objects on the left that includes **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+- The list in **Choose Database** has no `sm_sales`: you connected to another workspace. Close Tabular Editor, start again from step 4 and check the address.
+- It used a personal account: close Tabular Editor, start again from step 4 and pick the work user.
+- An error about the capacity: check your trial has not ended (M07-L01).
+
+</Troubleshoot>
+
+### Run the checklist
+
+<Step id="add-rules" title="6. Load the rule file">
+
+In the menu, choose **Tools**, **Manage BPA Rules...**, then **Add...**, pick `BPARules.json` from your **Downloads** folder, select **Open**, and then select **OK**.
+
+You should now see: the rules window closed, with no error message.
+
+</Step>
+
+<Troubleshoot>
+
+- There is no **Add...** button: you are in an older build. Look for **Add** or **Browse** in the same window.
+- The file is refused as not valid: it was probably saved with a `.txt` or an HTML page inside. Download it again (step 3).
+
+</Troubleshoot>
+
+<Step id="run-bpa" title="7. Run Best Practice Analyzer">
+
+Choose **Tools**, **Best Practice Analyzer**. Wait for the list to fill.
+
+You should now see: a window listing rules in groups, with some in a **Performance** group.
+
+</Step>
+
+<Troubleshoot>
+
+- The window is empty: check step 6 added your file, then select **Refresh** in the BPA window.
+- Never press **Fix** or **Apply fix** on any rule today. A fix changes the model in the program, and saving it would write into the workspace.
+
+</Troubleshoot>
+
+<Step id="read-finding" title="8. Read the finding for Sales">
+
+Find the rule **[Performance] Set IsAvailableInMdx to false on non-attribute columns** and select it. A "non-attribute" column is a hidden helper such as a key, not one people filter by. Look at its list of objects for the `Sales` table. Do not click **Fix**. Remember the rule's name, the table and one column. You write them in step 10.
+
+You should now see: `Sales` columns such as `date_key` and `store_key` listed under the rule, the hidden key columns.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the rule: Microsoft may have renamed it since this was written. Look in the **Performance** group for a rule that mentions `IsAvailableInMdx`, and write down its exact name.
+- Other tables are listed too, such as `Store` or `Product`: the rule applies to every table. You note `Sales` today, because the next lesson fixes that table first.
+- `Sales` is not listed: a later lesson may have changed it. Write what the rule does list, and say so in your note.
+
+</Troubleshoot>
+
+<Step id="close-te2" title="9. Close Tabular Editor without saving">
+
+Close the Best Practice Analyzer window, then close Tabular Editor 2 with the **X** at the top right. If it asks whether to save changes, answer **No**. A Read Only endpoint should refuse a save anyway, but never rely on that.
+
+You should now see: no Tabular Editor window.
+
+</Step>
+
+<Troubleshoot>
+
+You answered **Yes** to saving: open **Source control** in `{{WORKSPACE}}`. If `sm_sales` is listed, tick only that item and, if **Undo** is offered, select it. Never select **Undo** on `act_job_alerts` (it holds your email and is never committed or undone). If **Undo** is not offered or is refused, write the message in your notes and carry on.
+
+</Troubleshoot>
+
+### Write it down
+
+<Step id="write-note" title="10. Write your notes">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add the lines below at the end, replace the words in `< >` (the rule's name, the table and column from step 8) and press **Ctrl+S**. Write words, not numbers.
+
+```markdown
+## L33: model finding
+
+- Best Practice Analyzer: the rule <rule name> flagged hidden key columns in the <table> table, for example <column>.
+- I will fix: the hidden key columns of <table>, in the next lesson, through a pull request.
+- I connected read only, pressed no Fix button and saved nothing into the model.
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+What you have now: Tabular Editor 2 installed, one clear model finding in your notes, and nothing changed in the workspace. Nothing is running. The note is saved but not yet committed. The next lesson's commit (`git add m15-monitoring/` marks the whole folder for the commit) takes this note and last lesson's together. That lesson fixes the finding through a pull request, and needs Tabular Editor 2 to check the result.
+
+## Stage 2 — Check yourself
+
+<QA q="What does Best Practice Analyzer do, and where do its rules come from?">
+
+It checks a model against a list of rules and names every object that breaks one. The rules here come from a file of Microsoft's, `BPARules.json`, which you loaded yourself.
+
+</QA>
+
+<QA q="Why did you connect read only and never press Fix?">
+
+Fix changes the model held in the program, and saving would write into the workspace model. Your Git copy would no longer match, and nothing would show who changed it. You find first, and you change later through a branch and a pull request.
+
+</QA>
+
+<QA q="What does IsAvailableInMdx do, and why does the rule want it off for hidden keys?">
+
+When it is on, the model keeps extra data so an old MDX tool can read the column. A hidden key that nobody queries gains nothing from that, so turning it off saves memory.
+
+</QA>
+
+<QA q="The rule also lists columns in other tables. Why did you only note Sales?">
+
+The rule applies to every table. You pick one table to fix first, so the change stays small and easy to check. The others are left for later.
+
+</QA>
+
+<QA q="Best Practice Analyzer lists a column. Does that prove you must change it?">
+
+No. A rule is a suggestion, not a ruling. You read why the rule exists, and change only what you understand. Here, hidden keys that no tool reads are a safe change.
+
+</QA>
+
+<QA q="Why did you write the note, when nothing in the workspace changed?">
+
+The note is your evidence of what you found and why. The next lesson's commit takes it to GitHub together with last lesson's note, so the next lesson starts from a saved record.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: free. You only read the SwiftShip model. No Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not check the wrong company's model. You delete nothing, and Tabular Editor 2 and `BPARules.json` stay where they are.
+
+1. Close Tabular Editor 2 if it is open. If it asks to save, answer **No**.
+
+   You should now see: no Tabular Editor window.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's model `sm_parcels` hides its key columns on the `Parcels` table. Find which rule flags them. The model is in your SwiftShip workspace `{{WORKSPACE}}`.
+
+The only file is in your SwiftShip repo `{{REPO}}`: `m15-monitoring/tuning-notes.md`. Open it, and press **Ctrl+S** when you are done.
+
+- Open Tabular Editor 2 and connect to your SwiftShip workspace's address with **File**, **Open**, **From DB...**. Choose `sm_parcels`.
+- Load `BPARules.json` and run **Best Practice Analyzer**. Find the rule about `IsAvailableInMdx`, and read which `Parcels` columns it lists.
+- Close Tabular Editor 2 without saving.
+- In `tuning-notes.md`, add the heading `## L33: model finding` and three lines. Line 1 starts `Best Practice Analyzer:` and gives the rule's name, the table and one flagged column. Line 2 says which table you will fix next lesson. Line 3 says you connected read only.
+- Save the notes. The next lesson's commit takes them to GitHub.
+
+Done looks like: the notes are saved with the heading and your three lines, and you pressed no Fix button.
+
+<Troubleshoot>
+
+- `sm_parcels` is not in the list: check the address ends with the SwiftShip workspace's name, not FreshMart's.
+- You saved by mistake: in **Source control** in `{{WORKSPACE}}`, tick only `sm_parcels` and, if **Undo** is offered, select it. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- **Tools**, **Manage BPA Rules...** loads the file. **Tools**, **Best Practice Analyzer** runs it.
+- The rule sits in the **Performance** group.
+- Look for the hidden key columns, the ones that link `Parcels` to the other tables.
+- Press **Ctrl+S** in VS Code to save the notes.
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L33
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L33`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line about `tuning-notes.md`: check the file is in `m15-monitoring/`, saved, and that your section mentions `Best Practice Analyzer`.
+
+</Troubleshoot>
+
+The script only checks the notes. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: the [Tabular Editor 2 project](https://github.com/TabularEditor/TabularEditor), its [Best Practice Analyzer page](https://docs.tabulareditor.com/te2/Best-Practice-Analyzer.html), Microsoft's [BPARules.json](https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules) and Learn's page on [XMLA connectivity](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/service-premium-connect-tools).
+
+Unconfirmed on a real screen:
+
+- the **File**, **Open**, **From DB...** route with **Microsoft Entra MFA** to a `powerbi://` address, and whether Tabular Editor 2 opens a model when the XMLA endpoint is **Read Only**
+- the menu names **Tools**, **Manage BPA Rules...**, **Add...** and **Best Practice Analyzer**, and where the objects of a rule appear
+- the exact text of the rule's test (it was only summarised: it applies to hidden columns, or columns in hidden tables, that are not used in Sort By, hierarchies or variations). The rule's name and its fix, setting `IsAvailableInMdx` to false, were read in the file
+- whether `Sales` hidden keys are listed together with other tables' hidden keys, and whether the rule still lists other tables' keys after the next lesson
+- whether **Undo** in **Source control** is offered for a model after an accidental save
+- the release's file names and version on the GitHub page, and the installer's size
+
+### Why each step was there
+
+- **Steps 1 and 2** put Tabular Editor 2 on your laptop. Alternative: `winget install --id TabularEditor.TabularEditor.2 -e --source winget`, which you used in M10-L14.
+- **Step 3** fetched the rules. Alternative: write your own rules, which is more work and not needed yet.
+- **Steps 4 and 5** opened `sm_sales` from the workspace. Alternative: open the model files from your repo, which would check the old PBIP rather than the workspace model. Never use it here.
+- **Step 6** loaded the rules into the program. **Step 7** ran them. Alternative: Tabular Editor's own default rules, which are shorter.
+- **Step 8** read one finding. **Step 9** closed without saving, so nothing was written.
+- **Step 10** kept the evidence in a note. The commit waits for the next lesson, which takes both notes together.
+
+### Which tool finds which kind of problem
+
+<Compare id="m15-l33-find-model-problem" />
+
+### Why a hidden key can waste memory
+
+A model keeps columns in a compressed store. For each column, `IsAvailableInMdx` set to true asks the model to also keep a helper structure (extra data used only by MDX tools). Key columns that are hidden are never shown to people, and reports do not use MDX, so the extra data is never read. Setting the switch to false is a metadata-only change (metadata means settings about the data, not the data itself): no measure, no data and no parameter is touched. How much memory it saves depends on the model, so this course never quotes a number.
+
+### Unused columns and VertiPaq Analyzer
+
+A column that no report uses still takes memory. DAX Studio's **View Metrics** (the VertiPaq Analyzer; VertiPaq is the name of the model's compressed column storage) lists tables and columns by size. Today you only look. Removing a column could break a report or a measure, so a real removal goes through a branch and a pull request, like the next lesson's change.
+
+### Why a rule is a suggestion
+
+Best Practice Analyzer rules are general. A rule can flag something that is fine for your model. Read what the rule wants, check it is safe, and then decide.
+
+### How the exam asks about this
+
+Skill: [DP-600 3.2.3](/exam-map/), optimize a semantic model, here by using Tabular Editor to find design problems. The fix half is taught in the next lesson.
+
+<QA q="DP-600 3.2.3: Which tool checks a model's design against a list of rules, and which file holds Microsoft's rules?">
+
+Best Practice Analyzer, inside Tabular Editor. Microsoft's rules are in `BPARules.json`, which you load into the analyzer.
+
+</QA>
+
+<QA q="DP-600 3.2.3: The analyzer flags hidden key columns with IsAvailableInMdx on. What kind of change fixes it?">
+
+A metadata change (a change to settings, not to the data): set the property to false on those columns. No measure and no data changes, and in this course it is made in the model's text files through a pull request.
+
+</QA>
+
+<QA q="DP-600 3.2.3: You want to see which columns take the most memory. Which tool?">
+
+VertiPaq Analyzer, which is **View Metrics** in DAX Studio. Best Practice Analyzer checks rules, and Performance analyzer times visuals.
+
+</QA>
+
+## Exam links
+
+This lesson covers part of [DP-600 3.2.3](/exam-map/); the next lesson covers the rest. See the [Exam Map](/exam-map/).
