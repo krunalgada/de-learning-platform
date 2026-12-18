@@ -548,3 +548,4 @@ later on GitHub as a *pull request*.
 
 - `git fetch origin` then `git merge --ff-only origin/feat/m15-monitoring`: downloaded the plan branch and moved this worktree to head 568e317 (a fast-forward cannot lose work).
 - `git add` + `git commit` for M15-L35 (review: what runs, what is off): the lesson, its compare, glossary terms and the two Fabric monitoring Learn modules marked covered.
+- `git add` + `git commit` for Task 20 navigation: M15 sidebar entry, start-here step 16 and the M15 lesson count in the overview test.
