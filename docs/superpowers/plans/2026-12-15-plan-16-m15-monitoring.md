@@ -870,6 +870,20 @@ If a writer splits a lesson, renumber the later lessons, rubrics and samples in 
 - **P36 L22 (16 steps) and L23 (15 steps) keep their length**; reviewers found the 25-minute fit holds. L23 uses run ids `M15-L23` and `M15-L23-fixed` (supersedes the `M15-L20` text in P16 and P21); retries add `-b`. Cost if wrong: one split, or a query returning 0 rows.
 - **P37 Dataflow staging demo (M15-L27).** Learn says staging is off by default for lakehouse destinations, so MO10's "turn Enable staging off" has nothing to turn off: the lesson turns it on, measures, then turns it off again, ending at the default. UI behaviour UNCONFIRMED. Cost if wrong: a few extra steps.
 
+- **P38 L29 trimmed to 13 steps, not split.** Splitting would renumber L30-L34 for little gain; the writer cut it to 13 steps. Cost if wrong: a long lesson, or one split and a renumbering.
+- **P39 The Best Practice Analyzer lesson is split.** L33 "Find a model problem" (run the rules, read the report) and L34 "Fix the model problem through a pull request"; the review becomes L35. M15 = 35 lessons, 232 in the course. Cost if wrong: renumbering back.
+- **P40 L32 (slow visuals) keeps 13 steps** with a "Where you start" navigation sentence (guide 9a) instead of a split. Cost if wrong: one sentence to promote to a step.
+- **P41 L32 and L33 do not commit their notes; L34 commits both** (`git add m15-monitoring/`), so the model-fix pull request carries the notes. Cost if wrong: notes left uncommitted if a learner stops after L33.
+
 ## Execution record
 
-(Filled in by Task 20.)
+Branch `feat/m15-monitoring`, run in 16 batches by Sonnet run sessions; every lesson had a `lesson-reviewer` PASS (at most two fix rounds). Final Opus whole-branch review: NOT READY with three small Important findings and minor ones; one fix wave (L28 `nb_silver_supplier_prices` link to `nb_silver_sales_lines` and its flow edge; the `TillEvents` batching-policy sentence in L35 and CLAUDE.md; plan rulings P38-P41; coverage and progress-page counts; L34 no longer claims DP-600 3.2.1; L35 step 2 split). The reviewer confirmed P1-P15 and P17-P40 (P16 superseded by P36, P21 run ids by P36) and changed P41 to the wording above.
+
+Result: M15 = 35 lessons, 232 in the course; 24 exam skills + the Learn modules `monitor-fabric-items` and `monitor-fabric-data-warehouse` covered, 169 of 179 skills.
+
+Deferred minor items (go to the real run, not fixed):
+- Time fit: L13 has 21 steps for about 24 minutes; L14, L20 and L27 have 18-19; L07, L11, L15, L17, L30 are also on the Part L watch list.
+- Table and column names of Log Analytics and workspace monitoring are UNCONFIRMED until the real run (P1, P2).
+- The CLAUDE.md "leaves behind" list names the leftovers: high concurrency for pipelines is on, `pl_bronze_to_gold` notebooks run side by side (L28), **Log Eventstream activity** is on for `es_till`.
+- Capacity Metrics app (MO12) is a paid-tier follow-up item.
+

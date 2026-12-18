@@ -171,7 +171,21 @@ The arrow will not stay: drop the connector in the middle of the target box, not
 
 </Troubleshoot>
 
-<Step id="run-after" title="7. Save and run again">
+<Step id="link-lines" title="7. Keep the warehouse load waiting for the supplier prices">
+
+`etl.usp_load_dim_product` reads `silver.supplier_prices`, so what runs after `nb_silver_sales_lines` must still wait for that notebook. On the canvas, drag the green **On success** connector of `nb_silver_supplier_prices` onto `nb_silver_sales_lines`. Before the change this wait came through `nb_silver_orders`.
+
+You should now see: a green arrow from `nb_silver_supplier_prices` to `nb_silver_sales_lines`, besides the arrow from `nb_silver_orders`.
+
+</Step>
+
+<Troubleshoot>
+
+The arrow will not stay: drop the connector in the middle of the target box, not on its edge.
+
+</Troubleshoot>
+
+<Step id="run-after" title="8. Save and run again">
 
 On the **Home** tab, select **Save**, then select **Run**.
 
@@ -187,7 +201,7 @@ A validation error names a box: select that box and read its **Settings** tab. A
 
 **Wait:** several minutes, until every activity has ended.
 
-<Step id="compare-runs" title="8. Compare the two runs">
+<Step id="compare-runs" title="9. Compare the two runs">
 
 In **Monitor**, open the newest run of `pl_bronze_to_gold`, the same way as in step 2.
 
@@ -206,7 +220,7 @@ In **Monitor**, open the newest run of `pl_bronze_to_gold`, the same way as in s
 
 ### Keep the fix
 
-<Step id="commit-and-note" title="9. Commit the pipeline, then write the tuning note">
+<Step id="commit-and-note" title="10. Commit the pipeline, then write the tuning note">
 
 Do these two in order.
 
@@ -230,9 +244,9 @@ Do these two in order.
 
 </Troubleshoot>
 
-<Step id="git-pull" title="10. Bring Fabric's commit to your laptop">
+<Step id="git-pull" title="11. Bring Fabric's commit to your laptop">
 
-In VS Code, open a terminal (**Terminal**, **New Terminal**) and run this. `git pull` downloads what GitHub has and your laptop lacks. Fabric's commit in step 9 put a commit on GitHub that your laptop does not have yet, so pushing without this would be refused. `--no-rebase --no-edit` joins the two histories with a merge and does not stop to ask for a message.
+In VS Code, open a terminal (**Terminal**, **New Terminal**) and run this. `git pull` downloads what GitHub has and your laptop lacks. Fabric's commit in step 10 put a commit on GitHub that your laptop does not have yet, so pushing without this would be refused. `--no-rebase --no-edit` joins the two histories with a merge and does not stop to ask for a message.
 
 ```powershell
 git pull --no-rebase --no-edit
@@ -249,7 +263,7 @@ You should now see: a list of updated files, or `Already up to date.`
 
 </Troubleshoot>
 
-<Step id="git-add" title="11. Mark the file for the next commit">
+<Step id="git-add" title="12. Mark the file for the next commit">
 
 `git add` marks only this file for the next commit.
 
@@ -261,7 +275,7 @@ You should now see: no message.
 
 </Step>
 
-<Step id="git-commit" title="12. Save the commit">
+<Step id="git-commit" title="13. Save the commit">
 
 `git commit -m "..."` saves the marked file in your history, with a message.
 
@@ -279,7 +293,7 @@ You should now see: `1 file changed`.
 
 </Troubleshoot>
 
-<Step id="git-push" title="13. Copy it to GitHub">
+<Step id="git-push" title="14. Copy it to GitHub">
 
 `git push` sends the commit to GitHub, so it exists away from your laptop.
 
@@ -303,7 +317,7 @@ What you have now: the same night pipeline, with two notebooks sharing a session
 
 <QA q="Which two FreshMart notebooks did you run side by side, and why was that safe?">
 
-`nb_silver_supplier_prices` and `nb_silver_orders`. Each reads bronze and writes its own silver table, and neither reads what the other writes.
+`nb_silver_supplier_prices` and `nb_silver_orders`. Each reads bronze and writes its own silver table, and neither reads what the other writes. Both then link to the next boxes, so the warehouse load still waits for both.
 
 </QA>
 
@@ -467,11 +481,11 @@ Unconfirmed on a real screen:
 - **Steps 1 and 2** gave a before picture. Alternative: the pipeline's three dots (**...**), **View run history**.
 - **Step 3** allowed notebooks started by a pipeline to be packed into a shared session. Alternative: leave it off and set a custom pool on each notebook's environment.
 - **Step 4** made two notebooks eligible to share. Alternative: tag all five; one session holds at most 5 notebooks with the same tag, so five fits exactly.
-- **Steps 5 and 6** removed a wait that nothing needed and kept the wait that matters. Alternative: **Invoke pipeline** activities in a new pipeline, which is more to maintain.
-- **Steps 7 and 8** proved the load still works and is not longer. Alternative: count rows in the lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
-- **Steps 9 to 13** saved the change in Git from its home, the workspace, and kept the lesson for the team.
+- **Steps 5 to 7** removed a wait that nothing needed and kept the waits that matter. Alternative: **Invoke pipeline** activities in a new pipeline, which is more to maintain.
+- **Steps 8 and 9** proved the load still works and is not longer. Alternative: count rows in the lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+- **Steps 10 to 14** saved the change in Git from its home, the workspace, and kept the lesson for the team.
 
-An extra you can try, read-only here: also link the green **On success** connector of `nb_silver_supplier_prices` to `nb_silver_sales_lines`. Then `nb_silver_sales_lines` waits for both notebooks. This lesson skips it, because that notebook reads neither of their tables and the gold notebooks follow it either way.
+The link in step 7 keeps the wait that the removed arrow used to give: `nb_silver_sales_lines`, and everything after it, waits for both notebooks, because the warehouse load reads `silver.supplier_prices`.
 
 ### Other ways to speed up a pipeline
 
