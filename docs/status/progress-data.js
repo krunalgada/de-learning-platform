@@ -3,17 +3,17 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-18 — Plan 16 finished: M15 35 lessons, review and fix wave done, verify green, pull request open",
-  phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 35 lessons) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 pull request open for the owner to merge; next a Plan 17 (M16) plan session on Opus",
+  updated: "2026-12-18 — Plan 16 merged (PR #19); Plan 17 (M16 AI-assisted development, 21 lessons) written on feat/m16-ai-assist",
+  phase: "v0 — Plans 1–16 merged (232 lessons, 169/179 exam skills); Plan 17 (M16, 21 lessons) written; real Azure run (Parts A–L) and one lesson sign-off pending",
+  now: "Plan 17 written; next a Sonnet run session from Task 1 (feat/m16-ai-assist)",
 
   kpis: [
-    { label: "Plans merged", value: 15, of: 16 },
-    { label: "Lessons written (M00–M14)", value: 197, of: 197 },
-    { label: "Lessons run for real", value: 1, of: 197 },
+    { label: "Plans merged", value: 16, of: 17 },
+    { label: "Lessons written (M00–M15)", value: 232, of: 253 },
+    { label: "Lessons run for real", value: 1, of: 232 },
     { label: "v0 'done' criteria met", value: 4, of: 5 },
-    { label: "Exam skills taught so far", value: 145, of: 179 },
-    { label: "Course modules with lessons", value: 15, of: 17 },
+    { label: "Exam skills taught so far", value: 169, of: 179 },
+    { label: "Course modules with lessons", value: 16, of: 17 },
   ],
 
   // 1. What was asked (docs/requirements/user-requirements.md)
@@ -22,7 +22,7 @@ window.PROGRESS = {
     { id: "R1", area: "Learner start", ask: "Assume basic SQL only, ADHD-friendly, setup from a bare Windows laptop", status: "done", where: "Authoring guide, content check, M01 (6 lessons), M05-L01 tools" },
     { id: "R2", area: "Project-based", ask: "FreshMart (taught) + SwiftShip (learner does it); requirement, conceptual, logical, ER, architecture diagrams", status: "done", where: "Both requirement packs, seed data, M03; SwiftShip in every lesson's Stage 3" },
     { id: "R3", area: "Lesson sequence", ask: "Follow along → Q&A → Your turn (cleanup first) → Deep dive; life-cycle order; evaluate via learner's Git repo", status: "active", where: "Every lesson has the four stages; see section 3b for two places where Stage 3 does less than Stage 1" },
-    { id: "R4", area: "AI-assisted dev", ask: "Claude Code + Copilot, validating AI changes, guardrails to production", status: "planned", where: "M16 (and M14 for guardrails)" },
+    { id: "R4", area: "AI-assisted dev", ask: "Claude Code + Copilot, validating AI changes, guardrails to production", status: "active", where: "Plan 17 written: M16 (21 lessons; Copilot Free, instruction files, two read-only MCP servers, a reviewed AI-made view shipped through the M14 release path, Claude Code); M14 guardrails" },
     { id: "R5", area: "Languages", ask: "In-context Python/Spark/KQL bridges + separate tracks", status: "planned", where: "Tracks M20–M24; no bridge was needed in M00–M05" },
     { id: "R6", area: "Exam mapping", ask: "DP-600/700/800 skills, courses, labs; map every module; extra lessons for gaps", status: "active", where: "179 skills + 48 Learn modules mapped (owner-approved); 21 skills taught so far" },
     { id: "R7", area: "Name flexibility", ask: "Lessons still work if the learner picked different names", status: "done", where: "Name tokens + My Names page; content check rejects hard-coded names in M04+" },
@@ -147,13 +147,21 @@ window.PROGRESS = {
       ["T4–T13 twenty-eight lessons in batches (done)", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T14 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
-    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (35 lessons planned; 24 exam skills, 3 Learn modules)", status: "active", merge: "—", tasks: [
+    { id: "Plan 16", name: "M15 Monitoring and optimisation: Azure SQL plans, DMVs, Query Store, a procedure rewrite shipped as the second release, isolation, blocking, deadlocks, Log Analytics; Fabric Monitor hub, workspace monitoring, job alerts, break-and-fix on purpose, Delta, notebook, dataflow, pipeline, warehouse, real-time and report tuning (35 lessons; 24 exam skills, 3 Learn modules)", status: "done", merge: "e256a7b (PR #19)", tasks: [
       ["Write the plan (done, plan session; rulings MO1–MO16)", "Opus 5.5 (high)"],
       ["T1 simulator bad scenario, m15-expected.json, R16/R17", "implementer (Sonnet 5.5)"],
       ["T2 monitoring and tuning code is tested; monitoring lint; LOG_WORKSPACE token", "implementer (Sonnet 5.5)"],
       ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
       ["T4–T19 thirty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
       ["T20 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
+    ]},
+    { id: "Plan 17", name: "M16 AI-assisted development: risks, Copilot Free in VS Code, Copilot in Fabric (walkthrough), modes and models, instruction and prompt files, agent mode with approvals, MCP to the data API and the lakehouse, prompt injection, reviewing an AI draft, an AI-made view shipped to test and production, Claude Code (21 lessons planned; 5 exam skills, 2 Learn modules)", status: "active", merge: "—", tasks: [
+      ["Write the plan (done, plan session; rulings AI1–AI15)", "Opus 5.5 (high)"],
+      ["T1 R18/R19, m16-expected.json", "implementer (Sonnet 5.5)"],
+      ["T2 AI-assist files are tested; ai-assist lint", "implementer (Sonnet 5.5)"],
+      ["T3 rubrics, SwiftShip answers, samples", "implementer (Sonnet 5.5)"],
+      ["T4–T14 twenty-one lessons in batches of two", "lesson-author + lesson-reviewer (Sonnet 5.5)"],
+      ["T15 navigation, branch review + fix wave, verify, PR", "branch-reviewer (Opus 5.5) + implementer (Sonnet 5.5)"],
     ]},
   ],
 
@@ -215,9 +223,10 @@ window.PROGRESS = {
     { item: "Real run Part K: M14-L01–L28 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
-    { item: "Plan 16: M15 monitoring and optimisation — 35 lessons built; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md, branch feat/m15-monitoring", kind: "Built; branch review and fix wave done; pull request open", gate: "Owner merges", status: "active" },
+    { item: "Plan 16: M15 monitoring and optimisation — 35 lessons; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md", kind: "Merged (PR #19)", gate: "—", status: "done" },
     { item: "Real run Part L: M15-L01–L35 (Azure SQL tuning and concurrency, Log Analytics, Fabric monitoring, break-and-fix, tuning, BPA)", kind: "Owner task", gate: "After Part K", status: "planned" },
-    { item: "M16 AI-assisted development (Plan 17)", kind: "Plan not written", gate: "After Plan 16", status: "planned" },
+    { item: "Plan 17: M16 AI-assisted development — 21 lessons planned; plan in docs/superpowers/plans/2026-12-18-plan-17-m16-ai-assist.md, branch feat/m16-ai-assist", kind: "Plan written; run session next", gate: "Sonnet run session from Task 1", status: "active" },
+    { item: "Real run Part M: M16-L01–L21 (Copilot Free, instruction files, MCP to the data API and lakehouse, the third release; L05 walkthrough; L19–L20 need a Claude plan)", kind: "Owner task", gate: "After Part L", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
     { item: "Optional online check with Azure sign-in for Azure-side results (budget, free-tier option, Paused, firewall, published rows). Read-only; the learner signs in; offline check.py stays the default. BUILT in Plan 7 (python check.py Mxx --online)", kind: "Merged (PR #7)", gate: "—", status: "done" },
     { item: "Review later: merge some short M05 lessons back (for example L11 + L12, L17 + L18), only if needed", kind: "Review", gate: "Later, your call", status: "planned" },
@@ -250,7 +259,8 @@ window.PROGRESS = {
     { q: "Accept ruling G2 (pay-as-you-go for Azure OpenAI from M12-L07, well under 1 US dollar expected), or choose another route → You: accept G2 now, add the free-trial fallback (shipped embeddings) later (2026-12-08)", why: "Decides whether M12-L07–L17 are hands-on or walkthroughs for a free-trial learner", status: "done" },
     { q: "Go-ahead for Plan 14 (M13 security) → plan written (2026-12-09); rulings SG1–SG15 open to your override (SG2: one shared test user and two groups; SG3: sensitivity labels are a walkthrough because they need a Purview licence; SG13: networking stays as is, a walkthrough, because a Fabric trial has no Private Link or trusted workspace access) → You: SG3 and SG13 agreed; add a paid-tier hands-on path after go-live (2026-12-09)", why: "The next module", status: "done" },
     { q: "Plan 15 (M14 CI/CD) is written (2026-12-10); rulings CD1–CD18 open to your override. CD3: GitHub Actions does CI and test deploys, Azure DevOps does the production release, because GitHub Free can't enforce approvals on a private repository. CD16: the Azure DevOps lessons (L13–L18) need a pay-as-you-go subscription; free-trial learners read them as walkthroughs", why: "Decides how M14 is built; the run session starts from it", status: "done" },
-    { q: "Plan 16 (M15) is written (2026-12-15); rulings MO1–MO16 open to your override. MO5: one short-lived Log Analytics workspace (a few MB, deleted in the same lesson). MO8: each Fabric failure is caused on purpose and undone in the same lesson. MO12: the Capacity Metrics app needs a Power BI licence, so it may be a walkthrough for some learners", why: "Decides how M15 is built; the run session starts from it", status: "waiting" },
+    { q: "Plan 16 (M15) is written (2026-12-15); rulings MO1–MO16 open to your override. MO5: one short-lived Log Analytics workspace (a few MB, deleted in the same lesson). MO8: each Fabric failure is caused on purpose and undone in the same lesson. MO12: the Capacity Metrics app needs a Power BI licence, so it may be a walkthrough for some learners", why: "Decides how M15 is built; the run session starts from it", status: "done" },
+    { q: "Plan 17 (M16) is written (2026-12-18); rulings AI1–AI15 open to your override. AI4: GitHub Copilot Free is the main tool (free). AI5: Copilot in Fabric is a walkthrough (needs a paid F2 capacity). AI6: Claude Code is taught last and needs a Claude plan (Pro or higher); without one, L19 is a read-through. AI7/AI8: assistants reach data only through two read-only MCP routes, never test or production", why: "Decides how M16 is built; the run session starts from it", status: "waiting" },
     { q: "Give lesson-author agents a shell, so they can run checks themselves → You: yes (done: fast checks only, no site builds, no git)", why: "Cheaper: fewer Opus turns spent running builds", status: "done" },
     { q: "Read docs/exam-map/unlinked-skills.md (57 skills with no Learn module)", why: "Later, by your choice", status: "waiting" },
     { q: "Licences for code and lessons (host decided: Azure Static Web Apps Free)", why: "Before v1", status: "waiting" },
@@ -260,6 +270,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-18", what: "Plan 16 merged (PR #19, e256a7b). Plan 17 written (Opus plan session): M16 AI-assisted development, 21 lessons, DP-800 1.4.1–1.4.5 + 2 Learn modules (→ 174/179); rulings AI1–AI15; branch feat/m16-ai-assist" },
     { when: "2026-12-18", what: "Plan 16 batch 16: M15-L35 (review: what runs, what is off) reviewed PASS after one fix round; monitor-fabric-items and monitor-fabric-data-warehouse Learn modules covered; all 35 M15 lessons written, verify green" },
     { when: "2026-12-17", what: "Plan 16 batch 15: M15-L32 (slow visuals), L33 (find a model problem) and L34 (fix it through a pull request) reviewed PASS; the BPA lesson was split (ruling P39), so M15 has 35 lessons; P40, P41; DP-600 3.2.1 and 3.2.3 covered; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 14: M15-L30 (tune warehouse tables and queries) and L31 (tune the real-time path) reviewed PASS; DP-700 3.3.3 and 3.3.4 covered; new reference 28-restore-policy.kql; full verify passed" },

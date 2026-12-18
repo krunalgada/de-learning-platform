@@ -76,7 +76,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   workspace only, never branch out (CD13); Test and Production models are pointed
   at their warehouse by parameter rules (P24). Real-run Part K is M14-L01–L28. See
   `docs/handoff/2026-12-15-after-plan-15.md`.
-- **Plan 16 (built, pull request open from `feat/m15-monitoring`):** M15 Monitoring and
+- **Plan 16 (merged, PR #19, `e256a7b`):** M15 Monitoring and
   optimisation ×35, with an Opus whole-branch review plus one fix wave. 169 of
   179 skills covered, 232 lessons. Rulings MO1–MO16 and P1–P41 are in
   `docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md`. Azure SQL first
@@ -84,8 +84,15 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   release, isolation, blocking, deadlocks, Log Analytics); then Fabric: watch,
   break and fix on purpose (each break undone in the same lesson), tune. Real-run
   Part L is M15-L01–L35. See `docs/handoff/2026-12-18-after-plan-16.md`.
-- **Next:** the owner merges the Plan 16 pull request, then a Plan 17 (M16
-  AI-assisted development) plan session (Opus, high).
+- **Plan 17 (written, branch `feat/m16-ai-assist`):** M16 AI-assisted development
+  ×21 planned, DP-800 1.4.1–1.4.5 + 2 Learn modules (→ 174 of 179). Rulings
+  AI1–AI15 are in `docs/superpowers/plans/2026-12-18-plan-17-m16-ai-assist.md`:
+  Copilot Free is the main tool (AI4); Copilot in Fabric is a walkthrough (AI5);
+  Claude Code comes last and needs a Claude plan (AI6); assistants reach data only
+  through the DAB `/mcp` endpoint as `anonymous` and the lakehouse SQL analytics
+  endpoint (AI7, AI8); no lesson relies on what an AI says (AI1). Real-run Part M
+  is M16-L01–L21.
+- **Next:** a Sonnet run session executes Plan 17 from Task 1.
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the

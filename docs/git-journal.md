@@ -550,3 +550,10 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit` for M15-L35 (review: what runs, what is off): the lesson, its compare, glossary terms and the two Fabric monitoring Learn modules marked covered.
 - `git add` + `git commit` for Task 20 navigation: M15 sidebar entry, start-here step 16 and the M15 lesson count in the overview test.
 - `git add` + `git commit` for the Plan 16 fix wave, execution record, handoff note and CLAUDE.md status; then `git push origin HEAD:feat/m15-monitoring` and a pull request.
+
+## 2026-12-18 - Plan 17 plan session (M16 AI-assisted development)
+
+- `git fetch origin` downloaded GitHub's latest state without changing any file; `origin/main` is the Plan 16 merge (`e256a7b`, PR #19).
+- `git switch -c feat/m16-ai-assist` made the Plan 17 branch from that merge and moved onto it.
+- `git add` + `git commit` saved the plan file, the CLAUDE.md status and the progress page as the branch's first commit.
+- `git push -u origin feat/m16-ai-assist` uploaded the branch to GitHub and linked the local branch to it, so the run session can start from it. `main` is not touched.
