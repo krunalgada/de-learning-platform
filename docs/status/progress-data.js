@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-17 — Plan 16 run: batch 15 (M15-L32, L33, L34) written; BPA lesson split, M15 now 35 lessons; DP-600 3.2.1 and 3.2.3 covered",
+  updated: "2026-12-18 — Plan 16 run: M15-L35 written and reviewed; all 35 M15 lessons done, verify green; next Task 20",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 34 lessons planned) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L34 of 35 done; next L35 (review: what runs, what is off), then Task 20",
+  now: "Plan 16 run session: M15-L01 to L35 of 35 done; next Task 20 (navigation, branch review, fix wave, handoff, pull request)",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -260,6 +260,7 @@ window.PROGRESS = {
 
   // Newest first. Add one line per finished task.
   activity: [
+    { when: "2026-12-18", what: "Plan 16 batch 16: M15-L35 (review: what runs, what is off) reviewed PASS after one fix round; monitor-fabric-items and monitor-fabric-data-warehouse Learn modules covered; all 35 M15 lessons written, verify green" },
     { when: "2026-12-17", what: "Plan 16 batch 15: M15-L32 (slow visuals), L33 (find a model problem) and L34 (fix it through a pull request) reviewed PASS; the BPA lesson was split (ruling P39), so M15 has 35 lessons; P40, P41; DP-600 3.2.1 and 3.2.3 covered; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 14: M15-L30 (tune warehouse tables and queries) and L31 (tune the real-time path) reviewed PASS; DP-700 3.3.3 and 3.3.4 covered; new reference 28-restore-policy.kql; full verify passed" },
     { when: "2026-12-17", what: "Plan 16 batch 13: M15-L28 (faster pipeline runs) and L29 (watch the warehouse) reviewed PASS; DP-700 3.3.2 and 3.3.6 covered; ruling P38 (L29 trimmed to 13 steps, not split); full verify passed" },
