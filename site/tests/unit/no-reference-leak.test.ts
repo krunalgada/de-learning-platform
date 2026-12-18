@@ -204,3 +204,28 @@ describe('no GitHub token or connection-string password in lessons or reference 
     expect(leaksPipelineSecret(files).map((f) => relative(ROOT, f))).toEqual([]);
   });
 });
+
+/** Plan 16 Review Focus (N2): the diagnostic setting points at the workspace by resource id, so no workspace key appears anywhere. */
+// A bare "SharedKey" is not a leak: M06 names a storage setting that way. Only the key forms count.
+const LOG_KEY = /primarySharedKey|secondarySharedKey|workspaceKey|Authorization:\s*SharedKey|["']sharedKey["']\s*:|\bSharedKey\s*=\s*["']?[A-Za-z0-9+/]{20,}/i;
+const leaksLogKey = (files: string[]) => files.filter((f) => LOG_KEY.test(readFileSync(f, 'utf8')));
+
+describe('no Log Analytics workspace key in lessons or reference files', () => {
+  it('the scan catches each form (fixture)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leak-log-'));
+    const write = (name: string, text: string) => {
+      const p = join(dir, name);
+      writeFileSync(p, text);
+      return p;
+    };
+    const primary = write('primary.json', '{ "' + 'primary' + 'SharedKey": "abc" }');
+    const shared = write('shared.ps1', 'Authorization: ' + 'Shared' + 'Key abc123:sig');
+    const workspace = write('workspace.mdx', 'send the ' + 'workspace' + 'Key to the agent');
+    const ok = write('ok.mdx', 'The setting points at the workspace by its resource id, so there is no key to copy. The column SharedKey:allowSharedKeyAccess is a storage setting.');
+    expect(leaksLogKey([primary, shared, workspace, ok])).toEqual([primary, shared, workspace]);
+  });
+  it('no lesson .mdx and no reference file contains one', () => {
+    const files = [...walk(join(SITE, 'src', 'content')).filter((f) => f.endsWith('.mdx')), ...walk(join(ROOT, 'evaluation', 'reference'))];
+    expect(leaksLogKey(files).map((f) => relative(ROOT, f))).toEqual([]);
+  });
+});

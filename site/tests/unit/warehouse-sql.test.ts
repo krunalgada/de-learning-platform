@@ -155,6 +155,11 @@ function warehouseProblems(sql: string, company: Company): string[] {
     const stmtStart = code.lastIndexOf(';', m.index) + 1;
     if (!/\bIF\s+EXISTS\b/i.test(code.slice(stmtStart, m.index))) problems.push('DROP SECURITY POLICY must sit inside IF EXISTS');
   }
+  // Plan 16 MO10: statistics made by hand are made only when they are missing, so a rerun changes nothing.
+  for (const m of code.matchAll(/\bCREATE\s+STATISTICS\b/gi)) {
+    const stmtStart = code.lastIndexOf(';', m.index) + 1;
+    if (!/\bIF\s+NOT\s+EXISTS\s*\(\s*SELECT\b[\s\S]*\bFROM\s+sys\.stats\b/i.test(code.slice(stmtStart, m.index))) problems.push('CREATE STATISTICS must be guarded by IF NOT EXISTS on sys.stats');
+  }
   // The predicate file: a schema-bound function that reads USER_NAME() and a '*' row for the pipeline's user.
   if (/\bCREATE\s+(?:OR\s+ALTER\s+)?FUNCTION\s+sec\./i.test(code)) {
     if (!/\bWITH\s+SCHEMABINDING\b/i.test(code)) problems.push('a predicate function must be WITH SCHEMABINDING');
@@ -234,6 +239,19 @@ describe('warehouse T-SQL lint (fixtures)', () => {
   });
 });
 
+describe('warehouse statistics lint (Plan 16, inline fixtures)', () => {
+  const GUARD = "IF NOT EXISTS (SELECT 1 FROM sys.stats WHERE name = 'st_a' AND object_id = OBJECT_ID('fact.sales'))\n    ";
+  const check = (sql: string) => warehouseProblems(sql, 'freshmart');
+  it('passes a guarded CREATE STATISTICS and an UPDATE STATISTICS', () => {
+    expect(check(GUARD + 'CREATE STATISTICS st_a ON fact.sales (date_key) WITH FULLSCAN;\nUPDATE STATISTICS fact.sales;')).toEqual([]);
+  });
+  it('fails an unguarded CREATE STATISTICS, one guarded by something else, and an unknown table', () => {
+    expect(check('CREATE STATISTICS st_a ON fact.sales (date_key);').join()).toContain('CREATE STATISTICS must be guarded');
+    expect(check('IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE name = \'x\')\n    CREATE STATISTICS st_a ON fact.sales (date_key);').join()).toContain('CREATE STATISTICS must be guarded');
+    expect(check('UPDATE STATISTICS fact.sale;').join()).toContain('unknown warehouse name fact.sale');
+  });
+});
+
 describe('warehouse security lint (Plan 14, inline fixtures)', () => {
   const PREDICATE = [
     "CREATE OR ALTER FUNCTION sec.fn_region_filter (@store_key bigint) RETURNS TABLE WITH SCHEMABINDING AS RETURN",
@@ -288,8 +306,12 @@ describe('FreshMart and SwiftShip warehouse scripts follow the Fabric rules', ()
     ...walk(join(REF, 'freshmart', 'm09-warehouse')),
     ...walk(join(REF, 'freshmart', 'stages'))
       .filter((f) => /^[^/\\]+[/\\]m09-warehouse[/\\]/.test(relative(join(REF, 'freshmart', 'stages'), f))),
+    ...walk(join(REF, 'freshmart', 'm15-monitoring', 'warehouse')), // Plan 16: read-only monitoring and tuning queries
   ].filter((f) => f.endsWith('.sql'));
-  const ssFiles = walk(join(REF, 'swiftship', 'm09-warehouse')).filter((f) => f.endsWith('.sql'));
+  const ssFiles = [
+    ...walk(join(REF, 'swiftship', 'm09-warehouse')),
+    ...walk(join(REF, 'swiftship', 'm15-monitoring', 'warehouse')), // Plan 16: the SwiftShip answers to the same queries
+  ].filter((f) => f.endsWith('.sql'));
 
   it('the FreshMart m09-warehouse reference folder has its scripts', () => {
     expect(fmFiles.length).toBeGreaterThanOrEqual(20);

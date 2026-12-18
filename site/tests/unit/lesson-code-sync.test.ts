@@ -656,3 +656,96 @@ describe('M14 lessons quote the FreshMart CI/CD files exactly', () => {
     }
   });
 });
+
+// Plan 16: M15 code lives in m15-monitoring/ (sub-folders sql, scripts, kql, nb_table_health, warehouse), so a block's title is
+// m15-monitoring/<path>. The M15 lessons also quote the rewritten procedure (m05-source-db/), its unit test (m14-cicd/),
+// the statistics script (m09-warehouse/), the improved notebook cell (m08-transform/) and the model fix (m10-semantic-model/,
+// a `text` block, because TMDL has no code grammar). Earlier lessons keep showing the old text through stage files.
+const M15_LANGS = ['sql', 'powershell', 'kql', 'python', 'dax', 'text'];
+const M15_OTHER: { folder: string; langs: string[]; stageSub: string }[] = [
+  { folder: 'm05-source-db', langs: ['sql'], stageSub: '' },
+  { folder: 'm14-cicd', langs: ['sql'], stageSub: 'm14-cicd' },
+  { folder: 'm09-warehouse', langs: ['sql'], stageSub: 'm09-warehouse' },
+  { folder: 'm08-transform', langs: ['python', 'sql'], stageSub: 'm08-transform' },
+  { folder: 'm10-semantic-model', langs: ['text'], stageSub: 'm10-semantic-model' },
+];
+const m15Problems = (files: string[], ref: string, stages: string, base = ref) => {
+  const own = M15_LANGS.map((lang) => syncProblems(files, join(ref, 'm15-monitoring'), stages, lang, 'm15-monitoring', 'm15-monitoring'));
+  const other = M15_OTHER.flatMap((o) => o.langs.map((lang) => syncProblems(files, join(base, o.folder), stages, lang, o.folder, o.stageSub)));
+  const all = [...own, ...other];
+  return { problems: all.flatMap((r) => r.problems), checked: all.reduce((n, r) => n + r.checked, 0) };
+};
+
+describe('blocks titled m15-monitoring/ and the files M15 shares with earlier modules (fixture)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-m15-'));
+  const ref = join(dir, 'ref');
+  const stages = join(dir, 'stages');
+  const put = (root: string, path: string, body: string) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), body);
+  };
+  put(ref, 'm15-monitoring/sql/03-plan.sql', 'SET STATISTICS IO ON;\n');
+  put(ref, 'm15-monitoring/scripts/11-send-logs.ps1', 'Write-Host 1\n');
+  put(ref, 'm15-monitoring/kql/eventhouse/21-restore-parse.kql', 'TillEvents | count\n');
+  put(ref, 'm15-monitoring/nb_table_health/03-vacuum.sql', '%%sql\nVACUUM silver.orders;\n');
+  put(ref, 'm05-source-db/Procedures/usp_top_customers_by_region.sql', 'CREATE PROCEDURE dbo.usp_x AS SELECT 2;\n');
+  put(stages, 'M05-L15/Procedures/usp_top_customers_by_region.sql', 'CREATE PROCEDURE dbo.usp_x AS SELECT 1;\n');
+  put(ref, 'm08-transform/nb_silver_sales_lines/02-read.py', 'lines = 1\n');
+  put(stages, 'M08-L11/m08-transform/nb_silver_sales_lines/02-read.py', 'lines = 1\nlines.count()\n');
+  put(ref, 'm10-semantic-model/sm_sales.SemanticModel/definition/tables/Sales.tmdl', 'table Sales\n\tcolumn a\n\t\tisAvailableInMdx: false\n');
+  const fence = (lang: string, path: string, body: string) => ['```' + lang + ' title="' + path + '"', body, '```', ''].join('\n');
+  const lesson = (name: string, id: string, ...blocks: string[]) => {
+    const p = join(dir, name);
+    writeFileSync(p, `---\nlessonId: ${id}\n---\n\n${blocks.join('\n')}`);
+    return p;
+  };
+
+  it('passes equal blocks of every language and folder', () => {
+    const f = lesson(
+      'good.mdx',
+      'M15-L06',
+      fence('sql', 'm15-monitoring/sql/03-plan.sql', 'SET STATISTICS IO ON;'),
+      fence('powershell', 'm15-monitoring/scripts/11-send-logs.ps1', 'Write-Host 1'),
+      fence('kql', 'm15-monitoring/kql/eventhouse/21-restore-parse.kql', 'TillEvents | count'),
+      fence('sql', 'm15-monitoring/nb_table_health/03-vacuum.sql', '%%sql\nVACUUM silver.orders;'),
+      fence('sql', 'm05-source-db/Procedures/usp_top_customers_by_region.sql', 'CREATE PROCEDURE dbo.usp_x AS SELECT 2;'),
+      fence('python', 'm08-transform/nb_silver_sales_lines/02-read.py', 'lines = 1'),
+      fence('text', 'm10-semantic-model/sm_sales.SemanticModel/definition/tables/Sales.tmdl', 'table Sales\n\tcolumn a\n\t\tisAvailableInMdx: false'),
+    );
+    expect(m15Problems([f], ref, stages)).toEqual({ problems: [], checked: 7 });
+  });
+  it('fails a block that differs and one with no reference file', () => {
+    const f = lesson('bad.mdx', 'M15-L06', fence('sql', 'm15-monitoring/sql/03-plan.sql', 'SET STATISTICS IO OFF;'), fence('kql', 'm15-monitoring/kql/nope.kql', 'x'));
+    const p = m15Problems([f], ref, stages).problems.join(' ');
+    expect(p).toContain('block differs from sql/03-plan.sql');
+    expect(p).toContain('no reference file kql/nope.kql');
+  });
+  it('the lessons that show the old text (M05-L15, M08-L11) match their stage file, and the final text is not accepted there', () => {
+    const old = lesson('m05.mdx', 'M05-L15', fence('sql', 'm05-source-db/Procedures/usp_top_customers_by_region.sql', 'CREATE PROCEDURE dbo.usp_x AS SELECT 1;'));
+    expect(m15Problems([old], ref, stages)).toEqual({ problems: [], checked: 1 });
+    const wrong = lesson('m05-wrong.mdx', 'M05-L15', fence('sql', 'm05-source-db/Procedures/usp_top_customers_by_region.sql', 'CREATE PROCEDURE dbo.usp_x AS SELECT 2;'));
+    expect(m15Problems([wrong], ref, stages).problems[0]).toContain('block differs from stage file M05-L15/');
+    const cell = lesson('m08.mdx', 'M08-L11', fence('python', 'm08-transform/nb_silver_sales_lines/02-read.py', 'lines = 1\nlines.count()'));
+    expect(m15Problems([cell], ref, stages)).toEqual({ problems: [], checked: 1 });
+  });
+});
+
+describe('M15 lessons quote the FreshMart monitoring files exactly', () => {
+  const FM = join(ROOT, 'evaluation', 'reference', 'freshmart');
+  const mdx = () =>
+    readdirSync(LESSONS)
+      .filter((d) => d.startsWith('m15-'))
+      .flatMap((d) => walk(join(LESSONS, d)))
+      .filter((f) => f.endsWith('.mdx'));
+  it('the reference folders and the two stage snapshots exist', () => {
+    for (const f of ['m15-monitoring/sql', 'm15-monitoring/scripts', 'm15-monitoring/kql', 'm15-monitoring/nb_table_health', 'm15-monitoring/warehouse', 'stages/M05-L15/Procedures/usp_top_customers_by_region.sql', 'stages/M08-L11/m08-transform/nb_silver_sales_lines/02-read.py', 'm09-warehouse/17-statistics.sql', 'm14-cicd/sql-tests/unit/06-top-customers-same-answer.sql']) {
+      expect(existsSync(join(FM, f)), f).toBe(true);
+    }
+  });
+  it('every titled block matches its reference file (zero blocks passes)', () => {
+    expect(m15Problems(mdx(), FM, STAGES).problems).toEqual([]);
+  });
+  it('every M15 stage file is quoted by a block in its own lesson', () => {
+    expect(orphanProblems(mdx(), STAGES, 'm15-monitoring', M15_LANGS, 'm15-monitoring')).toEqual([]);
+  });
+});

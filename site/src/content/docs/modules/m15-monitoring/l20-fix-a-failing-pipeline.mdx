@@ -1,0 +1,542 @@
+---
+title: Fix a failing pipeline
+description: Break one setting in FreshMart's nightly pipeline on purpose, find the error in the Monitor hub, fix it, rerun only what failed, and write the incident down.
+sidebar:
+  order: 20
+lessonId: M15-L20
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free on your Fabric trial. One full pipeline run and one short rerun use some trial capacity. You stop the alert rule in this lesson. No Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-gold
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.2.1" }
+  - { exam: DP-700, skill: "3.1.4" }
+prerequisites: [M15-L19]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will break one setting in FreshMart's pipeline on purpose, find the error, fix it, rerun only the failed step, and watch your alert fire.
+- Time: about 24 minutes of your time, plus a 5 to 15 minute wait for the failing run. Your SwiftShip turn: about 15 more minutes, plus the wait for that run.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** one night FreshMart's load will fail at the last step. You want to have found and fixed such a failure once already, on a day you chose.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the pipeline `pl_bronze_to_gold` in your workspace `{{WORKSPACE}}`, with its last run succeeded (M15-L16)
+- the rule `pl_bronze_to_gold failed` in `act_job_alerts` (M15-L19)
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- An [incident](/glossary/#incident) is a failure that needs fixing.
+- [Rerun from failed activity](/glossary/#rerun-from-failed-activity) starts a failed run again at the [activity](/glossary/#activity) that failed. The activities that had succeeded are not run again.
+- A [stored procedure](/glossary/#stored-procedure) is a named block of SQL saved in the warehouse.
+- The [Monitor hub](/glossary/#monitor-monitoring-hub) is Fabric's page that lists runs.
+- An [Activator](/glossary/#activator) rule watches for an event and acts; each time it acts is one [activation](/glossary/#activation).
+
+<CostNote>
+
+**Free on the trial.** You break only your dev workspace. A failed load step changes no data you cannot reload, and the loads are safe to run twice.
+
+</CostNote>
+
+### Before you break anything
+
+<Step id="check-clean" title="1. Check Source control is clean">
+
+In Fabric, open `{{WORKSPACE}}` and select [Source control](/glossary/#source-control).
+
+You should now see: no uncommitted changes, except perhaps `act_job_alerts`. Leave that one alone: never tick or undo it.
+
+</Step>
+
+<Troubleshoot>
+
+`pl_bronze_to_gold` is already listed: you have an earlier change that is not saved to Git. Tick only that item, type a message, select **Commit**, then carry on. Do not undo it, or you lose that work.
+
+</Troubleshoot>
+
+<Step id="check-rule" title="2. Check the alert rule is started">
+
+In `{{WORKSPACE}}`, open `act_job_alerts` and select the rule `pl_bronze_to_gold failed`.
+
+You should now see: the rule marked **Running** (or started). If it says **Stopped**, select **Start** on the toolbar.
+
+</Step>
+
+<Troubleshoot>
+
+No `act_job_alerts`: do M15-L19 first. Without it, the failure still shows in the Monitor hub, but nothing alerts you.
+
+</Troubleshoot>
+
+### Break it
+
+<Step id="open-setting" title="3. Find the setting you will break">
+
+Open `pl_bronze_to_gold`, select the box `usp_load_fact_sales`, then select the **Settings** tab.
+
+You should now see: the **Stored procedure name** `etl.usp_load_fact_sales`. This is the value you will put back.
+
+</Step>
+
+<Step id="break-name" title="4. Change one letter">
+
+In **Stored procedure name**, remove the final `s`, so it reads `etl.usp_load_fact_sale`.
+
+You should now see: `etl.usp_load_fact_sale` in the field.
+
+</Step>
+
+<Troubleshoot>
+
+The field is a drop-down list you cannot type in: look for a checkbox or link that lets you enter the name by hand, and select it first.
+
+</Troubleshoot>
+
+<Step id="run-broken" title="5. Run the broken pipeline">
+
+On the **Home** tab, select **Run**, then **Save and run**. Do not select **Schedule**.
+
+You should now see: an **Output** pane with the status **Queued** or **In progress**.
+
+</Step>
+
+<Troubleshoot>
+
+A message says no capacity is available: your Fabric trial has ended. Put the `s` back, select **Save**, and do this lesson when you have a capacity.
+
+</Troubleshoot>
+
+**Wait:** usually 5 to 15 minutes. The first eleven activities must finish before the broken one starts. Do Stage 2 now, then come back to step 6.
+
+### Find it
+
+<Step id="open-failed-run" title="6. Open the failed run">
+
+Select **Monitor**, then **Job runs**, select the `pl_bronze_to_gold` row, and under **Run history** open the newest run's detail page.
+
+You should now see:
+
+- the run's status **Failed**
+- eleven activities **Succeeded**
+- `usp_load_fact_sales` **Failed**
+
+</Step>
+
+<Troubleshoot>
+
+- Still **In progress**: select **Reload** after two more minutes. The page does not update on its own.
+- A different activity failed: read its error. It is a real problem from earlier; fix it with that activity's lesson.
+
+</Troubleshoot>
+
+<Step id="read-error" title="7. Read the error">
+
+On the `usp_load_fact_sales` row, open the error (an error icon or the **Output** link).
+
+You should now see: a message saying the stored procedure `etl.usp_load_fact_sale` could not be found.
+
+</Step>
+
+<Step id="check-firing" title="8. See the alert fire">
+
+In `{{WORKSPACE}}`, open `act_job_alerts`, select the rule, then select its **History** tab (it may be called **Analytics**).
+
+You should now see: one new [activation](/glossary/#activation), at about the time of the failure. An email may also arrive.
+
+</Step>
+
+<Troubleshoot>
+
+No activation yet: wait a few minutes and reload the page. If there is still none, check that the rule is started and that it watches the failed event type for `pl_bronze_to_gold` (M15-L19, step 4).
+
+</Troubleshoot>
+
+### Fix it
+
+<Step id="fix-name" title="9. Put the name back">
+
+Open `pl_bronze_to_gold`, select `usp_load_fact_sales`, and type the `s` back in **Stored procedure name** on **Settings**.
+
+You should now see: `etl.usp_load_fact_sales` in the field.
+
+</Step>
+
+<Step id="save-fix" title="10. Save the pipeline">
+
+On the **Home** tab, select **Save**.
+
+You should now see: the pipeline saved, with no error message.
+
+</Step>
+
+<Step id="rerun" title="11. Rerun from the failed activity">
+
+Return to the failed run's detail page (step 6), select **Rerun**, and pick the option that starts from the failed activity.
+
+You should now see: a new run of `pl_bronze_to_gold` starting.
+
+</Step>
+
+<Troubleshoot>
+
+- The option may read **Rerun from failed activity** or **Rerun failed activities**. Do not pick the option that reruns the entire pipeline.
+- A **Retry** icon on the run list is not the same thing: open the detail page instead.
+
+</Troubleshoot>
+
+**Wait:** a minute or two. Only the fact load has to run.
+
+<Step id="check-rerun" title="12. Read the rerun">
+
+Select **Reload**, then open the newest run.
+
+You should now see: `usp_load_fact_sales` **Succeeded**, and no new run of the earlier notebooks and dataflows (they may be missing, marked skipped, or show their old times).
+
+</Step>
+
+<Troubleshoot>
+
+The rerun fails with the same error: the rerun may have used the old setting. Check step 10 was saved, then open the pipeline and select **Run**. A full run is safe; it only takes longer.
+
+</Troubleshoot>
+
+### Stop, prove and record
+
+<Step id="stop-rule" title="13. Stop the alert rule">
+
+Open `act_job_alerts`, select the rule `pl_bronze_to_gold failed`, and select **Stop**.
+
+You should now see: the rule marked **Stopped**.
+
+</Step>
+
+<Step id="prove-clean" title="14. Prove the pipeline is as before">
+
+In `{{WORKSPACE}}`, select **Source control**.
+
+You should now see: no `pl_bronze_to_gold` in the list. Only `act_job_alerts` may be there.
+
+</Step>
+
+<Troubleshoot>
+
+`pl_bronze_to_gold` is listed: open it and check the procedure name is `etl.usp_load_fact_sales`; if it is not, correct it, select **Save** and reload Source control. If the name is right and it is still listed, tick only that item and select **Undo**. This is safe because step 1 showed it had no other changes. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+<Step id="new-log" title="15. Create the incident log">
+
+In VS Code, right-click the folder `m15-monitoring`, choose **New File**, and name it `incident-log.md`.
+
+You should now see: an empty tab called `incident-log.md`. If the file already exists, open it instead.
+
+</Step>
+
+<Step id="write-log" title="16. Write the entry">
+
+Paste this at the end of the file, then press **Ctrl+S**.
+
+```markdown
+# FreshMart incident log
+
+## L20: pl_bronze_to_gold failed
+
+- What failed: the fact load step.
+- Where it showed: Monitor hub, the failed run, the failed activity, error text about a stored procedure that could not be found. The Activator rule fired.
+- Cause: I changed the procedure name on purpose.
+- Fix: corrected the name and used Rerun from failed activity. Source control showed no change.
+- Prevention: run the pipeline once after every change to it.
+```
+
+You should now see: the entry, and no dot beside the tab name.
+
+</Step>
+
+<Troubleshoot>
+
+Look at the bottom-left corner of VS Code: it should say `main`. If it names another branch, run `git switch main` (moves you to the shared branch) before the `git add` step.
+
+</Troubleshoot>
+
+<Step id="git-add" title="17. Mark the file for the next commit">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/incident-log.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="18. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L20: incident, failed fact load"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="19. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run steps 17 and 18 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a pipeline that works again, a stopped alert rule that you saw fire, and your first incident written down.
+
+## Stage 2 — Check yourself
+
+<QA q="FreshMart's run failed. Where do you read why?">
+
+In the Monitor hub: open the run's detail page, find the activity marked Failed and open its error.
+
+</QA>
+
+<QA q="What does Rerun from failed activity do with the eleven activities that had succeeded?">
+
+It does not run them again. It starts at the failed one and carries on from there.
+
+</QA>
+
+<QA q="Why fix the setting and save before you rerun?">
+
+A rerun with the wrong name would fail the same way.
+
+</QA>
+
+<QA q="The stored procedure etl.usp_load_fact_sale could not be found. What does that tell you, and what does it not tell you?">
+
+The pipeline asked for a procedure with that name and there is none. It does not tell you who changed the name or when. Git keeps only committed changes, and this break was never committed.
+
+</QA>
+
+<QA q="Your alert rule fired. Does that mean the problem is fixed?">
+
+No. An alert only tells you about the failure. You still have to find the cause, fix it and rerun.
+
+</QA>
+
+<QA q="Why is Source control used to prove the fix, and not only the green run?">
+
+A run can succeed while some other setting is still changed. No listed change means the pipeline matches what is saved in Git.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus the wait for the pipeline run.
+
+Cost: nothing on the trial.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not break or fix the wrong company's pipeline. You delete nothing and nothing costs money.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the browser, close the FreshMart pipeline, run and activator tabs.
+
+   You should now see: no FreshMart item open.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. In VS Code, choose **Terminal**, **New Terminal**.
+
+   You should now see: a terminal in your SwiftShip folder.
+6. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+8. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and select **Source control**.
+
+   You should now see: no uncommitted changes, except perhaps `act_job_alerts` (never tick or undo it).
+
+   <Troubleshoot>
+
+   `pl_bronze_to_gold` is listed: open it and check the procedure is `etl.usp_load_fact_parcels`; if not, correct it and select **Save**. If it is still listed, tick only that item, type a message and select **Commit**.
+
+   </Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's night load is about to fail, and you are the one on duty.
+
+- Check the rule in the SwiftShip `act_job_alerts` is **started**.
+- In the SwiftShip pipeline `pl_bronze_to_gold`, select `usp_load_fact_parcels` and change its **Stored procedure name** from `etl.usp_load_fact_parcels` to `etl.usp_load_fact_parcel`. Select **Run**, then **Save and run**.
+- Find the failed activity and its error in the Monitor hub, and find the activation in the rule's history.
+- Put the name back, save, and rerun from the failed activity.
+- **Stop** the rule, and check **Source control** shows no change to the pipeline.
+- In your SwiftShip repo `{{REPO}}`, open `m15-monitoring/incident-log.md` (create it if it is missing). Add the heading `## L20: pl_bronze_to_gold failed` and five lines: what failed, where it showed, cause, fix, prevention. Press **Ctrl+S**.
+- Commit the file and push it.
+
+Done looks like: a succeeded rerun, a stopped rule, a clean pipeline in Source control, and the log on GitHub.
+
+<Troubleshoot>
+
+- The rule has no activation: give it a few minutes, then check it was started before the run failed.
+- The rerun fails the same way: check you saved the pipeline, then select **Run** for a full run.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The order is break, run, find, fix, rerun, stop, prove, write.
+- The rerun choice is on the failed run's detail page, not on the pipeline canvas.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L20
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L20`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: check that `m15-monitoring/incident-log.md` names the pipeline, save it and run the script again.
+
+   </Troubleshoot>
+
+The script only reads your log. It cannot see the run or the rule, so tick those yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+<Flow id="m15-l20-rerun-from-failed" />
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [monitor pipeline runs in the new Monitoring hub](https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs-new-monitoring-hub), [in the legacy Monitoring hub](https://learn.microsoft.com/en-us/fabric/data-factory/monitoring-hub-pipeline-runs), [Stored procedure activity](https://learn.microsoft.com/en-us/fabric/data-factory/stored-procedure-activity) and [pipeline runs](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs). The new Monitoring hub is a preview feature.
+
+Unconfirmed on a real screen:
+
+- the **Monitor**, **Job runs**, **Run history**, **Reload**, **Rerun** and **Retry** labels, and the exact wording of the rerun choices
+- whether a rerun uses the pipeline as you saved it after the failure, or as it was when the run started
+- how the rerun shows the activities it did not run
+- the exact error text, and where the error icon or **Output** link sits
+- whether **Stored procedure name** is a box you type in or a list with a manual-entry choice
+- **Save and run**, **Save**, the **History** or **Analytics** tab, **Start**, **Running**, **Stop** and **Stopped**
+- how long an activation takes to appear
+- whether a rerun that succeeds is listed as a separate run
+
+### Why each step was there
+
+- **Steps 1 and 14** compared Source control before and after. Alternative: compare the setting by eye, which misses other changes.
+- **Step 2** made sure the alert could fire. Alternative: find out later from an empty history, which wastes a run.
+- **Step 3** noted the value before changing it. Alternative: read it from Git afterwards.
+- **Steps 4 and 5** made one small, reversible break, in dev only. Alternative: a wrong table name in an earlier activity, which fails sooner but skips less.
+- **Steps 6 and 7** went from the run to the activity to the message. Alternative: the pipeline's **Output** pane, if you are still watching the run.
+- **Step 8** showed that the alert works for a real failure. Alternative: an email, if your user has a mailbox.
+- **Steps 9 and 10** removed the cause and saved the fix. Alternative: **Undo** in Source control, which restores the committed pipeline.
+- **Steps 11 and 12** reran only what was needed. Alternative: **Run**, which repeats all twelve activities.
+- **Step 13** stopped the rule so nothing is left running. Alternative: keep it started on a real team that is on duty.
+- **Steps 15 and 16** recorded the incident, so the next person is faster. Alternative: a work item in your team's tracker.
+- **Steps 17 to 19** stored the log where the team can read it. Alternative: the **Source Control** view in VS Code.
+
+### Things to know
+
+A rerun from the failed activity is only safe when the earlier activities' results are still good. If the source data changed or the failure was caused by an earlier step, run the whole pipeline. FreshMart's loads are safe to run twice, so a full run is always an option.
+
+<Compare id="m15-l20-rerun-choices" />
+
+### How the exam asks about this
+
+Skills: [DP-700 3.2.1](/exam-map/), identify and resolve pipeline errors, and [DP-700 3.1.4](/exam-map/), configure alerts.
+
+<QA q="DP-700 3.2.1: FreshMart's fact load is the last of twelve activities and fails because of one wrong setting. After the fix, how do you finish the load without repeating the other eleven?">
+
+Rerun the failed run from the failed activity.
+
+</QA>
+
+<QA q="DP-700 3.2.1: SwiftShip's silver notebook succeeded but wrote bad data, and a later activity failed. Is rerunning from the failed activity enough?">
+
+No. The bad data came from an earlier step, which would be skipped. Fix it and run the whole pipeline.
+
+</QA>
+
+<QA q="DP-700 3.1.4: You want to know that SwiftShip's alert rule really fired, but no email arrived. Where do you look?">
+
+In the rule's history in Activator, which lists its activations.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.2.1 and 3.1.4](/exam-map/). See the [Exam Map](/exam-map/).

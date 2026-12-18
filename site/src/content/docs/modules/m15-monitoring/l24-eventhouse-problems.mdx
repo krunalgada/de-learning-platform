@@ -1,0 +1,613 @@
+---
+title: Eventhouse problems
+description: Break FreshMart's update policy on purpose, find the failure with the ingestion failures command, put the function back and prove typed rows grow again.
+sidebar:
+  order: 24
+lessonId: M15-L24
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. Four short simulator runs in all (two per turn), each about a minute, use a little trial capacity. No Azure SQL database is woken. es_till stays published as it was, and the lakehouse destination stays off."
+lastVerified: 2026-12-15
+whereAmI: eventhouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.2.4" }
+prerequisites: [M15-L23]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will break the rule that fills FreshMart's typed sales table, find the failure, put it right and prove rows arrive again.
+- Time: about 25 minutes of your time, plus short waits (about 8 minutes in all). Your SwiftShip turn: about 18 more minutes, plus the same waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** the raw table can keep filling while the typed table quietly stops. Reports built on the typed table then miss sales, and nothing on screen tells you.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the [queryset](/glossary/#kql-queryset) `kqs_till` and the tables `TillEvents` and `TillSales` in `{{EVENTHOUSE}}`, with the [update policy](/glossary/#update-policy) from M11-L06
+- the published [eventstream](/glossary/#eventstream) `es_till`, still sending into `TillEvents`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` with `m11-real-time/.env`, open in VS Code
+- the bad events you sent in M15-L23, and `m15-monitoring/incident-log.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [function](/glossary/#function-kql) is a query saved in the database. `ParseTillEvents` turns raw lines into typed rows.
+- An update policy runs that function on each new batch in `TillEvents` and adds the result to `TillSales`. FreshMart's is not [transactional](/glossary/#transaction): if the function fails, the raw rows are still kept.
+- Ingestion means loading data into a table. An **[ingestion failure](/glossary/#ingestion-failure-kusto)** is the eventhouse's record that a load did not work.
+- A [management command](/glossary/#management-command-kql) starts with a dot, such as `.show`.
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace `{{WORKSPACE}}`. The break touches one function, and you put it back. Nothing in Azure SQL is touched.
+
+</CostNote>
+
+### Before you break anything
+
+<Step id="check-clean" title="1. Check Source control is clean">
+
+In Fabric, open `{{WORKSPACE}}` and select [Source control](/glossary/#source-control). Since M14, Git also keeps a copy of your KQL database's functions, so this shows later whether you put yours back.
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+Other items are listed: finish that lesson's commit first. Never commit or **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+### Break it
+
+<Step id="break-function" title="2. Change the function">
+
+Open `kqs_till`, select **+** for a new query tab, paste this and press **Shift+Enter**. `.create-or-alter function` replaces the saved function. This version adds one column, `extra_column`, that `TillSales` does not have.
+
+```kql title="m15-monitoring/kql/eventhouse/21-break-parse.kql"
+// Break ParseTillEvents on purpose: its output gets one column more than TillSales has.
+// The update policy cannot write the extra column, so TillSales stops growing. TillEvents keeps growing.
+.create-or-alter function ParseTillEvents() {
+    TillEvents
+    | extend store_id = toint(store_id), product_id = toint(product_id), quantity = toint(quantity)
+    | extend unit_price = todouble(unit_price), till_ts = todatetime(till_ts), sent_ts = todatetime(sent_ts)
+    | extend line_amount = quantity * unit_price
+    | project event_id = tostring(event_id), run_id = tostring(run_id), basket_id = tostring(basket_id), store_id, product_id, quantity, unit_price, line_amount, till_ts, sent_ts, extra_column = 1
+}
+```
+
+You should now see: a result row naming `ParseTillEvents`.
+
+</Step>
+
+<Troubleshoot>
+
+- Kusto (the engine behind KQL) refuses the command and mentions the schema (the list of columns) or the update policy: nothing changed, and it is protecting the rule. Read the message, skip steps 3 to 10, and in step 13 write that the change was refused before any ingestion failures could happen.
+- A syntax message: paste the whole block into an empty tab and run it again.
+
+</Troubleshoot>
+
+<Step id="send-broken" title="3. Send sales while it is broken">
+
+In a VS Code terminal in `{{REPO}}`, run this. `--run-id` labels the run, `--seed 6` fixes which sales are made up, and `--max-events 300` stops after 300, about a minute.
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M15-L24-broken --seed 6 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M15-L24-broken`.
+
+</Step>
+
+<Troubleshoot>
+
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as your work user), then run the command again. If you used the key fallback in M11-L03, add `--auth key`.
+- `Missing EVENTSTREAM_...`: check `m11-real-time/.env` (M11-L03, step 6).
+
+</Troubleshoot>
+
+**Wait:** about 3 minutes, so the rows can land.
+
+<Step id="count-raw" title="4. Count the raw rows">
+
+In a new tab in `kqs_till`, run:
+
+```kql
+TillEvents
+| where run_id == "M15-L24-broken"
+| count
+```
+
+You should now see: `300`. The raw table still grows.
+
+</Step>
+
+<Troubleshoot>
+
+- `0` or less than 300: wait two more minutes and run it again.
+- Still `0`: run step 8 now to put the function back. Then check `es_till` is published and **Active**, and start again from step 2 with `--run-id M15-L24-broken-b`.
+- More than 300: the label was used before. Send again as `M15-L24-broken-b` and filter on that.
+
+</Troubleshoot>
+
+<Step id="count-typed" title="5. Count the typed rows">
+
+In the same tab, replace the query with this and run it:
+
+```kql
+TillSales
+| where run_id == "M15-L24-broken"
+| count
+```
+
+You should now see: `0`. The typed table stopped, and no screen warned you.
+
+</Step>
+
+<Troubleshoot>
+
+`300`: the function was not changed. Run step 2 again, then send with `--run-id M15-L24-broken-b` and use that label in steps 4 and 5.
+
+</Troubleshoot>
+
+### Find it
+
+<Step id="show-failures" title="6. Read the ingestion failures">
+
+In a new tab, run this. `.show ingestion failures` lists loads that failed. The other lines keep the last hour and `TillSales`, choose columns and put the newest first.
+
+```kql title="m15-monitoring/kql/eventhouse/21-ingestion-failures.kql"
+// Ingestion failures in the last hour. A failure of the update policy has OriginatesFromUpdatePolicy = true.
+.show ingestion failures
+| where FailedOn > ago(1h)
+| where Table == "TillSales"
+| project FailedOn, Table, FailureKind, OriginatesFromUpdatePolicy, Details
+| order by FailedOn desc
+```
+
+You should now see: rows for `TillSales` with `OriginatesFromUpdatePolicy` true (it may show as `1`). `Details` says why.
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: wait two minutes and run it again.
+- Still none: your counts in steps 4 and 5 already prove the break. Note that no failure was listed, and carry on.
+
+</Troubleshoot>
+
+<Step id="read-detail" title="7. Read one Details value">
+
+Select the newest row and open its `Details` cell.
+
+You should now see: text about the columns or schema not matching. Note a few words for your log.
+
+</Step>
+
+### Fix it
+
+<Step id="restore-function" title="8. Put the function back">
+
+In a new tab, run this. It is the M11-L06 function again, without the extra column.
+
+```kql title="m15-monitoring/kql/eventhouse/21-restore-parse.kql"
+// Put ParseTillEvents back exactly as M11 made it
+.create-or-alter function ParseTillEvents() {
+    TillEvents
+    | extend store_id = toint(store_id), product_id = toint(product_id), quantity = toint(quantity)
+    | extend unit_price = todouble(unit_price), till_ts = todatetime(till_ts), sent_ts = todatetime(sent_ts)
+    | extend line_amount = quantity * unit_price
+    | project event_id = tostring(event_id), run_id = tostring(run_id), basket_id = tostring(basket_id), store_id, product_id, quantity, unit_price, line_amount, till_ts, sent_ts
+}
+```
+
+You should now see: a result row naming `ParseTillEvents`.
+
+</Step>
+
+<Troubleshoot>
+
+An error: paste the whole block into an empty tab and run it again. Do not stop here, or `TillSales` stays broken.
+
+</Troubleshoot>
+
+### Prove it is back
+
+<Step id="send-fixed" title="9. Send sales again">
+
+The same sales, with a new label:
+
+```powershell
+python m11-real-time/till_simulator.py --run-id M15-L24 --seed 6 --max-events 300
+```
+
+You should now see: `Sent 300 events in run M15-L24`.
+
+</Step>
+
+<Troubleshoot>
+
+The send fails: see the Troubleshoot box under step 3. A second full send of the same label doubles the rows, so use `M15-L24-b` if you must send again.
+
+</Troubleshoot>
+
+**Wait:** about 3 minutes. Do Stage 2 now, then come back to step 10.
+
+<Step id="count-fixed" title="10. See the typed rows grow">
+
+Run this in `kqs_till`:
+
+```kql
+TillSales
+| where run_id == "M15-L24"
+| summarize events = count(), sales_amount = round(sum(line_amount), 2)
+```
+
+`summarize` counts the run's rows and adds up `line_amount`; `round(..., 2)` keeps two decimals.
+
+You should now see: `events` of `300` and `sales_amount` of `1920.47`.
+
+</Step>
+
+<Troubleshoot>
+
+- `0` or less than 300: wait and run it again.
+- Still `0`: run step 8 again, then send with `--run-id M15-L24-b` and filter on `"M15-L24-b"`.
+
+</Troubleshoot>
+
+<Step id="count-null" title="11. Count the bad quantities from last lesson">
+
+A different kind of problem: in M15-L23 some tills sent a word such as `two` or `three` as a quantity. `toint("two")` gives an empty value, not an error, so no ingestion failure shows it. You have to count it. If your M15-L23 events used the label `M15-L23-b` and this shows 0, change the label in the `where` line.
+
+```kql title="m15-monitoring/kql/eventhouse/21-null-quantity.kql"
+// Events of the L23 run whose quantity is not a whole number. toint("two") is empty (null), not an error.
+TillEvents
+| where run_id == "M15-L23"
+| where isnull(toint(quantity))
+| count
+```
+
+You should now see: `6`, the number of wrong-type events the simulator sent.
+
+</Step>
+
+<Troubleshoot>
+
+`0` with both labels: the eventhouse may have handled the word differently. Run `TillEvents | where run_id == "M15-L23" | count` to see the events arrived, and note the result.
+
+</Troubleshoot>
+
+<Step id="check-git" title="12. Check Source control again">
+
+In `{{WORKSPACE}}`, select **Source control**.
+
+You should now see: `{{EVENTHOUSE}}` and its KQL database are not listed. `kqs_till` may be listed because of your new tabs. So the function matches the copy in Git. `act_job_alerts` stays unticked, as before.
+
+</Step>
+
+<Troubleshoot>
+
+- `kqs_till` listed: tick only it, type `M15-L24: queries`, select **Commit**.
+- The KQL database is listed: run step 8 again and reload. Still listed: do not commit it and do not **Undo** it. Open its change, check there is no `extra_column`, and note it in your log.
+
+</Troubleshoot>
+
+### Record it
+
+<Step id="write-log" title="13. Write the incident entry">
+
+Open `m15-monitoring/incident-log.md`, press **Ctrl+End**, press **Enter** twice, paste this and press **Ctrl+S**.
+
+```markdown
+## L24: update policy failure on TillSales
+
+- What failed: TillSales stopped growing while TillEvents kept growing.
+- Where it showed: .show ingestion failures, the ingestion failures named the update policy.
+- Cause: ParseTillEvents gained an extra column on purpose.
+- Fix: put the function back as M11 made it, sent sales again.
+- Prevention: change the function in a test eventhouse first, and compare raw and typed counts.
+```
+
+You should now see: the new entry at the bottom, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="14. Mark the log for the next commit">
+
+`git add` chooses the files for the next snapshot.
+
+```powershell
+git add m15-monitoring/incident-log.md
+```
+
+You should now see: no error message.
+
+</Step>
+
+<Step id="git-commit" title="15. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message.
+
+```powershell
+git commit -m "M15-L24: incident, update policy failure"
+```
+
+You should now see: a line saying files changed.
+
+</Step>
+
+<Step id="git-push" title="16. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending in your branch name.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save with **Ctrl+S**, then run steps 14 and 15 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you can spot a typed table that stopped, find why, and prove the fix with a count.
+
+## Stage 2 — Check yourself
+
+<QA q="TillEvents grew but TillSales did not. Why did the raw rows still arrive?">
+
+The update policy is not transactional, so a failing function does not stop the raw row.
+
+</QA>
+
+<QA q="Which command lists what failed to load, and which column says the update policy caused it?">
+
+`.show ingestion failures`, and `OriginatesFromUpdatePolicy`.
+
+</QA>
+
+<QA q="After the fix, will the 300 sales of the broken run appear in TillSales?">
+
+No. The policy handles only new arrivals. Those rows stay in `TillEvents` and are missing from `TillSales`.
+
+</QA>
+
+<QA q="Why did the word two cause no ingestion failure?">
+
+Turning it into a number gives an empty value, which is allowed. It is a data-quality problem, so you count it yourself.
+
+</QA>
+
+<QA q="What is the cheapest sign that an update policy stopped working?">
+
+The raw table has more rows for a period than the typed table.
+
+</QA>
+
+<QA q="Why check Source control after putting the function back?">
+
+Git keeps the function's text, so if the KQL database is not listed, the function matches what you had before.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus the same waits.
+
+Cost: nothing on the trial.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not change the wrong company's function or send to the wrong place. You delete nothing.
+
+1. In each VS Code terminal, press **Ctrl+C**. It ends a program that is still sending.
+
+   You should now see: a prompt waiting for a command.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Choose **File**, **Close Folder**. It only stops showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+4. In the browser, close the `kqs_till` tab.
+
+   You should now see: no FreshMart item open.
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`, if it is there.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's van report has stopped showing new pings, and you are on duty. You cause the fault yourself first.
+
+- In `kqs_vans`, redefine `ParseVanPings()` (your M11-L06 function) with one extra column, `extra_column = 1`, at the end of its `project` line.
+- From `{{REPO}}`, send with `gps_simulator.py`: run id `M15-L24-broken`, seed 6, at most 300 pings.
+- Prove that `VanPings` has the run and `VanStatus` does not.
+- Find the failure with `.show ingestion failures` for `VanStatus`.
+- Put `ParseVanPings()` back exactly as your file `m11-real-time/kql/03-van-status.kql` has it.
+- Send again with run id `M15-L24`, then check `VanStatus` for that run: the rows, how many are `delivered`, and the pings on route 4.
+- Count the pings of run `M15-L23` whose latitude is not a number.
+- Check **Source control** is clean apart from `act_job_alerts`, after committing `kqs_vans` if listed.
+- In `m15-monitoring/incident-log.md` in `{{REPO}}` (create it if it is missing), add the heading `## L24: update policy failure on VanStatus` and five lines: what failed, where it showed (use the words `ingestion failures`), cause, fix, prevention. Press **Ctrl+S**.
+- Commit the log and push.
+
+Done looks like: the run `M15-L24` numbers match, the function is restored, and the log is on GitHub.
+
+<Troubleshoot>
+
+- The redefine is refused: nothing changed. Note the message in your log, saying no ingestion failures could happen, and skip to the latitude count.
+- No rows in `.show ingestion failures`: wait two minutes. Your two counts still prove the break.
+- `VanStatus` still empty after the restore: run your M11 function command again and send with `M15-L24-b`.
+- A sign-in message: run `az login` (it signs the Azure command-line tool in as your work user), then send again.
+- `kqs_vans` listed in **Source control**: tick only it, type `M15-L24: queries`, select **Commit**.
+- The KQL database is listed in **Source control**: run your M11 function command again and reload. Do not commit a function with `extra_column`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Copy the function part of `03-van-status.kql` into a tab, add the extra column, and run only that command.
+- The simulator has the same options as FreshMart's.
+- `countif(...)` counts only the rows where the condition is true.
+- `todouble` of a word gives an empty value, and `isnull` finds it. If your M15-L23 label was `M15-L23-b`, use that.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+<details>
+<summary>Numbers to check against (open after you have run your queries)</summary>
+
+- Run `M15-L24`: 300 rows, 22 delivered, 12 pings on route 4
+- Run `M15-L23`: 6 pings with a latitude that is not a number
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L24
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L24`.
+
+You should now see: `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+- A `[FAIL]` line about `ParseVanPings`: check `m11-real-time/kql/03-van-status.kql` is still in the repo.
+- A `[FAIL]` line about the log: add the words `ingestion failures` to your entry and save.
+
+</Troubleshoot>
+
+The script cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [update policy overview](https://learn.microsoft.com/en-us/kusto/management/update-policy?view=microsoft-fabric), [`.show ingestion failures`](https://learn.microsoft.com/en-us/kusto/management/ingestion-failures?view=microsoft-fabric), [eventhouse monitoring](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/monitor-eventhouse) and [Real-Time Intelligence in Git](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/git-deployment-pipelines).
+
+Unconfirmed on a real screen:
+
+- whether Kusto accepts the changed function. Learn says the policy is not re-checked when a function it calls changes.
+- whether `TillEvents` still grows. Learn warns that a wrong policy query can also stop loading into the source table.
+- whether events that arrive by [direct ingestion](/glossary/#direct-ingestion) record these failures, and how soon
+- the text in `Details`, the value shown in `OriginatesFromUpdatePolicy`, and how `.show ingestion failures` accepts the lines after `.show`
+- what `TillEvents` stores for the word `two`, so whether the count is 6
+- whether **Source control** lists the KQL database while the function is broken, and is clean after
+- the **Source control**, **Commit**, **Active**, **Monitoring** and **+** labels, and where the `Details` cell opens
+- whether a KQL [queryset](/glossary/#kql-queryset) is a Git item, so whether `kqs_till` or `kqs_vans` is listed after new tabs
+
+### What happened to one till line
+
+<Flow id="m15-l24-update-policy-failure" />
+
+### Why each step was there
+
+- **Step 1** gave a clean starting point, so step 12 means something. Alternative: keep a copy of the function text.
+- **Step 2** made a small break you can undo. Alternative: switch the policy off, which fails in a quieter way.
+- **Steps 3 to 5** showed the symptom: raw up, typed flat. Alternative: compare counts by hour on real data.
+- **Steps 6 and 7** found the reason. Alternative: see the comparison below.
+- **Step 8** removed the cause. Alternative: get the function text back from Git.
+- **Steps 9 and 10** proved it with new rows and a known total. Alternative: wait for real tills.
+- **Step 11** covered bad data that loads without failing. Alternative: a quality rule in the function.
+- **Step 12** checked the function against Git. Alternative: read it with `.show function`.
+- **Steps 13 to 16** recorded the incident where the team can read it. Alternative: a work item.
+
+### Where a failed load shows up
+
+<Compare id="m15-l24-where-eventhouse-errors" />
+
+The eventhouse's own **Monitoring** button leads to [workspace monitoring](/glossary/#workspace-monitoring). Its tables include data operation logs, which cover update policies, and ingestion results logs, which cover queued loads (loads that wait their turn before they are written).
+
+### Things to know
+
+- **Missing rows stay missing.** The policy does not go back. A real team would load the broken period into `TillSales` once, after the fix, and check it does not add duplicates.
+- **Transactional policies** refuse the raw row too, so the two tables stay in step. Microsoft suggests that for production, and the sender must then send again.
+- **Failures are kept for a limited time.** Learn says 14 days, so look soon.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.2.4](/exam-map/), identify and resolve eventhouse errors.
+
+<QA q="DP-700 3.2.4: FreshMart's raw till table grows, but the typed table has had no new rows since a function was edited. What do you check first?">
+
+`.show ingestion failures` for failures that come from the update policy, then the function's output against the target table's columns.
+
+</QA>
+
+<QA q="DP-700 3.2.4: SwiftShip fixes the function behind a non-transactional update policy. What happens to pings that arrived while it was broken?">
+
+They stay only in the raw table. Load them into the target once, by a separate step.
+
+</QA>
+
+<QA q="DP-700 3.2.4: A dashboard shows wrong totals, but no ingestion failures are listed. What could still be wrong?">
+
+Values that could not be converted load as empty, without any failure. Query for empty values.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.2.4](/exam-map/). See the [Exam Map](/exam-map/).

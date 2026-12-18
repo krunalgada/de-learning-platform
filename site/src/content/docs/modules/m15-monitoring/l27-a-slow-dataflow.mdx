@@ -1,0 +1,543 @@
+---
+title: "A slow dataflow: find it, fix it"
+description: Read how long each query of FreshMart's reference dataflow takes, turn off a staging stop that small tables do not need, and compare the refreshes.
+sidebar:
+  order: 27
+lessonId: M15-L27
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. Two short dataflow refreshes use a little trial capacity. Nothing is scheduled and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-silver
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-600, skill: "2.4.1" }
+  - { exam: DP-600, skill: "2.4.2" }
+prerequisites: [M15-L26]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will find the slowest query in FreshMart's reference dataflow, remove a stop that small tables do not need, and compare the two refreshes.
+- Time: about 25 minutes of your time, plus two short waits. Your SwiftShip turn: about 18 more minutes, plus its two waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team can find and fix a slow load. A slow dataflow holds up everything after it in the night load, and uses [capacity](/glossary/#capacity) (the shared computing power of your Fabric trial) that other work needs.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the [Dataflow Gen2](/glossary/#dataflow-gen2) `df_silver_reference` (M08) in your workspace `{{WORKSPACE}}`, connected to Git since M14, with its schedule off
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A [query](/glossary/#query-power-query) is one table that a dataflow prepares, such as `products`.
+- A [data destination](/glossary/#data-destination) is where a query writes its result, such as a lakehouse table.
+- [Staging](/glossary/#staging-dataflow-gen2) is an extra stop: the query first writes its rows to a hidden work area, then they are copied to the destination.
+- A [refresh](/glossary/#refresh-dataflow) is one run of a dataflow.
+
+Staging helps heavy work, such as large joins. FreshMart's three reference queries only change a few types, so the stop costs time and gives nothing. Fabric often leaves staging off for a lakehouse destination. Today you switch it on first, so you can see what it costs. A query that writes to a warehouse needs staging, so leave it on there.
+
+<Flow id="m15-l27-staging-path" />
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace. The destinations use **Replace** (the old rows are written over), so running again adds no duplicate rows. A dataflow has no session to stop.
+
+</CostNote>
+
+### Look before you change
+
+<Step id="check-clean" title="1. Check Source control">
+
+In Fabric, open `{{WORKSPACE}}` and select [Source control](/glossary/#source-control) (it lists items that differ from Git).
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+`df_silver_reference` is listed: you have an earlier change. Tick only that dataflow, type `before M15-L27` and select **Commit**. Never commit or **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+<Step id="open-dataflow" title="2. Open the dataflow and read the folding indicators">
+
+Select `df_silver_reference`, then select the `stores` query. You are only reading.
+
+[Query folding](/glossary/#query-folding) means the data source does a step's work itself. A [folding indicator](/glossary/#folding-indicator) is the small mark beside a step that says whether that happens. Hover over one mark.
+
+You should now see:
+
+- **Applied steps** on the right (the list of changes made to this query)
+- the mark's name, such as **Folding**, **Not folding**, **Opaque** or **Unknown**
+
+</Step>
+
+<Troubleshoot>
+
+- The dataflow opens a details page and not the editor: select **Edit**.
+- No marks: they may not show for this source. Read on; nothing in this lesson depends on them.
+
+</Troubleshoot>
+
+### Make the starting point
+
+<Step id="stage-products" title="3. Turn staging on for products">
+
+In the **Queries** pane, right-click `products`. If **Enable staging** has no tick, select it. If it is already ticked, press **Esc**.
+
+You should now see: the menu closed, and `products` still listed in the **Queries** pane.
+
+</Step>
+
+<Troubleshoot>
+
+No **Enable staging** in the menu: select the query name itself in the **Queries** pane, not a column, and right-click again.
+
+</Troubleshoot>
+
+<Step id="stage-stores" title="4. Turn staging on for stores">
+
+Right-click `stores`. If **Enable staging** has no tick, select it. Otherwise press **Esc**.
+
+You should now see: the menu closed, and `stores` still listed in the **Queries** pane.
+
+</Step>
+
+<Step id="stage-customers" title="5. Turn staging on for customers">
+
+Right-click `customers`. If **Enable staging** has no tick, select it. Otherwise press **Esc**.
+
+You should now see: the menu closed, and `customers` still listed in the **Queries** pane.
+
+</Step>
+
+<Step id="run-before" title="6. Save and run with staging on">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: the workspace again, or a message that the refresh started.
+
+</Step>
+
+<Troubleshoot>
+
+- Only **Save** is offered: select **Save**. Then, in `{{WORKSPACE}}`, select the three dots (**...**) beside `df_silver_reference` and choose **Refresh now**.
+- The save check fails: close the editor, choose **Discard changes**, and start again at step 2.
+
+</Troubleshoot>
+
+**Wait:** a few minutes, until the refresh ends.
+
+<Step id="read-before" title="7. Find the slowest query">
+
+In `{{WORKSPACE}}`, select the three dots (**...**) beside `df_silver_reference`, choose **Recent runs**, and select the newest **Start time**. Have paper ready.
+
+An **activity** is one piece of work inside the refresh, such as writing a table to its destination. The **Tables** list holds the queries written to staging.
+
+- Read the run's **Duration** and write it down. You should now see: **Succeeded** and a duration.
+- Under **Tables** and **Activities**, select each entry in turn and write down the query that took longest. You should now see: a duration for each entry.
+
+</Step>
+
+<Troubleshoot>
+
+- The run is **In progress**: wait until it ends, then refresh the list.
+- The run is **Failed**: select the failed table or activity and read the message, as in M15-L22.
+
+</Troubleshoot>
+
+### Fix one thing
+
+<Step id="reopen" title="8. Open the dataflow again">
+
+In `{{WORKSPACE}}`, select `df_silver_reference`.
+
+You should now see: the editor, with `products`, `stores` and `customers` in the **Queries** pane.
+
+</Step>
+
+<Step id="unstage-products" title="9. Turn staging off for products">
+
+Right-click `products` and select **Enable staging**, so the tick goes away.
+
+You should now see: the menu closed, and `products` still listed in the **Queries** pane.
+
+</Step>
+
+<Troubleshoot>
+
+A warning says staging is needed: the destination of that query is a warehouse, not a lakehouse. Cancel. These three FreshMart queries write to the lakehouse (M08-L08).
+
+</Troubleshoot>
+
+<Step id="unstage-stores" title="10. Turn staging off for stores">
+
+Right-click `stores` and select **Enable staging**, so the tick goes away.
+
+You should now see: the menu closed, and `stores` still listed in the **Queries** pane.
+
+</Step>
+
+<Step id="unstage-customers" title="11. Turn staging off for customers">
+
+Right-click `customers` and select **Enable staging**, so the tick goes away.
+
+You should now see: the menu closed, and `customers` still listed in the **Queries** pane.
+
+</Step>
+
+<Step id="run-after" title="12. Save and run again">
+
+On the **Home** tab, select **Save and run**.
+
+You should now see: the workspace again, or a message that the refresh started.
+
+</Step>
+
+<Troubleshoot>
+
+Only **Save** is offered: select **Save**, then use **Refresh now** in the three dots (**...**) beside the dataflow.
+
+</Troubleshoot>
+
+**Wait:** a few minutes, until the refresh ends.
+
+<Step id="compare-runs" title="13. Compare the two runs">
+
+Open the newest run in **Recent runs**, the same way as in step 7.
+
+- Read the run's status and **Duration**. You should now see: **Succeeded**, and a **shorter** duration than the one on your paper.
+- Look at the **Tables** list. You should now see: fewer entries under **Tables**, or the same list.
+- Select a write activity. You should now see: **Activity statistics** with rows or bytes written.
+
+</Step>
+
+<Troubleshoot>
+
+- The duration is not shorter: small runs vary with how busy the capacity is. Select **Refresh now** once more. If it is still not shorter, keep staging off anyway: the run no longer makes the extra stop. Write "the same" in your note.
+- The run **Failed**: in **Source control**, tick only `df_silver_reference` and select **Undo** (puts back the Git version). Then select **Refresh now**. Never **Undo** `act_job_alerts`.
+
+</Troubleshoot>
+
+### Keep the fix
+
+<Step id="commit-fabric" title="14. Commit the dataflow from the workspace">
+
+In `{{WORKSPACE}}`, select **Source control**. If `df_silver_reference` is listed, tick only that, type `M15-L27: staging off for reference queries` and select **Commit**. If it is not listed, your dataflow already matches Git, so there is nothing to commit.
+
+You should now see: no changes listed, apart from `act_job_alerts`.
+
+</Step>
+
+<Step id="git-pull" title="15. Bring Fabric's commit to your laptop">
+
+In VS Code, open a terminal (**Terminal**, **New Terminal**) and run this. `git pull` downloads what GitHub has and your laptop lacks, which includes any commit Fabric made.
+
+```powershell
+git pull
+```
+
+You should now see: a list of updated files, or `Already up to date.`
+
+</Step>
+
+<Troubleshoot>
+
+- Your branch is not `main` (look at the bottom-left of VS Code): run `git switch main` (moves to the shared branch), then `git pull`.
+- A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+</Troubleshoot>
+
+<Step id="write-note" title="16. Write the tuning note">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add this at the end, replace the words in `< >`, and press **Ctrl+S**.
+
+```markdown
+## L27: df_silver_reference
+
+- What I saw: the query that took longest was <query name>, with staging on.
+- One change: turned Enable staging off for products, stores and customers, which write straight to the lakehouse.
+- After: the refresh was <shorter or the same>, and it succeeded.
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="17. Mark the file for the next commit">
+
+`git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="18. Save the commit">
+
+`git commit -m "..."` saves the marked file in your history, with a message.
+
+```powershell
+git commit -m "M15-L27: tuning note for the reference dataflow"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save the file with **Ctrl+S**, then run steps 17 and 18 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="19. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: the same three silver tables, loaded without an extra stop, and the finding saved in Git. Nothing is scheduled or running, and no Azure SQL database was woken. The change is in your dev workspace; Test gets it with your next deployment, the M14 way.
+
+## Stage 2 — Check yourself
+
+<QA q="What does staging add to the FreshMart products query?">
+
+An extra stop: the rows are written to a staging area first, then copied to `silver.products`.
+
+</QA>
+
+<QA q="Why was staging safe to turn off for FreshMart's three reference queries?">
+
+They only change a few types and write straight to the lakehouse. There is no heavy join or grouping for staging to help with.
+
+</QA>
+
+<QA q="Where do you see which FreshMart query took longest?">
+
+In **Recent runs**: select the run's **Start time**, then look at the tables and activities and their durations.
+
+</QA>
+
+<QA q="What does a folding indicator tell you?">
+
+Whether the data source does the work up to that step, or whether it is done elsewhere or cannot be told.
+
+</QA>
+
+<QA q="The refresh was not shorter after you turned staging off. Is the fix wrong?">
+
+Not necessarily. Small runs vary with how busy the capacity is. The run still makes one stop fewer. Run once more and record what you saw.
+
+</QA>
+
+<QA q="Which destination needs staging, so you must not turn it off?">
+
+A warehouse. A query that writes to a warehouse is staged first.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 18 more minutes, plus two short waits.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not edit the wrong company's items. You delete nothing.
+
+1. In the browser, close the FreshMart dataflow editor tabs.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `df_silver_reference` is listed, commit only it first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's night load is too slow, and you are asked to look at one dataflow: `df_silver_reference`, with the queries `routes`, `depots` and `customers`.
+
+- Read the folding indicators of one query.
+- Make the starting point: **Enable staging** ticked for all three queries.
+- **Save and run**, then open the run in **Recent runs**. Write down its duration and the query that took longest.
+- Turn staging off for the queries that write straight to the lakehouse.
+- **Save and run** again, and compare: the run succeeded, and it is shorter or the same.
+- Commit `df_silver_reference` from **Source control**, if it is listed.
+- In VS Code, run `git pull`.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/tuning-notes.md` (create the file if it is missing), add an entry headed `## L27: df_silver_reference`: the slowest query, the one change, and what changed afterwards. Press **Ctrl+S**.
+- Commit that file and push it.
+
+Done looks like: a **Succeeded** run, staging off, a clean **Source control** apart from `act_job_alerts`, and the note on GitHub.
+
+<Troubleshoot>
+
+- A query shows a warning when you turn staging off: check its destination is the lakehouse (M08-L08).
+- The run failed: **Undo** only `df_silver_reference` in **Source control**, then **Refresh now**. Never **Undo** `act_job_alerts`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The staging choice is in the menu you get by right-clicking a query.
+- Run once before you change anything, or you have nothing to compare with.
+- Saving your note takes `git add` (chooses the file), `git commit` (saves it in history with a message), then `git push` (sends it to GitHub).
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L27
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L27`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the note does not name the dataflow. Check the entry in `m15-monitoring/tuning-notes.md`, save it and run the script again.
+
+</Troubleshoot>
+
+The script only reads your note. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [data destinations and staging](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-data-destinations-and-managed-settings), [performance best practices](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-performance-best-practices), [fast copy](https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-fast-copy), [incremental refresh](https://learn.microsoft.com/en-us/fabric/data-factory/dataflow-gen2-incremental-refresh), [folding indicators](https://learn.microsoft.com/en-us/power-query/step-folding-indicators) and [monitoring](https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-monitor).
+
+Unconfirmed on a real screen:
+
+- whether staging is already on or off for your three queries, and how the **Enable staging** menu shows its state (a tick, or a coloured query)
+- which folding indicators show for the Lakehouse source, if any
+- the **Edit**, **Applied steps**, **Enable staging**, **Save and run**, **Save**, **Discard changes**, **Refresh now**, **Recent runs**, **Start time**, **Duration**, **Succeeded**, **In progress**, **Tables**, **Activities** and **Activity statistics** labels
+- whether the queries leave the **Tables** list when staging is off, and whether the run is shorter on tables this small
+- whether turning staging on and off again leaves the dataflow listed in **Source control**
+- **Source control**, **Commit** and **Undo**
+- **View query plan**, **Options**, **Scale**, **Optimized copy to Lakehouse** and **Monitor**
+
+### Why each step was there
+
+- **Step 1** made sure the only change later would be yours. Alternative: commit whatever is listed first.
+- **Step 2** showed where folding is read. Alternative: **View query plan** on a step, where offered (it shows which work goes to the source).
+- **Steps 3 to 5** made a known starting point. Alternative: if staging was already on in your dataflow, it was your real starting point.
+- **Steps 6 and 7** gave a before picture. Alternative: the **Monitor** page, which lists runs from many items.
+- **Steps 8 to 11** changed one setting for the queries that do not need it. Alternative: keep staging on and turn on **Optimized copy to Lakehouse** in the dataflow's **Options**, **Scale** tab, which suits heavy queries.
+- **Steps 12 and 13** proved the load still works. Alternative: count rows in the lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint) (where you read lakehouse tables with SQL).
+- **Steps 14 and 15** saved the change in Git from its home, the workspace. Alternative: a branch and a pull request, as in M14.
+- **Steps 16 to 19** kept the lesson for the team. Alternative: the **Source Control** view in VS Code.
+
+### Other ways to speed up a dataflow
+
+<Compare id="m15-l27-dataflow-speed" />
+
+[Fast copy](/glossary/#fast-copy) is on by default, but it only takes over for large data, so FreshMart's reference tables never use it. [Incremental refresh](/glossary/#incremental-refresh) (reloading only the recent slice of a table) is for large tables that grow by date, not for a short list of stores.
+
+### How the exam asks about this
+
+Skills: [DP-600 2.4.1 and 2.4.2](/exam-map/), find and improve slow points in dataflows.
+
+<QA q="DP-600 2.4.1: A FreshMart dataflow refresh has become slow. Where do you look first?">
+
+The run in **Recent runs**: the duration of each table and activity shows which part takes the time.
+
+</QA>
+
+<QA q="DP-600 2.4.2: A SwiftShip query only renames columns and writes to a lakehouse, with staging on. What can you try?">
+
+Turn **Enable staging** off for that query, so the rows go straight to the destination.
+
+</QA>
+
+<QA q="DP-600 2.4.2: A FreshMart query reads a large database table and filters it in a late step that does not fold. What helps?">
+
+Reorder or rewrite the steps so the filter folds and the database sends fewer rows.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-600 2.4.1 and 2.4.2](/exam-map/). See the [Exam Map](/exam-map/).

@@ -1,0 +1,26 @@
+// Pair 1, slower: contains looks inside every word
+VanPings
+| where status contains "deliver"
+| count
+
+// Pair 1, faster: has matches whole words, which the index can find
+VanPings
+| where status has "delivered"
+| count
+
+// Pair 2, slower: the time filter comes last, after the work
+VanStatus
+| summarize pings = count() by route_id, hour = bin(ping_ts, 1h)
+| where hour > ago(1d)
+
+// Pair 2, faster: the time filter comes first, so less is counted
+VanStatus
+| where ping_ts > ago(1d)
+| summarize pings = count() by route_id, hour = bin(ping_ts, 1h)
+
+// Compare the runs: how long each took, how much CPU and memory
+.show queries
+| where StartedOn > ago(15m)
+| project StartedOn, Text, Duration, TotalCpu, MemoryPeak
+| order by StartedOn desc
+| take 10

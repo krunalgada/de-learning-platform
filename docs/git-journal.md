@@ -492,3 +492,61 @@ later on GitHub as a *pull request*.
 - `git add` + `git commit` saves each lesson (L27, L28) as its own snapshot, so one can be undone on its own.
 - Batch 11: the full check (`npm run verify`) passed, so `git push origin HEAD:feat/m14-cicd` sends the new commits to the plan branch on GitHub. `main` is not touched.
 - Finish: the branch review fixes and the handoff note were committed; `git push` sends them to `feat/m14-cicd`, then `gh pr create` opens the pull request that the owner merges.
+
+## 2026-12-15 — Plan 16 plan session (M15)
+- PR #18 (Plan 15) was merged by the owner (merge commit `10317d6`).
+- `git fetch origin` downloaded GitHub's latest state without changing any file; it confirmed this worktree starts at the merged `main` (`10317d6`).
+- `git switch -c feat/m15-monitoring` made the Plan 16 branch from that point, so the plan commit is the branch's first commit.
+- `git add` + `git commit` saved the plan file, the CLAUDE.md status (Plan 15 merged, Plan 16 written), the progress page and this note as one snapshot.
+- `git push -u origin feat/m15-monitoring` sent the branch to GitHub; `-u` remembers the link so later pushes need no extra words. `main` is not touched; it changes only through a pull request the owner merges.
+
+## 2026-12-15 — Plan 16 run session (Tasks 1–3)
+- `git fetch origin` downloaded GitHub's latest state without changing any file; `git merge --ff-only origin/feat/m15-monitoring` then moved this worktree forward to the plan commit (`bf18f5d`) without creating a merge commit (it refuses if that is not possible).
+- Each task was saved with `git add` + `git commit` (one snapshot per task: simulator scenario, tested code, rubrics).
+- `git push origin HEAD:feat/m15-monitoring` sent this worktree's commits to the plan branch on GitHub. `main` is not touched; it changes only through a pull request you merge.
+- Batches 1 and 2 (lessons M15-L01 to L04) were each saved with `git add` + `git commit` and sent with `git push origin HEAD:feat/m15-monitoring`; the plan branch on GitHub is now at the batch 2 commit. `main` is untouched.
+
+## 2026-12-16 — Plan 16 run session (batch 3 onwards)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`8bb3dfa`); `--ff-only` refuses if it would need a real merge.
+- Batches 3 and 4 (lessons M15-L05 to L10): `git add` picks the files of one lesson and `git commit` saves them as one snapshot, so each lesson can be undone on its own. The renumbering after two lessons were split has its own commit.
+- After the full check passed, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch on GitHub. `main` is not touched.
+
+## 2026-12-16 — Plan 16 run session (batch 5 onwards)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`4fd43b6`); `--ff-only` refuses if it would need a real merge.
+- Each lesson gets its own `git add` + `git commit`; after the full check passes, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch. `main` is not touched.
+
+## 2026-12-16 — Plan 16 run session (batch 7 onwards)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`3d715ba`); `--ff-only` refuses if it would need a real merge.
+- Each lesson gets its own `git add` + `git commit`; after the full check passes, `git push origin HEAD:feat/m15-monitoring` sends the commits to the plan branch. `main` is not touched.
+
+## 2026-12-16 — Plan 16 run session (batch 9 onwards, worktree eloquent-chatelet)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`4b7a016`); `--ff-only` refuses if it would need a real merge.
+- Lessons again get one `git add` + `git commit` each, then `git push origin HEAD:feat/m15-monitoring` after the full check passes. `main` is not touched.
+
+## 2026-12-16 — Plan 16 run session (batch 11 onwards, worktree admiring-brahmagupta)
+- `git fetch origin` downloaded GitHub's latest state without changing any file.
+- `git merge --ff-only origin/feat/m15-monitoring` moved this new worktree branch forward to the plan branch tip (`13adab6`); `--ff-only` refuses if it would need a real merge.
+- Lessons get one `git add` + `git commit` each, then `git push origin HEAD:feat/m15-monitoring` after the full check passes. `main` is not touched.
+- `git push origin HEAD:feat/m15-monitoring` uploaded batch 11 (L24, L25) to the plan branch on GitHub.
+- `git push origin HEAD:feat/m15-monitoring` uploaded batch 12 (L26, L27).
+
+## 2026-12-17 - Plan 16 batch 13 (run session)
+
+- `git fetch origin` then `git merge --ff-only origin/feat/m15-monitoring`: downloaded what was on GitHub and moved this worktree's branch forward to it (a fast-forward cannot lose work). Head was b1288d3.
+- `git add` + `git commit` for M15-L28 (faster pipeline runs): saves that lesson, its flow, compare, rubric, glossary terms and exam coverage as one commit on this local branch.
+- `git add` + `git commit` for M15-L29 (watch the warehouse): one more local commit; nothing is pushed until the batch verify passes.
+- `git add` + `git commit` for M15-L30 (tune warehouse tables and queries).
+- `git add` + `git commit` for M15-L31 (tune the real-time path), which also adds one reference file (28-restore-policy.kql) and its test updates.
+- `git add` + `git commit`: ruling P39 renumbering (rubrics L33/L34/L35, references, samples test), then M15-L32 (slow visuals) as its own commit.
+- `git add` + `git commit` for M15-L33 and L34 (the split BPA lessons), one commit each.
+
+## 2026-12-18 - Plan 16 batch 16 (run session)
+
+- `git fetch origin` then `git merge --ff-only origin/feat/m15-monitoring`: downloaded the plan branch and moved this worktree to head 568e317 (a fast-forward cannot lose work).
+- `git add` + `git commit` for M15-L35 (review: what runs, what is off): the lesson, its compare, glossary terms and the two Fabric monitoring Learn modules marked covered.
+- `git add` + `git commit` for Task 20 navigation: M15 sidebar entry, start-here step 16 and the M15 lesson count in the overview test.
+- `git add` + `git commit` for the Plan 16 fix wave, execution record, handoff note and CLAUDE.md status; then `git push origin HEAD:feat/m15-monitoring` and a pull request.

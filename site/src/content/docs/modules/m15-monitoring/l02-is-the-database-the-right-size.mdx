@@ -1,0 +1,560 @@
+---
+title: "Is the database the right size?"
+description: Read your Azure SQL database's service tier, limits and last-hour usage with a read-only script, compare them with the other choices, and write down a recommendation without changing anything.
+sidebar:
+  order: 2
+lessonId: M15-L02
+module: M15
+useCase: both
+estMinutes: 22
+costNote: "Free. One read-only script wakes the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You disconnect at the end so it pauses. Nothing is created, resized or deleted."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.1" }
+prerequisites: [M15-L01]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run one read-only script that reports how big FreshMart's database is and how busy it was, compare that with the other sizes Azure offers, and write down a recommendation per environment.
+- Time: about 22 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The script only reads. You change no setting and you disconnect at the end.
+:::
+
+**Why this matters:** on a Saturday FreshMart's tills hit the source database harder than on a Tuesday. Before anyone buys a bigger database, the data team should know what size it runs on today and how much of it the last hour used. Guessing wastes money one way and slows the tills the other.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` on your laptop, and VS Code with the mssql extension from M05-L01
+- FreshMart's database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, and the saved connection from M05-L03, signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+Seven short terms. Each is explained once here and again in Stage 4.
+
+- A **[service tier](/glossary/#service-tier)** is the plan a database runs on. It decides how the data is stored and which features you get. The free database is on the tier called **General Purpose**.
+- A **vCore** is one virtual CPU core, the part of the machine that does the work. More vCores means more work at once.
+- A **DTU** is an older, bundled unit that blends CPU, memory and disk speed into one number. You pick a bundle and never see the cores.
+- **Provisioned** compute is a fixed number of cores that are always on. **[Serverless](/glossary/#serverless)** compute scales between a low and a high number of cores and can pause when nobody is connected. The free database is serverless.
+- A **resource limit** is a ceiling that the size puts on a database: how many cores, how much memory, how many requests may run at once, how fast it may write its log, and how big it may grow. The log is the database's record of every change.
+- A **read scale-out replica** is an extra, read-only copy of the database. Reports can read from it so they never slow the main copy.
+- **MAXDOP** is the largest number of CPU cores one query may use at the same moment.
+
+### What you are about to do
+
+You read the database's size in four small questions, all answered by one script:
+
+1. Which tier and size is it on?
+2. What limits does that size give it?
+3. What settings, such as MAXDOP, does it have?
+4. How much of those limits did the last hour use?
+
+Then you set the answers beside the other choices and write a note. You change nothing.
+
+<CostNote>
+
+**Free.** The script wakes your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open connection keeps it awake and keeps using them, so step 6 disconnects. If you skip step 6, the database stays awake and the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never change test or production by hand (M14).
+
+</CostNote>
+
+### Read the size
+
+<Step id="open-repo" title="1. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="create-script" title="2. Create the script file">
+
+In the VS Code Explorer, select the **New File** icon, type `m15-monitoring/sql/02-config.sql` and press **Enter**.
+
+You should now see: an empty tab `02-config.sql`, inside new folders `m15-monitoring` and `sql`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folders appear inside another folder: that folder was selected. Drag `m15-monitoring` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="3. Paste the script and save it">
+
+Paste this into the file. Every line only reads. A line starting `--` is a comment, which SQL ignores. The four queries are the four questions above.
+
+- `DATABASEPROPERTYEX` reads one property of the database, here its edition and service objective (the exact size name).
+- `sys.dm_user_db_resource_governance` is a system view: a read-only table the server fills in itself. It lists the limits.
+- `sys.database_scoped_configurations` lists the database's own settings.
+- `sys.dm_db_resource_stats` holds how much of the limits the database used. Each row covers 15 seconds, and `WHERE end_time > DATEADD(HOUR, -1, GETUTCDATE())` keeps only the last hour.
+
+```sql title="m15-monitoring/sql/02-config.sql"
+-- 02-config.sql: read the size of your database and how busy it was. It only reads; it changes nothing.
+-- You can run all four together: they only read.
+
+-- 1. Which service tier and compute size is this database on?
+SELECT
+    DB_NAME() AS database_name,
+    DATABASEPROPERTYEX(DB_NAME(), 'Edition') AS edition,
+    DATABASEPROPERTYEX(DB_NAME(), 'ServiceObjective') AS service_objective;
+
+-- 2. The limits that size gives it (CPU, memory, workers, log speed, maximum size).
+SELECT * FROM sys.dm_user_db_resource_governance;
+
+-- 3. Database settings, such as MAXDOP (how many CPU cores one query may use).
+SELECT name, value, value_for_secondary
+FROM sys.database_scoped_configurations
+ORDER BY name;
+
+-- 4. How much of the limits the last hour used. Each row of the source covers 15 seconds.
+SELECT
+    COUNT(*) AS samples,
+    AVG(avg_cpu_percent) AS avg_cpu_percent,
+    MAX(avg_cpu_percent) AS max_cpu_percent,
+    AVG(avg_data_io_percent) AS avg_data_io_percent,
+    AVG(avg_log_write_percent) AS avg_log_write_percent,
+    MAX(max_worker_percent) AS max_worker_percent
+FROM sys.dm_db_resource_stats
+WHERE end_time > DATEADD(HOUR, -1, GETUTCDATE());
+```
+
+You run all four together, because each only reads. The results come back one under the other, in the same order.
+
+Save the file with **Ctrl+S**, so Git and the editor both hold the same text.
+
+You should now see: the script in the editor, and no dot beside the tab name `02-config.sql`.
+
+</Step>
+
+<Step id="run-script" title="4. Run the script">
+
+Press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. If the database is paused, this wakes it.
+
+You should now see: a **Results** pane opening beside or below the script, with the first table's columns `database_name`, `edition` and `service_objective`.
+
+</Step>
+
+Wait until the results appear. This can take about a minute on the first run after a pause.
+
+<Troubleshoot>
+
+- A message says your IP address is not allowed: your address changed. Click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The first attempt fails once while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- Nothing happens and no list of connections opens: click inside the script, then press **Ctrl+Shift+E** again. The extension runs only the file you are looking at.
+- `The user does not have permission to perform this action` on the second table: sign in as the work user that owns the database, the same account you used in M05-L03. Reading that view needs the permission `VIEW DATABASE STATE`.
+- `database_name` shows `master`, not `{{SQL_DB}}`: the connection points at the wrong database. Disconnect (step 6), edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+
+</Troubleshoot>
+
+<Step id="read-tables" title="5. Read the four result tables">
+
+Look at the four tables in the **Results** pane, top to bottom. Write nothing down yet; the numbers belong to your database and may differ from a friend's.
+
+- **Table 1, edition and service objective.** The **edition** is the service tier. The **service_objective** is the exact size name, which carries the tier, the hardware family and the number of cores.
+
+  You should now see: `database_name` equal to `{{SQL_DB}}`, an **edition** that says General Purpose, and a **service_objective** that starts with `GP_S`. The `GP` stands for General Purpose and the `S` for serverless.
+- **Table 2, the limits.** One row. Find `slo_name` (the size name again), `dtu_limit`, `cpu_limit` (the vCore limit), `primary_group_max_workers` (how many requests may run at once), `primary_max_log_rate` (how fast the log may be written) and `max_db_max_size_in_mb` (how big the data may grow).
+
+  You should now see: `dtu_limit` empty (NULL), because this database is on the vCore model, and a number in `cpu_limit`.
+- **Table 3, the database settings.** Find the row where `name` is `MAXDOP`. Its **value** is the largest number of cores one query may use. The column `value_for_secondary` is the same setting for a read-only replica, and it is usually empty when there is none.
+
+  You should now see: a list of settings in alphabetical order, with a row named `MAXDOP`.
+- **Table 4, the last hour of use.** One row. **samples** is how many 15-second readings exist for the last hour. The other columns are percentages of the limits in table 2, from 0 to 100: the average and highest CPU, the average data disk use, the average log write use and the highest share of the request limit.
+
+  You should now see: one row with the columns `samples`, `avg_cpu_percent`, `max_cpu_percent`, `avg_data_io_percent`, `avg_log_write_percent` and `max_worker_percent`, with small percentages if you have been quiet.
+
+</Step>
+
+<Troubleshoot>
+
+- `samples` is small, or the percentages are empty (NULL): the database was paused until a moment ago, so it has few readings. This is normal for serverless. Wait a few minutes, then press **Ctrl+Shift+E** again.
+- All the percentages are low: that is a good result. It means the size is not the problem. Table 4 tells you whether to worry; it never tells you to buy.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="6. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item (not **Disconnect**) the next time you right-click.
+
+</Step>
+
+### Compare with the other choices
+
+You read what FreshMart has. Now see what else exists. Azure offers two groups of choices, so there are two comparisons.
+
+First, the service tier:
+
+<Compare id="m15-l02-sql-tiers" />
+
+Second, how the compute is bought:
+
+<Compare id="m15-l02-sql-compute" />
+
+In short, a **provisioned** database suits something busy all day, a **serverless** one suits something idle for hours, and an **elastic pool** suits many databases that peak at different times. FreshMart's free database is **General Purpose** and **serverless**: the cheapest fit for a database that sleeps overnight. You do not change it, because moving a free database to another tier leaves the free offer for good.
+
+### Write it down
+
+<Step id="create-notes" title="7. Create the notes file">
+
+In the VS Code Explorer, select the **New File** icon, type `m15-monitoring/sql-config-notes.md` and press **Enter**.
+
+You should now see: an empty tab `sql-config-notes.md`, directly inside the folder `m15-monitoring`.
+
+</Step>
+
+<Step id="paste-notes" title="8. Paste the notes">
+
+Paste this into the file. It is Markdown: `#` makes a heading and the `|` marks make a table. Each row is one environment and what you would do with it.
+
+```markdown
+# FreshMart database configuration notes (M15-L02)
+
+What I read from {{SQL_DB}}: the edition and service objective, the resource limits, the scoped settings such as MAXDOP, and the last hour of CPU, data IO and log use.
+
+Edition: <edition>. Service objective: <service objective>.
+
+| Environment | Tier today | Recommendation |
+|---|---|---|
+| Dev | Free serverless General Purpose | Keep it: changing tier would lose the free offer |
+| Test | Free serverless General Purpose | Keep it: tests are short |
+| Production | Free serverless General Purpose | A real FreshMart production database would be General Purpose provisioned, so it never pauses and its cores are reserved |
+
+I changed nothing. Serverless pauses when idle, which is why the first query after a pause is slow.
+```
+
+You should now see: a heading "FreshMart database configuration notes (M15-L02)" and a table with three rows.
+
+</Step>
+
+<Step id="fill-notes" title="9. Fill in what you read">
+
+Replace `<edition>` with the **edition** from step 5, and `<service objective>` with the **service_objective** from step 5.
+
+Save the file with **Ctrl+S**.
+
+You should now see: a line such as "Edition:" followed by your own words, no `<` marks left in it, and no dot beside the tab name.
+
+</Step>
+
+Why a real production database would differ: dev and test can sleep because nobody is waiting for them. A production database that managers query at 7am cannot take a minute to wake, so it would be **provisioned**.
+
+<Step id="git-add" title="10. Mark both files for the next snapshot">
+
+Open the terminal with **Terminal**, **New Terminal**, and run this command. `git add` marks only these two files, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/sql/02-config.sql m15-monitoring/sql-config-notes.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="11. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L02: FreshMart database size notes"
+```
+
+You should now see: `2 files changed`.
+
+</Step>
+
+<Step id="git-push" title="12. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+This is a read-only script and a note, so it goes straight to `main`, and it deploys nothing, because `sql-cd.yml` only fires for changes under `m05-source-db/`. A change to a database never goes this way: it goes through a pull request, as in M14.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check both file names, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save both files with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**. Paused means no compute and no free seconds used.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a saved read-only script, a note of what FreshMart's database runs on, and a recommendation per environment. Nothing was resized.
+
+## Stage 2 — Check yourself
+
+<QA q="Why does this lesson only read the configuration and never change it?">
+
+Changing a database's tier or size is a change to a running system, and the free database would lose its free offer. M15 changes things only through a pull request and the pipelines (M14). Reading and writing down costs nothing and breaks nothing.
+
+</QA>
+
+<QA q="The service_objective starts with GP_S. What does that tell you?">
+
+`GP` is General Purpose, the service tier. `S` is serverless, the compute tier. So the database scales its cores inside a range and can pause when idle.
+
+</QA>
+
+<QA q="dtu_limit is empty and cpu_limit has a number. Which purchasing model is this database on, and why?">
+
+The vCore model. DTUs are the bundled unit of the older DTU model, so that column is empty (NULL) for a vCore database, and `cpu_limit` holds its vCore limit instead.
+
+</QA>
+
+<QA q="The last-hour table shows low percentages for CPU, data disk and log. What do you conclude about the size?">
+
+The size is not the problem right now. The percentages are shares of the limits, so low shares mean there is room. It is only one hour, so you would look again at a busy time before deciding anything.
+
+</QA>
+
+<QA q="FreshMart's managers run heavy reports at the same time as the tills write orders, and the tills slow down. Which tier feature helps, and does the free database have it?">
+
+Read scale-out: an extra read-only copy of the database that reports can read from, so they never slow the main copy. Business Critical and Hyperscale offer it. General Purpose, which the free database uses, does not.
+
+</QA>
+
+<QA q="Why would a real FreshMart production database be provisioned and not serverless?">
+
+A serverless database pauses when idle, and the first query after a pause waits for it to wake. A production database that managers read at 7am should answer at once, so its cores are reserved all the time.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart work in a safe state before you start. You delete nothing. You only check that nothing is still connected to FreshMart's database, because an open connection keeps it awake and uses up its free seconds. If you skip it, FreshMart's database stays awake and the free seconds run out early.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark next to the FreshMart server.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder, so SwiftShip's files do not land in it.
+
+   You should now see: the left panel says "NO FOLDER OPENED".
+
+<Troubleshoot>
+
+- `Close Folder` asks to save: a FreshMart file has unsaved changes. Choose **Save**, then finish the FreshMart commit in Stage 1 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatch system reads and writes its `{{SQL_DB}}` database all day. Find out what size it runs on and write it down, exactly as you did for FreshMart. Change nothing.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Then:
+
+- Create the file `m15-monitoring/sql/02-config.sql` in your SwiftShip repo `{{REPO}}`, in VS Code. It holds the same read-only script as Stage 1 (copy it from there).
+- Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user, run the script, and read all four result tables. The first must show `database_name` equal to `{{SQL_DB}}`.
+- Create the file `m15-monitoring/sql-config-notes.md` in the same repo. It says:
+  - the edition and service objective you read, for `{{SQL_DB}}`
+  - a table with three rows, Dev, Test and Production, and the columns Environment, Tier today and Recommendation
+  - for each environment, your recommendation and the reason
+  - that you changed nothing
+- Disconnect from the database, then commit and push both files.
+
+Done looks like: both files are committed and pushed, you changed no setting, and after at least 15 minutes the portal shows `{{SQL_DB}}` as **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The script is the same one. Only the connection changes: it must point at SwiftShip's server and database.
+- If the first table shows `master`, edit the connection, type the database name in **Database**, and run again.
+- For the recommendation, ask: does anyone wait on this environment at 7am? If nobody does, what does pausing save? If someone does, what does a pause cost them?
+- Say why you would keep the free tier for dev and test.
+- Your notes file is for you and your team. Write the reasons in your own words.
+
+</details>
+
+### How to submit
+
+1. Disconnect from the database. In the **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+2. Save both files with **Ctrl+S**.
+
+   You should now see: no dot beside the tab names.
+3. In the terminal, in your SwiftShip repo, run this command. `git add` marks your two files for the next commit, so nothing else slips in.
+
+   ```powershell
+   git add m15-monitoring/sql/02-config.sql m15-monitoring/sql-config-notes.md
+   ```
+
+   You should now see: no message, and the prompt comes back.
+4. Run this command. `git commit -m "..."` saves the marked files as one snapshot with your message.
+
+   ```powershell
+   git commit -m "M15-L02: SwiftShip database size notes"
+   ```
+
+   You should now see: `2 files changed`.
+5. Run this command. `git push` backs the snapshot up on GitHub.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save both files, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M15-L02
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere and does not connect to your database. If `python` opens the Microsoft Store, type `py check.py M15-L02` instead.
+
+   You should now see: `[PASS]` lines for `sql-config-notes.md` and `02-config.sql`, then `2 passed, 0 failed`.
+
+The script only checks that both files exist. It cannot judge what you wrote, so tick that yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes, and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about the tiers were read on [Purchasing models](https://learn.microsoft.com/en-us/azure/azure-sql/database/purchasing-models?view=azuresql), [vCore purchasing model](https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tiers-sql-database-vcore?view=azuresql), [Elastic pools](https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-pool-overview?view=azuresql), [Read scale-out](https://learn.microsoft.com/en-us/azure/azure-sql/database/read-scale-out?view=azuresql) and the [free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier?view=azuresql). The columns of the limits view were read on [sys.dm_user_db_resource_governance](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-user-db-resource-governor-azure-sql-database?view=azuresqldb-current) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the exact text of `edition` and `service_objective` for the free database (the form `GP_S_...` is expected)
+- that four result tables appear one under the other in the mssql **Results** pane, and the shortcut **Ctrl+Shift+E** with its connection list
+- the columns of `sys.database_scoped_configurations` and `sys.dm_db_resource_stats` on a serverless database, and that the stats keep about an hour of 15-second rows
+- what `MAXDOP` and `value_for_secondary` show by default
+- the Azure portal word **Paused** on the **Overview** page, and the **Compute + storage** pane under **Settings**
+- the Microsoft statement that moving a free database to Hyperscale leaves the free offer for good (read on the free tier page)
+
+Steps:
+
+- **Step 1, open the repo.** What: opened the project folder. Why: the script and note belong beside the code they describe. Alternative: keep them in a separate team page, which drifts away from the code.
+- **Steps 2 and 3, the script file.** What: created and saved the read-only script. Why: a saved script is repeatable, so you can run it again at a busy time and compare. Alternative: paste it into a new query tab each time, which leaves nothing to commit.
+- **Step 4, run.** What: ran all four queries on `{{SQL_DB}}`, which woke it. Why: the numbers live inside the database, so it has to be awake. Alternative: the portal's **Compute + storage** pane shows the tier without waking the database, but it shows no usage.
+- **Step 5, read.** What: one table each for tier, limits, settings and the last hour. Why: tier and limits say what you have, and the last hour says how much of it you used. Alternative: the portal **Metrics** page charts CPU and data disk use over longer periods.
+- **Step 6, disconnect.** What: ended the session. Why: an open connection keeps the free database awake and uses free seconds. Alternative: closing VS Code ends the session too.
+- **Steps 7 to 9, the notes.** What: wrote the tier, the recommendation and what you changed. Why: a recommendation with its reason can be reviewed in a pull request later. Alternative: a spreadsheet, which is harder to review.
+- **Steps 10 to 12, add, commit, push.** What: stored the two files on GitHub. Why: they survive your laptop and are dated. Alternative: the **Source Control** view in VS Code.
+
+### Service tier and compute tier are different choices
+
+- **Purchasing model:** the way you buy. **vCore** (you choose cores, memory and storage separately) or **DTU** (a bundle). Microsoft recommends vCore for new databases.
+- **Service tier:** inside vCore, **General Purpose**, **Business Critical** or **Hyperscale**. It decides where the data lives and how many copies run.
+- **Compute tier:** inside a service tier, **provisioned** or **serverless**. It decides how the cores are billed.
+
+The free database is vCore, General Purpose and serverless. Three separate choices that happen to be bundled by the free offer.
+
+### What each limit protects
+
+- **cpu_limit:** the vCores the database may use. For serverless it is the top of the range.
+- **primary_group_max_workers:** a worker is a thread that runs part of a request. This is how many can run at once. When it is used up, new requests wait.
+- **primary_max_log_rate:** the log is the file that records each change before it is saved. This is how fast it may be written. Big bulk loads hit it first.
+- **max_db_max_size_in_mb:** how large the data may grow.
+
+When the last-hour percentages near 100 for one of these, that limit is the one to talk about. If none does, a slow query is almost always a query problem, which is what L03 to L06 are about.
+
+### Read scale-out and elastic pools in plain words
+
+- **Read scale-out:** Business Critical keeps the database on three or more copies for safety. One copy can answer read-only queries. A report asks for it by adding `ApplicationIntent=ReadOnly` to its connection. Hyperscale offers the same with its own read-only copies. General Purpose has one copy and no read scale-out.
+- **Elastic pool:** many databases share one pool of resources and one price. It pays off when the databases peak at different times. It is not a way to speed up one database.
+
+### Changing the size later (read only)
+
+Do not do this in this course. In the portal a database's **Compute + storage** pane, under **Settings**, shows the tier and size, and changing it there is how the size is changed. For FreshMart's free database, changing the tier ends the free offer for that database. Test and production change only through the M14 pipelines. A change to the size is not a code change, so a real team writes it down and gets approval first, which is why this lesson ends in a note.
+
+### Serverless pause and the first slow query
+
+Free databases pause after 15 minutes with no connection, and that delay cannot be changed. The next connection wakes it. That is why the first query is slow, and why the note says it.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.1](/exam-map/), choose database configurations that suit the workload.
+
+<QA q="DP-800 2.2.1: SwiftShip's dispatch app writes all day, and managers run heavy depot reports that slow it down. Which choice moves the reports off the main copy?">
+
+A tier with read scale-out, such as Business Critical or Hyperscale. The reports connect with `ApplicationIntent=ReadOnly` and read from the extra copy. General Purpose has no such copy.
+
+</QA>
+
+<QA q="DP-800 2.2.1: SwiftShip's reporting database is used for two hours each morning and idle the rest of the day. Which compute tier is the cheapest fit, and what is the cost of that choice?">
+
+Serverless. It bills per second of use and pauses when idle, so only storage is billed while it sleeps. The cost is a slower first query after each pause while the database wakes.
+
+</QA>
+
+<QA q="DP-800 2.2.1: SwiftShip has fifty small depot databases that are busy at different times of day. What can lower the total price?">
+
+An elastic pool. The databases share one set of resources and one price, so each can use more when it is busy and less when it is quiet. Databases that all peak together would not benefit.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.1](/exam-map/): choose database configurations that suit the workload. Microsoft's [Purchasing models](https://learn.microsoft.com/en-us/azure/azure-sql/database/purchasing-models?view=azuresql) and [vCore purchasing model](https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tiers-sql-database-vcore?view=azuresql) pages explain the choices. See the [Exam Map](/exam-map/).

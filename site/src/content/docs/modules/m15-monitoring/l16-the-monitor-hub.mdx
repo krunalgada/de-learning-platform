@@ -1,0 +1,498 @@
+---
+title: "The Monitor hub: one full run, end to end"
+description: Run FreshMart's nightly pipeline once, read it in the Monitor hub down to each activity, open the Spark application of one notebook and the dataflow's recent runs, then write your baseline.
+sidebar:
+  order: 16
+lessonId: M15-L16
+module: M15
+useCase: both
+estMinutes: 20
+costNote: "Free on your Fabric trial. One run of the pipeline uses some trial capacity. Nothing is created, nothing is scheduled, and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-silver
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.1.1" }
+  - { exam: DP-700, skill: "3.1.2" }
+prerequisites: [M15-L15]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run FreshMart's pipeline once, read the run down to each activity, and write down what "normal" looks like.
+- Time: about 20 minutes of your time, plus a 5 to 15 minute wait for the run. Your SwiftShip turn: about 12 more minutes, plus the wait for that run.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** FreshMart's managers open their reports at 7am. When the night load is slow or broken, you need to see in a few clicks which step, and compare it with a good day.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the pipeline `pl_bronze_to_gold` in your workspace `{{WORKSPACE}}`, as it stood after M09-L17
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/monitoring-plan.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- The [Monitor hub](/glossary/#monitor-monitoring-hub) is Fabric's page that lists runs from your workspaces.
+- A [pipeline run](/glossary/#pipeline-run) is one start of the pipeline. An **activity run** is one start of one [activity](/glossary/#activity) (one box) inside it, with its own status and duration.
+- A **Spark application** is one running session of Spark (the engine behind notebooks) with its own page of jobs and logs.
+- A [baseline](/glossary/#baseline) is what normal looks like, written down while things are healthy.
+
+<CostNote>
+
+**Free on the trial.** The run uses a little trial capacity. The loads are safe to run twice, so a second run adds no duplicate rows.
+
+</CostNote>
+
+### Start the run
+
+<Step id="open-pipeline" title="1. Open the pipeline">
+
+In `{{WORKSPACE}}`, select `pl_bronze_to_gold` in the item list.
+
+You should now see: the pipeline canvas, with activities joined by green arrows.
+
+</Step>
+
+<Troubleshoot>
+
+The pipeline is not listed: check you are in `{{WORKSPACE}}`, not the test or production workspace. If it is missing, build it first (M08-L14, then M09-L17).
+
+</Troubleshoot>
+
+<Step id="run-pipeline" title="2. Run it">
+
+On the **Home** tab, select **Run**. You changed nothing, so it should start at once. Do not select **Schedule**.
+
+You should now see: an **Output** pane under the canvas, with the status **Queued** or **In progress**.
+
+</Step>
+
+<Troubleshoot>
+
+- Fabric asks you to save first: something on the canvas moved or changed. Close the pipeline without saving, open it again and select **Run**.
+- A message says no capacity is available: your Fabric trial has ended. Read on, and do the steps when you have a capacity again.
+
+</Troubleshoot>
+
+<Step id="open-job-runs" title="3. Open the Job runs page">
+
+In the left navigation, select **Monitor**, then **Job runs**.
+
+You should now see: a list of items, with a row for `pl_bronze_to_gold` whose **Last run status** is **In progress**.
+
+</Step>
+
+<Troubleshoot>
+
+- You see the older, classic view (a plain list of runs with a **Status** column): switch to the new experience if Fabric offers it. In the classic view, find the newest `pl_bronze_to_gold` row and select its name, in place of steps 7 and 8.
+- The row is missing: widen **Time** to 24 hours, and check the **Workspace** filter shows `{{WORKSPACE}}`.
+
+</Troubleshoot>
+
+### Use the wait
+
+**Wait:** the whole run usually takes 5 to 15 minutes. Do not start a second run. Use the time for steps 4 and 5, then come back to step 6.
+
+<Step id="switch-main" title="4. Move to the main branch">
+
+In VS Code, choose **Terminal**, **New Terminal**, and run this. `git switch main` moves you to the shared branch, where your plan lives.
+
+```powershell
+git switch main
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+
+</Step>
+
+<Step id="pull-main" title="5. Bring your copy up to date">
+
+`git pull` downloads anything on GitHub that your laptop does not have yet.
+
+```powershell
+git pull
+```
+
+You should now see: `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit first.
+- A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+</Troubleshoot>
+
+### Read the run
+
+<Step id="reload" title="6. Refresh the Job runs page">
+
+Back in Fabric, on **Job runs**, select **Reload** (the circle arrow, top right). The page does not update on its own.
+
+You should now see: the `pl_bronze_to_gold` row's **Last run status** reads **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- Still **In progress**: wait two more minutes and reload again. After 25 minutes, open the run (steps 7 and 8) and see which activity is still going. A notebook waiting for a [Spark session](/glossary/#spark-session) (the running engine a notebook waits for) on a busy capacity is the usual cause.
+- **Failed**: open the run (steps 7 and 8), find the activity marked **Failed** and read its error. Fix the cause, then use **Rerun** from the failed activity (M15-L20 practises this).
+
+</Troubleshoot>
+
+<Step id="select-row" title="7. Select the pipeline's row">
+
+Select the `pl_bronze_to_gold` row.
+
+You should now see: a side pane with **Last run details** (status, start time, duration) and a **Run history** section.
+
+</Step>
+
+<Step id="open-detail" title="8. Open the run's detail page">
+
+Under **Run history**, find the newest run and select its **Open detail page** icon.
+
+You should now see:
+
+- the run's total **Duration**
+- a table of activity runs (a **Gantt chart**, bars laid along a time line, is the other view), twelve rows, all **Succeeded**
+- the activity with the longest **Duration**, with its name
+
+</Step>
+
+<Troubleshoot>
+
+- You see only the pipeline, no activity rows: look for a switch between the table and the Gantt chart, or scroll down.
+- Fewer than twelve rows: your pipeline is older than M09-L17. Read the rows you have, and write down how many.
+
+</Troubleshoot>
+
+### Write the baseline
+
+<Step id="write-baseline" title="9. Fill in the baseline">
+
+Leave the run page open. In VS Code, open `m15-monitoring/monitoring-plan.md`. In the `pl_bronze_to_gold` row, fill the empty **Baseline** cell with your own numbers: the total time and the longest activity with its time. Press **Ctrl+S**.
+
+The shape is: `total <your time>, longest <activity name> <its time>`.
+
+You should now see: the row's third cell filled in, and no dot beside the tab name.
+
+</Step>
+
+### Look inside the run
+
+<Step id="open-spark" title="10. Open the notebook's Spark application">
+
+Back in Fabric, in the activity table, find the `nb_gold_daily_sales` row and select the link that opens its run (it may be on the row's **Output**, or an icon beside the name).
+
+You should now see: a page for one Spark application, with tabs such as:
+
+- **Jobs:** the pieces of work Spark did
+- **Logs:** the text the engine wrote while running
+- **Item snapshots:** the notebook's code as it was at run time
+
+</Step>
+
+<Troubleshoot>
+
+No link on the row: open `{{WORKSPACE}}`, select the three dots (**...**) beside `nb_gold_daily_sales`, choose **Recent runs**, and select the newest run. It opens the same kind of page.
+
+</Troubleshoot>
+
+<Step id="dataflow-runs" title="11. Open the dataflow's recent runs">
+
+Go back to `{{WORKSPACE}}`, select the three dots (**...**) beside `df_silver_reference` and choose **Recent runs**.
+
+You should now see: a list with **Start time**, **Status**, **Duration** and **Type**. The newest row is **Succeeded**, started by your pipeline run a few minutes ago.
+
+- Optional: select a run's start time to see its tables and activities.
+
+</Step>
+
+<Troubleshoot>
+
+No **Recent runs** in the menu: in **Monitor**, **Job runs**, select the `df_silver_reference` row and read **Run history**.
+
+</Troubleshoot>
+
+<Step id="git-add" title="12. Mark the file for the next commit">
+
+`git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/monitoring-plan.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L16: baseline for the nightly pipeline"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run steps 12 and 13 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: one healthy run read from top to bottom, and a written baseline to compare bad days with. Nothing is left running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the difference between a pipeline run and an activity run?">
+
+A pipeline run is one start of the whole pipeline. An activity run is one start of one box inside it, with its own status and duration.
+
+</QA>
+
+<QA q="Where do you find how long FreshMart's notebook nb_gold_daily_sales took inside last night's pipeline run?">
+
+In the Monitor hub, open the pipeline's run and read that activity's duration in the activity table or the Gantt chart.
+
+</QA>
+
+<QA q="The Job runs page still says In progress, but you are sure the run is over. What do you do?">
+
+Select Reload. The page reads the runs when it loads and does not update on its own.
+
+</QA>
+
+<QA q="The dataflow step failed at night. Which view shows each table that dataflow loaded?">
+
+The dataflow's Recent runs. Select a run's start time to see its tables and activities.
+
+</QA>
+
+<QA q="Why write a baseline after a healthy run, and not after a bad one?">
+
+A baseline says what normal looks like. Measured on a bad day, it would make slowness look normal.
+
+</QA>
+
+<QA q="A notebook step is much slower than usual. The pipeline view shows that it was slow. What shows why?">
+
+The notebook's Spark application: its Jobs tab shows the pieces of work, and its Logs tab shows what the engine wrote.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes, plus the wait for the pipeline run.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not read or edit the wrong company's run. You delete nothing and nothing costs money.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the browser, close the FreshMart pipeline and Spark application tabs.
+
+   You should now see: no FreshMart item open.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Open a terminal and run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+6. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+7. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}`.
+
+   You should now see: the SwiftShip name in the header.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants the same view of a healthy night. Run its pipeline `pl_bronze_to_gold` once and read it in the Monitor hub.
+
+- Find the total time and the longest activity.
+- Open the Spark application of the notebook `nb_gold_daily_routes` from its activity.
+- Open the **Recent runs** of the dataflow `df_silver_reference`.
+- In the file `m15-monitoring/monitoring-plan.md` in your SwiftShip repo `{{REPO}}`, fill the **Baseline** cell of the `pl_bronze_to_gold` row with your own numbers. Press **Ctrl+S**.
+
+Done looks like: a **Succeeded** run, the baseline filled, and the file committed and pushed.
+
+<Troubleshoot>
+
+- The run fails: open the failed activity and read its error. An item from an earlier SwiftShip lesson is probably missing or renamed.
+- The row is missing from **Job runs**: set the **Workspace** filter to `{{WORKSPACE}}` and widen **Time**.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The order is the same as FreshMart: run, Monitor, open the run, read the activities.
+- The side pane has a section listing earlier runs. An icon there opens the full page.
+- If the activity row has no link, the notebook item itself has a list of its recent runs.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run this. `git add` marks only your plan for the next commit.
+
+   ```powershell
+   git add m15-monitoring/monitoring-plan.md
+   ```
+
+   You should now see: no message.
+2. Run this. `git commit` saves the marked file with your message.
+
+   ```powershell
+   git commit -m "M15-L16: SwiftShip pipeline baseline"
+   ```
+
+   You should now see: `1 file changed`.
+3. Run this. `git push` backs the commit up on GitHub.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run steps 1 and 2 again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. Run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L16
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L16`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the plan does not name the pipeline. Check the row `pl_bronze_to_gold` is in `m15-monitoring/monitoring-plan.md`, save and run it again.
+
+   </Troubleshoot>
+
+The script only checks that the pipeline's name is in your plan. It cannot see the run or your numbers, so tick those yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+<Flow id="m15-l16-run-levels" />
+
+**Checked against docs only. Not run on a real laptop.** Read on [Monitor job runs in the Monitor hub](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-jobs), [monitor pipeline runs](https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs-new-monitoring-hub), [Spark application detail monitoring](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-detail-monitoring) and [Dataflow Gen2 monitoring](https://learn.microsoft.com/en-us/fabric/data-factory/dataflows-gen2-monitor) (checked 2026-12-15). The Monitor hub's new experience is a preview feature.
+
+Unconfirmed on a real screen:
+
+- the **Monitor** and **Job runs** labels, the **Last run status** column, the **Time** and **Workspace** filters, **Reload**
+- the side pane's **Last run details**, **Run history** and **Open detail page** icon
+- the way to switch between the activity table and the Gantt chart, and **Rerun**
+- where the link to the Spark application sits on a notebook activity row
+- the menu entry **Recent runs** for a notebook and a dataflow, and the tab names **Jobs**, **Logs** and **Item snapshots**
+- selecting a dataflow run's start time to open its tables and activities
+- the **Capacity and cost** and **Alerts** pages
+- that a dataflow refresh started by the pipeline shows in that dataflow's **Recent runs**, and that **Run** starts without asking to save
+
+### Why each step was there
+
+- **Steps 1 and 2** made a fresh run to read. Alternative: read an old run, if one is still in the list.
+- **Step 3** opened the one list that covers many item types. Alternative: the pipeline's **Output** pane, which shows only the run you are watching.
+- **Steps 4 and 5** used the wait and got your plan ready. Alternative: update Git before the run.
+- **Steps 6 to 8** went from the run to each activity. Alternative: the Gantt chart, which shows which steps overlap.
+- **Step 9** wrote the numbers down while the run page was still open. Alternative: note them on paper first.
+- **Step 10** went one level deeper, to Spark. Alternative: the notebook's own **Recent runs**.
+- **Step 11** showed that a dataflow has its own history. Alternative: filter **Job runs** by the dataflow type.
+- **Steps 12 to 14** stored the plan where the team can read it. Alternative: the **Source Control** view in VS Code.
+
+### Where to look for what
+
+<Compare id="m15-l16-where-to-look" />
+
+The Monitor hub shows only recent history, and only items you may view. The **Capacity and cost** and **Alerts** pages beside **Job runs** come later in this module.
+
+### How the exam asks about this
+
+Skills: [DP-700 3.1.1 and 3.1.2](/exam-map/), monitor data ingestion and data transformation.
+
+<QA q="DP-700 3.1.1: FreshMart wants to know which activity in the nightly pipeline failed, without opening every item. What do you use?">
+
+The Monitor hub: open the pipeline's run and read the activity table, where the failed activity and its error are shown.
+
+</QA>
+
+<QA q="DP-700 3.1.2: A SwiftShip notebook takes much longer than its baseline. Where do you see the Spark jobs and the logs for that run?">
+
+In the Spark application detail page for that run, opened from the Monitor hub, the pipeline activity or the notebook's recent runs.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.1.1 and 3.1.2](/exam-map/). Microsoft's [Spark monitoring overview](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-monitoring-overview) goes deeper. See the [Exam Map](/exam-map/).

@@ -1,0 +1,552 @@
+---
+title: "Review: what runs, what is off, what R16 proved"
+description: Switch off workspace monitoring, check that every alert, destination, log setting, recording session and database is off or asleep, then write a review that ties each line of FreshMart's R16 test to the lesson that proved it.
+sidebar:
+  order: 35
+lessonId: M15-L35
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. One short query wakes the free Azure SQL database for a few minutes, then you disconnect and check it pauses. Reading the test and production databases in the Azure portal does not wake them. Switching off workspace monitoring frees trial capacity."
+lastVerified: 2026-12-15
+whereAmI: requirements
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams: []
+prerequisites: [M15-L34]
+---
+
+import QA from '../../../../components/QA.astro';
+import Step from '../../../../components/Step.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will switch off the last thing still running in Module 15, check that everything else you started is off, and write a review of what you proved.
+- Time: about 24 minutes of your time, plus a wait of at least 15 minutes before the last check. Your SwiftShip turn: about 20 more minutes, plus the same wait.
+- Cost: free. You end with all three databases showing Paused.
+:::
+
+**Why this matters:** over this module you switched on a lot of watching. Watching that nobody remembers keeps using capacity and sends messages to nobody. A handover is not finished until you can say, with a check for each item, what is running and what is off, and what the work proved.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the whole of Module 15 behind you, up to M15-L34
+- your dev [workspace](/glossary/#workspace) `{{WORKSPACE}}`, with your work user signed in at [app.fabric.microsoft.com](https://app.fabric.microsoft.com)
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the Azure CLI signed in (`az login`, as in M15-L15)
+- the three Azure SQL databases `{{SQL_DB}}` (dev), `{{SQL_DB_TEST}}` (test) and `{{SQL_DB_PROD}}` (production)
+
+Used a different name? Use yours here. The My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning. Do the steps in order.
+
+### Words you need today
+
+- **R16** is FreshMart's requirement for this module: the data team hears about a failed load within minutes, can find and fix the cause, and keeps the slow parts fast enough.
+- A **review** here means a short written check of what you built against what was asked, with a place to point at the proof for each line.
+- **Data collection** is the switch that makes workspace monitoring (M15-L18) record what the workspace does.
+- A **diagnostic setting** is an Azure setting that sends a database's logs to somewhere else, such as a Log Analytics workspace (M15-L14).
+
+<CostNote>
+
+**Free.** Step 6 wakes `{{SQL_DB}}` for a minute. Steps 8 and 13 make sure it sleeps again. Open query tabs and connections keep it awake, and awake time uses some of the 100,000 free [vCore seconds](/glossary/#vcore-second) each month.
+
+</CostNote>
+
+Where you start: in Fabric (work user), open `{{WORKSPACE}}` and select **Source control**.
+
+You should now see: empty **Changes** and **Updates** lists. The item `act_job_alerts` may be listed. Leave it alone: it holds your email address and is never committed or undone.
+
+<Troubleshoot>
+
+- Other items are under **Changes**: you saved something by mistake. Tick only that item and select **Undo**. Never select **Undo** on `act_job_alerts`.
+- Items are under **Updates**: select **Update all**, then **Update**, before you go on.
+
+</Troubleshoot>
+
+Here are three ways to finish with workspace monitoring. You use the first.
+
+<Compare id="m15-l35-stop-monitoring" />
+
+### Switch off and check
+
+<Step id="stop-collection" title="1. Stop data collection">
+
+In Fabric (work user), in `{{WORKSPACE}}`, open the monitoring item that M15-L18 made and turn **data collection** off. If you used the older screen, open **Workspace settings**, then **Monitoring**, and turn **Log workspace activity** off.
+
+You should now see: **data collection** shown as off (or **Log workspace activity** off).
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the control: look on the **Monitoring** page of **Workspace settings**, the page you used in M15-L18 step 2.
+- It will not change: you need the **Admin** role in the workspace.
+- Do not delete the monitoring item. Stopping collection keeps it and the records it already holds.
+
+</Troubleshoot>
+
+<Step id="check-rule" title="2. Check the alert rule">
+
+Open `act_job_alerts` in `{{WORKSPACE}}` and look at the rule `pl_bronze_to_gold failed`.
+
+You should now see: the rule marked **Stopped**. If it says started or **Running**, select **Stop**.
+
+</Step>
+
+<Troubleshoot>
+
+The rule has no **Stop** button: select the rule itself first, then look at the toolbar.
+
+</Troubleshoot>
+
+<Step id="check-destination" title="3. Check the eventstream destination">
+
+Open the eventstream `es_till` in **live view** and look at the `till_lakehouse` box.
+
+You should now see: **Inactive**. If it is **Active**, turn its switch off.
+
+</Step>
+
+<Troubleshoot>
+
+- `till_lakehouse` is **Active** and the switch does not respond: wait a minute and try again.
+- No switch is shown for `till_lakehouse`: it has no pause switch. Stop the sender instead, by pressing **Ctrl+C** in any terminal that is sending.
+
+</Troubleshoot>
+
+<Step id="list-workspaces" title="4. Check that no Log Analytics workspace is left">
+
+In the VS Code terminal in `{{REPO}}`, run this. It asks Azure for the names of the Log Analytics workspaces in your resource group. It only reads and changes nothing.
+
+```powershell
+az monitor log-analytics workspace list --resource-group {{RG}} --query "[].name" --output table
+```
+
+You should now see: no `{{LOG_WORKSPACE}}` in the output. Usually there is no output at all.
+
+</Step>
+
+<Troubleshoot>
+
+- `Please run 'az login'`: run `az login` (it opens a browser to sign you in), then run the command again.
+- `{{LOG_WORKSPACE}}` is listed: you skipped M15-L15. Run step 11 of that lesson, then this step again.
+- An error about the resource group: check your names on the My Names page.
+
+</Troubleshoot>
+
+<Step id="check-diag" title="5. Check that the database has no diagnostic setting">
+
+In [portal.azure.com](https://portal.azure.com) as your work user, open `{{SQL_DB}}` and select **Diagnostic settings** (under **Monitoring**).
+
+You should now see: no setting called `diag-to-log` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+- The setting is still listed: you skipped M15-L15. Run step 11 of that lesson, then refresh this page.
+- You cannot find **Diagnostic settings**: use the search box at the top of the left menu.
+
+</Troubleshoot>
+
+<Step id="connect" title="6. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection. A paused database wakes now. This is the connect-and-pause routine from M05-L03: step 6 connects, and step 8 disconnects so the database can pause.
+
+You should now see: a green mark beside the connection. This can take about a minute.
+
+</Step>
+
+<Troubleshoot>
+
+The first try fails while the database wakes: wait a minute and expand it again.
+
+</Troubleshoot>
+
+<Step id="run-drop" title="7. Check that no recording session is left">
+
+Open `m15-monitoring/sql/10-drop-session.sql`, the removal script from M15-L13, and press **Ctrl+Shift+E** (runs the open file). Like in M15-L13, this is a third query window, called **Window C**. The script stops and drops the `deadlocks` session only if it exists. It touches no table, so running it again is safe.
+
+```sql title="m15-monitoring/sql/10-drop-session.sql"
+-- 10-drop-session.sql: stop and remove the deadlocks session. Safe to run twice.
+IF EXISTS (SELECT 1 FROM sys.dm_xe_database_sessions WHERE name = N'deadlocks')
+    ALTER EVENT SESSION deadlocks ON DATABASE STATE = STOP;
+
+IF EXISTS (SELECT 1 FROM sys.database_event_sessions WHERE name = N'deadlocks')
+    DROP EVENT SESSION deadlocks ON DATABASE;
+
+SELECT COUNT(*) AS sessions_left FROM sys.database_event_sessions WHERE name = N'deadlocks'; -- must be 0
+```
+
+You should now see: `sessions_left` = 0.
+
+</Step>
+
+<Troubleshoot>
+
+- The file is missing: you skipped M15-L13. Nothing to check, so type `0` in your review for this line and say why.
+- A number above 0: run the script once more.
+- The query cannot connect: you are on another database. Pick `{{SQL_DB}}` in the connection list.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="8. Close the tabs and disconnect">
+
+This is the pause routine from M05-L03.
+
+Do these two things in order:
+
+- Press **Ctrl+K**, then **Ctrl+W**. It closes every open tab, which ends their sessions. If asked to save, choose **Don't Save**. You should now see: no open tabs.
+- In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**. You should now see: the green mark gone.
+
+</Step>
+
+### Write the review
+
+<Step id="write-review" title="9. Write the review">
+
+Make a new file `m15-monitoring/monitoring-review.md` in `{{REPO}}`. Copy this into it. In the table, replace each `...` with the lesson number you used. Under the last heading, replace the `...` with one sentence of your own: the tuned items and what you will check after the run. Press **Ctrl+S**. The proof column holds lesson numbers and words, never numbers from a run.
+
+```markdown
+# FreshMart monitoring review (M15-L35)
+
+## R16, line by line
+
+| The test says | Where I proved it |
+|---|---|
+| An alert fires when a pipeline fails | ... |
+| The failed step and its error can be found quickly | ... |
+| After the fix, the rerun succeeds and nothing was lost | ... |
+| The slowest procedure gives the same answer with fewer reads | ... |
+| That change reached production only through an approved release | ... |
+| Slow report visuals are found and made faster | ... |
+| Nothing is left running | The off-list below |
+
+## The off-list
+
+- Workspace monitoring collection: off in Workspace settings.
+- The Activator rule: stopped.
+- The till destination of es_till: inactive.
+- No diagnostic setting and no Log Analytics workspace.
+- No Extended Events session.
+- All three databases show Paused.
+
+## What the next deployment pipeline run will carry
+
+...
+```
+
+The fifth question in Stage 2 lists what to name in your sentence.
+
+You should now see: the file in the Explorer, with no dot on its tab.
+
+</Step>
+
+<Troubleshoot>
+
+- You do not remember which lesson proved a line: open the lesson list for Module 15 and read the titles. The alert is M15-L19 and M15-L20, finding the cause is M15-L16 to M15-L24, the procedure is M15-L06 to M15-L08, and the visuals are M15-L32 to M15-L34.
+- The table looks broken: each line needs a `|` at the start and end.
+
+</Troubleshoot>
+
+<Step id="git-add" title="10. Mark the file for the next commit">
+
+`git add` marks only this file for the next commit, so nothing else goes in by accident.
+
+```powershell
+git add m15-monitoring/monitoring-review.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Troubleshoot>
+
+`pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+
+</Troubleshoot>
+
+<Step id="git-commit" title="11. Save the commit">
+
+`git commit -m "..."` saves the marked file in your history, with a message.
+
+```powershell
+git commit -m "M15-L35: monitoring review"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="12. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop. This is your own notes file in your learner repo, as in M15-L15. It does not start `sql-cd.yml`, which runs only when files under `m05-source-db/` change.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push` again.
+
+</Troubleshoot>
+
+**Wait at least 15 minutes** after you disconnected. Do Stage 2 meanwhile.
+
+<Step id="paused" title="13. Check that all three databases are Paused">
+
+In [portal.azure.com](https://portal.azure.com) as your work user, read **Status** on **Overview** for each database. Reading it does not wake it.
+
+- `{{SQL_DB}}`. You should now see: **Status** reading **Paused**.
+- `{{SQL_DB_TEST}}`. You should now see: **Status** reading **Paused**.
+- `{{SQL_DB_PROD}}`. You should now see: **Status** reading **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** still says **Online**: close any query tab or VS Code connection that uses it, check no pipeline run is going, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: nothing of yours is left running, and your review says what R16 proved and where.
+
+## Stage 2 — Check yourself
+
+<QA q="Why stop data collection and keep the monitoring item, rather than delete it?">
+
+Stopping keeps the item and the records already in it, and you can switch collection on again in one step. Deleting loses the records. Leaving it on keeps using capacity that nobody needs.
+
+</QA>
+
+<QA q="Does stopping the Activator rule delete it?">
+
+No. A stopped rule is still there and can be started again. It simply does not send messages.
+
+</QA>
+
+<QA q="Why does the check for recording sessions wake the dev database, and what do you do about it?">
+
+The check reads a list inside the database, so the database must be awake. You close the tabs and disconnect afterwards so it can pause, then confirm **Paused** in the portal.
+
+</QA>
+
+<QA q="You read the test and production databases in the portal. Did that wake them?">
+
+No. The portal shows their Status without connecting to them. Only a connection or a query wakes a database.
+
+</QA>
+
+<QA q="Why does M15 deploy nothing to Fabric test or production, and what carries your tuned items later?">
+
+Every change goes dev, then test, then production, with approvals. M15 only watched and tuned in dev. The next run of the M14 deployment pipeline carries the tuned notebook, dataflow, pipeline and warehouse changes. Afterwards you check the default rules, the green run history, the refresh, the Store manager role and that the warehouse queries return the same answers.
+
+</QA>
+
+<QA q="Why does your review quote no timings or counts?">
+
+A number from one run is not a promise. You say fewer, shorter or the same, which stays true on any machine.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus a wait of at least 15 minutes before the last check.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not switch off or write to the wrong company's files. You delete nothing.
+
+1. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+2. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+4. In the browser, close the FreshMart Fabric and portal tabs.
+
+   You should now see: no FreshMart item open.
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**, and run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens during `git pull`: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+Do the same review for SwiftShip. Work in your SwiftShip workspace `{{WORKSPACE}}`, in `{{RG}}`, and on `{{SQL_DB}}`, `{{SQL_DB_TEST}}` and `{{SQL_DB_PROD}}`.
+
+- In `{{WORKSPACE}}`, stop workspace monitoring data collection.
+- Check the rule in `act_job_alerts` is **Stopped**, and the van destination of `es_vans` (the one you switched on in M15-L23) is **Inactive**.
+- Check `az monitor log-analytics workspace list` for your group shows no `{{LOG_WORKSPACE}}`, and that `{{SQL_DB}}` has no diagnostic setting.
+- Check no recording session is left in `{{SQL_DB}}`, then close your tabs and disconnect.
+- Check Source control for `{{WORKSPACE}}` is clean, apart from `act_job_alerts`.
+- Write `m15-monitoring/monitoring-review.md` in your SwiftShip repo `{{REPO}}`, and press **Ctrl+S**. It has three parts: R17 line by line (each test line with the lesson that proved it), the off-list, and what the next deployment pipeline run will carry and what you will check after it. Quote no numbers from a run.
+- Commit and push the file.
+- After at least 15 minutes, check all three SwiftShip databases show **Paused**.
+
+Done looks like: monitoring collection off, the rule stopped, the destination inactive, no Log Analytics workspace or diagnostic setting, no session, the review pushed, and all three databases **Paused**.
+
+<Troubleshoot>
+
+- `act_job_alerts` has no rule: do M15-L19 first, or write "no rule" in the review.
+- `az` says you are signed out: run `az login`, then try again.
+- The recording-session check cannot find the removal script: use the drop script from M15-L13 in your SwiftShip repo.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The R17 lines are the same shape as FreshMart's R16: an alert, finding the cause, the rerun, the slow procedure, the release, the slow visuals, and nothing left running.
+- Each line names one or two lessons, such as the one where you broke something and the one where you fixed it.
+- The off-list has six lines. A check proves each one.
+- The last part names the items you tuned in the dev workspace and what you will look at after the pipeline carries them.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run this. `git add` marks only your review for the next commit.
+
+   ```powershell
+   git add m15-monitoring/monitoring-review.md
+   ```
+
+   You should now see: no message.
+2. Run this. `git commit` saves the marked file with your message.
+
+   ```powershell
+   git commit -m "M15-L35: SwiftShip monitoring review"
+   ```
+
+   You should now see: `1 file changed`.
+3. Run this. `git push` backs the commit up on GitHub.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `pathspec ... did not match any files`: check the folder and file names, and save the file.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. Run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L35
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L35`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the file is not at `m15-monitoring/monitoring-review.md`. Check the folder and file names, save and run again.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric or Azure, so tick what you saw yourself below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [workspace monitoring](https://learn.microsoft.com/en-us/fabric/fundamentals/workspace-monitoring-overview), [configuring it](https://learn.microsoft.com/en-us/fabric/fundamentals/enable-workspace-monitoring), [deleting a Log Analytics workspace](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace) and [the `az monitor log-analytics workspace` commands](https://learn.microsoft.com/en-us/cli/azure/monitor/log-analytics/workspace) (the first three were checked 2026-12-15 for earlier lessons of this module; the review wording was not rechecked).
+
+Unconfirmed on a real screen:
+
+- where the **data collection** control sits, how it shows as off, and the older **Log workspace activity** switch
+- the words **Stopped**, **Running** and **Inactive** on the rule and on the destination, and the **Stop** button
+- the portal word **Paused** and the **Diagnostic settings** page
+- that `az monitor log-analytics workspace list` prints nothing for an empty group
+
+### Why each step was there
+
+- **Where you start** made sure Git and the workspace agree, so the only difference left is the alert item.
+- **Step 1** stopped the last thing still recording. Alternative: delete the monitoring item, which also loses its records.
+- **Steps 2 and 3** checked the two Fabric things that can keep working without you: a rule that sends messages and a destination that keeps writing.
+- **Steps 4 and 5** checked the Azure logging is gone. Alternative: the portal list of Log Analytics workspaces.
+- **Steps 6 to 8** looked for a recording session, which lives inside the database. Alternative: none from outside it.
+- **Step 9** wrote down what you proved, so a teammate can see it without you. **Steps 10 to 12** saved it.
+- **Step 13** made sure nothing uses free seconds.
+
+### What the next deployment carries (MO11)
+
+M15 deploys nothing to Fabric test or production. The next run of the M14 deployment pipeline carries every tuned item in the dev workspace: the notebook, the dataflow, the pipeline and the warehouse changes. The batching policy on `TillEvents` is not one of them, because you put it back. After that run, check each stage still has its default rules, the pipeline's run history is green, the model still refreshes, the `Store manager` role still lists its group, and the warehouse queries return the same answers.
+
+A test or production database changes only through the pull request, `sql-cd.yml` and `release.yml` path. The faster procedure from M15-L07 and L08 is the only change M15 made there.
+
+### What M15 leaves behind
+
+- `dbo.usp_top_customers_by_region` is set-based, and its unit test guards the answer.
+- `nb_table_health` exists in the dev workspace.
+- The monitoring item and its eventhouse exist, with collection off.
+- `act_job_alerts` exists with its rule stopped, and is never committed.
+- `TillEvents` has an explicit ingestion batching policy at the defaults (5 minutes, 500 items, 1024 MB), set by `28-restore-policy.kql` (M15-L31 put it back).
+- Statistics `st_sales_*` exist on `fact.sales`, from `17-statistics.sql`.
+- The Best Practice Analyzer fix is in `fabric/`: never undo it when editing TMDL.
+
+### How the exam asks about this
+
+This lesson tags no exam skill: it is a review. The skills it points back to are in the earlier lessons of this module. See the [Exam Map](/exam-map/).
+
+<QA q="FreshMart's trial is ending and workspace monitoring is still collecting. What do you do first, and what stays?">
+
+Stop data collection. The monitoring item and the records it already holds stay, so you can still search them. Delete the item only if you never need the records.
+
+</QA>
+
+<QA q="A team wants to know that nothing from a test is still running. How do you show it?">
+
+A short off-list with one check each: collection off, rule stopped, destination inactive, no diagnostic setting, no recording session, databases Paused. A check you can repeat is better than a statement.
+
+</QA>
+
+## Exam links
+
+This review lesson covers no exam skill of its own. Its earlier lessons do. See the [Exam Map](/exam-map/).

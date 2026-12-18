@@ -1,0 +1,26 @@
+// Pair 1, slower: contains looks inside every word
+TillEvents
+| where basket_id contains "B1"
+| count
+
+// Pair 1, faster: has matches whole words, which the index can find
+TillEvents
+| where basket_id has "B1"
+| count
+
+// Pair 2, slower: the time filter comes last, after the work
+TillSales
+| summarize items = sum(quantity) by store_id, hour = bin(till_ts, 1h)
+| where hour > ago(1d)
+
+// Pair 2, faster: the time filter comes first, so less is summed
+TillSales
+| where till_ts > ago(1d)
+| summarize items = sum(quantity) by store_id, hour = bin(till_ts, 1h)
+
+// Compare the runs: how long each took, how much CPU and memory
+.show queries
+| where StartedOn > ago(15m)
+| project StartedOn, Text, Duration, TotalCpu, MemoryPeak
+| order by StartedOn desc
+| take 10

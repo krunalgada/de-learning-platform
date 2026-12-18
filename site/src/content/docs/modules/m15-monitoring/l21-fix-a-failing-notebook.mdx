@@ -1,0 +1,513 @@
+---
+title: Fix a failing notebook
+description: Take away a notebook's default lakehouse on purpose, find the failed cell and the driver log, put the lakehouse back and rerun FreshMart's pipeline from the failed activity.
+sidebar:
+  order: 21
+lessonId: M15-L21
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free on your Fabric trial. Two pipeline runs (one that fails, one rerun) use some trial capacity. Nothing is created or scheduled, and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-silver
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: transform
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.2.3" }
+prerequisites: [M15-L20]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will break a FreshMart notebook on purpose, find the failed cell and its log, fix it, and rerun only what failed.
+- Time: about 24 minutes of your time, plus two waits for pipeline runs. Your SwiftShip turn: about 15 more minutes, plus its two waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team can find and fix a failed load. After a deployment or a tidy-up, a notebook can lose its lakehouse, and then the night load stops halfway.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the pipeline `pl_bronze_to_gold` and the notebook `nb_gold_daily_sales` in your workspace `{{WORKSPACE}}`, connected to Git since M14
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/incident-log.md` from M15-L20
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+- the alert rule `pl_bronze_to_gold failed` stopped, as M15-L20 left it
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- The [default lakehouse](/glossary/#default-lakehouse) is the lakehouse a notebook means when code names only a schema and a table, such as `silver.sales_lines`. A pin marks it.
+- A [Spark application](/glossary/#spark-application) is one running session of Spark (the engine behind notebooks), with its own page of jobs and logs.
+- The **driver** is the part of that application that runs your code and hands work to the other machines. Its [driver log](/glossary/#driver-log) is the text it writes while running.
+- A [notebook snapshot](/glossary/#notebook-snapshot) is the notebook as it was when one run used it.
+
+<CostNote>
+
+**Free on the trial.** The two runs use a little trial capacity. The loads are safe to run twice, so the rerun adds no duplicate rows. This is the dev workspace only.
+
+</CostNote>
+
+### Break it on purpose
+
+<Step id="check-clean-first" title="1. Check that Source control is clean">
+
+In Fabric, open `{{WORKSPACE}}` and select **Source control** (it lists items that differ from Git).
+
+You should now see: no changes listed, apart from `act_job_alerts`, which stays unticked for good.
+
+</Step>
+
+<Troubleshoot>
+
+`nb_gold_daily_sales` is listed: you have an unsaved change from earlier. Tick only that notebook and select **Commit** before you go on, so that a later undo cannot lose it.
+
+</Troubleshoot>
+
+<Step id="remove-lakehouse" title="2. Take away the notebook's lakehouse">
+
+Open `nb_gold_daily_sales`. In the **Explorer** pane, select the **X** (or **...**, then **Remove**) beside `{{LAKEHOUSE}}`. This only unlinks it from the notebook. The lakehouse and its data stay.
+
+You should now see: no `{{LAKEHOUSE}}` and no pin in the Explorer. The notebook saves by itself. Run no cell.
+
+</Step>
+
+<Troubleshoot>
+
+No **X** or **Remove** beside the name: look for **Remove all lakehouses** at the top of the lakehouse list. It does the same here, because this notebook has only one.
+
+</Troubleshoot>
+
+<Step id="run-broken" title="3. Run the pipeline">
+
+Open `pl_bronze_to_gold` from the item list of `{{WORKSPACE}}` and, on the **Home** tab, select **Run**. Do not select **Schedule**.
+
+You should now see: an **Output** pane with the status **Queued** or **In progress**.
+
+</Step>
+
+<Troubleshoot>
+
+- Fabric asks you to save first: select **Save and run**.
+- A message says no capacity is available: your Fabric trial has ended. Do step 8 now to put the lakehouse back, and finish this lesson when you have a capacity.
+
+</Troubleshoot>
+
+**Wait:** usually 5 to 15 minutes, until the run shows **Failed**. Do not start a second run. Do Stage 2 now, then come back to step 4.
+
+### Find it
+
+<Step id="open-failed-run" title="4. Read the failed activity">
+
+Select **Monitor**, then **Job runs**, select the `pl_bronze_to_gold` row, and under **Run history** open the newest run's detail page. On the `nb_gold_daily_sales` row, open the error (an error icon or the **Output** link).
+
+You should now see:
+
+- the run marked **Failed**
+- the earlier activities **Succeeded**, and `nb_gold_daily_sales` **Failed**
+- an error message with words about a lakehouse or about a table that cannot be found
+
+</Step>
+
+<Troubleshoot>
+
+- The run **Succeeded**: the lakehouse was still pinned when the run started. Check step 2 again, wait a moment, then run again.
+- A different activity failed: something else is wrong. Read its error first, and fix that before you go on.
+- You see the classic list of runs: select the newest `pl_bronze_to_gold` run's name.
+
+</Troubleshoot>
+
+<Step id="open-spark" title="5. Open that run's Spark application">
+
+On the `nb_gold_daily_sales` row, select the link that opens its run (it may be on **Output**, or an icon beside the name).
+
+You should now see: a page for one Spark application, marked failed, with tabs such as **Jobs**, **Logs** and **Item snapshots**.
+
+</Step>
+
+<Troubleshoot>
+
+No link on the row: in `{{WORKSPACE}}`, select the three dots (**...**) beside `nb_gold_daily_sales`, choose **Recent runs**, and select the newest failed run.
+
+</Troubleshoot>
+
+<Step id="read-snapshot" title="6. Find the failing cell">
+
+Select **Item snapshots**, then select `nb_gold_daily_sales`.
+
+You should now see:
+
+- the notebook as it was in that run, with no lakehouse needed to read it
+- the failing cell: the first one that reads a table, `sales = spark.read.table("silver.sales_lines")`, with the error under it
+
+</Step>
+
+<Troubleshoot>
+
+The snapshot shows code but no error: the cell is still the first one that reads a table. Read the message in the next step.
+
+</Troubleshoot>
+
+<Step id="read-driver-log" title="7. Read the driver log">
+
+Select **Logs**, then in the left list choose **Driver** and **stderr** (the error output).
+
+You should now see: a long log, with lines that name the error. Read the last error lines, not the whole log. You need not copy anything from it.
+
+- Optional: type `Error` in the search box to jump to the error lines.
+
+</Step>
+
+<Troubleshoot>
+
+The log is empty: choose **stdout** (the ordinary output) instead. A run still being queued, or a session that never started, has no log.
+
+</Troubleshoot>
+
+### Fix it and prove it
+
+<Step id="add-back" title="8. Put the lakehouse back as default">
+
+Open `nb_gold_daily_sales` again. In the **Explorer**, select **Add data items** (older screens: **Lakehouses**, then **Add**), choose an existing lakehouse, pick `{{LAKEHOUSE}}` and select **Add**.
+
+You should now see: `{{LAKEHOUSE}}` with a **pin** beside it, and the schema **silver** under **Tables**.
+
+</Step>
+
+<Troubleshoot>
+
+- No pin: select the pin beside `{{LAKEHOUSE}}`.
+- You see tables without schemas: you picked the wrong lakehouse. Remove it and add `{{LAKEHOUSE}}`.
+
+</Troubleshoot>
+
+<Step id="rerun" title="9. Rerun from the failed activity">
+
+Go back to the failed run's detail page. Select **Rerun**, then the choice that starts from the failed activity (M15-L20 calls it **Rerun from failed activity**). Pick the choice that starts from the failed activity, never the one that reruns the entire pipeline.
+
+You should now see: a new run, **In progress**.
+
+</Step>
+
+**Wait:** a few minutes. The notebook and the steps after it run again.
+
+<Troubleshoot>
+
+No **Rerun** choice: open `pl_bronze_to_gold`, select the **Output** tab, select the rerun icon on the failed run, and pick the choice that starts from the failed activity. Never pick the one that reruns the entire pipeline.
+
+</Troubleshoot>
+
+<Step id="check-rerun" title="10. Check the rerun">
+
+Select **Reload**, then open the newest run.
+
+You should now see:
+
+- **Succeeded**
+- `nb_gold_daily_sales` and the activities after it run again
+- the activities before it not run again (they may be missing, marked skipped, or show their old times)
+
+</Step>
+
+<Troubleshoot>
+
+It fails again at the same place: the pin is missing. Redo step 8, then rerun.
+
+</Troubleshoot>
+
+<Step id="check-clean-after" title="11. Check that Source control is clean again">
+
+Open `{{WORKSPACE}}` and select **Source control**.
+
+You should now see: no changes, apart from `act_job_alerts`.
+
+</Step>
+
+<Troubleshoot>
+
+`nb_gold_daily_sales` is still listed: Fabric may have saved the lakehouse link in a slightly different form. Tick only that notebook and select **Undo**. That puts back the version from Git, which you checked was clean in step 1. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+### Write it down
+
+<Step id="write-incident" title="12. Add an entry to the incident log">
+
+An [incident](/glossary/#incident) is a failure that someone has to find and fix. In VS Code, open `m15-monitoring/incident-log.md`, add this at the end, and press **Ctrl+S**.
+
+```markdown
+## L21: nb_gold_daily_sales failed
+
+- What failed: the notebook activity in pl_bronze_to_gold.
+- Where it showed: the failed activity, the notebook snapshot and the driver log.
+- Cause: the default lakehouse was removed.
+- Fix: added the lakehouse back as default and reran from the failed activity. Source control clean.
+- Prevention: check each notebook's default lakehouse after every deployment.
+```
+
+You should now see: the new heading under the L20 entry, and no dot beside the tab name.
+
+</Step>
+
+<Troubleshoot>
+
+Your branch is not `main` (look at the bottom-left of VS Code): run `git switch main` (moves to the shared branch) before step 13.
+
+</Troubleshoot>
+
+<Step id="git-add" title="13. Mark the file for the next commit">
+
+Open a terminal in VS Code (**Terminal**, **New Terminal**) and run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/incident-log.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="14. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L21: failed notebook incident"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="15. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a healthy pipeline again, proof that nothing changed in Git, and a written incident. No session or schedule is left running, and no Azure SQL database was woken, so there is no Paused check.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did FreshMart's notebook fail after you removed its lakehouse?">
+
+Its code reads `silver.sales_lines` by schema and table only. Without a default lakehouse, Spark does not know where that table is.
+
+</QA>
+
+<QA q="The first cell of nb_gold_daily_sales succeeded. Why did the failure appear later?">
+
+The first cell only imports Python functions. The second is the first to read a table.
+
+</QA>
+
+<QA q="The notebook has been fixed since the failed run. Where can you still see its code from that run?">
+
+In the notebook snapshot, under **Item snapshots** on the Spark application page.
+
+</QA>
+
+<QA q="The pipeline shows a short error for the FreshMart notebook. Where is the full text?">
+
+In the driver log: the **Logs** tab of the Spark application, under **Driver**.
+
+</QA>
+
+<QA q="Why use Rerun from failed activity instead of running the whole pipeline again?">
+
+The earlier activities already succeeded. Skipping them saves time and capacity.
+
+</QA>
+
+<QA q="After the fix, how do you know the notebook is as it was before?">
+
+**Source control** lists no change for it (only `act_job_alerts` may be listed).
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus two waits for pipeline runs.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not break or edit the wrong company's items. You delete nothing.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the browser, close the FreshMart notebook, pipeline and Spark application tabs.
+
+   You should now see: no FreshMart item open.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a terminal in your SwiftShip folder.
+6. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+8. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `nb_gold_daily_routes` is listed, commit it from **Source control** first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's nightly load must survive the same accident.
+
+- Remove the default lakehouse from the notebook `nb_gold_daily_routes`. Do not run any cell.
+- Run `pl_bronze_to_gold` and let it fail.
+- Find the failed activity's message, the failing cell in the notebook snapshot, and the driver log.
+- Add the SwiftShip lakehouse `{{LAKEHOUSE}}` back as the default, then use **Rerun from failed activity**.
+- Check **Source control** is clean apart from `act_job_alerts`. Never select **Undo** on `act_job_alerts`.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/incident-log.md` (create the file if it is missing), add an entry headed `## L21: nb_gold_daily_routes failed`: what failed, where it showed, the cause, the fix, and how to prevent it. Press **Ctrl+S**.
+- Commit the file and push it.
+
+Done looks like: a **Succeeded** rerun, a clean **Source control**, and the entry on GitHub.
+
+<Troubleshoot>
+
+- The run succeeds although you removed the lakehouse: the change was not saved yet, or you changed a different notebook.
+- The rerun fails at the notebook again: check the pin is beside the SwiftShip lakehouse.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The lakehouse is removed and added in the notebook's Explorer pane.
+- The Spark application opens from the failed activity, or from the notebook's recent runs.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L21
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L21`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the log does not name the notebook. Check the entry in `m15-monitoring/incident-log.md`, save it and run the script again.
+
+   </Troubleshoot>
+
+The script only reads your log. It cannot see Fabric, so tick those results yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [Spark application detail monitoring](https://learn.microsoft.com/en-us/fabric/data-engineering/spark-detail-monitoring), [add or remove a lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-explore), [how to use notebooks](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook), [monitor pipeline runs](https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs-new-monitoring-hub) and the [Notebook activity](https://learn.microsoft.com/en-us/fabric/data-factory/notebook-activity).
+
+Unconfirmed on a real screen:
+
+- the **X**, **...**, **Remove** and **Remove all lakehouses** controls, and **Add data items**
+- the error text a notebook shows without a default lakehouse, and whether it mentions attaching a lakehouse or a missing table
+- the **Monitor**, **Job runs**, **Run history** and **Reload** labels, the run detail page icon, and where the link to the Spark application sits
+- the tab names **Logs** and **Item snapshots**, the **Driver**, **stderr** and **stdout** entries, and the search box
+- whether the snapshot shows the failing cell's error, or only code and parameter values
+- the **Rerun** menu words, where skipped activities appear, and that the rerun uses the notebook as saved now
+- whether removing and adding the lakehouse leaves **Source control** clean without **Undo**
+- **Source control**, **Commit**, **Undo**, **Home**, **Run**, **Schedule**, **Output**, **Queued**, **In progress**, **Recent runs**, **Save and run** and the rerun icon
+
+### Why each step was there
+
+- **Step 1** made sure the only change later would be yours. Alternative: commit first whatever is listed.
+- **Step 2** made the break that often follows a deployment or a tidy-up. Alternative: rename a table in the code, which changes code instead of a setting.
+- **Step 3** showed the failure the way the night load would. Alternative: **Run all** in the notebook, which you would not have at night.
+- **Step 4** found the failed step and its first message. Alternative: the pipeline's **Output** tab.
+- **Steps 5 to 7** went deeper: the application, the code at that moment, then the log. Alternative: the notebook's **Recent runs**.
+- **Step 8** fixed the cause. Alternative: write the full four-part name `workspace.lakehouse.schema.table` in the code, which works without a default but ties the code to one workspace.
+- **Step 9** reran only what failed and what depends on it. Alternative: **Run** the whole pipeline.
+- **Step 10** proved the data flow finished. Alternative: query the gold table.
+- **Step 11** proved the item is as it was. Alternative: compare in **Source control** before you undo.
+- **Steps 12 to 15** kept the lesson for the team. Alternative: the **Source Control** view in VS Code.
+
+### Where to read a notebook failure
+
+<Compare id="m15-l21-notebook-error-places" />
+
+FreshMart starts at the activity, goes to the snapshot, and opens the log only when the first two are not enough.
+
+### Why this happens after a deployment
+
+A notebook's default lakehouse is a setting saved with the notebook. A copy deployed to another workspace can still point at the old lakehouse, or lose the link. M14-L24 showed deployment rules, which swap such values per stage. Check the pin after every deployment, and add the check to your release notes.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.2.3](/exam-map/), identify and resolve notebook errors.
+
+<QA q="DP-700 3.2.3: FreshMart's pipeline fails at a notebook activity. Which view shows the code exactly as that run used it?">
+
+The notebook snapshot, on the **Item snapshots** tab of the Spark application page.
+
+</QA>
+
+<QA q="DP-700 3.2.3: After a deployment, a SwiftShip notebook cannot find a table that exists. What do you check first?">
+
+The notebook's default lakehouse, and whether it points at the right lakehouse for that workspace.
+
+</QA>
+
+<QA q="DP-700 3.2.3: The activity error is cut off and unclear. Where do you read the full error from the application?">
+
+The driver log, on the **Logs** tab of the Spark application.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.2.3](/exam-map/). See the [Exam Map](/exam-map/).

@@ -59,6 +59,28 @@ const COMMANDS = [
   /^\.alter\s+table\s+\w+\s+policy\s+update\b/,
 ];
 
+/**
+ * Plan 16 MO10: the eventhouse files of M15 (evaluation/reference/freshmart/m15-monitoring/kql/eventhouse/) may also read
+ * the ingestion failures and the query history, and set or show the ingestion batching and caching policies.
+ * They break and restore one function of M11, so .create-or-alter function stays; the update policy is not touched.
+ */
+const m15Commands = (parseFunction: string) => [
+  new RegExp(`^\\.create-or-alter\\s+function\\s+${parseFunction}\\(\\)`),
+  /^\.show\s+ingestion\s+failures\b/,
+  /^\.show\s+queries\b/,
+  /^\.show\s+table\s+\w+\s+policy\s+(ingestionbatching|caching)\s*$/,
+  /^\.alter\s+table\s+\w+\s+policy\s+(ingestionbatching|caching)\b/,
+];
+/** Columns of the two .show commands, and the one extra column L24 adds on purpose. */
+const M15_WORDS = ['ingestion', 'failures', 'queries', 'ingestionbatching', 'caching', 'FailedOn', 'Table', 'FailureKind', 'OriginatesFromUpdatePolicy', 'Details', 'StartedOn', 'Text', 'Duration', 'TotalCpu', 'MemoryPeak', 'extra_column'];
+interface Rules {
+  commands: RegExp[];
+  words: string[];
+}
+const M11_RULES: Rules = { commands: COMMANDS, words: [] };
+const M15_RULES: Rules = { commands: m15Commands('ParseTillEvents'), words: M15_WORDS };
+const M15_SS_RULES: Rules = { commands: m15Commands('ParseVanPings'), words: M15_WORDS };
+
 const stripComments = (text: string) => text.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\/\/[^\n]*/g, (_m, str) => str ?? '');
 
 function balanceProblems(code: string): string[] {
@@ -76,13 +98,13 @@ function balanceProblems(code: string): string[] {
 }
 
 /** Every problem in one .kql file. `isCheck` files must filter run_id in every query. */
-function kqlProblems(text: string, company: Company, isCheck = false): string[] {
+function kqlProblems(text: string, company: Company, isCheck = false, rules: Rules = M11_RULES): string[] {
   const code = stripComments(text.replace(/\r\n/g, '\n'));
   const { tables, functions, eventTime } = NAMES[company];
   const problems = balanceProblems(code);
 
   for (const line of code.split('\n').map((l) => l.trim())) {
-    if (/^\.[a-z]/i.test(line) && !COMMANDS.some((r) => r.test(line))) problems.push(`command not allowed: ${line.split(/\s+/).slice(0, 2).join(' ')}`);
+    if (/^\.[a-z]/i.test(line) && !rules.commands.some((r) => r.test(line))) problems.push(`command not allowed: ${line.split(/\s+/).slice(0, 2).join(' ')}`);
   }
 
   // names inside an update policy's JSON
@@ -104,7 +126,7 @@ function kqlProblems(text: string, company: Company, isCheck = false): string[] 
   // a function's output columns are known to the queries that call it
   if (used.includes('StockOutRisk')) tables.TillSales.forEach((c) => columns.add(c));
   for (const name of new Set(used)) {
-    if (KQL_WORDS.has(name) || own.has(name) || columns.has(name) || name in tables || functions.includes(name)) continue;
+    if (KQL_WORDS.has(name) || rules.words.includes(name) || own.has(name) || columns.has(name) || name in tables || functions.includes(name)) continue;
     problems.push(`unknown name ${name}`);
   }
 
@@ -124,9 +146,9 @@ function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 }
 
-const filesProblems = (files: string[], company: Company) =>
+const filesProblems = (files: string[], company: Company, rules: Rules = M11_RULES) =>
   files.flatMap((f) =>
-    kqlProblems(readFileSync(f, 'utf8'), company, /[\\/]kql[\\/]checks[\\/]/.test(f)).map((p) => `${relative(ROOT, f)}: ${p}`),
+    kqlProblems(readFileSync(f, 'utf8'), company, /[\\/]kql[\\/]checks[\\/]/.test(f), rules).map((p) => `${relative(ROOT, f)}: ${p}`),
   );
 
 describe('KQL rules (fixtures)', () => {
@@ -206,5 +228,54 @@ describe('SwiftShip M11 answer KQL (Task 3)', () => {
   });
   it('every file follows the rules', () => {
     expect(filesProblems(walk(SS).filter((f) => f.endsWith('.kql')), 'swiftship')).toEqual([]);
+  });
+});
+
+describe('M15 eventhouse KQL (Plan 16 MO10, fixtures)', () => {
+  const m15 = (text: string, isCheck = false) => kqlProblems(text, 'freshmart', isCheck, M15_RULES);
+
+  it('accepts the course commands', () => {
+    expect(m15('.show ingestion failures\n| where FailedOn > ago(1h)\n| project FailedOn, Table, Details')).toEqual([]);
+    expect(m15('.alter table TillEvents policy ingestionbatching\n```{"MaximumBatchingTimeSpan": "00:00:10"}```')).toEqual([]);
+    expect(m15('.show table TillEvents policy caching')).toEqual([]);
+    expect(m15('.show queries\n| project StartedOn, Text, Duration, TotalCpu, MemoryPeak')).toEqual([]);
+  });
+  it('still rejects what M11 rejects, and the commands M15 does not need', () => {
+    for (const c of ['.drop table TillEvents', '.alter table TillSales policy update\n```[]```', '.alter table TillEvents policy retention\n```{}```', '.create-merge table X (a: int)']) {
+      expect(m15(c).join(), c).toContain('command not allowed');
+    }
+    expect(kqlProblems('.show ingestion failures', 'freshmart').join()).toContain('command not allowed');
+    expect(m15('TillEvents | where shop_id == 7')).toEqual(['unknown name shop_id']);
+  });
+  it('a check query must still filter run_id', () => {
+    expect(m15('TillEvents\n| count', true)).toEqual(['a check query must filter run_id']);
+  });
+});
+
+describe('FreshMart M15 eventhouse reference KQL', () => {
+  const dir = join(REF, 'freshmart', 'm15-monitoring', 'kql', 'eventhouse');
+  it('every file follows the M11 name rules plus the M15 allow-list', () => {
+    const files = walk(dir).filter((f) => f.endsWith('.kql'));
+    expect(files.length).toBe(8);
+    expect(filesProblems(files, 'freshmart', M15_RULES)).toEqual([]);
+  });
+  it('the null-quantity file is a check query: it filters run_id', () => {
+    expect(kqlProblems(readFileSync(join(dir, '21-null-quantity.kql'), 'utf8'), 'freshmart', true, M15_RULES)).toEqual([]);
+  });
+});
+
+describe('SwiftShip M15 eventhouse answer KQL (Plan 16 Task 3)', () => {
+  const dir = join(REF, 'swiftship', 'm15-monitoring', 'kql', 'eventhouse');
+  it('every file follows the M11 SwiftShip name rules plus the M15 allow-list', () => {
+    const files = walk(dir).filter((f) => f.endsWith('.kql'));
+    expect(files.length).toBe(8);
+    expect(filesProblems(files, 'swiftship', M15_SS_RULES)).toEqual([]);
+  });
+  it('the null-latitude file is a check query: it filters run_id', () => {
+    expect(kqlProblems(readFileSync(join(dir, '21-null-lat.kql'), 'utf8'), 'swiftship', true, M15_SS_RULES)).toEqual([]);
+  });
+  it('the SwiftShip function name is rejected by the FreshMart rules, and the other way round', () => {
+    expect(kqlProblems('.create-or-alter function ParseVanPings() { VanPings | take 1 }', 'swiftship', false, M15_RULES).join()).toContain('command not allowed');
+    expect(kqlProblems('.create-or-alter function ParseTillEvents() { TillEvents | take 1 }', 'freshmart', false, M15_SS_RULES).join()).toContain('command not allowed');
   });
 });

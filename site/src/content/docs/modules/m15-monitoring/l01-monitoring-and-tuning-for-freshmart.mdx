@@ -1,0 +1,546 @@
+---
+title: "Monitoring and tuning for FreshMart"
+description: Meet requirement R16, learn the path watch, alert, find, fix, prevent, see which tool sees what, and start FreshMart's monitoring plan.
+sidebar:
+  order: 1
+lessonId: M15-L01
+module: M15
+useCase: both
+estMinutes: 23
+costNote: "Free. You write one file on your laptop, push it to GitHub and look at a list in Fabric. Nothing is created or changed in Azure or Fabric, and no database is woken."
+lastVerified: 2026-12-15
+whereAmI: requirements
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: null
+exams: []
+prerequisites: [M14-L28]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will meet requirement R16, learn the path watch, alert, find, fix, prevent, and start FreshMart's monitoring plan.
+- Time: about 23 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: nothing. You change nothing in Azure or Fabric today.
+:::
+
+**Why this matters:** FreshMart's stores open at 7am (R1). If the overnight load fails and nobody hears about it, managers open an empty report. Requirement [R16](/use-cases/freshmart/requirements/) says the data team hears within minutes, finds the cause and puts it right.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` (the project folder Git tracks) on your laptop, and VS Code
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user (the account you built FreshMart's Fabric workspace with)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+### What you are going to learn
+
+**Monitoring** means keeping a regular eye on something, so you notice a problem early. A failure that needs fixing is an **incident**. Over this module you handle incidents in five moves. Step through the picture.
+
+<Flow id="m15-l01-incident-path" />
+
+In plain words:
+
+- **Watch:** look at what normally runs, and know what normal looks like.
+- **Alert:** a message reaches a person without anyone looking at a screen. An [alert](/glossary/#alert) only tells you; it fixes nothing.
+- **Find:** open the failed run and read where and why it broke.
+- **Fix:** change the cause through the normal release path (M14), then rerun.
+- **Prevent:** add a check so the same cause cannot hurt again.
+
+Two more words, both used in your note today:
+
+- A **baseline** is what normal looks like for one item, written down while it is healthy. You cannot call a run "slow" without one.
+- A **service level** is a promise about how well something works, such as "the report is ready by 7am". R1 is FreshMart's.
+
+### Which tool sees what
+
+No single tool sees everything. Each one answers a different question.
+
+<Compare id="m15-l01-monitoring-tools" />
+
+You meet every one of these again later in this module. Today you only look at the first.
+
+<CostNote>
+
+**Today is free.** Two things to know early:
+
+- M15-L14 and M15-L15 make one billable thing, a Log Analytics workspace (Azure's store for logs you can search), for about an hour and then delete it. They need a [pay-as-you-go](/glossary/#pay-as-you-go) Azure subscription.
+- M15-L16 to M15-L34 need a live Fabric trial. M15-L01 to M15-L15 do not.
+
+</CostNote>
+
+### Start the monitoring plan
+
+<Step id="read-r16" title="1. Read requirement R16">
+
+Open the [FreshMart requirements](/use-cases/freshmart/requirements/) page in a new tab and find the row **R16**. Read its "How we test it" column: those are the proofs you collect during this module.
+
+You should now see: a row that starts "The data team hears about a failed load within minutes".
+
+</Step>
+
+<Step id="open-repo" title="2. Open the FreshMart repo">
+
+In VS Code, choose **File**, **Open Folder**, and pick your FreshMart folder `{{REPO}}`.
+
+You should now see: the folder name at the top of the Explorer.
+
+</Step>
+
+<Step id="switch-main" title="3. Move to the main branch">
+
+Choose **Terminal**, **New Terminal**, and run this command. `git switch main` moves you to the shared branch, so your new file starts from the latest agreed work.
+
+```powershell
+git switch main
+```
+
+You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+
+</Step>
+
+<Step id="pull-main" title="4. Bring your copy up to date">
+
+Run this command. `git pull` downloads anything on GitHub that your laptop does not have yet.
+
+```powershell
+git pull
+```
+
+You should now see: `Already up to date.` or a list of updated files.
+
+</Step>
+
+<Troubleshoot>
+
+- `Your local changes to the following files would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that earlier lesson's commit step first.
+- A text editor opens during `git pull` asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+<Step id="open-monitor-hub" title="5. Open the Monitor hub">
+
+In Fabric, signed in as your work user, select **Monitor** in the left navigation. The [Monitor hub](/glossary/#monitor-monitoring-hub) is Fabric's page that lists every run in your workspaces. Look only; click nothing else.
+
+You should now see: the Monitor hub, with a list of pages that includes **Job runs**.
+
+</Step>
+
+<Step id="open-job-runs" title="6. Open the Job runs list">
+
+Select **Job runs**.
+
+You should now see: a list of items with a **Last run status** column, including a row for `pl_bronze_to_gold`.
+
+</Step>
+
+Today you only read this list. It does not wake your database and changes nothing. M15-L16 uses it properly.
+
+<Troubleshoot>
+
+- The list is empty: widen the **Time** range at the top, because a run older than the range is hidden. If it is still empty, skip this step. M15-L16 shows you a run.
+- You see an older layout, called the classic view: Fabric offers a switch to the new Monitor hub experience. Use it, or look for the same run list in the classic page.
+- Fabric asks you to start a trial: yours has ended. Skip this step and carry on. M15-L01 to M15-L15 do not need Fabric.
+- The row for `pl_bronze_to_gold` is missing: pick your workspace `{{WORKSPACE}}` in the **Workspace** filter.
+
+</Troubleshoot>
+
+<Step id="create-note" title="7. Create the plan file">
+
+In the VS Code Explorer, select the **New File** icon, type `m15-monitoring/monitoring-plan.md` and press **Enter**.
+
+You should now see: an empty tab `monitoring-plan.md`, inside a new folder `m15-monitoring`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folder appears inside another folder: that folder was selected. Drag `m15-monitoring` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-table" title="8. Write what you will watch">
+
+Paste this into the file. It is Markdown: `#` makes a heading and the `|` marks make a table. Each row is one thing to watch. Leave the **Baseline** column empty: a baseline needs a healthy run to measure, and you measure those in the lessons that follow.
+
+```markdown
+# FreshMart monitoring plan (R16)
+
+R16: the data team hears about a failed load within minutes, can find and fix the cause, and keeps the slow parts fast enough.
+
+An alert is a message that reaches a person without anyone looking at a screen. A baseline is what normal looks like for one item, written down while it is healthy.
+
+| Item | Success looks like | Baseline (my own numbers) | Who is told |
+|---|---|---|---|
+| pl_bronze_to_gold | The latest run is Succeeded, and every activity ran | | The data team |
+| sm_sales | The latest refresh is Completed | | The data team |
+| act_job_alerts | The rule is stopped when I am not testing it | | Me |
+| {{SQL_DB}} | Paused when I am not working | | Me |
+```
+
+You should now see: a heading "FreshMart monitoring plan (R16)" and a table with four rows.
+
+</Step>
+
+Why those four: the nightly pipeline and the sales model are what managers feel. `act_job_alerts` is a rule you build in M15-L19, and `{{SQL_DB}}` is the free database, which costs nothing while it sleeps.
+
+<Step id="paste-alerts" title="9. Write the alerts section">
+
+Press **Ctrl+End**, press **Enter** twice and paste:
+
+```markdown
+## Alerts I set up
+
+None yet. M15-L19 adds the first one.
+```
+
+You should now see: a second heading, "Alerts I set up", with one line under it.
+
+</Step>
+
+<Step id="save-note" title="10. Save the file">
+
+Press **Ctrl+S**.
+
+You should now see: no dot beside the tab name `monitoring-plan.md`.
+
+</Step>
+
+<Step id="preview-note" title="11. Preview the plan">
+
+Press **Ctrl+Shift+V**, which shows Markdown the way a reader sees it.
+
+You should now see: a **Preview** tab with a table whose first column is "Item" and whose third column, "Baseline (my own numbers)", is empty.
+
+</Step>
+
+<Troubleshoot>
+
+- The table shows as lines of `|` marks: the line `|---|---|` or a closing `|` was lost. Paste the block again.
+
+</Troubleshoot>
+
+<Step id="git-add" title="12. Mark the file for the next snapshot">
+
+In the terminal, run this command. `git add` marks only this file, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/monitoring-plan.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked file as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L01: FreshMart monitoring plan"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+This is only a note, so it can go straight to `main`. Anything that changes a database or a model never goes this way: it goes through a pull request, as in M14.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name in step 7, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+What you have now: a written list of what FreshMart watches, with the baseline column waiting for real numbers. Nothing runs and nothing is turned on.
+
+## Stage 2 — Check yourself
+
+<QA q="Name the five moves FreshMart makes when a load fails, in order.">
+
+Watch, alert, find, fix, prevent. Then watching goes on.
+
+</QA>
+
+<QA q="What is the difference between an alert and a fix?">
+
+An alert only tells a person that something happened. It repairs nothing. The fix is a change to the cause, made through the release path, followed by a rerun.
+
+</QA>
+
+<QA q="Why is the Baseline column empty after this lesson, and what fills it?">
+
+A baseline is measured from a healthy run, and you have not measured one yet. The later lessons fill it in, starting with the Monitor hub lesson, where you read a full healthy run.
+
+</QA>
+
+<QA q="The Monitor hub shows pl_bronze_to_gold succeeded, yet the Capacity Metrics app shows the capacity under strain. Which tool answers which question?">
+
+The Monitor hub answers whether a run succeeded and where it failed. The Capacity Metrics app answers how much of the capacity the items use. A run can succeed while the capacity is still too small for what is coming.
+
+</QA>
+
+<QA q="Which tool would you open to find the slowest query in FreshMart's Azure SQL database?">
+
+Query Store, which lives inside the database. The Monitor hub only sees Fabric items, not the source database.
+
+</QA>
+
+<QA q="Why does a monitoring plan write down who is told, and not only what to watch?">
+
+An alert nobody reads is the same as no alert. Naming the person or team means a failure reaches someone who can act on it within minutes.
+
+</QA>
+
+<QA q="Does this lesson change anything in Azure or Fabric?">
+
+No. You looked at the Monitor hub and wrote a file in your own repo. That is also why it can go straight to `main`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup here means making sure you are in the right folder and starting from saved work. You delete nothing and nothing costs money. If you skip it, SwiftShip's plan could land in FreshMart's repo, or old changes could get mixed into your commit.
+
+1. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+2. Choose **Terminal**, **New Terminal**, and run:
+
+   ```powershell
+   git status --short
+   ```
+
+   This lists files that differ from your last commit. It changes nothing.
+
+   You should now see: no lines, if your earlier work is committed.
+3. Run:
+
+   ```powershell
+   git switch main
+   ```
+
+   This moves you to the shared branch, where today's note belongs.
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+4. Run:
+
+   ```powershell
+   git pull
+   ```
+
+   This downloads anything on GitHub that your laptop does not have yet.
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+<Troubleshoot>
+
+- Lines appear in step 2: they are unfinished work from an earlier lesson. Finish that lesson's How to submit first. A line for `m15-monitoring/` alone is an earlier try at this one, so carry on.
+- A text editor opens during `git pull` asking for a merge message: save and close it. If it is [Vim](/glossary/#vim), press **Esc**, type `:wq` and press **Enter**.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's [R17](/use-cases/swiftship/requirements/) asks for the same thing FreshMart's R16 does: the data team hears about a failed load within minutes, can find and fix the cause, and keeps the slow parts fast enough.
+
+First, in Fabric, signed in as your work user, open the Monitor hub and look at the **Job runs** list for your SwiftShip workspace `{{WORKSPACE}}`. Check that it lists the pipeline `pl_bronze_to_gold` and its last status. Change nothing.
+
+You should now see: a row for `pl_bronze_to_gold` with a last status.
+
+Then, in your SwiftShip repo `{{REPO}}`, create the file `m15-monitoring/monitoring-plan.md` in VS Code. It says:
+
+- the requirement, with its number
+- one sentence each saying what an alert is and what a baseline is
+- a table of the four things SwiftShip watches, with these columns: Item, Success looks like, Baseline, Who is told
+  - the pipeline `pl_bronze_to_gold`
+  - the semantic model `sm_parcels`
+  - the Activator rule `act_job_alerts`, which you build later in this module
+  - the free database `{{SQL_DB}}`
+- the Baseline column left empty, because you have no healthy numbers yet
+- a second section named "Alerts I set up", which says there are none yet
+
+Done looks like: the file is committed and pushed.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The shape is the same as your FreshMart plan. The nouns and the names change.
+- For "Success looks like", ask: what would the Monitor hub show on a good day?
+- For "Who is told", ask: which of these would I want a message about, and which only I care about?
+- An empty table cell is two `|` marks with spaces between them.
+
+</details>
+
+### How to submit
+
+1. Save the file with **Ctrl+S**.
+
+   You should now see: no dot beside the tab name.
+2. In the terminal, in your SwiftShip repo, run:
+
+   ```powershell
+   git add m15-monitoring/monitoring-plan.md
+   ```
+
+   This marks your plan for the next commit.
+
+   You should now see: no message, and the prompt returns.
+3. Run:
+
+   ```powershell
+   git commit -m "M15-L01: SwiftShip monitoring plan"
+   ```
+
+   This saves the marked file as one snapshot with your message.
+
+   You should now see: `1 file changed`.
+4. Run:
+
+   ```powershell
+   git push
+   ```
+
+   This backs the snapshot up on GitHub.
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file, then run `git add` and `git commit` again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+5. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M15-L01
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere.
+
+   You should now see: a `[PASS]` line for `monitoring-plan.md`, then `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   - `python` is not found, or the Microsoft Store opens: type `py check.py M15-L01` instead.
+   - A `[FAIL]` line for `monitoring-plan.md`: open the file and check that the words "baseline" and "alert" are in it, then save and run the check again.
+
+   </Troubleshoot>
+
+The script only checks that your plan uses the words baseline and alert. It cannot judge what you wrote, so tick that yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** Facts about the Monitor hub were read on [What is the Monitor hub](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub) and [Monitor job runs in the Monitor hub](https://learn.microsoft.com/en-us/fabric/admin/monitoring-hub-jobs) (checked 2026-12-15). The Monitor hub's Job runs page is a preview feature.
+
+Unconfirmed on a real screen:
+
+- the left-navigation label **Monitor** and the page name **Job runs**
+- the **Last run status** column and the **Time** and **Workspace** filters
+- the classic view and the switch to the new experience
+- the refresh status word "Completed" for a semantic model (the Monitor hub may say "Succeeded")
+
+Steps:
+
+- **Step 1, read R16.** What: read the rule and its test. Why: everything in M15 exists to pass that test. Alternative: start with the tools and risk watching things nobody asked about.
+- **Step 2, open the repo.** What: opened the project folder. Why: the plan belongs beside the code it describes. Alternative: a separate page of team notes, which drifts away from the code.
+- **Steps 3 and 4, update `main`.** What: switched to `main`, then pulled. Why: you start from what everyone agreed on. Alternative: VS Code's **Source Control** view, with **Pull** in its menu.
+- **Steps 5 and 6, look at the Monitor hub.** What: saw the list a failure would appear in. Why: you should know what a healthy list looks like before something breaks. Alternative: open the pipeline item and its **Run history**, which shows one item only.
+- **Steps 7 to 9, the plan.** What: one row per thing to watch, who is told, and a baseline column to fill later. Why: a plan on paper is cheap, and it stops you adding alerts nobody needs. Alternative: a spreadsheet, which is harder to review in a pull request.
+- **Steps 10 and 11, save and preview.** What: wrote the file to disk and read it back. Why: Git only sees saved text. Alternative: turn on **File**, **Auto Save**.
+- **Steps 12 to 14, add, commit and push.** What: stored the plan on GitHub. Why: it survives your laptop and has a date. Alternative: **Source Control** in VS Code.
+
+### Why watch, alert and find are separate moves
+
+- Watching is looking. Someone has to remember to do it.
+- An alert removes the memory problem: the message arrives by itself.
+- Finding is a different skill, reading a run's detail to see which step failed and what the error text says.
+
+Teams that skip the alert find out from a stakeholder. Teams that skip the baseline cannot tell slow from normal.
+
+### What each tool can and cannot see
+
+- **Monitor hub:** runs and their status in Fabric. Recent history only, in one list.
+- **Workspace monitoring:** detailed logs in its own eventhouse, searched with KQL (M11). It must be turned on first and cannot look back.
+- **Fabric Capacity Metrics app:** how much capacity each item uses. It needs a capacity admin and a Power BI licence.
+- **Query Store:** inside Azure SQL, one record of each query's speed and plan.
+- **Azure Monitor:** logs and metrics from Azure resources, kept in a Log Analytics workspace (Azure's store for logs you can search) outside the database.
+
+### Service levels and alerts
+
+R1 ("ready by 7am") is a service level. An alert on a failed run is the early warning that the service level is at risk. They are not the same thing: a run can succeed late and still break the promise. That is why the plan also records baselines.
+
+### Where the module goes next
+
+Azure SQL first (L02 to L15), then Fabric (L16 to L34), each part going watch, then fix, then tune. A learner whose Fabric trial has ended can still do L01 to L15.
+
+### How the exam asks about this
+
+This lesson only introduces the topic. The skills below are taught and counted in later lessons.
+
+<QA q="DP-700 3.1.1: FreshMart wants to see whether last night's pipeline run succeeded and which activity failed. Which Fabric page do you open?">
+
+The Monitor hub. Its list shows each run's status, and opening a run shows its activities. M15-L16 does this.
+
+</QA>
+
+<QA q="DP-700 3.1.4: FreshMart wants a message when pl_bronze_to_gold fails, even if nobody is at a screen. What kind of thing is needed, and what is not enough?">
+
+An alert, for example an Activator rule on job events. Looking at the Monitor hub is not enough, because someone has to remember to look. M15-L19 builds the alert.
+
+</QA>
+
+<QA q="DP-800 2.2.3: Which Azure SQL tool records how each query ran, so you can find FreshMart's slowest procedure?">
+
+Query Store, with the plan cache views for what is running now. M15-L04 and M15-L05 use them.
+
+</QA>
+
+## Exam links
+
+This lesson introduces no counted skill. The topics it names are taught in M15-L02 to M15-L34. See the [Exam Map](/exam-map/).

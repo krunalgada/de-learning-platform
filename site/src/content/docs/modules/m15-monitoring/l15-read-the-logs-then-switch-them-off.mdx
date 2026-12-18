@@ -1,0 +1,613 @@
+---
+title: "Read the logs, then switch them off"
+description: Find FreshMart's deadlock and heaviest queries in Log Analytics with KQL, look at two metrics, then delete the diagnostic setting and the workspace.
+sidebar:
+  order: 15
+lessonId: M15-L15
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free for this small amount. Log Analytics includes 5 GB of free ingestion a month for each billing account, and the lesson sends only a few megabytes. It ends by deleting the diagnostic setting and the workspace, so nothing keeps collecting. Reading logs and metrics does not wake the free Azure SQL database."
+lastVerified: 2026-12-15
+whereAmI: azure-foundations
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.6" }
+prerequisites: [M15-L14]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will find FreshMart's deadlock in the database's logs, then delete what collects them.
+- Time: about 24 minutes. Your SwiftShip turn: about 15 more minutes.
+- Cost: free for this small amount, and nothing is left running.
+:::
+
+**Why this matters:** FreshMart's night manager says "the till update failed at 2 am". Logs kept outside the database let you see what happened without having watched it.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code
+- the [Log Analytics workspace](/glossary/#log-analytics-workspace) `{{LOG_WORKSPACE}}` and the diagnostic setting `diag-to-log` from the previous lesson, with your deadlock made after they existed
+- [portal.azure.com](https://portal.azure.com) and the Azure CLI, both signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A **log** here is one record of something that happened, such as an error. A **resource log** is a log that an Azure resource (your database) sends out.
+- A **metric** is a number Azure measures again and again, such as how busy the processor is.
+- A **diagnostic setting** is the switch on a resource that says which logs to send, and where.
+- A **Log Analytics workspace** is the store that receives them. Its `AzureDiagnostics` table holds your database's logs.
+
+### KQL in one minute
+
+[KQL](/glossary/#kql) is the query language you used on the eventhouse. A query starts with a table, and each `|` (pipe) passes the rows to the next step.
+
+| KQL | Like this in SQL |
+| --- | --- |
+| `where` | `WHERE` |
+| `project` | the column list after `SELECT` |
+| `order by ... desc` | `ORDER BY ... DESC` |
+| `summarize ... by` | `GROUP BY` with `COUNT` or `MAX` |
+| `top 10 by` | `TOP (10)` with `ORDER BY ... DESC` |
+| `ago(1h)` | one hour before now |
+
+<CostNote>
+
+**Free for this amount.** Log Analytics includes 5 GB of free ingestion (data coming in) a month, and you sent a few megabytes. Today you delete the setting and the workspace, so nothing keeps collecting.
+
+SwiftShip's setting and workspace from the previous lesson stay until your turn in Stage 3. If you stop before then, delete them in the portal: open SwiftShip's dev database, **Diagnostic settings**, **Edit setting** on `diag-to-log`, **Delete**; then open SwiftShip's Log Analytics workspace and choose **Delete**.
+
+</CostNote>
+
+### Read the logs
+
+<Step id="open-logs" title="1. Open the query editor of the workspace">
+
+In [portal.azure.com](https://portal.azure.com), type `{{LOG_WORKSPACE}}` in the top search box, open the workspace and click **Logs** in the left menu.
+
+If a window of ready-made queries opens, close it. If you see a **Simple mode** list at the top right of the editor, switch it to **KQL mode**.
+
+You should now see: an empty editor where you can type a query, and a **Run** button.
+
+</Step>
+
+<Troubleshoot>
+
+The search finds nothing: the workspace was not made, or you are in another subscription. Run the previous lesson's script again and check the name.
+
+</Troubleshoot>
+
+<Step id="create-errors" title="2. Create the errors query">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/kql/log-analytics/01-errors.kql`, paste this into it and press **Ctrl+S**.
+
+It lists the errors of the last hour, newest first. `_s` and `_d` at the end of a column name mean text and number.
+
+```kql title="m15-monitoring/kql/log-analytics/01-errors.kql"
+// Errors the database raised in the last hour (Log Analytics, the AzureDiagnostics table)
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where Category == "Errors"
+| project TimeGenerated, DatabaseName_s, error_number_d, Severity, Message
+| order by TimeGenerated desc
+```
+
+You should now see: the file saved, with no dot beside its tab name.
+
+</Step>
+
+If your deadlock is more than an hour old, change `ago(1h)` to `ago(7d)` in the portal editor before each Run in steps 3, 5 and 7.
+
+<Step id="run-errors" title="3. Run the errors query in the portal">
+
+Copy the whole file into the portal editor, replacing what is there, and click **Run**.
+
+You should now see: a results table. Look for `error_number_d` 1205, the deadlock victim's error.
+
+</Step>
+
+<Troubleshoot>
+
+- `AzureDiagnostics` is not recognised, or there are no results at all: a brand-new setting can take up to 90 minutes before anything arrives. Wait, then click **Run** again.
+- Results stop an hour ago or earlier: check you changed `ago(1h)` to `ago(7d)`.
+
+</Troubleshoot>
+
+<Step id="create-deadlocks" title="4. Create the deadlock query">
+
+Make a new file named `m15-monitoring/kql/log-analytics/02-deadlocks.kql`, paste this into it and press **Ctrl+S**.
+
+```kql title="m15-monitoring/kql/log-analytics/02-deadlocks.kql"
+// Deadlock reports from the last hour: one row per deadlock, with the report as XML text
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where Category == "Deadlocks"
+| project TimeGenerated, DatabaseName_s, deadlock_xml_s
+| order by TimeGenerated desc
+```
+
+You should now see: the file saved.
+
+</Step>
+
+<Step id="run-deadlocks" title="5. Run the deadlock query">
+
+Copy the file into the portal editor, replacing the errors query, and click **Run**.
+
+You should now see: at least one row, where `deadlock_xml_s` holds the report as [XML](/glossary/#xml) text (text with nested tags; the arrow on the row's left shows all of it). It names the victim and both statements, with no Extended Events session needed.
+
+</Step>
+
+<Troubleshoot>
+
+- No row, although you made the deadlock: change `ago(1h)` to `ago(7d)`, as described before step 3. A new setting can take up to 90 minutes.
+- Still no row: the deadlock happened before the diagnostic setting existed. Only later events are sent. Make one again with steps 4 to 14 of the previous lesson (they end by disconnecting), wait 15 minutes and run the query again. A setting under 90 minutes old may need longer. Do not go on to step 10 until you see the row.
+
+</Troubleshoot>
+
+<Step id="create-top" title="6. Create the heaviest queries query">
+
+Make a new file named `m15-monitoring/kql/log-analytics/03-top-queries.kql`, paste this into it and press **Ctrl+S**.
+
+The logs hold no query text, only `query_hash_s`, a fingerprint of a query. Each record covers one time slice of Query Store, the database's own history of queries.
+
+```kql title="m15-monitoring/kql/log-analytics/03-top-queries.kql"
+// The ten queries with the most total time in one Query Store time slice (last hour), largest first
+AzureDiagnostics
+| where TimeGenerated > ago(1h)
+| where Category == "QueryStoreRuntimeStatistics"
+| summarize runs = count(), longest = max(duration_d) by query_hash_s
+| top 10 by longest desc
+```
+
+You should now see: the file saved.
+
+</Step>
+
+<Step id="run-top" title="7. Run the heaviest queries query">
+
+Copy the file into the portal editor, replacing the query there, and click **Run**.
+
+You should now see: up to ten rows, the largest `longest` first. Read them carefully:
+
+- `longest` is the most total time one query took in one time slice, not the time of a single run.
+- `runs` counts the records sent for that query, not how often it ran.
+
+</Step>
+
+<Troubleshoot>
+
+No rows: these records are sent in time slices, so they arrive later than errors. Change `ago(1h)` to `ago(7d)`, or wait 15 minutes.
+
+</Troubleshoot>
+
+### Look at two metrics
+
+<Step id="metric-cpu" title="8. Chart the database's processor use">
+
+In the portal search box, type `{{SQL_DB}}`, open that database and click **Metrics** (under **Monitoring**). In the **Metric** list, choose **CPU percentage**.
+
+You should now see: a line chart. It may have gaps where the database was paused.
+
+</Step>
+
+<Step id="metric-deadlocks" title="9. Add the deadlock metric">
+
+Click **Add metric** and choose **Deadlocks**.
+
+You should now see: a second series for deadlocks on the same chart. If your deadlock is missing, set the time range at the top right to the last 7 days.
+
+Azure collects metrics on its own. The chart would work without the diagnostic setting.
+
+</Step>
+
+<Troubleshoot>
+
+The **Metric** list is empty: you opened the server, not the database. Search for `{{SQL_DB}}` again and open the result of type **SQL database**.
+
+</Troubleshoot>
+
+### Switch it off
+
+<Step id="create-stop" title="10. Create the switch-off script">
+
+In VS Code, make a new file named `m15-monitoring/scripts/12-stop-logs.ps1`, paste this into it and press **Ctrl+S**.
+
+It deletes the setting first (so nothing is still sending), then the workspace. Running it twice is safe.
+
+```powershell title="m15-monitoring/scripts/12-stop-logs.ps1"
+# 12-stop-logs.ps1 - deletes what 11-send-logs.ps1 made: first the diagnostic setting, then the Log Analytics workspace.
+# A plain delete is a "soft delete" (the workspace can be recovered for 14 days), and nothing bills after it.
+# Run it again any time: what is already gone is left alone.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$Database,
+    [Parameter(Mandatory = $true)][string]$LogWorkspace,
+    [string]$SettingName = "diag-to-log"
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# 1. The diagnostic setting. If the database is gone there is nothing to delete.
+$databaseId = az sql db show --resource-group $ResourceGroup --server $SqlServer --name $Database --query id --output tsv 2>$null
+if ($LASTEXITCODE -eq 0 -and $databaseId) {
+    $found = az monitor diagnostic-settings show --name $SettingName --resource $databaseId --query name --output tsv 2>$null
+    if ($LASTEXITCODE -eq 0 -and $found) {
+        az monitor diagnostic-settings delete --name $SettingName --resource $databaseId
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "FAILED: the diagnostic setting $SettingName was not deleted."
+            exit 1
+        }
+        Write-Host "DELETED diagnostic setting $SettingName"
+    }
+    else {
+        Write-Host "GONE    diagnostic setting $SettingName"
+    }
+}
+else {
+    Write-Host "GONE    database $Database (so no diagnostic setting)"
+}
+
+# 2. The workspace.
+$workspace = az monitor log-analytics workspace show --resource-group $ResourceGroup --workspace-name $LogWorkspace --query name --output tsv 2>$null
+if ($LASTEXITCODE -eq 0 -and $workspace) {
+    az monitor log-analytics workspace delete --resource-group $ResourceGroup --workspace-name $LogWorkspace --yes
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAILED: the workspace $LogWorkspace was not deleted."
+        exit 1
+    }
+    Write-Host "DELETED workspace $LogWorkspace"
+}
+else {
+    Write-Host "GONE    workspace $LogWorkspace"
+}
+Write-Host "DONE: nothing from this lesson is left running."
+exit 0
+```
+
+You should now see: the file saved.
+
+</Step>
+
+<Step id="run-stop" title="11. Run the script">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. It deletes the setting on `{{SQL_DB}}` and then the workspace. The four values tell it which ones.
+
+```powershell
+.\m15-monitoring\scripts\12-stop-logs.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -Database {{SQL_DB}} -LogWorkspace {{LOG_WORKSPACE}}
+```
+
+You should now see: `DELETED diagnostic setting diag-to-log`, `DELETED workspace {{LOG_WORKSPACE}}` and a `DONE` line.
+
+</Step>
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run step 11 again.
+- Both lines say `GONE` although you have not run it before: the CLI is signed out or in another subscription, or a name is wrong. Run `az login` (opens a browser to sign you in), then `az account show` (prints the subscription in use).
+- A `FAILED` line: read it, wait a minute and run step 11 again.
+
+</Troubleshoot>
+
+<Step id="prove-workspace" title="12. Prove the workspace is gone">
+
+This asks Azure for the names of all workspaces in your resource group. It only reads.
+
+```powershell
+az monitor log-analytics workspace list --resource-group {{RG}} --query "[].name" --output table
+```
+
+You should now see: no `{{LOG_WORKSPACE}}` in the output. Usually there is no output at all.
+
+</Step>
+
+<Step id="prove-setting" title="13. Prove the setting is gone">
+
+In the portal, open the database `{{SQL_DB}}` and click **Diagnostic settings** (under **Monitoring**).
+
+You should now see: no setting called `diag-to-log` in the list.
+
+</Step>
+
+<Troubleshoot>
+
+The setting is still listed: click **Refresh**. If it stays, run step 11 again.
+
+</Troubleshoot>
+
+### Save your work
+
+<Step id="git-add" title="14. Mark the files for the next commit">
+
+`git add` marks only these files for the next commit.
+
+```powershell
+git add m15-monitoring/kql/log-analytics m15-monitoring/scripts/12-stop-logs.ps1
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="15. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message.
+
+```powershell
+git commit -m "M15-L15: read the logs and switch them off"
+```
+
+You should now see: `4 files changed`.
+
+</Step>
+
+<Step id="git-push" title="16. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the folder names, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="paused" title="17. Check that the database is paused">
+
+In the portal, open `{{SQL_DB}}` and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**. If you made the deadlock again today, wait 15 minutes after disconnecting first.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: something is still connected, such as a query tab or the MSSQL connection. Close it, wait 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you read a deadlock and the heaviest queries from logs outside the database, and deleted everything that was collecting them.
+
+## Stage 2 — Check yourself
+
+<QA q="FreshMart made a deadlock at 09:00 and switched the diagnostic setting on at 09:10. Is it in Log Analytics?">
+
+No. A setting sends only what happens after it exists. It does not send the past.
+
+</QA>
+
+<QA q="You ran the query one minute after an error and saw nothing. Is the setting broken?">
+
+Not necessarily. Logs take time to arrive, usually a few minutes. Wait and run it again, and check the query's time filter.
+
+</QA>
+
+<QA q="Why does the Metrics chart still work after you delete the setting and the workspace?">
+
+Azure collects a resource's standard metrics on its own. The setting is needed to send logs (and a copy of metrics) somewhere else.
+
+</QA>
+
+<QA q="Why does the script delete the setting before the workspace?">
+
+So nothing is still trying to send to a store that is going away. A setting left behind would point at a deleted workspace.
+
+</QA>
+
+<QA q="Someone deleted the workspace by mistake yesterday. Is the data lost?">
+
+Not yet. A plain delete is a soft delete: the workspace can be recovered for 14 days. Its name stays reserved in that time.
+
+</QA>
+
+<QA q="The deadlock report is in Log Analytics and could also be caught with Extended Events. What differs?">
+
+The diagnostic setting sends it to a store outside the database, where it is kept. A ring buffer is inside the database, in memory, and is emptied when the database pauses.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not work in the wrong place. This cleanup deletes nothing.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends that terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the portal, click **Home** (top left). This leaves FreshMart's database page.
+
+   You should now see: the portal's start page.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants the same proof, then nothing left collecting. Read your SwiftShip logs, look at the two metrics, then switch the logging off.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). In the portal, use SwiftShip's workspace `{{LOG_WORKSPACE}}` and dev database `{{SQL_DB}}`. Its resource group is `{{RG}}` and its server `{{SQL_SERVER}}`. Press **Ctrl+S** in each file before you run it.
+
+Make these files. For `01-errors.kql`, `03-top-queries.kql` and `12-stop-logs.ps1`, make each file in VS Code and paste the code from Stage 1 step 2 (`01`), step 6 (`03`) and step 10 (`12`) on this page.
+
+- `m15-monitoring/kql/log-analytics/01-errors.kql` and `03-top-queries.kql`: pasted as above.
+- `m15-monitoring/kql/log-analytics/02-deadlocks.kql`: write it yourself. It returns the deadlock reports of the last hour, newest first, with the time, the database name and the report.
+- `m15-monitoring/scripts/12-stop-logs.ps1`: pasted as above. It needs no changes.
+
+Then:
+
+- Run the three queries in SwiftShip's workspace, and look at **CPU percentage** and **Deadlocks** on the database.
+- Run the script with SwiftShip's four values.
+- Prove that the setting and the workspace are gone.
+
+Rule: read your logs before you run the script. Afterwards the workspace is deleted.
+
+Done looks like: your deadlock query showed your SwiftShip deadlock, both proofs pass, the files are pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- No rows: your deadlock is probably more than an hour old. In the portal editor only, change `ago(1h)` to `ago(7d)`.
+- Still no row: wait 15 minutes (up to 90 for a new setting). If it was made before the setting existed, make it again with your SwiftShip `10-window-a.sql` and `10-window-b.sql` (part 1 in each, part 2 in each, part 3 in each), then disconnect. Do not run the stop script until you see the row.
+- The workspace is not found: check you typed SwiftShip's name, not FreshMart's.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Which column of the table says what kind of log a row is?
+- Which column name ends in `_s` and holds the report?
+- The script has four required values. Its `param` block at the top names them.
+
+</details>
+
+### How to submit
+
+1. In the terminal, in your SwiftShip repo, mark your files. `git add` marks only these for the next commit.
+
+   ```powershell
+   git add m15-monitoring/kql/log-analytics m15-monitoring/scripts/12-stop-logs.ps1
+   ```
+
+   You should now see: no message.
+2. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L15: SwiftShip logs read and switched off"
+   ```
+
+   You should now see: `4 files changed`.
+3. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. Run the check script. It looks in your repo only and does not connect to Azure.
+
+   ```powershell
+   python check.py M15-L15
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L15`.
+
+   You should now see: `2 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A check fails: a file has another name or sits in another folder. Compare it with the brief, move it and run the check again.
+
+   </Troubleshoot>
+
+The script only checks that two files exist. Tick what you saw yourself below.
+
+5. In the portal, open SwiftShip's `{{SQL_DB}}` and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   **Status** says **Online**: close any tab or tool still connected, wait 15 minutes and refresh.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [Azure SQL logs and where to send them](https://learn.microsoft.com/en-us/azure/azure-sql/database/metrics-diagnostic-telemetry-logging-streaming-export-configure?view=azuresql), [the metrics and log list](https://learn.microsoft.com/en-us/azure/azure-sql/database/monitoring-sql-database-azure-monitor-reference?view=azuresql), [how long logs take to arrive](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-ingestion-time) and [deleting and recovering a workspace](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the portal menu names **Logs**, **Metrics** and **Diagnostic settings**, the ready-made queries window, and the **KQL mode** switch
+- **Run**, **Time range**, **Metric**, **Add metric** and **Refresh**
+- the metric labels **CPU percentage** and **Deadlocks** as shown in the chart's list
+- that error 1205 appears in the `Errors` category for your deadlock
+- **Edit setting** and **Delete** on a diagnostic setting, and the recycle bin on the **Log Analytics workspaces** list
+- the script's output against a real subscription, and the portal word **Paused**
+
+### Why each step was there
+
+- **Step 1** opens the store itself. Alternative: **Logs** on the database, which shows only that database's records.
+- **Steps 2 to 7** keep each query as a file, then run it. Alternative: save the query inside the workspace, which would be deleted with it.
+- **Steps 8 and 9** show numbers without any query. Alternative: the `AzureMetrics` table, where the copy of the metrics lands.
+- **Steps 10 and 11** delete with a script. Alternative: delete the setting and the workspace by hand in the portal.
+- **Steps 12 and 13** prove it, because a script's message is not proof. Alternative: the recycle bin on the portal's **Log Analytics workspaces** list, which lists soft-deleted ones.
+- **Steps 14 to 16** keep the files in Git and on GitHub. Alternative: the **Source Control** view. **Step 17** proves no free seconds are being used. Alternative: look again later today.
+
+Need the same workspace name again within 14 days? Recover the old one with `az monitor log-analytics workspace recover --resource-group {{RG}} --workspace-name {{LOG_WORKSPACE}}` (brings the soft-deleted workspace back), or choose a new name.
+
+### Read only: alerts, and database watcher
+
+You do not set these up in this course.
+
+- An **alert rule** watches a metric or a log query and fires when a condition is met, such as CPU percentage above a limit. An **action group** is the list of what happens then, such as an email. Rules can cost money. See [alerts for Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/alerts-create?view=azuresql).
+- **Database watcher** is a separate monitoring service for many databases, with dashboards. Microsoft is retiring it on April 30, 2027, and new watchers cannot be created from November 9, 2026. See [database watcher](https://learn.microsoft.com/en-us/azure/azure-sql/database-watcher-overview?view=azuresql) for the replacement it names.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.4.6](/exam-map/), pick Azure Monitor settings for logs and telemetry.
+
+<QA q="DP-800 2.4.6: FreshMart wants to query deadlock reports with KQL and keep them outside the database. What do you set up?">
+
+A diagnostic setting on the database that sends the Deadlocks log category to a Log Analytics workspace.
+
+</QA>
+
+<QA q="DP-800 2.4.6: SwiftShip must keep database logs for years at the lowest cost and rarely reads them. Which destination fits?">
+
+A storage account. Log Analytics is for searching, and an event hub is for passing records on to another system as they arrive.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.4.6](/exam-map/). Microsoft's [monitoring overview for Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/monitoring-sql-database-azure-monitor?view=azuresql) goes deeper. See the [Exam Map](/exam-map/).

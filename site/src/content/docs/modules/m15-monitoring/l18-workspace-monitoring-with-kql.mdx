@@ -1,0 +1,504 @@
+---
+title: "Workspace monitoring with KQL"
+description: Turn on workspace monitoring for FreshMart's dev workspace, make a pipeline run and a model refresh happen, then ask about them with three KQL queries.
+sidebar:
+  order: 18
+lessonId: M15-L18
+module: M15
+useCase: both
+estMinutes: 22
+costNote: "Free on the Fabric trial. Monitoring creates its own eventhouse and uses some trial capacity while it collects. Running pl_source_check wakes the free Azure SQL database once, and you check that it pauses again. Collection stays on until M15-L35."
+lastVerified: 2026-12-15
+whereAmI: eventhouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams:
+  - { exam: DP-700, skill: "3.1.1" }
+  - { exam: DP-700, skill: "3.1.2" }
+  - { exam: DP-700, skill: "3.1.3" }
+prerequisites: [M15-L17]
+---
+
+import QA from '../../../../components/QA.astro';
+import Step from '../../../../components/Step.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will switch on workspace monitoring for FreshMart's dev workspace, make two things happen, and search what was recorded.
+- Time: about 22 minutes of your time, plus a wait of about 10 minutes and a check 15 minutes later. Your SwiftShip turn: about 12 more minutes, plus the same waits.
+- Cost: free on the Fabric trial. Collection stays on until the review lesson, M15-L35, turns it off.
+:::
+
+**Why this matters:** FreshMart's managers open reports at 7am. The [Monitor hub](/glossary/#monitor-monitoring-hub) shows one run at a time. To ask "what failed in the last two hours?" across the whole workspace, you need a log you can search.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- a live Fabric trial, with your work user signed in at [app.fabric.microsoft.com](https://app.fabric.microsoft.com)
+- the dev workspace `{{WORKSPACE}}`, where your work user is **Admin**
+- the pipeline `pl_source_check` (M14), the model `sm_sales` (M10) and the [eventstream](/glossary/#eventstream) `es_till` (M11)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning. Do the steps in order.
+
+### Words you need today
+
+- **Workspace monitoring** is a Fabric feature that records what items in one workspace did, so you can search it later. It is in **Preview**. The generally available way to look back is the Monitor hub and each item's refresh or run history.
+- A **monitoring item** is the item Fabric makes for that feature. It holds a **monitoring eventhouse**: an [eventhouse](/glossary/#eventhouse) whose [KQL database](/glossary/#kql-database) stores the records. You can read it but not change it.
+- [KQL](/glossary/#kql) is the query language from M11. A query starts with a table and passes its rows through steps joined by `|`.
+- **Backfill** means filling in the past. Workspace monitoring does **not** backfill: it records only what happens after collection is on.
+- **Retention** is how long records are kept. Here the default is 30 days.
+
+<CostNote>
+
+**Free on the trial, but not free of capacity.** Monitoring runs an eventhouse and uses trial capacity while it collects. Running `pl_source_check` wakes your free Azure SQL database once. You check it sleeps again at the end. It keeps collecting after this lesson until M15-L35 turns it off. To stop sooner, open the monitoring item and stop **data collection**. Do that if you will not reach M15-L35 before your trial ends. On the older **+Eventhouse** screen, turn **Log workspace activity** off under **Workspace settings** > **Monitoring**.
+
+</CostNote>
+
+### Switch it on
+
+<Step id="tenant-setting" title="1. Check the tenant setting">
+
+A [tenant setting](/glossary/#tenant-setting) is a switch for your organisation's whole Fabric. In Fabric, select **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings**, and find **Workspace admins can turn on monitoring for their workspaces**.
+
+You should now see: that setting, marked **Enabled**.
+
+</Step>
+
+<Troubleshoot>
+
+- It is **Disabled**: open it, turn it on, then select **Apply**. **Wait** about 15 minutes before step 2.
+- **Workspace settings** later has no working **Monitoring** option: also check that **Users can create Fabric items** and **Allow monitoring data collection** are enabled.
+- No **Govern**: select the gear icon, then **Admin portal**, then **Tenant settings**.
+
+</Troubleshoot>
+
+<Step id="create-item" title="2. Create the monitoring item">
+
+Open `{{WORKSPACE}}`, select **Workspace settings**, then **Monitoring**. On that screen:
+
+- Destination: **Send data to Eventhouse in this Monitoring Item**
+- A custom endpoint: leave it off
+- Agentic investigation (an Operations Agent, a helper that looks into problems): leave it **off**, because once it is on you cannot turn it off later
+- Keep any suggested name, then select the button that creates it (such as **Create** or **Add**)
+
+You should now see: a new item in the workspace list with the name you kept (or the suggested name).
+
+</Step>
+
+<Troubleshoot>
+
+- You see **+Eventhouse** and **Log workspace activity** instead: your tenant has the older version, with no monitoring item. Open **Workspace settings** > **Monitoring** (the same screen as step 2). Select **+Eventhouse**, tick **Log workspace activity**, and select **Apply** or **Save** if asked. Skip step 3. In step 7, open the KQL database whose name ends `_Database` inside the eventhouse listed in the workspace. Wherever this lesson says to stop **data collection**, turn **Log workspace activity** off under **Workspace settings** > **Monitoring**.
+- Setup does not finish: refresh the page and open the item again.
+
+</Troubleshoot>
+
+<Step id="collect-on" title="3. Turn on data collection">
+
+Open the new monitoring item and turn on **data collection**.
+
+You should now see: **data collection** shown as on.
+
+</Step>
+
+<Troubleshoot>
+
+No such control: look on the **Monitoring** page of **Workspace settings**. If it is already on, go to step 4.
+
+</Troubleshoot>
+
+<Step id="log-eventstream" title="4. Log es_till's activity">
+
+An eventstream that already existed does not log by itself. Open `es_till`, open its settings, turn on **Log Eventstream activity** and save if asked.
+
+You should now see: the **Log Eventstream activity** switch showing **On**.
+
+</Step>
+
+<Troubleshoot>
+
+The switch is not in the eventstream's settings: look for it on **Workspace settings** > **Monitoring**. You will use these records in a later lesson, so carry on with step 5 if you cannot find it, and note that.
+
+</Troubleshoot>
+
+### Make something happen
+
+Nothing that ran earlier is recorded, so you now make one pipeline run and one model refresh.
+
+<Step id="run-check" title="5. Run pl_source_check">
+
+In `{{WORKSPACE}}`, open `pl_source_check` and select **Run** on the **Home** tab.
+
+You should now see: a run in the **Output** pane ending **Succeeded**.
+
+</Step>
+
+<Troubleshoot>
+
+- A time-out or `not currently available`: the database was asleep. Wait a minute and select **Run** again.
+- `pl_source_check` is missing: you have not done M14-L22.
+
+</Troubleshoot>
+
+<Step id="refresh-model" title="6. Refresh sm_sales once">
+
+In the workspace list, hover over `sm_sales` (the **Semantic model** row) and select its refresh icon.
+
+You should now see: a spinning refresh icon on the `sm_sales` row, or a new time in its **Refreshed** column.
+
+</Step>
+
+<Troubleshoot>
+
+No refresh icon: open the model's **Settings** (three dots) and select **Refresh now**.
+
+</Troubleshoot>
+
+**Wait** about 10 minutes for the records to arrive. Do [Stage 2](#stage-2--check-yourself) now, then come back to step 7.
+
+### Ask the records
+
+<Step id="open-database" title="7. Open a query on the monitoring database">
+
+In `{{WORKSPACE}}`, open the monitoring item, open its monitoring KQL database (its name ends `_Database`) and select **Query data**.
+
+You should now see: an editor where you can type KQL.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the database: look in the workspace list for an item typed **KQL Database** whose name ends `_Database`.
+- Access is refused: you need at least the **Contributor** role in the workspace.
+
+</Troubleshoot>
+
+<Step id="query-jobs" title="8. Ask what ran">
+
+Replace the editor's text with this and run it (**Shift+Enter**). `ago(2h)` means "the last 2 hours".
+
+```kql title="m15-monitoring/kql/workspace-monitoring/01-jobs.kql"
+// Every item run in the last 2 hours: what ran, how it ended and how long it took
+ItemJobEventLogs
+| where Timestamp > ago(2h)
+| project Timestamp, ItemName, ItemKind, JobType, JobStatus, DurationMs
+| order by Timestamp desc
+```
+
+You should now see: a row for `pl_source_check` with a `JobStatus` of **Completed**, and a `DurationMs` (milliseconds).
+
+</Step>
+
+<Troubleshoot>
+
+- No rows, or `ItemJobEventLogs` is not recognised: wait 10 more minutes and run it again. A first setup can take up to an hour.
+- Still nothing: check collection is on (step 3), then run `pl_source_check` again.
+- More than 2 hours have passed: change `ago(2h)` to `ago(24h)`.
+
+</Troubleshoot>
+
+<Step id="query-model" title="9. Ask about the model">
+
+Replace the editor's text with this and run it. `summarize` groups rows; `count()` counts them; `max` takes the largest.
+
+```kql title="m15-monitoring/kql/workspace-monitoring/02-semantic-model.kql"
+// What the semantic model did in the last 2 hours: events and the longest one, for each operation
+SemanticModelLogs
+| where Timestamp > ago(2h)
+| summarize events = count(), longest_ms = max(DurationMs) by ItemName, OperationName
+| order by longest_ms desc
+```
+
+You should now see: rows with `ItemName` `sm_sales`, one per kind of operation.
+
+</Step>
+
+<Troubleshoot>
+
+The table is not listed or has no rows: the model's records can arrive later than the pipeline's. Wait 10 minutes, refresh `sm_sales` once more if needed, and run it again.
+
+</Troubleshoot>
+
+<Step id="query-failures" title="10. Ask what failed">
+
+Replace the editor's text with this and run it. The extra `where` keeps only failed runs.
+
+```kql title="m15-monitoring/kql/workspace-monitoring/03-failures.kql"
+// Runs that did not finish well in the last 2 hours
+ItemJobEventLogs
+| where Timestamp > ago(2h)
+| where JobStatus == "Failed"
+| project Timestamp, ItemName, ItemKind, JobType, JobStatus, DurationMs
+| order by Timestamp desc
+```
+
+You should now see: no rows, if nothing failed. No rows here is good news.
+
+</Step>
+
+<Troubleshoot>
+
+Rows appear: they are real failed runs from the last 2 hours. Read `ItemName`, then open that run in the Monitor hub.
+
+</Troubleshoot>
+
+### Put the database back to sleep
+
+**Wait** at least 15 minutes after step 5.
+
+<Step id="paused" title="11. Check that the database is Paused">
+
+In [portal.azure.com](https://portal.azure.com), open `{{SQL_DB}}` and read **Status** on **Overview**.
+
+You should now see: **Status** reads **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+**Status** says **Online**: close any VS Code database connection, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a searchable record of your dev workspace, and three queries that answer what ran, what the model did and what failed. Collection is **still on**. The review lesson, M15-L35, turns it off. If you will not get there soon, open the monitoring item and stop **data collection** yourself.
+
+## Stage 2 — Check yourself
+
+<QA q="What does workspace monitoring give you that the Monitor hub's run list does not?">
+
+A searchable log in a KQL database: you can filter, count and group records across many items and runs, and keep them for 30 days by default.
+
+</QA>
+
+<QA q="You switch collection on at 10:00. Can you query the pipeline run that FreshMart made at 09:00?">
+
+No. There is no backfill. Only activity after collection is on is recorded.
+
+</QA>
+
+<QA q="Why did you run a pipeline and refresh the model after switching collection on?">
+
+To create activity that happens while collection is running. Otherwise the tables would have nothing to show.
+
+</QA>
+
+<QA q="Why leave the Operations Agent option off?">
+
+Microsoft Learn says that once you turn it on, you cannot turn it off later, and this course does not need it.
+
+</QA>
+
+<QA q="Does stopping data collection delete what is already stored?">
+
+No. It stops new records from arriving. The monitoring item and the data it already has stay.
+
+</QA>
+
+<QA q="Where do a model's operations and an item's job runs end up?">
+
+In different tables of the same database: model operations in `SemanticModelLogs`, job runs such as a pipeline in `ItemJobEventLogs`.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 12 more minutes, plus a wait of about 10 minutes and a check 15 minutes later.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not change the wrong workspace. You delete nothing. If you skip it, you could switch things on in FreshMart's workspace twice. FreshMart's collection stays on for now; that is expected.
+
+1. In VS Code, save any open file with **Ctrl+S**, then choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+2. In the browser, close the FreshMart query editor and pipeline tabs.
+
+   You should now see: no FreshMart item open.
+3. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and look for a monitoring item.
+
+   You should now see: none, unless you tried this before. If one is there, keep it and only check that collection is on.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. Open a terminal and run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+6. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: you have unfinished work. Run `git status` (it only lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to search its dev workspace the same way. Work in `{{WORKSPACE}}`.
+
+- Set up workspace monitoring and turn on collection. Leave the Operations Agent option off, because you cannot switch it off later.
+- Turn on **Log Eventstream activity** for the eventstream `es_vans`.
+- Make activity: run `pl_source_check` and refresh `sm_parcels` once.
+- After the wait, write a query that lists every item run in the last 2 hours from `ItemJobEventLogs`: time, item name, item kind, job type, status and duration, newest first.
+- In your SwiftShip repo `{{REPO}}`, make the file `m15-monitoring/kql/workspace-monitoring/01-jobs.kql`, put the query in it and press **Ctrl+S**.
+- Run the query on your monitoring database.
+- At the end, check `{{SQL_DB}}` reads **Paused**.
+
+Done looks like: a `pl_source_check` row with status **Completed**, the file committed and pushed, the database paused. Collection stays on until M15-L35 turns it off.
+
+<Troubleshoot>
+
+- No rows: wait 10 more minutes; check collection is on; run the pipeline again.
+- The workspace settings have no **Monitoring** option: check you are **Admin** of this workspace and the tenant setting is enabled.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The order is: switch on, make activity, wait, then ask.
+- A query starts with the table name. One step keeps recent rows, one picks columns, one sorts.
+- The column that says when a record was made is used both to filter and to sort.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run this. `git add` marks only your query file for the next commit.
+
+   ```powershell
+   git add m15-monitoring/kql/workspace-monitoring/01-jobs.kql
+   ```
+
+   You should now see: no message.
+2. Run this. `git commit` saves the marked file with your message.
+
+   ```powershell
+   git commit -m "M15-L18: SwiftShip workspace monitoring query"
+   ```
+
+   You should now see: `1 file changed`.
+3. Run this. `git push` backs the commit up on GitHub.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `pathspec ... did not match any files`: check the folder names and save the file.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. Run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L18
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L18`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: the file is not at `m15-monitoring/kql/workspace-monitoring/01-jobs.kql`. Check the folder and file names, save and run again.
+
+   </Troubleshoot>
+
+The script only checks that the file exists. Tick what you saw yourself below.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+<Flow id="m15-l18-monitoring-path" />
+
+**Checked against docs only. Not run on a real laptop.** Read on [workspace monitoring](https://learn.microsoft.com/en-us/fabric/fundamentals/workspace-monitoring-overview), [configure it](https://learn.microsoft.com/en-us/fabric/fundamentals/enable-workspace-monitoring), [job event logs](https://learn.microsoft.com/en-us/fabric/fundamentals/item-job-event-logs), [semantic model logs](https://learn.microsoft.com/en-us/fabric/enterprise/powerbi/semantic-model-operations) and [eventstream monitoring](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/fabric-workspace-monitoring) (checked 2026-12-15). Workspace monitoring is marked **preview**.
+
+Unconfirmed on a real screen:
+
+- the path **OneLake catalog** > **Govern** > **Configurations** > **Tenant settings** and the three setting names as worded
+- the **Monitoring** page, its choices, the suggested item name and the last button
+- where the **data collection** control is, its wording and how it shows as on
+- the place of **Log Eventstream activity**, and whether it needs saving
+- the older **+Eventhouse** and **Log workspace activity** screen, and the name of the KQL database it makes
+- **Query data**, the database name ending `_Database`, and **Shift+Enter**
+- the status words in `JobStatus`, which `JobType` a `pl_source_check` run shows, and that a model refresh appears in `SemanticModelLogs`
+- the refresh icon in the workspace list, its spinning state and the **Refreshed** column, and how long records take to arrive
+- the item's type label in the workspace list
+- the **Run** button on the **Home** tab, the **Output** pane and the **Succeeded** status
+
+### Why each step was there
+
+- **Step 1** confirms your organisation allows the feature. Alternative: ask your Fabric administrator.
+- **Step 2** makes the place for the records. Alternative: send them to another workspace's monitoring item.
+- **Step 3** starts recording. Alternative: leave it off until you need it, and accept there is no past.
+- **Step 4** includes an older eventstream. Alternative: eventstreams made after monitoring is on log by themselves.
+- **Step 5** gives the job log something to record. Alternative: any pipeline run, but this one is short.
+- **Step 6** gives the model log something to record. Alternative: open a report on the model, which also causes operations.
+- **Step 7** opens the records. Alternative: save queries in a [KQL queryset](/glossary/#kql-queryset).
+- **Step 8** lists runs across items. Alternative: the Monitor hub, one screen at a time.
+- **Step 9** groups the model's operations. Alternative: the model's refresh history.
+- **Step 10** shows only trouble. Alternative: the next lesson's job alert, which tells you about a failure without you asking.
+- **Step 11** makes sure the database stops using free seconds. Alternative: none that is free.
+
+<Compare id="m15-l18-where-to-send" />
+
+### Why the monitoring item is not in Git
+
+It is not code you build. It is a switch for this workspace plus records about what happened here, and the database is read-only. Dev, test and production would each need their own choice. If it shows in **Source control**, do not tick it (unconfirmed whether it appears).
+
+### A warning about private data
+
+Logs can contain values you passed to items, including personal data. Give access only to people who need it, and never pass a password or key into a pipeline parameter.
+
+### How the exam asks about this
+
+Skills: [DP-700 3.1.1, 3.1.2 and 3.1.3](/exam-map/), monitoring ingestion, transformation and refreshes.
+
+<QA q="DP-700 3.1.1: SwiftShip wants one query that shows every pipeline run that failed this week across its workspace. What must be in place, and which table is it?">
+
+Workspace monitoring with data collection on before the runs, then a KQL query on `ItemJobEventLogs` filtered on the failed status and on `Timestamp`.
+
+</QA>
+
+<QA q="DP-700 3.1.3: FreshMart's team switched monitoring on today and asks for last month's refresh durations from it. What do you say?">
+
+It cannot give them: there is no backfill. Use the model's refresh history for the past, and the monitoring tables from today on.
+
+</QA>
+
+<QA q="DP-700 3.1.2: FreshMart wants to see whether last night's transformation notebook ran and how long it took, next to the other runs. Where do you look?">
+
+In `ItemJobEventLogs` in the monitoring database, filtered on the notebook's `ItemName` and `Timestamp`, if collection was on when it ran.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.1.1, 3.1.2 and 3.1.3](/exam-map/). Microsoft's [workspace monitoring overview](https://learn.microsoft.com/en-us/fabric/fundamentals/workspace-monitoring-overview) goes further. See the [Exam Map](/exam-map/).

@@ -1,0 +1,480 @@
+---
+title: An alert when a job fails
+description: Make Fabric tell you when FreshMart's nightly pipeline fails, with an Activator rule on job events.
+sidebar:
+  order: 19
+lessonId: M15-L19
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free on your Fabric trial. The alert rule stays started until M15-L20, which fires it and stops it. No pipeline is run here and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-gold
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.1.4" }
+prerequisites: [M15-L18]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make Fabric email you when FreshMart's pipeline fails, and check that the rule is running.
+- Time: about 24 minutes. Your SwiftShip turn: about 13 more minutes.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team hears about a failed load within minutes. A list in the Monitor hub only helps someone who remembers to look.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the pipeline `pl_bronze_to_gold` in your workspace `{{WORKSPACE}}`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/monitoring-plan.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+- a terminal in VS Code (step 10 opens it)
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A **job** is one piece of work Fabric runs, such as one [pipeline run](/glossary/#pipeline-run). A **job event** is the message Fabric raises when a job is created, changes or ends.
+- [Activator](/glossary/#activator) is the Fabric item that watches for things and acts on them. A [rule](/glossary/#rule-activator) inside it says what to watch and what to do. Each time it acts is one [activation](/glossary/#activation). The **firing history** is the list of those activations.
+- **Real-Time hub** is Fabric's page that lists streams and events you can use.
+
+<CostNote>
+
+**Nothing is billed** on the free trial capacity.
+
+The rule stays **started** after this lesson, because **M15-L20** (fix a failing pipeline) fires it and then stops it. To stop it earlier: open `act_job_alerts`, select the rule, select **Stop**. Do that if you will not reach M15-L20 before your trial ends.
+
+</CostNote>
+
+### About the email
+
+The rule will email you. Your work user (ending in `.onmicrosoft.com`) may have no mailbox. So the proof that an alert works is the rule's firing history, not an email. An email, if one arrives, is a bonus.
+
+Fabric also has free **failure notifications** in a pipeline's **Schedule** settings. They email people only when a scheduled run fails; a run you start by hand sends nothing. You build an Activator rule instead, which covers both.
+
+<Flow id="m15-l19-alert-path" />
+
+### Start the alert
+
+<Step id="open-events" title="1. Open Fabric events">
+
+In the left navigation, select **Real-Time**, then **Fabric events**.
+
+You should now see: a list of event groups, including **Job events**.
+
+</Step>
+
+<Troubleshoot>
+
+No **Real-Time** in the left navigation: if the bottom-left corner says **Power BI**, select it and switch to **Fabric**.
+
+</Troubleshoot>
+
+<Step id="set-alert" title="2. Start an alert on job events">
+
+Move the mouse over **Job events** and select **Set alert** (it may be under the three dots, **...**).
+
+You should now see: an **Add rule** pane with sections for details, monitor, condition, action and save location.
+
+</Step>
+
+<Step id="select-source" title="3. Choose the source">
+
+In the **Monitor** section, for **Source**, select **Select source events**.
+
+You should now see: a **Connect data source** window.
+
+</Step>
+
+<Step id="fill-source" title="4. Say which job to watch">
+
+Fill in this one screen, then select **Next**:
+
+- **Event types**: only the failed type, `Microsoft.Fabric.ItemJobFailed`. Clear any other that is ticked.
+- **Event source**: **By item**
+- **Workspace**: `{{WORKSPACE}}`
+- **Item**: `pl_bronze_to_gold`
+
+"Failed" here also covers a run that got stuck or was cancelled.
+
+You should now see: a **Review + connect** page listing your choices.
+
+</Step>
+
+<Troubleshoot>
+
+- The pipeline is not in the **Item** list: check the **Workspace** is your dev workspace, not test or production.
+- **Next** is greyed out: one of the four choices is still empty.
+
+</Troubleshoot>
+
+<Step id="save-source" title="5. Save the source">
+
+On **Review + connect**, select **Save**.
+
+You should now see: the **Add rule** pane again, with your job events shown as the source.
+
+</Step>
+
+<Step id="fill-rule" title="6. Finish the rule and create it">
+
+Fill in the rest of the pane, then select **Create**:
+
+- **Details**, rule name: `pl_bronze_to_gold failed`
+- **Condition**, **Check**: **On each event**
+- **Action**: **Send email**, with **To** set to your own work user address
+- **Subject**: `FreshMart load failed`
+- **Headline**: `pl_bronze_to_gold failed`
+- **Save location**: workspace `{{WORKSPACE}}`, **Create a new item** named `act_job_alerts`
+
+Type the address only into this form. It never goes into a file in your repository.
+
+You should now see: an **Alert created** page with a link to open the rule.
+
+</Step>
+
+<Troubleshoot>
+
+- **Create** is greyed out: scroll the pane and look for an empty required field.
+- A message about permission or capacity: check the save location is your own workspace on the trial capacity.
+
+</Troubleshoot>
+
+### Check it is on
+
+<Step id="open-rule" title="7. Open the rule">
+
+On the **Alert created** page, select the **open** link.
+
+You should now see: the activator `act_job_alerts`, with your rule `pl_bronze_to_gold failed` listed.
+
+</Step>
+
+<Troubleshoot>
+
+Closed the page already: open `act_job_alerts` from the item list in `{{WORKSPACE}}`, then select the rule.
+
+</Troubleshoot>
+
+<Step id="check-running" title="8. Check that it is started">
+
+Select the rule. If it shows as **Stopped**, select **Start** on the toolbar.
+
+You should now see: the rule marked **Running** (or started).
+
+</Step>
+
+<Troubleshoot>
+
+**Start** fails with a message: read it. A trial that has ended is the usual cause.
+
+</Troubleshoot>
+
+<Step id="check-history" title="9. Look at the empty history">
+
+Select the **History** tab (it may be called **Analytics**).
+
+You should now see: no activations. Nothing has failed since you made the rule. M15-L20 fills this list.
+
+</Step>
+
+### Write it down
+
+<Step id="open-terminal" title="10. Open a terminal">
+
+In VS Code, choose **Terminal**, then **New Terminal**.
+
+You should now see: a terminal panel at the bottom with a prompt in your FreshMart folder.
+
+</Step>
+
+<Step id="write-alert" title="11. Record the alert in your plan">
+
+In VS Code, open `m15-monitoring/monitoring-plan.md`. Under `## Alerts I set up`, replace the line `None yet. M15-L19 adds the first one.` with this, then press **Ctrl+S**.
+
+```markdown
+- act_job_alerts: rule "pl_bronze_to_gold failed" emails me when that pipeline fails.
+- Proof that it works: the firing history in Activator, not the email.
+- It stays started until M15-L20 fires it and stops it.
+```
+
+You should now see: three bullet lines, and no dot beside the tab name.
+
+</Step>
+
+<Troubleshoot>
+
+Look at the bottom-left corner of VS Code: it should say `main`. If it names another branch, run `git switch main` (moves you to the shared branch) before step 12.
+
+</Troubleshoot>
+
+<Step id="git-add" title="12. Mark the file for the next commit">
+
+In the VS Code terminal, run this. `git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/monitoring-plan.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L19: alert for a failed pipeline"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `nothing to commit`: save the file with **Ctrl+S**, then run steps 12 and 13 again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="open-source-control" title="15. Open Source control">
+
+In Fabric, open `{{WORKSPACE}}` and select **Source control**.
+
+You should now see: a pane listing uncommitted changes, or none.
+
+</Step>
+
+<Step id="leave-out" title="16. Leave act_job_alerts unticked">
+
+Do not tick `act_job_alerts`, do not commit it, and never select **Undo** on it (that would delete your rule). It stays out of Git on purpose, in case its definition stores your email address. From now on, when a lesson says Source control is clean, this one item may still be listed.
+
+You should now see: `act_job_alerts` listed as uncommitted, or not listed at all.
+
+</Step>
+
+What you have now: a started rule that acts when the nightly pipeline fails, and a note of it in your plan.
+
+## Stage 2 — Check yourself
+
+<QA q="What does FreshMart's rule watch for?">
+
+A failed job event for the pipeline `pl_bronze_to_gold` in the dev workspace.
+
+</QA>
+
+<QA q="Why is the firing history, not an email, the proof that the alert works?">
+
+The work user may have no mailbox. The history shows that the rule acted, with or without an email.
+
+</QA>
+
+<QA q="FreshMart's pipeline has failure notifications in its Schedule settings. You start a run by hand and it fails. Who is emailed by that setting?">
+
+Nobody. Those emails are sent for scheduled runs only.
+
+</QA>
+
+<QA q="You cancel a FreshMart pipeline run yourself. Can the rule act?">
+
+It should: the event type is meant to cover a run that was cancelled or got stuck.
+
+</QA>
+
+<QA q="The history is empty right after you create the rule. Is something wrong?">
+
+No. A rule acts only on events that happen while it is started, and nothing has failed yet.
+
+</QA>
+
+<QA q="Why is act_job_alerts left out of the workspace commit?">
+
+The rule's definition may hold your email address, and addresses do not belong in the repository.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 13 more minutes.
+
+Cost: nothing on the trial. The SwiftShip rule also stays started until M15-L20 fires it and stops it. To stop it earlier, or if your trial will end before M15-L20: open `act_job_alerts` in `{{WORKSPACE}}`, select the rule, select **Stop**.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things so you do not build the alert in the wrong place. You delete nothing. Leave the FreshMart rule **started**: M15-L20 needs it.
+
+1. In VS Code, click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+3. In the browser, close the FreshMart activator tab.
+
+   You should now see: no FreshMart item open.
+4. In VS Code, choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+5. In VS Code, choose **Terminal**, **New Terminal**.
+
+   You should now see: a terminal in your SwiftShip folder.
+6. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+7. Run `git pull` (downloads what your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+8. In Fabric, open your SwiftShip workspace `{{WORKSPACE}}` and look for `act_job_alerts`.
+
+   You should now see: no such item. If it is there, you tried before: open it and reuse its rule instead of making a second one.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants to hear about a failed load (requirement R17).
+
+- Make an alert for failed job events of its pipeline `pl_bronze_to_gold`, in the SwiftShip workspace `{{WORKSPACE}}`.
+- Action: email to your own work user, with a SwiftShip subject.
+- Save it in a new activator `act_job_alerts` in that workspace.
+- Check the rule is **started**, and that its history is empty.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/monitoring-plan.md`, under `## Alerts I set up`, replace the "none yet" line. Say what `act_job_alerts` watches, what proves it works, and that M15-L20 stops it. Press **Ctrl+S**.
+- Commit the file and push it.
+- In the workspace's **Source control**, do not tick or commit the new `act_job_alerts`, and never select **Undo** on it (that would delete your rule).
+
+Done looks like: a started rule, and the updated plan on GitHub.
+
+<Troubleshoot>
+
+- The pipeline is not in the list: check the **Workspace** choice is the SwiftShip dev workspace.
+- The rule shows **Stopped**: select it, then **Start**.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The path starts at **Real-Time**, then **Fabric events**.
+- The source is chosen in its own window, and you narrow it to one item.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+1. In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L19
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L19`.
+
+   You should now see: `1 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   A `[FAIL]` line: check that `m15-monitoring/monitoring-plan.md` names `act_job_alerts`, save it and run the script again.
+
+   </Troubleshoot>
+
+The script only reads your plan. It cannot see the rule, so tick the Fabric results yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [set alerts on job events](https://learn.microsoft.com/en-us/fabric/real-time-hub/set-alerts-fabric-job-events), [job events](https://learn.microsoft.com/en-us/fabric/real-time-hub/explore-fabric-job-events), [Activator rules](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/data-activator/activator-create-activators) and [pipeline runs and failure notifications](https://learn.microsoft.com/en-us/fabric/data-factory/pipeline-runs).
+
+Unconfirmed on a real screen:
+
+- the **Real-Time**, **Fabric events**, **Job events** and **Set alert** labels
+- the pane's section names, **Select source events**, **Connect data source**, **By item**, **Review + connect** and **Create a new item**
+- whether the event type list shows the full name `Microsoft.Fabric.ItemJobFailed` or a shorter one
+- whether a rule made this way starts by itself, and the words **Start**, **Running** and **Stopped**
+- the **History** or **Analytics** tab for a rule on events, and what it shows before the first activation
+- whether `act_job_alerts` appears in **Source control**, and what an email looks like or whether one arrives
+- whether the item definition stores the email address, and what **Undo** does to an uncommitted `act_job_alerts`
+- whether a cancelled or stuck run raises `Microsoft.Fabric.ItemJobFailed`
+- the **Schedule** and **Failure notifications** labels
+- that Activator limits how many emails one rule sends
+
+### Why each step was there
+
+- **Steps 1 and 2** started from the events Fabric already raises. Alternative: create an activator first and add the source inside it.
+- **Steps 3 to 5** narrowed the events to one pipeline and one outcome. Alternative: watch the whole workspace and filter in the condition.
+- **Step 6** chose what happens and where the rule lives. Alternative: a Teams message as the action, if your user has Teams.
+- **Steps 7 and 8** made sure the rule is on, because a stopped rule checks nothing. Alternative: the rule list in Real-Time hub.
+- **Step 9** noted the empty starting point, so a later entry is clearly new. Alternative: **Send me a test alert**, which needs at least one past matching event.
+- **Steps 10 to 14** told the team what is watched. Alternative: the **Source Control** view in VS Code.
+- **Steps 15 and 16** kept your email address out of Git. Alternative: none that keeps the address private; do not commit the rule.
+
+### Where a failure can be announced
+
+<Compare id="m15-l19-failure-alerts" />
+
+FreshMart uses the Activator alert because it also covers runs started by hand and keeps a history. For a scheduled night load, add the free schedule failure emails as well: open the pipeline, select **Schedule** on the **Home** tab, and add people under **Failure notifications**.
+
+### Things to know
+
+The rule acts on events that arrive while it is started. It does not look back at old failures. On a paid capacity, a started rule uses capacity, so stop rules you no longer need. Activator also limits how many emails one rule sends.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.1.4](/exam-map/), configure alerts. The matching Learn module is [Monitor activities in Microsoft Fabric](https://learn.microsoft.com/en-us/training/modules/monitor-fabric-items/).
+
+<QA q="DP-700 3.1.4: SwiftShip wants a message whenever its pipeline fails, however the run was started. What do you use?">
+
+An Activator rule on job events for that pipeline, filtered to the failed event type.
+
+</QA>
+
+<QA q="DP-700 3.1.4: The nightly run is scheduled and an email to two people is enough. What is the simplest option?">
+
+The pipeline's failure notifications in its Schedule settings.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.1.4](/exam-map/). See the [Exam Map](/exam-map/).

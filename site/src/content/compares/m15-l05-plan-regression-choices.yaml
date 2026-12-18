@@ -1,0 +1,45 @@
+title: "A query got slower because its plan changed. What can FreshMart do?"
+options:
+  - id: force-old
+    name: Force the old plan yourself
+    summary: Tell Query Store to keep using the plan that used to be fast for this one query.
+    goodFor:
+      - A report that was fast last week and is slow today, with both plans recorded in Query Store
+      - Getting the managers working again while you look for the cause
+    watchOut:
+      - It is a change to the database that somebody has to remember and review later
+      - The old plan can stop being the best one when the data grows
+  - id: auto-correct
+    name: Let automatic plan correction do it
+    summary: The automatic tuning option for forcing the last good plan watches for a regression and forces the earlier plan for you.
+    goodFor:
+      - A database nobody watches all day
+      - A change that the database checks and undoes by itself if it does not help
+    watchOut:
+      - It only helps when an earlier, faster plan exists
+      - It does nothing for a query that was always slow
+  - id: fix-cause
+    name: Fix the cause
+    summary: Look at why the plan changed or why the query is heavy, then fix the query, test in dev and ship it through the pipelines.
+    goodFor:
+      - A query whose one plan has always done too much work
+      - A lasting fix that everyone can see in the project
+    watchOut:
+      - It takes longer than forcing a plan
+      - You have to prove the answer is still the same
+picker:
+  questions:
+    - id: history
+      text: What does Query Store show for the slow query?
+      answers:
+        - text: Two plans, and the older one was clearly faster
+          points: { force-old: 2, auto-correct: 2 }
+        - text: One plan that has always read a lot
+          points: { fix-cause: 3 }
+    - id: who
+      text: Who is around when it goes wrong?
+      answers:
+        - text: Somebody on the data team, who can look now
+          points: { force-old: 1, fix-cause: 1 }
+        - text: Nobody, for hours at a time
+          points: { auto-correct: 2 }

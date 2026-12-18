@@ -1,0 +1,555 @@
+---
+title: "Tune the real-time path"
+description: Read an eventstream's throughput setting, shorten and then restore FreshMart's batching time in the eventhouse, and compare two search queries by their CPU use.
+sidebar:
+  order: 31
+lessonId: M15-L31
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. The queries are small and nothing is sent. The batching policy is changed and put back in the same lesson. No Azure SQL database is woken."
+lastVerified: 2026-12-17
+whereAmI: eventhouse
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: store
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.3.4" }
+  - { exam: DP-700, skill: "3.3.6" }
+prerequisites: [M15-L30]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will read the throughput setting of FreshMart's eventstream, shorten the eventhouse's batching time and put it back, and compare two ways of searching the till table by CPU use.
+- Time: about 25 minutes of your time. Your SwiftShip turn: about 20 more minutes.
+- Cost: free on the Fabric trial. No Azure SQL database is woken.
+:::
+
+**Why this matters:** requirement R16 says FreshMart's stock-out alert must see a till event soon after it happens. Today you learn the two dials that decide how soon, and how to write a query that costs less to run.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the [eventstream](/glossary/#eventstream) `es_till`, and the [eventhouse](/glossary/#eventhouse) `{{EVENTHOUSE}}` with the tables `TillEvents` and `TillSales`
+- the [queryset](/glossary/#kql-queryset) `kqs_till`
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- **Event throughput** is a setting of an eventstream: how many events per second it is built to carry. A higher level can carry more and uses more of your capacity (the shared pool of computing power your trial gives you).
+- **Ingestion** means loading data into a table. **Batching** means the eventhouse waits and stores several arriving rows together, not one by one.
+- The **batching time** is the longest the eventhouse waits before it stores what it has. Until then, a new row cannot be found by a query. That wait is the [latency](/glossary/#latency).
+- A **policy** is a rule saved on a table. A [management command](/glossary/#management-command-kql) starts with a dot, such as `.show` (reads a rule) or `.alter` (changes it).
+- A **shard** is one stored piece of a table. Short batches make many small shards, and the eventhouse then has to work to tidy them.
+- **CPU** is the processor time a query used. Two queries can give the same answer and use very different CPU.
+
+### What you are about to do
+
+You change one rule, the batching time of `TillEvents`, and you put it back before you finish. You change nothing else. Nothing is sent to the eventstream, so no simulator runs today.
+
+<CostNote>
+
+**Free on the trial.** Small queries only. No Azure SQL database is touched, so there is no Paused check today.
+
+</CostNote>
+
+### Look at the eventstream
+
+<Step id="read-throughput" title="1. Read the throughput setting">
+
+In Fabric, open `{{WORKSPACE}}`, open `es_till`, and select **Settings** in the top bar. Find **Event throughput**. Read it and close the pane without changing it.
+
+You should now see: a throughput level selected, which is **Low** if you never changed it.
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find **Settings**: the eventstream is in edit view. Select **Edit** if it shows, then look again in the top bar.
+- The level is not **Low**: leave it as it is, and write that level in your notes at step 10.
+
+</Troubleshoot>
+
+### Read the rules on the table
+
+<Step id="read-policy" title="2. Read the batching rule">
+
+Open `kqs_till`, select **+** for a new query tab, paste this, click inside the first command and press **Shift+Enter**. The file also holds a second command, about caching, which you do not run today (Stage 4 explains it). Nothing here changes anything.
+
+```kql title="m15-monitoring/kql/eventhouse/28-show-policy.kql"
+// The batching and caching policies of TillEvents
+.show table TillEvents policy ingestionbatching
+
+.show table TillEvents policy caching
+```
+
+You should now see: a result with `MaximumBatchingTimeSpan` of `00:05:00` (five minutes, the default), `MaximumNumberOfItems` of `500` and `MaximumRawDataSizeMB` of `1024`.
+
+</Step>
+
+<Troubleshoot>
+
+- Both commands run together, or you see an error: select only the first command with the mouse, then press **Shift+Enter**.
+- The result is empty: no rule is saved on the table, so it uses the database's rule, which is the same default. That is fine. After step 4 the table holds its own copy of the default.
+
+</Troubleshoot>
+
+### Shorten the batching time
+
+<Step id="shorten" title="3. Collect rows for 10 seconds, not 5 minutes">
+
+Open a new tab in `kqs_till`, paste this and press **Shift+Enter**. `.alter table TillEvents policy ingestionbatching` replaces the rule. The three values are the longest wait, the most files collected, and the most data collected. The first of the three limits to be reached stores the batch, so a short time means rows are stored sooner.
+
+```kql title="m15-monitoring/kql/eventhouse/28-batching-policy.kql"
+// Collect events for 10 seconds instead of the default 5 minutes before they are stored.
+// New rows appear sooner, but the eventhouse stores more small files.
+.alter table TillEvents policy ingestionbatching
+```{"MaximumBatchingTimeSpan": "00:00:10", "MaximumNumberOfItems": 500, "MaximumRawDataSizeMB": 1024}```
+```
+
+You should now see: a result showing `MaximumBatchingTimeSpan` of `00:00:10`. Rows can now be searched sooner, but the eventhouse makes more, smaller shards, which costs more work. Learn says the shortest allowed time is ten seconds.
+
+**Do not close the lesson before step 5.** The table keeps this short time until you restore it.
+
+</Step>
+
+<Troubleshoot>
+
+- `Forbidden` or a permission message: your work user must be an admin of the eventhouse database. Sign in as the user who created it in M11.
+- A syntax message: paste the whole block, including the line with the three backticks, into an empty tab and run it again.
+- You must stop here for a break: do steps 4 and 5 first, so the table is not left changed.
+
+</Troubleshoot>
+
+### Put it back
+
+<Step id="restore" title="4. Put the default back">
+
+You keep the rule only while you test it, because a shorter time creates more, smaller shards and so costs more work. In a new tab, paste this and press **Shift+Enter**. It is the default again: five minutes, 500 files, 1 GB.
+
+```kql title="m15-monitoring/kql/eventhouse/28-restore-policy.kql"
+// Put the batching policy of TillEvents back to the Fabric default: 5 minutes, 500 items, 1 GB.
+.alter table TillEvents policy ingestionbatching
+```{"MaximumBatchingTimeSpan": "00:05:00", "MaximumNumberOfItems": 500, "MaximumRawDataSizeMB": 1024}```
+```
+
+You should now see: a result showing `MaximumBatchingTimeSpan` of `00:05:00`.
+
+</Step>
+
+<Troubleshoot>
+
+An error: do not stop here, or the table keeps the short time. Paste the whole block into an empty tab and run it again.
+
+</Troubleshoot>
+
+<Step id="prove-restored" title="5. Prove it is back">
+
+Go back to the tab with `28-show-policy.kql`, click inside the first command and press **Shift+Enter** again.
+
+You should now see: `00:05:00`, `500` and `1024`, the Fabric defaults.
+
+</Step>
+
+<Troubleshoot>
+
+`00:00:10` still shows: step 4 did not run. Run step 4 again, then this step.
+
+</Troubleshoot>
+
+### Make a query cost less
+
+<Step id="paste-compare" title="6. Paste the four queries">
+
+Open a new tab in `kqs_till` and paste this. It holds two pairs. In each pair both queries give the same answer, and one is written to read less. You run pair 1 in the next two steps. Pair 2 is for your SwiftShip turn, and the caching command from step 2 is explained in Stage 4.
+
+```kql title="m15-monitoring/kql/eventhouse/28-compare-queries.kql"
+// Pair 1, slower: contains looks inside every word
+TillEvents
+| where basket_id contains "B1"
+| count
+
+// Pair 1, faster: has matches whole words, which the index can find
+TillEvents
+| where basket_id has "B1"
+| count
+
+// Pair 2, slower: the time filter comes last, after the work
+TillSales
+| summarize items = sum(quantity) by store_id, hour = bin(till_ts, 1h)
+| where hour > ago(1d)
+
+// Pair 2, faster: the time filter comes first, so less is summed
+TillSales
+| where till_ts > ago(1d)
+| summarize items = sum(quantity) by store_id, hour = bin(till_ts, 1h)
+
+// Compare the runs: how long each took, how much CPU and memory
+.show queries
+| where StartedOn > ago(15m)
+| project StartedOn, Text, Duration, TotalCpu, MemoryPeak
+| order by StartedOn desc
+| take 10
+```
+
+You should now see: five blocks, each starting with a `//` note, separated by blank lines.
+
+</Step>
+
+<Step id="run-contains" title="7. Run the contains query">
+
+Select the three lines under `// Pair 1, slower` (from `TillEvents` to `| count`) with the mouse and press **Shift+Enter**. `count` returns how many rows match. `contains` looks for the text anywhere inside a value, so it has to check every character.
+
+You should now see: one number, the count of baskets with `B1` in their id.
+
+</Step>
+
+<Troubleshoot>
+
+- `0` or an empty table: `TillEvents` has no rows with that text, or the table is empty. Run `TillEvents | take 5` in a new tab to see what a `basket_id` looks like, then change `B1` in both queries to the first two characters you see.
+- More than one result: you selected too many lines. Select exactly the three.
+
+</Troubleshoot>
+
+<Step id="run-has" title="8. Run the has query">
+
+Select the three lines under `// Pair 1, faster` and press **Shift+Enter**. `has` looks for a whole word, which the index can find without reading everything.
+
+You should now see: the same number as in step 7.
+
+</Step>
+
+<Troubleshoot>
+
+A different number: `has` finds a whole word, and `contains` finds part of one. If your ids are longer than the word you typed, the two can differ. Learn says to prefer `has` when you look for a whole word, so change both queries to a whole word from your data and run both again.
+
+</Troubleshoot>
+
+<Step id="show-queries" title="9. Compare the two runs">
+
+Select the five lines under `// Compare the runs` (from `.show queries` to `| take 10`) and press **Shift+Enter**. `.show queries` lists queries that have finished, with how long each took (`Duration`), how much processor time (`TotalCpu`) and the most memory (`MemoryPeak`).
+
+You should now see: rows for your two pair 1 queries. Compare `TotalCpu`: the `has` query used less, or about the same.
+
+</Step>
+
+<Troubleshoot>
+
+- The two queries are not listed: a finished query takes a short time to appear. Wait one minute and run it again.
+- The `contains` query looks cheaper: the first query you run can pay for a cold start, and a small table hides differences. That is an honest answer. Write it down as it is.
+- A permission message: only a database admin or monitor sees other people's queries, but you should see your own.
+
+</Troubleshoot>
+
+### Keep your finding
+
+<Step id="write-note" title="10. Write your notes">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add the lines below at the end, replace the words in `< >` and press **Ctrl+S**. Write words, not numbers.
+
+```markdown
+## L31: real-time path tuned
+
+- Throughput: read it and kept <the level you saw>, because a higher level uses more capacity.
+- Batching: changed to 10 seconds, then put back to 5 minutes; the show command proved it.
+- Search: the query with <has or contains> used less CPU than the other.
+```
+
+You should now see: the new heading in the file, and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="11. Mark the notes for the next commit">
+
+`git add` marks a file for the next commit.
+
+```powershell
+git add m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="12. Save the commit">
+
+`git commit -m "..."` saves the marked file in your history, with a message.
+
+```powershell
+git commit -m "M15-L31: real-time path tuned"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save the notes with **Ctrl+S**, then run steps 11 and 12 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="13. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+What you have now: you know where the two dials are, the batching time is back at its default and you have the proof, and you saw one query cost less than another. Nothing is running.
+
+## Stage 2 — Check yourself
+
+<QA q="What is the batching time, and what does a shorter one change?">
+
+It is the longest the eventhouse waits before it stores arriving rows. A shorter one lets queries find new rows sooner, and it makes more, smaller shards.
+
+</QA>
+
+<QA q="Why did you put the batching time back at the end of the lesson?">
+
+A shorter time makes rows searchable sooner but creates more, smaller shards, which costs more work. A very busy table seals batches by size, so changing the time does nothing there. You test the change, and keep it only if the report really needs it.
+
+</QA>
+
+<QA q="How did you prove the policy was back to the default?">
+
+You ran `.show table TillEvents policy ingestionbatching` again and read `00:05:00`, `500` and `1024`, the Fabric defaults.
+
+</QA>
+
+<QA q="You left the eventstream's event throughput on Low. Why?">
+
+A higher level carries more events per second and uses more capacity. FreshMart's tills send few events, so Low is enough and costs least.
+
+</QA>
+
+<QA q="Two queries give the same count. How do you find out which one used less CPU?">
+
+Run both, then read `.show queries` and compare `TotalCpu` for the two.
+
+</QA>
+
+<QA q="Why is has cheaper than contains for a whole word?">
+
+`has` matches whole words, which the index can find. `contains` has to look inside every value.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only, and no Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not change the wrong company's table. You delete nothing.
+
+1. In the browser, close the FreshMart `kqs_till` tabs and the `es_till` tab.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In the browser, open your SwiftShip workspace `{{WORKSPACE}}`, then open `kqs_vans`.
+
+   You should now see: the SwiftShip queryset, with `VanPings` and `VanStatus` in its list of tables.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatchers want a van ping to be searchable soon after it arrives, and a report on pings that costs less. The raw table is `VanPings` (with `status`), the typed table is `VanStatus` (with `route_id` and `ping_ts`). The eventstream is `es_vans`.
+
+All files go in your SwiftShip repo `{{REPO}}`, in `m15-monitoring/kql/eventhouse/` (create the folder if it is missing). Press **Ctrl+S** after each one.
+
+- In `es_vans`, open **Settings** and read **Event throughput**. Do not change it.
+- Create `28-show-policy.kql` with the two `.show table VanPings policy ...` commands (batching and caching). Run the batching one in `kqs_vans`.
+- Create `28-batching-policy.kql`. It alters the batching policy of `VanPings` to a time of 10 seconds, 500 items and 1024 MB. Run it, and run the batching `.show` command again.
+- Create `28-restore-policy.kql`. It alters the same policy back to the default, 5 minutes with 500 items and 1024 MB. Run it, then run the batching `.show` command and check it reports the default.
+- Create `28-compare-queries.kql` with two pairs on SwiftShip's tables. Pair 1: count `VanPings` rows where `status contains "deliver"`, and where `status has "delivered"`. Pair 2: on `VanStatus`, sum pings per route and hour with `summarize pings = count() by route_id, hour = bin(ping_ts, 1h)`, once with `| where hour > ago(1d)` after it and once with `| where ping_ts > ago(1d)` before it. End the file with a `.show queries` query like FreshMart's. Run all four and then `.show queries`.
+- In `tuning-notes.md`, add the heading `## L31: real-time path tuned` and three lines: the throughput you left, the batching time you reported after the change, and which of pair 1's two queries used less CPU.
+- Commit the files and the notes, and push.
+
+Done looks like: the batching `.show` command reports the default at the end, the four queries ran, your three lines are saved, and the files are on GitHub.
+
+<Troubleshoot>
+
+- Your `.alter` is refused with a syntax message: the policy text must sit between lines of three backticks, on the line right under the command. Copy the shape from FreshMart's file.
+- A pair 1 count of `0`: run `VanPings | take 5` to see a real `status` value, and use a whole word from it.
+- The `.show queries` list lacks your runs: wait one minute and run it again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Copy FreshMart's four files and change `TillEvents` to `VanPings`, `TillSales` to `VanStatus`, and the column names.
+- The policy value is one line of JSON with the three names `MaximumBatchingTimeSpan`, `MaximumNumberOfItems` and `MaximumRawDataSizeMB`.
+- Time spans are written `00:00:10` (hours, minutes, seconds).
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L31
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L31`.
+
+You should now see: `2 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line about `28-batching-policy.kql` or `28-restore-policy.kql`: check the file is in `m15-monitoring/kql/eventhouse/`, saved, with that exact name.
+
+</Troubleshoot>
+
+The script only checks that the file exists. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: [ingestion batching policy](https://learn.microsoft.com/en-us/kusto/management/batching-policy?view=microsoft-fabric), [`.show queries`](https://learn.microsoft.com/en-us/kusto/management/show-queries-command?view=microsoft-fabric), [KQL query best practices](https://learn.microsoft.com/en-us/kusto/query/best-practices?view=microsoft-fabric) and [eventstream overview](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/overview).
+
+Unconfirmed on a real screen:
+
+- the eventstream **Settings** button, the **Event throughput** label and its levels. I could not find a Learn page that describes them, so the levels come from the course plan, not from Learn
+- whether the eventstream's route into the eventhouse (direct ingestion) obeys the batching policy at all. Learn says the policy applies to queued ingestion
+- the numbers read on the Learn batching page on 2026-12-17: default 5 minutes, 500 items, 1 GB, a minimum of 10 seconds, and a low-latency suggestion of 20 to 30 seconds
+- whether running one command by clicking inside it and pressing **Shift+Enter** works when several commands sit in one tab
+- the result columns of `.show table ... policy ingestionbatching`, and what the first result shows when the table has no rule of its own
+- whether your work user may run `.alter table ... policy` in the eventhouse database (it needs admin rights)
+- the **Source control** view, which may or may not list the KQL database after a policy change (the lesson does not rely on it)
+- `.show queries` columns come from Learn; whether your own queries appear within a minute is not confirmed
+- the `basket_id` values: the lesson assumes some contain `B1`
+
+### Why each step was there
+
+- **Step 1** read the first dial, the eventstream's throughput. Alternative: read the Capacity Metrics app to see how much capacity the stream uses.
+- **Step 2** read the starting rules, so you can prove later that you restored them. Alternative: note them on paper.
+- **Step 3** changed one rule, with the smallest time Learn allows. Alternative: change the database's rule, which covers every table without a rule of its own.
+- **Steps 4 and 5** put the rule back and proved it. Alternative: a `.delete` of the table's rule, which the course does not use.
+- **Steps 6 to 9** compared two queries by CPU, not only by time. Compare, never quote: numbers differ between runs and capacities.
+- **Steps 10 to 13** kept your finding in Git.
+
+### Latency or cost
+
+<Compare id="m15-l31-real-time-speed" />
+
+### Three words from the Learn pages
+
+- **Queued ingestion** is loading where data waits in a queue and is stored in batches. The batching policy applies to it.
+- **Direct ingestion** is loading where data is written to the table straight away, without that queue. Whether an eventstream's route counts as queued is unconfirmed (see the list above).
+- An **index** is a lookup structure that lets a query find rows without reading everything. The eventhouse keeps one on time columns and on whole words.
+
+### The caching policy
+
+`.show table TillEvents policy caching` shows how long data stays in the hot cache, the fast storage. Recent rows are quick to query, and older rows are read from slower storage. You only read it today. Changing it moves cost between speed and storage, so it is a choice for a real team.
+
+### Why a short batching time can backfire
+
+A shorter time makes rows searchable sooner but creates more, smaller shards, which costs more work. Learn warns that very small values raise cost and can even make the end-to-end delay longer, because the eventhouse spends its effort managing many small shards. A very busy table seals its batches by size long before the time is up, so changing the time does nothing there. Learn's defaults are 5 minutes, 500 items and 1 GB, and its low-latency suggestion is 20 to 30 seconds, not the 10 you used for the test. Always check the real delay before you keep the change.
+
+### Where the real-time path can be tuned
+
+- **At the source:** the eventstream's throughput level, and how many events each message carries. Fewer, fuller messages cost less.
+- **At storage:** the batching time, and the caching policy (how long data stays in fast storage). A short cache window makes recent queries fast and old data slower.
+- **At query time:** read less. Filter on time first, because Learn says the time column has an efficient index that can skip whole shards. Prefer `has` to `contains` for whole words. Look in one column, not `*`.
+- **A summary kept ready:** `SalesPerStore5m`, the materialized view from M11, keeps per-store totals up to date. A dashboard that asks the per-store question every few seconds should read the view, and not sum the raw rows each time. A view costs a little work at every load, so build one only for a question that is asked again and again.
+
+### The next deployment carries these items
+
+M15 deploys nothing to Test or Production. The next run of the deployment pipeline from M14 carries every tuned item in the dev workspace: the notebook, the dataflow, the pipeline and the warehouse changes. The batching policy is not one of them, because you put it back. After that run, check each stage still has its default rules, that the pipeline's run history is green, and that the warehouse queries still return the same answers.
+
+### How the exam asks about this
+
+Skills: [DP-700 3.3.4](/exam-map/), optimize eventstreams and eventhouses, and [DP-700 3.3.6](/exam-map/), optimize query performance.
+
+<QA q="DP-700 3.3.4: FreshMart's stock-out alert reads rows from an eventhouse table that gets few events, and rows appear about five minutes late. Which setting do you look at, and what is the cost of changing it?">
+
+The table's ingestion batching policy. A shorter batching time stores rows sooner, but makes more and smaller shards, so it costs more work and storage tidying.
+
+</QA>
+
+<QA q="DP-700 3.3.4: A SwiftShip dashboard sums van pings per route on every refresh, and it is slow. What do you build?">
+
+A materialized view that keeps the per-route totals up to date, and have the dashboard read it, so it reads a few summary rows.
+
+</QA>
+
+<QA q="DP-700 3.3.6: Two KQL queries give the same count. How do you compare their cost?">
+
+Run both and compare CPU and memory for each in `.show queries`. Write the better one with the time filter first, and `has` instead of `contains` for whole words.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.3.4](/exam-map/) and [DP-700 3.3.6](/exam-map/). See the [Exam Map](/exam-map/).

@@ -1,0 +1,480 @@
+---
+title: "Slow visuals: Performance analyzer and DAX Studio"
+description: Record how long each visual on FreshMart's sales report takes, copy the slowest visual's query, and time it in DAX Studio to see whether the storage engine or the formula engine took the time.
+sidebar:
+  order: 32
+lessonId: M15-L32
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. The visuals and one query use a little trial capacity. Nothing is saved, deployed or left running. No Azure SQL database is woken."
+lastVerified: 2026-12-17
+whereAmI: semantic-model
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams:
+  - { exam: DP-600, skill: "3.2.1" }
+prerequisites: [M15-L31]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will record how long each visual on FreshMart's sales report takes, copy the slowest visual's query, and time it in DAX Studio to see which part of the model's engine took the time.
+- Time: about 25 minutes of your time. Your SwiftShip turn: about 20 more minutes.
+- Cost: free on the Fabric trial. You change nothing and save nothing.
+:::
+
+**Why this matters:** a manager who says "the report is slow" has not told you where. Today you learn to find the slow visual, and to say whether the report, the query or the model is the cause, before anyone changes anything.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the report `rep_sales` and the [semantic model](/glossary/#semantic-model) `sm_sales` in `{{WORKSPACE}}`
+- [DAX Studio](/glossary/#dax-studio), installed in M10-L14
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user, and your Fabric trial still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A **visual** is one chart, card or table on a report page. Each visual asks the model one question.
+- A **DAX query** is that question, written in [DAX](/glossary/#dax), the model's language. The visual sends it to the model and draws the answer.
+- **[Performance analyzer](/glossary/#performance-analyzer)** is a pane in the report editor that records how long each visual takes, split into parts: **DAX query** (the model answering), **Visual display** (the visual drawing itself) and **Other** (waiting and preparing).
+- The model answers a DAX query with two parts. The **[storage engine](/glossary/#storage-engine)** reads and adds up the stored columns. The **[formula engine](/glossary/#formula-engine)** does the rest of the DAX work.
+- **[Server Timings](/glossary/#server-timings)** is a DAX Studio view that shows how the model's time split between those two parts.
+
+### What you are about to do
+
+You open the report, record, find the slowest visual and copy its query. Then you leave the report **without saving**, and time that query in DAX Studio. You change nothing: the report and the model stay exactly as they are.
+
+<CostNote>
+
+**Free on the trial.** A few queries use a little capacity, and nothing keeps running. No Azure SQL database is touched, so there is no Paused check today. The XMLA endpoint can stay **Read Only**, because DAX Studio only reads.
+
+</CostNote>
+
+### Record the report
+
+Where you start: in Fabric, open `{{WORKSPACE}}`, open `rep_sales` (the item typed **Report**), then select **Edit** in the top bar. **Edit** is the view that can show the analyzer pane.
+
+You should now see: the report with your three visuals from M10-L08 (a card, a column chart and a matrix), and a field pane at the side.
+
+<Troubleshoot>
+
+- There is no **Edit**: you are signed in as a user without edit rights. Sign in as your work user.
+- Never select **Open data model** from here. Model changes go through Git, not the browser (M14).
+
+</Troubleshoot>
+
+<Step id="open-analyzer" title="1. Open Performance analyzer">
+
+Select the **View** menu in the top bar, then **Performance analyzer**.
+
+You should now see: a **Performance analyzer** pane on the right, with **Start recording**.
+
+</Step>
+
+<Troubleshoot>
+
+The pane is not in **View**: you are still in reading view. Select **Edit**, then look again.
+
+</Troubleshoot>
+
+<Step id="start-recording" title="2. Start recording">
+
+In the pane, select **Start recording**. Nothing is timed until you do.
+
+You should now see: **Start recording** greyed out and **Stop** active.
+
+</Step>
+
+<Step id="refresh-visuals" title="3. Refresh the visuals">
+
+In the pane, select **Refresh visuals**. It asks every visual on the page to load again, and times each one.
+
+You should now see: a list with one entry per visual, each with a time under **Duration (ms)**. "ms" means milliseconds, thousandths of a second.
+
+</Step>
+
+<Troubleshoot>
+
+The list stays empty: check **Start recording** is greyed out, then select **Refresh visuals** again.
+
+</Troubleshoot>
+
+<Step id="read-slowest" title="4. Find the slowest visual">
+
+Select the **+** beside the entry with the largest **Duration (ms)**. Then look at two things, one at a time:
+
+- Which visual it is (a card, column chart or matrix). You should now see: its name in the entry.
+- Which of **DAX query**, **Visual display** and **Other** has the largest time. You should now see: three lines under the entry, one clearly the largest, or two close.
+
+Remember both. You write them in step 13. You compare, you do not quote numbers.
+
+</Step>
+
+<Troubleshoot>
+
+- Two entries look the same: the first refresh can be slower. Refresh again and read the newest entries, which are listed below the first.
+- An entry shows an error: check `sm_sales` is in `{{WORKSPACE}}`, then refresh again.
+
+</Troubleshoot>
+
+<Step id="copy-query" title="5. Copy the visual's query">
+
+Under the slowest visual's entry, select **Copy query**. It copies the DAX query that visual sent.
+
+You should now see: nothing new on screen. The query is on your clipboard (the place your laptop holds copied text).
+
+</Step>
+
+<Troubleshoot>
+
+You cannot find **Copy query**: it sits on the entry's **DAX query** line. A visual with no **DAX query** line has no query, so choose the slowest visual that has one.
+
+</Troubleshoot>
+
+<Step id="leave-unsaved" title="6. Leave without saving">
+
+Select **Reading view** in the top bar. You change nothing, so nothing needs saving.
+
+You should now see: the report in reading view, and no unsaved-changes prompt.
+
+</Step>
+
+<Troubleshoot>
+
+- A prompt about unsaved changes appears: the analyzer does not change the report. Choose the option that leaves without saving.
+- You pressed **Save** by mistake: open **Source control** in `{{WORKSPACE}}`. If `rep_sales` is listed, tick only that item and select **Undo**. Never select **Undo** on `act_job_alerts` (it holds your email and is never committed or undone).
+
+</Troubleshoot>
+
+### Time the query
+
+<Step id="open-daxstudio" title="7. Open DAX Studio">
+
+Select **Start**, type `DAX Studio` and open it.
+
+You should now see: a **Connect** window.
+
+</Step>
+
+<Troubleshoot>
+
+No **Connect** window: on the **Home** ribbon, select **Connect**.
+
+</Troubleshoot>
+
+<Step id="connect-daxstudio" title="8. Connect to the workspace">
+
+In the **Connect** window, select **Tabular Server**, paste the workspace address from M10-L14 (it starts `powerbi://`; the [workspace connection address](/glossary/#workspace-connection-address) is on your workspace settings page if you need it again) and select **Connect**. Choose your work user if asked.
+
+You should now see: DAX Studio's main window, with a **Database** list in the left pane.
+
+</Step>
+
+<Troubleshoot>
+
+- "Cannot connect": the address must end with your workspace's name `{{WORKSPACE}}`, with `%20` for each space. A personal account was used: close DAX Studio, open it again and pick the work user.
+- The [XMLA endpoint](/glossary/#xmla-endpoint) is the connection address tools use to reach a model. Read Only is enough for reading. Do not change it unless the error says the endpoint is disabled.
+
+</Troubleshoot>
+
+<Step id="choose-model" title="9. Choose sm_sales">
+
+In the **Database** list at the top of the left pane, select `sm_sales`.
+
+You should now see: `sm_sales` with its tables, such as `Sales`, `Store` and `Calendar`.
+
+</Step>
+
+<Step id="paste-query" title="10. Paste the visual's query">
+
+Click in the query page and press **Ctrl+V**.
+
+You should now see: a long query starting with `DEFINE` and `VAR` or `EVALUATE`. It is wordier than a hand-written query because the visual wrote it. That is normal.
+
+</Step>
+
+<Troubleshoot>
+
+Nothing pasted, or a different text: go back to the report, select **Edit**, use **Copy query** again, leave in reading view, then paste again.
+
+</Troubleshoot>
+
+<Step id="timings-on" title="11. Turn on Server Timings">
+
+On the **Home** ribbon, select **Server Timings**.
+
+You should now see: the button highlighted, and a **Server Timings** tab in the lower pane.
+
+</Step>
+
+<Troubleshoot>
+
+**Server Timings** is greyed out: DAX Studio needs admin rights on the model. Check you signed in as the work user who is **Admin** of `{{WORKSPACE}}`. If it stays greyed out, write that in your notes instead of the split.
+
+</Troubleshoot>
+
+<Step id="run-read" title="12. Run it and read the split">
+
+Press **F5**, then select the **Server Timings** tab and compare **SE** with **FE**. The larger is where this visual's time went.
+
+You should now see: a result table with the numbers the visual showed, and **SE** or **FE** clearly larger, or both about the same.
+
+</Step>
+
+<Troubleshoot>
+
+- A syntax error: press **Ctrl+A**, delete, and paste the query again.
+- The timings are tiny: a quick visual on a small model can hide the split. Write that down as it is. It is an honest answer.
+- **Total** is smaller than the **DAX query** time in the analyzer: the analyzer also counts the time to send the query and wait. That is normal.
+
+</Troubleshoot>
+
+<Step id="write-note" title="13. Write your notes">
+
+In VS Code, open `m15-monitoring/tuning-notes.md`, add the lines below at the end, replace the words in `< >` (the visual and the largest part from step 4, the engine from step 12) and press **Ctrl+S**. Write words, not numbers. You can leave DAX Studio open or close it; if it offers to save the query, choose **No**.
+
+```markdown
+## L32: slow visual found
+
+- Performance analyzer: the slowest visual was the <visual type>; most of its time was <DAX query, Visual display or Other>.
+- DAX Studio: Server Timings showed the <storage engine or formula engine> took most of the time.
+- I would tune: <the measure, the model's tables or columns, or the report page>.
+- I left the report without saving, and changed nothing.
+```
+
+You should now see: the new heading in the file, no dot beside the tab name. (DAX Studio may stay open.)
+
+</Step>
+
+What you have now: you know which visual was slowest, where its time went, and which part you would tune. Nothing was changed and nothing is running. Your note stays saved but not yet committed. A later lesson's commit (M15-L34, `git add m15-monitoring/` marks the folder to be saved in that commit) includes it.
+
+## Stage 2 — Check yourself
+
+<QA q="What are the three parts of a visual's time in Performance analyzer?">
+
+**DAX query** (the model answering), **Visual display** (the visual drawing) and **Other** (preparing and waiting).
+
+</QA>
+
+<QA q="Why did you leave the report without saving?">
+
+Performance analyzer only measures. Saving would write the report into the workspace, and Git would show a change for no reason. You test first, and change later through a branch and a pull request.
+
+</QA>
+
+<QA q="Why copy the visual's query into DAX Studio, when the analyzer already shows times?">
+
+The analyzer shows the visual's total and its parts. DAX Studio's Server Timings splits the model's time into the storage engine and the formula engine, which tells you which part to tune.
+
+</QA>
+
+<QA q="The formula engine took most of the time. What does that point at?">
+
+The DAX logic of a measure. The fix is usually a rewrite of the measure, which is a model change that goes through a branch and a pull request.
+
+</QA>
+
+<QA q="The DAX query part was small and Visual display was large. Is the model slow?">
+
+No. The model answered quickly and the visual took long to draw. Change the report page, for example with fewer visuals or fewer points, not the model.
+
+</QA>
+
+<QA q="You write a note that says the report took 'about 3 seconds'. What is wrong with it?">
+
+Times differ between runs and capacities. Write which visual was slowest and which part took most of the time, and compare with words such as longer or shorter.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only, and no Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not time the wrong company's report. You delete nothing.
+
+1. In the browser, close the FreshMart `rep_sales` tab and any other FreshMart tabs.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In the browser, open your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: nothing listed, except possibly `act_job_alerts`, which you leave alone.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's dispatch managers say the parcels report is slow. Find out which visual is slowest and why. The report is `rep_parcels`, the model is `sm_parcels`, both in your SwiftShip workspace `{{WORKSPACE}}`.
+
+The only file is in your SwiftShip repo `{{REPO}}`: `m15-monitoring/tuning-notes.md`. Open it, and press **Ctrl+S** when you are done.
+
+- Open `rep_parcels`, select **Edit**, open **View**, **Performance analyzer**, **Start recording** and **Refresh visuals**.
+- Find the slowest visual, and note which of **DAX query**, **Visual display** and **Other** is largest.
+- Select **Copy query** for it, then leave the report **without saving**.
+- In DAX Studio, connect to the SwiftShip workspace address, choose `sm_parcels`, paste the query, turn on **Server Timings** and run it. Close DAX Studio when done.
+- In `tuning-notes.md`, add the heading `## L32: slow visual found` and four lines, the first starting `Performance analyzer:`: the slowest visual, how its time split in Performance analyzer, which engine took most of the time in DAX Studio, and which part you would tune.
+- Check **Source control** in `{{WORKSPACE}}` shows no change to `rep_parcels`.
+- Commit the notes and push.
+
+Done looks like: the notes are saved with the heading and your four lines, Source control shows no change to the report, and the file is on GitHub.
+
+<Troubleshoot>
+
+- You saved the report by mistake: in **Source control**, tick only `rep_parcels` and select **Undo**. Never select **Undo** on `act_job_alerts`.
+- **Server Timings** is greyed out: check you signed in as the work user who is **Admin** of `{{WORKSPACE}}`.
+- `sm_parcels` is not in the **Database** list: check the address ends with the SwiftShip workspace's name, not FreshMart's.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit`, then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The slowest visual is the one with the largest **Duration (ms)**. Expand it with the **+**.
+- **Copy query** is on the **DAX query** line of the visual's entry.
+- In DAX Studio, **Server Timings** is on the **Home** ribbon. **SE** is the storage engine and **FE** is the formula engine.
+- Saving your work takes `git add`, `git commit` and `git push`.
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L32
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L32`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line about `tuning-notes.md`: check the file is in `m15-monitoring/`, saved, and that your section mentions `Performance analyzer`.
+
+</Troubleshoot>
+
+The script only checks the notes. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: [Use Performance analyzer](https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer) and, from M10-L14, the DAX Studio steps. DAX Studio's own site describes [Server Timings](https://daxstudio.org/docs/features/traces/server-timings/).
+
+Unconfirmed on a real screen:
+
+- the web editor's **Edit** button, the **View** menu entry **Performance analyzer**, and the buttons **Start recording**, **Refresh visuals**, **Stop** and **Copy query**. Learn confirms them for the web, but not their exact place for a report in a Fabric workspace
+- whether **Reading view** is the label that leaves edit view, and whether any save prompt appears
+- whether Performance analyzer in the web still shows the **Copy query** link for a [Direct Lake](/glossary/#direct-lake) model (a model that reads the lakehouse's files directly)
+- DAX Studio's **Server Timings** button, and the **Total**, **FE** and **SE** labels (they come from M10-L14)
+- whether Read Only on the XMLA endpoint is enough for **Server Timings**, which reads query traces
+- whether **Source control** lists the report after an accidental save
+- the **DAX query**, **Visual display** and **Other** labels, which come from Learn
+
+### Why each step was there
+
+- **The start** opened the report in edit view, where the analyzer pane lives. Alternative: Power BI Desktop's **Optimize** ribbon, as in M10-L22.
+- **Steps 1 to 3** opened the pane, started recording and timed every visual. Alternative: **Analyze this visual** on a single visual.
+- **Steps 4 and 5** found the slowest visual and took its query. Alternative: **Export**, which saves the whole result as a file.
+- **Step 6** left without saving, so the report and Git are unchanged.
+- **Steps 7 to 12** ran the same query where the model's time can be split: open DAX Studio, connect, choose the model, paste, turn on Server Timings, run. Alternative: DAX query view, which gives the result but not the engine split.
+- **Step 13** kept the finding in a note, then closed DAX Studio so no connection to the model stays open. Git is left for the next lesson's commit.
+
+### What to tune, and where it goes
+
+<Compare id="m15-l32-slow-visual-cause" />
+
+### Why Visual display can be the slow part
+
+The analyzer's **Visual display** is how long the visual took to draw. A map with very many points or a table with very many rows draws slowly even when the model answers quickly. The cure is on the report page: fewer visuals, fewer points, a filter first. Learn also warns that all visuals on one page share one thread (one line of work a program does one thing at a time), so one slow visual can make the others look slow.
+
+### Unused columns and VertiPaq Analyzer
+
+Columns the report never uses still take memory (the computer's fast working space). DAX Studio's **View Metrics** (the VertiPaq Analyzer; VertiPaq is the name of the model's compressed column storage) lists tables and columns by size, which shows the largest ones. In this course you only look at it. Removing a column could break a report or a measure, so a real removal is a model change through a branch and pull request, not an edit in DAX Studio.
+
+### The model fix does not happen here
+
+A model change, such as a measure rewrite, is made in the TMDL files under `fabric/` on a branch, merged by pull request, then **Update all** in the dev workspace (M14). It is not saved from DAX Studio, and `sm_sales.pbip` is never opened again, because it lacks `Average basket` and the M parameters and would overwrite the workspace model.
+
+### How the exam asks about this
+
+Skill: [DP-600 3.2.1](/exam-map/), identify and resolve performance bottlenecks in a semantic model, using tools such as Performance analyzer and DAX Studio.
+
+<QA q="DP-600 3.2.1: Users say one page of a report is slow. Which tool finds the slowest visual, and what does it split the time into?">
+
+Performance analyzer. It lists each visual's time and splits it into DAX query, Visual display and Other, so you can see whether the model or the drawing is slow.
+
+</QA>
+
+<QA q="DP-600 3.2.1: A visual's DAX query part is long. How do you find out whether to tune the data or the DAX logic?">
+
+Copy the query and run it in DAX Studio with Server Timings on. Mostly storage engine points to the data and the model's shape. Mostly formula engine points to the DAX logic of a measure.
+
+</QA>
+
+<QA q="DP-600 3.2.1: You copied a visual's query to analyze it. Where must you not make the fix?">
+
+Not from DAX Studio into the published model. Edit the model's TMDL on a branch, merge it, and Update all, so Git stays the home of the model.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-600 3.2.1](/exam-map/). See the [Exam Map](/exam-map/).

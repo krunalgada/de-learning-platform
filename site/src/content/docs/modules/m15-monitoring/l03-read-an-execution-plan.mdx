@@ -1,0 +1,539 @@
+---
+title: "Read an execution plan"
+description: Run FreshMart's slow top-customers report with the actual execution plan turned on, read its operators and its logical reads, and write the first entry in your tuning notes. You fix nothing yet.
+sidebar:
+  order: 3
+lessonId: M15-L03
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. One read-only report wakes the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You disconnect at the end so it pauses. Nothing is created, changed or deleted."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.3" }
+prerequisites: [M15-L02]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will run FreshMart's slowest report, `usp_top_customers_by_region`, with the actual execution plan turned on, find the step that runs once for every customer, and write your first tuning note.
+- Time: about 24 minutes. Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+- Cost: nothing. The report only reads. You change nothing and you disconnect at the end.
+:::
+
+**Why this matters:** FreshMart's managers say the "top customers in the North" report is slow. Before anyone rewrites it, the data team has to see where the time goes. A guess ("it needs an index") can waste a week. The plan shows the real work.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code (choose **File**, **Open Folder**), with the mssql extension from M05-L01
+- FreshMart's database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, the saved connection from M05-L03, and the procedure `usp_top_customers_by_region` from M05-L15
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+Eight short terms. Each is explained once here and again in Stage 4.
+
+- An **execution plan** is the database's recipe for one query: the steps it takes, in order, to read tables and join rows.
+- Each step in a plan is an **operator**. It has a name, such as **Index Seek**, and a small icon in the picture.
+- A **seek** goes straight to the rows it needs through an [index](/glossary/#index), like using a book's index to find a page. A **scan** reads the whole table or index from the start, like reading every page.
+- A **key lookup** is an extra trip. The index found the row but did not hold every column the query needs, so the database goes back to the main table to fetch the rest, one row at a time.
+- **Nested Loops** is a join that takes each row from its top input and, for that row, goes looking in its bottom input. For a [correlated subquery](/glossary/#correlated-subquery) (the one you met in M05-L15), the bottom input runs again for every customer.
+- An **actual plan** is the plan plus what really happened at each step, such as how many rows came out. An **estimated plan** is only the database's guess, drawn without running the query.
+- A **clustered index** is the table itself, stored in key order, so a clustered index scan or seek is a scan or seek of the table.
+- A **logical read** is one data page (a block of 8 KB the database reads at a time) read from memory. It is the database's unit of work: fewer logical reads means less work.
+
+### What you are about to do
+
+You run the report once, then look at it three ways:
+
+1. The **Messages** tab, to see how many logical reads each table caused.
+2. The **plan picture**, to see which operators ran.
+3. A note, to write both down for the team.
+
+You will not fix anything today. That comes in M15-L06 and M15-L07. First you find out why it is slow.
+
+Three ways to look at a query exist, and each shows something different:
+
+<Compare id="m15-l03-plan-views" />
+
+Today you use the **actual plan** and **STATISTICS IO** together, because they answer different questions.
+
+<CostNote>
+
+**Free.** The report wakes your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open connection keeps it awake and keeps using them, so step 13 disconnects. If you skip step 13, the database stays awake and the free seconds run out early. It cannot cost money, because the free offer pauses when they run out.
+
+This is the dev database only. You never change test or production by hand (M14).
+
+</CostNote>
+
+### Run the report and read the work
+
+<Step id="create-script" title="1. Create the script file">
+
+In the VS Code Explorer, select the **New File** icon, type `m15-monitoring/sql/03-plan.sql` and press **Enter**.
+
+You should now see: an empty tab `03-plan.sql`, inside the folders `m15-monitoring` and `sql`.
+
+</Step>
+
+<Troubleshoot>
+
+- The new folders appear inside another folder: that folder was selected. Drag `m15-monitoring` onto an empty part of the Explorer, then confirm the move.
+
+</Troubleshoot>
+
+<Step id="paste-script" title="2. Paste the script and save it">
+
+Paste this into the file, then press **Ctrl+S**. It only reads.
+
+- A line starting `--` is a comment, which SQL ignores.
+- `SET STATISTICS IO, TIME ON` asks the database to print, after each statement, how many pages it read from each table (`IO`) and how long it took (`TIME`). It prints into the **Messages** tab.
+- `EXEC dbo.usp_top_customers_by_region ...` runs the stored procedure (a saved, named query you run with `EXEC`, from M05-L15) for the North region and asks for the top 5 customers.
+- `SET STATISTICS IO, TIME OFF` turns the counters off again, so they do not follow you into other scripts.
+
+```sql title="m15-monitoring/sql/03-plan.sql"
+-- 03-plan.sql: run FreshMart's slowest report and count the work it does.
+-- Before you run it, turn on the actual execution plan (the plan button in the query editor toolbar).
+-- STATISTICS IO adds a line per table to the Messages tab: how many data pages the query read.
+-- A page read from memory is a "logical read". The lower the number, the less work.
+SET STATISTICS IO, TIME ON;
+
+EXEC dbo.usp_top_customers_by_region @region = N'North', @top_n = 5;
+
+SET STATISTICS IO, TIME OFF;
+```
+
+You should now see: the script in the editor, and no dot beside the tab name `03-plan.sql`.
+
+</Step>
+
+<Step id="enable-plan" title="3. Turn on the actual plan">
+
+In the toolbar at the top of the script, select the **Enable Actual Plan** button. It sits after the **Estimated Plan** button, which looks like a flowchart. Turn on the actual plan before you run the query, because the plan can only be collected while the query runs.
+
+You should now see: the **Enable Actual Plan** button shown as switched on (highlighted).
+
+</Step>
+
+<Troubleshoot>
+
+- You cannot find the button: click inside the script first, so VS Code knows it is a SQL file. The toolbar belongs to the mssql extension and shows only for a SQL file.
+- Hover over the toolbar icons until a tooltip reads **Enable Actual Plan**. Icons vary a little between versions of the extension.
+
+</Troubleshoot>
+
+<Step id="run-report" title="4. Run the report">
+
+Press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`. If the database is paused, this wakes it.
+
+You should now see: a **Results** pane opening, with a small table of five customers: `customer_id`, `first_name` and `total_spent`.
+
+</Step>
+
+Wait until the results appear. This can take about a minute on the first run after a pause. The report itself may feel slow too. That is the point of the lesson.
+
+<Troubleshoot>
+
+- A message says your IP address is not allowed: your address changed. Click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+- The first attempt fails once while the database wakes: wait a minute and press **Ctrl+Shift+E** again.
+- `Could not find stored procedure 'dbo.usp_top_customers_by_region'`: you are connected to the wrong database, or M05-L15 was skipped. Disconnect (step 13), edit the connection, type `{{SQL_DB}}` in **Database**, and run again.
+- `The SELECT permission was denied` or `SHOWPLAN permission denied`: sign in as the work user that owns the database, the account you used in M05-L03.
+- The results arrive but there is no plan tab: you turned the actual plan on after running. Check step 3 and press **Ctrl+Shift+E** again. Running twice is safe, because the report only reads.
+
+</Troubleshoot>
+
+<Step id="read-messages" title="5. Read the logical reads in the Messages tab">
+
+In the **Results** pane, select the **Messages** tab. Each table the report touched has a line starting `Table '...'`. Find the part that says `logical reads` and read the number after it. Write nothing down yet.
+
+- `order_lines` and `orders` are the big tables.
+- `Scan count` says how many times the database went into that table. A large scan count on one table means the same table was visited again and again.
+- Do not memorise the numbers. They belong to your database and will differ from a friend's.
+
+You should now see: lines such as `Table 'order_lines'. Scan count`, `logical reads`, and below them a line `SQL Server Execution Times`.
+
+</Step>
+
+<Troubleshoot>
+
+- You see no `Table` lines: the `SET STATISTICS IO, TIME ON;` line did not run. Check that all three statements are in the file, save it and run again.
+- You see only a few lines: scroll the **Messages** tab. The first lines for each table are above the timing lines.
+
+</Troubleshoot>
+
+<Step id="read-plan" title="6. Read the actual plan">
+
+Select the plan tab in the **Results** pane (it may be named **Query Plan**). The picture reads **right to left**: data flows from the right-hand operators towards the **SELECT** on the left. Look for one operator, the **Nested Loops** join. It takes each customer and looks up that customer's orders.
+
+You should now see: an operator named **Nested Loops** with two inputs, one above the other.
+
+</Step>
+
+<Troubleshoot>
+
+- Your picture has other operators too, or an extra **Compute Scalar** (a small calculation step you can ignore): the database may choose a slightly different plan. Look for the **Nested Loops**. Stage 4 lists the other operators you may spot.
+- The picture is too big to read: select the zoom-to-fit control in the plan toolbar, or hold **Ctrl** and use the mouse wheel.
+
+</Troubleshoot>
+
+<Step id="see-executions" title="7. See how often the inner side ran">
+
+In the plan, select the operator on the lower branch under the **Nested Loops**, usually a **Clustered Index Seek** on `order_lines`, then open its **Properties** from the plan sidebar. Find the property that counts executions (it may be called **Number of Executions** or **Actual Executions**).
+
+You should now see: a number that is much bigger than one, close to the number of orders the North customers made. The step ran again and again, not once.
+
+</Step>
+
+<Troubleshoot>
+
+- You do not see an execution count: select the operator itself, not the arrow beside it, and sort the properties alphabetically. The property can be named differently in your version.
+- The number is 1: you are looking at the outer scan of `customers`, which runs once. Select the operator on the lower branch instead.
+
+</Troubleshoot>
+
+Now you have the answer in two views. The plan shows one branch that ran many times, and the **Messages** tab shows many logical reads on the tables under it. The old procedure asks "what has this one customer spent?" once for every customer, instead of reading each table once.
+
+### Write it down
+
+<Step id="create-notes" title="8. Create the tuning notes file">
+
+In the VS Code Explorer, select the **New File** icon, type `m15-monitoring/tuning-notes.md` and press **Enter**.
+
+You should now see: an empty tab `tuning-notes.md`, directly inside the folder `m15-monitoring`.
+
+</Step>
+
+<Step id="paste-notes" title="9. Paste your first entry">
+
+Paste this into the file, then press **Ctrl+S**. It is Markdown: `#` makes a heading and `-` makes a list. The file is the team's memory. Every later lesson in this module adds a line to it.
+
+```markdown
+# FreshMart tuning notes
+
+## usp_top_customers_by_region
+
+- Found in L03: the actual plan shows a Nested Loops that runs a lookup once for every customer.
+- The logical reads in the Messages tab were high for a report this small, and the same tables were read again for each customer.
+- Cause: a correlated subquery in the select list.
+- Not done yet: no fix, and no new index. The plan is only the diagnosis.
+```
+
+You should now see: a heading "FreshMart tuning notes", and no dot beside the tab name.
+
+</Step>
+
+<Step id="git-add" title="10. Mark both files for the next snapshot">
+
+Open the terminal with **Terminal**, **New Terminal**, and run this command. `git add` marks only these two files, so nothing else slips in.
+
+```powershell
+git add m15-monitoring/sql/03-plan.sql m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message, and the prompt comes back.
+
+</Step>
+
+<Step id="git-commit" title="11. Save the snapshot">
+
+Run this command. `git commit -m "..."` saves the marked files as one [commit](/glossary/#commit), with a message saying what it is.
+
+```powershell
+git commit -m "M15-L03: read the plan of the slow report"
+```
+
+You should now see: `2 files changed`.
+
+</Step>
+
+<Step id="git-push" title="12. Copy it to GitHub">
+
+Run this command. `git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+This is a read-only script and a note, so it goes straight to `main`, and it deploys nothing, because `sql-cd.yml` only fires for changes under `m05-source-db/`. A change to a database never goes this way: it goes through a pull request, as in M14.
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check both file names, and that the terminal is in `{{REPO}}`.
+- `nothing to commit`: save both files with **Ctrl+S**, then run the commands again.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours without opening an editor), then `git push`.
+
+</Troubleshoot>
+
+<Step id="disconnect" title="13. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone, and a **Connect** item (not **Disconnect**) the next time you right-click.
+
+</Step>
+
+**Later, after at least 15 minutes:** open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page. The **Status** should read **Paused**. Paused means no compute and no free seconds used.
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a saved script, a plan you can read, and the first entry in FreshMart's tuning notes. Nothing was changed.
+
+## Stage 2 — Check yourself
+
+<QA q="Why do you turn the actual plan on before running the report, and not after?">
+
+The plan with real numbers can only be collected while the query runs. If you switch it on afterwards, there is nothing to show until you run the query again. Running twice is safe here because the report only reads.
+
+</QA>
+
+<QA q="In the plan, which operator tells you the database repeats work once for every customer?">
+
+The **Nested Loops** join. It takes each customer from its top input and runs its bottom input again for that customer. Its inner side can be seen running many times in the execution count.
+
+</QA>
+
+<QA q="What is a key lookup, and why can the plan show one on orders?">
+
+The index `ix_orders_customer_id` found the customer's orders but does not hold every column the query needs, such as the store. So the database goes back to the `orders` table for that column, one row at a time. A lookup for a few rows is cheap. A lookup repeated for every customer adds up.
+
+</QA>
+
+<QA q="What does a logical read count, and why do you compare it and not memorise it?">
+
+It counts the 8 KB data pages the database read from memory. The number depends on your own data and your database, so a friend's will differ. What matters is whether it goes down after a fix, which is why you only compare before and after.
+
+</QA>
+
+<QA q="The Messages tab shows far fewer logical reads on customers than on order_lines. Does that mean customers is fine and order_lines is the problem?">
+
+It means most of the work goes to `order_lines`, so that is where to look first. But the cause is the way the query asks, one customer at a time, so the fix is a different query, not a change to that table.
+
+</QA>
+
+<QA q="Why does the lesson not add an index to make the report faster?">
+
+The plan shows the right indexes are already used with a seek. The cost comes from repeating the work for each customer, not from missing an index. A needless extra index could also never be removed later, because the release check blocks a change that removes an object.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup here means leaving the FreshMart work in a safe state before you start. You delete nothing. You only check that nothing is still connected to FreshMart's database, because an open connection keeps it awake and uses up its free seconds. If you skip it, FreshMart's database stays awake and the free seconds run out early.
+
+1. In VS Code, click the **MSSQL** icon. If your FreshMart connection shows a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark next to the FreshMart server.
+2. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder, so SwiftShip's files do not land in it.
+
+   You should now see: the left panel says "NO FOLDER OPENED".
+
+<Troubleshoot>
+
+- `Close Folder` asks to save: a FreshMart file has unsaved changes. Choose **Save**, then finish the FreshMart commit in Stage 1 first.
+
+</Troubleshoot>
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's depot managers say the "late shipments by depot" report is slow. The procedure is `usp_late_shipments_by_depot` from M05-L15, and it counts shipments once for every route of the depot. Find out why, exactly as you did for FreshMart. Fix nothing.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Then:
+
+- Create the file `m15-monitoring/sql/03-plan.sql` in your SwiftShip repo `{{REPO}}`, in VS Code. It holds the same script as Stage 1, with the `EXEC` line changed to run `dbo.usp_late_shipments_by_depot` for depot 9.
+- Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Turn on the actual plan and run the script.
+- Read the **Messages** tab and the plan. Find the operator that runs once for every route, and the table with the most logical reads.
+- Create the file `m15-monitoring/tuning-notes.md` in the same repo, with a heading for the procedure and these points:
+  - what the actual plan showed (name the operator that repeats)
+  - what the logical reads showed (name the table)
+  - the cause, in your own words
+  - that you changed nothing
+- Disconnect from the database, then commit and push both files.
+
+Done looks like: both files are committed and pushed, the notes mention logical reads, you changed no setting, and after at least 15 minutes the portal shows `{{SQL_DB}}` as **Paused**.
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Only two things change from Stage 1: the procedure name and its parameter. The parameter is `@depot_id`.
+- Turn on **Enable Actual Plan** before you press **Ctrl+Shift+E**.
+- If the first run gives `Could not find stored procedure`, check the connection points at SwiftShip's database, not FreshMart's.
+- The **Messages** tab shows one `Table '...'` line per table. Compare the logical reads between tables, and compare the scan counts too.
+- In the plan, ask what feeds the **Nested Loops**: what does it loop over, one row at a time?
+- Your notes are for you and your team. Write the reasons in your own words, and say that you fixed nothing.
+
+</details>
+
+### How to submit
+
+1. Disconnect from the database. In the **Object Explorer**, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+2. Save both files with **Ctrl+S**.
+
+   You should now see: no dot beside the tab names.
+3. In the terminal, in your SwiftShip repo, run these three commands one at a time:
+
+   ```powershell
+   git add m15-monitoring/sql/03-plan.sql m15-monitoring/tuning-notes.md
+   git commit -m "M15-L03: SwiftShip plan of the slow report"
+   git push
+   ```
+
+   - `git add` marks your two files for the next commit.
+   - `git commit` saves them as one snapshot with your message.
+   - `git push` backs the snapshot up on GitHub.
+
+   You should now see: `2 files changed`, then after the push a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save both files, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+4. In the same terminal, run the check script:
+
+   ```powershell
+   python check.py M15-L03
+   ```
+
+   `check.py` looks in your repo and prints a pass or fail. It sends nothing anywhere and does not connect to your database. If `python` opens the Microsoft Store, type `py check.py M15-L03` instead.
+
+   You should now see: `[PASS]` lines for `03-plan.sql` and `tuning-notes.md`, then `2 passed, 0 failed`.
+
+The script only checks that the file exists and that your notes use the words `logical reads`. It cannot judge what you wrote, so tick that yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+5. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that nothing is connected (VS Code and any other tool), wait another 15 minutes, and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+### Why each Stage 1 step was there
+
+**Checked against docs only. Not run on a real laptop.** The toolbar buttons and plan visualizer were read on [MSSQL extension for Visual Studio Code](https://learn.microsoft.com/en-us/sql/tools/visual-studio-code-extensions/mssql/mssql-extension-visual-studio-code?view=azuresqldb-current), and the idea of an actual plan on [Display an actual execution plan](https://learn.microsoft.com/en-us/sql/relational-databases/performance/display-an-actual-execution-plan?view=azuresqldb-current) (checked 2026-12-15). Operators are described in the [Showplan logical and physical operators reference](https://learn.microsoft.com/en-us/sql/relational-databases/showplan-logical-and-physical-operators-reference?view=azuresqldb-current).
+
+Unconfirmed on a real screen:
+
+- the tab names in the **Results** pane (**Results**, **Messages**, and the plan tab, which may read **Query Plan**), and the **Properties** control in the plan sidebar
+- the property name that counts executions (**Number of Executions**, **Actual Executions** or another)
+- the exact operators and their order in the plan of `usp_top_customers_by_region`, in particular the **Key Lookup** on `orders`, which depends on whether `ix_orders_customer_id` holds the store column
+- that `SET STATISTICS IO, TIME ON` prints into the **Messages** tab of the mssql extension, and the shortcut **Ctrl+Shift+E**
+- the Azure portal word **Paused** on the **Overview** page
+
+Steps:
+
+- **Steps 1 and 2, the script.** What: created and saved a script that runs the report with counters on. Why: a saved script can be run again after the fix, so the before and after use the same query. Alternative: type the `EXEC` into a new query tab each time, which leaves nothing to compare.
+- **Step 3, actual plan on.** What: asked the editor to collect the plan during the run. Why: the actual plan has real row counts and execution counts, which an estimate cannot have. Alternative: the **Estimated Plan** button, when the query is too slow or risky to run.
+- **Step 4, run.** What: ran the report, which woke the database. Why: the plan and the counters only exist for a query that really ran. Alternative: none, if you want the actual figures.
+- **Step 5, Messages.** What: read pages per table. Why: it is one number per table that you can compare before and after. Alternative: Query Store (M15-L05) records reads for every run, without you running anything.
+- **Steps 6 and 7, plan and executions.** What: found the Nested Loops and how often its inner side ran. Why: the count is the proof that the work repeats. Alternative: the **Number of Rows Read** metric in the plan toolbar highlights the heaviest nodes.
+- **Steps 8 and 9, notes.** What: wrote what you found and what you did not do. Why: the next lessons, and the team, build on this entry. Alternative: a ticket, which is harder to find from the code.
+- **Steps 10 to 13, add, commit, push, disconnect.** What: stored the two files on GitHub and ended the session. Why: the files survive your laptop, and a closed connection lets the free database pause. Alternative: the **Source Control** view in VS Code.
+
+### Reading a plan
+
+- **Direction.** Data flows right to left. The **SELECT** on the far left is the last step.
+- **Arrows.** A thicker arrow means more rows passed between two operators. In an actual plan the number of rows is printed beside it.
+- **Cost.** Each operator shows an estimated share of the whole plan. It is a guess made before the run, so check it against the real figures. A step with a small share that ran once for every customer can still dominate.
+- **Seek and scan.** A seek is good when you want a few rows. A scan is good when you want most of the table. Neither is wrong on its own. A scan of `customers` here is right, because the report needs every customer.
+- **Key lookup.** One lookup is cheap. A lookup in the inner side of a Nested Loops is paid again for every outer row.
+
+### Other operators you may spot
+
+- **A scan of `customers`.** A clustered index scan (a scan of the table), because the report starts with every customer. It sits at the far right of the top branch.
+- **A seek on `orders`, then a key lookup.** The seek uses `ix_orders_customer_id`. That index does not hold the store, so a **Key Lookup** on `orders` fetches it.
+- **A seek on `order_lines`.** A **Clustered Index Seek** that finds each order's lines.
+
+Your plan may order or name them a little differently.
+
+### Why Nested Loops is not wrong
+
+Nested Loops is the best join for a few outer rows with a good index on the inner side. It becomes the problem when the outer side is large and the inner side is paid every time. The old procedure asks one question per customer, so the optimizer (the part of the database that picks the plan) has little choice. The fix in M15-L06 changes the question, not the join.
+
+### Logical reads and what STATISTICS IO does not show
+
+- A **logical read** is a page read from memory, whether or not it had to be loaded from disk first. A **physical read** is a page loaded from disk. Memory is fast, so logical reads are the steadier measure of work.
+- `STATISTICS IO` lists tables, not steps, and it shows nothing for work that reads no table. The procedure calls the function `dbo.fn_line_total`. A function's cost can hide inside a plan step or show only in the timing lines, so read both. This lesson does not depend on it.
+- **Time** is the noisier number: it changes with the cache (pages the database already holds in memory), other work and whether the database was just woken. Compare reads first, time second.
+- On a free serverless database the first run after a pause can be slow for reasons unrelated to the query. Run the report twice and read the second.
+
+### Estimated and actual plans can disagree
+
+The estimate comes from statistics: summaries the database keeps about how the values in a column are spread. If the guess about rows is far from the actual figure, the plan can be a poor one. That is a topic for M15-L05 and M15-L30. In this lesson the plan was good for what the query asked. The query was the problem.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.3](/exam-map/), identify and tune query performance with execution plans and statistics.
+
+<QA q="DP-800 2.2.3: FreshMart's actual plan shows a Nested Loops whose inner side ran once for every customer and a Key Lookup under it. What does that tell you?">
+
+The query asks one question per customer, and each question has a lookup. The work repeats for every outer row. The usual remedy is to rewrite the query so the tables are read once, before thinking about an index.
+
+</QA>
+
+<QA q="DP-800 2.2.3: SwiftShip wants to compare a query before and after a rewrite. Which figure is steadier, logical reads or elapsed time, and why?">
+
+Logical reads. They count pages read and change little between runs. Elapsed time changes with memory, other activity and whether the database had just woken.
+
+</QA>
+
+<QA q="DP-800 2.2.3: SwiftShip must look at the plan of a report that takes ten minutes and locks a busy table. Which kind of plan can it get without running the report?">
+
+The estimated plan. It is built from statistics without running the query, so it costs nothing, but it has no actual row counts.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.3](/exam-map/): identify and tune query performance with execution plans. Microsoft's [Display an actual execution plan](https://learn.microsoft.com/en-us/sql/relational-databases/performance/display-an-actual-execution-plan?view=azuresqldb-current) and [SET STATISTICS IO](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-statistics-io-transact-sql?view=azuresqldb-current) pages explain the tools. See the [Exam Map](/exam-map/).

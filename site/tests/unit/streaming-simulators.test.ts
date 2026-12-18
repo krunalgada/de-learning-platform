@@ -189,6 +189,7 @@ describe.each(SCRIPTS)('$name simulator', ({ script, ts, wrongScenario, fields }
     [['--per-second', '21']],
     [['--per-second', '0']],
     [['--scenario', wrongScenario]],
+    [['--scenario', 'nonsense']],
   ])('exits 2 for %j', (args) => {
     expect(dryRun(script, args).status).toBe(2);
   });
@@ -336,6 +337,23 @@ describe.each(SCRIPTS)('$name simulator', ({ script, ts, wrongScenario, fields }
 });
 
 describe('scenarios', () => {
+  it.each([[TILL, 'quantity'], [GPS, 'lat']])('bad (%#): a seed gives the same events, fixed bad ones, normal output unchanged', (script, field) => {
+    const args = ['--seed', '1515', '--max-events', '300', '--start', START];
+    const bad = dryRun(script, ['--scenario', 'bad', ...args]).stdout;
+    expect(bad).toBe(dryRun(script, ['--scenario', 'bad', ...args]).stdout);
+    const lines = bad.trim().split('\n');
+    expect(lines.length).toBe(300);
+    const texts = lines.filter((l) => !l.startsWith('{'));
+    const wrong = lines.filter((l) => l.startsWith('{') && typeof JSON.parse(l)[field] === 'string');
+    expect(texts.length).toBe(3);
+    expect(wrong.length).toBe(6);
+    for (const t of texts) expect(() => JSON.parse(t)).toThrow();
+    // the good lines are the normal run's lines
+    const normal = events(dryRun(script, args).stdout);
+    const good = lines.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((e) => typeof e[field] !== 'string');
+    for (const e of good) expect(normal.find((n) => n.event_id === e.event_id)).toEqual(e);
+  });
+
   it('spike: store 7 and the fixed product sell 5 times faster in the last 2 minutes', () => {
     const all = events(dryRun(TILL, ['--scenario', 'spike', '--seed', '9', '--max-events', '2400', '--start', START]).stdout);
     const pair = all.map((e, i) => ({ e, i })).filter(({ e }) => e.store_id === 7 && e.product_id === 62);

@@ -1,0 +1,527 @@
+---
+title: "Faster, cheaper pipeline runs"
+description: Read how long each activity of FreshMart's pipeline pl_bronze_to_gold takes, let two notebooks share one Spark session, run two independent notebooks side by side, and compare the runs.
+sidebar:
+  order: 28
+lessonId: M15-L28
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free on the Fabric trial. Two full pipeline runs use some trial capacity, and each run's Spark session ends by itself. Nothing is scheduled and no Azure SQL database is woken."
+lastVerified: 2026-12-15
+whereAmI: lakehouse-gold
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: ingest
+  reporting: null
+exams:
+  - { exam: DP-700, skill: "3.3.2" }
+prerequisites: [M15-L27]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will read the run of FreshMart's night pipeline, let two notebook activities share one Spark session, run two independent notebooks side by side, and compare the runs.
+- Time: about 25 minutes of your time, plus two long waits (several minutes each) for a full pipeline run. Your SwiftShip turn: about 20 more minutes, plus its two waits.
+- Cost: free on the Fabric trial.
+:::
+
+**Why this matters:** requirement R16 says the data team can find and fix a slow load. A pipeline whose boxes wait in line, and whose notebooks each start their own Spark session, makes the night load longer and uses [capacity](/glossary/#capacity) (the shared computing power of your Fabric trial) that other work needs.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- the pipeline `pl_bronze_to_gold` (M08, with the warehouse steps from M09), in your workspace `{{WORKSPACE}}`, connected to Git since M14, with its schedule off
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `m15-monitoring/tuning-notes.md`
+- [app.fabric.microsoft.com](https://app.fabric.microsoft.com), signed in as your work user (a workspace admin), and your Fabric trial still running
+- [Source control](/glossary/#source-control) (it lists items that differ from Git) showing no changes in `{{WORKSPACE}}`, apart from `act_job_alerts`. If `pl_bronze_to_gold` is listed, tick only it, type `before M15-L28` and select **Commit**. Never commit or **Undo** `act_job_alerts`.
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Fabric's screens change often. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- A [pipeline](/glossary/#pipeline) is a saved list of jobs, and each job is an [activity](/glossary/#activity). A Notebook activity runs one notebook.
+- A [Spark session](/glossary/#spark-session) is the running Spark computer a notebook uses. It takes time to start, so a notebook that starts its own session waits first.
+- **Session sharing** means two notebooks use one session instead of two. Fabric's name for it is **high concurrency mode**: one session is packed with several notebooks.
+- A **session tag** is a word you type on a Notebook activity. Notebooks with the same tag are allowed to share a session.
+- Activities **side by side** start at the same time, because neither waits for the other. A link between two activities makes the second wait; without a link, it does not.
+
+Fabric can share a session only between notebooks run by the same user, in the same workspace, with the same default lakehouse and the same Spark settings. All of FreshMart's notebooks do.
+
+<Flow id="m15-l28-side-by-side" />
+
+<CostNote>
+
+**Free on the trial.** You work only in your dev workspace. The notebooks overwrite or merge their tables, so running the pipeline again adds no duplicate rows. The pipeline's own steps end by themselves, and the Azure SQL database is never touched.
+
+</CostNote>
+
+### Look before you change
+
+<Step id="run-before" title="1. Run the pipeline as it is">
+
+In `{{WORKSPACE}}`, select `pl_bronze_to_gold`. On the **Home** tab, select **Run**. This is your picture before any change.
+
+You should now see: a message that the pipeline started, or a list of activities with a status each.
+
+</Step>
+
+<Troubleshoot>
+
+- A box asks for a parameter value: leave the default and select **OK**.
+- The run fails at a notebook: open the run as in M15-L21 and fix that first. A failed run is no use as a picture.
+
+</Troubleshoot>
+
+**Wait:** several minutes, until every activity has ended.
+
+<Step id="read-before" title="2. Read the run">
+
+Select **Monitor** in the left bar, find the newest row for `pl_bronze_to_gold`, and select the run's name. Have paper ready. You are only reading.
+
+An [activity run](/glossary/#activity-run) is one activity's turn inside a pipeline run. Its **Duration** is how long it took.
+
+- Read the **Activity runs** list. Write down the activity with the longest **Duration**, and the pipeline's own **Duration**. You should now see: every **Status** **Succeeded**, and a **Duration** for each row.
+- Look at the notebook rows. Write down whether each one runs after the one before it. You should now see: each notebook starts after the earlier one ends.
+- If a **Gantt** view is offered, select it. A [Gantt chart](/glossary/#gantt-chart) draws one bar for each activity along a time line. You should now see: the bars in a staircase, one after another.
+
+</Step>
+
+<Troubleshoot>
+
+- The run is **In progress**: wait, then refresh the list.
+- No **Gantt** view: skip that bullet. The list tells you the same.
+- A notebook that does little still shows a long **Duration**: the time its session took to start is probably part of it.
+
+</Troubleshoot>
+
+### Fix one thing
+
+<Step id="turn-on-hc" title="3. Turn on high concurrency for pipelines">
+
+In `{{WORKSPACE}}`, select **Workspace settings**. Go to **Data Engineering/Science**, then **Spark settings**, then **High concurrency**. Switch on **For pipeline running multiple notebooks**, and save.
+
+This is a setting of the workspace, so Git does not hold it. It stays on after this lesson.
+
+You should now see: the switch **On**, and no error.
+
+</Step>
+
+<Troubleshoot>
+
+- The switch is grey: you are not an admin of `{{WORKSPACE}}`. Sign in as your work user.
+- No **High concurrency** section: look under a **Pool** or **Environment** tab of the same page. Fabric moves these around.
+
+</Troubleshoot>
+
+<Step id="tag-both" title="4. Give both notebooks the same session tag">
+
+In `{{WORKSPACE}}`, select `pl_bronze_to_gold`, then **Edit** if the canvas is not open. Select the box `nb_silver_supplier_prices`, open the **Settings** tab, expand **Advanced settings**, and type `fm_silver` in **Session tag**. Then do the same for the box `nb_silver_orders`. The words must match exactly, including the underscore.
+
+- You should now see, for `nb_silver_supplier_prices`: `fm_silver` in the **Session tag** box.
+- You should now see, for `nb_silver_orders`: `fm_silver` in the **Session tag** box.
+
+</Step>
+
+<Troubleshoot>
+
+No **Session tag**: it sits under **Advanced settings** of a **Notebook** activity, not a dataflow. Check you selected the notebook box.
+
+</Troubleshoot>
+
+<Step id="remove-link" title="5. Remove the wait between the two notebooks">
+
+`nb_silver_orders` reads bronze and writes `silver.orders`. `nb_silver_supplier_prices` reads bronze and writes `silver.supplier_prices`. Neither reads what the other writes, so the arrow between them only makes one wait. Select the green arrow from `nb_silver_supplier_prices` to `nb_silver_orders`, and press **Delete**.
+
+You should now see: no arrow between the two boxes.
+
+</Step>
+
+<Troubleshoot>
+
+- You deleted a different arrow: close the pipeline without saving and choose to discard changes. Start again at step 4.
+- You cannot select the arrow: click the small connector circle at the start of it, then press **Delete**.
+
+</Troubleshoot>
+
+<Step id="link-orders" title="6. Make nb_silver_orders wait for the promotions dataflow">
+
+On the canvas, drag the green **On success** connector of `df_silver_promotions` onto `nb_silver_orders`. Without it, `nb_silver_orders` would start at the very beginning, before the dataflows have finished.
+
+You should now see: a green arrow from `df_silver_promotions` to `nb_silver_orders`, and the arrow from `df_silver_promotions` to `nb_silver_supplier_prices` still there.
+
+</Step>
+
+<Troubleshoot>
+
+The arrow will not stay: drop the connector in the middle of the target box, not on its edge.
+
+</Troubleshoot>
+
+<Step id="link-lines" title="7. Keep the warehouse load waiting for the supplier prices">
+
+`etl.usp_load_dim_product` reads `silver.supplier_prices`, so what runs after `nb_silver_sales_lines` must still wait for that notebook. On the canvas, drag the green **On success** connector of `nb_silver_supplier_prices` onto `nb_silver_sales_lines`. Before the change this wait came through `nb_silver_orders`.
+
+You should now see: a green arrow from `nb_silver_supplier_prices` to `nb_silver_sales_lines`, besides the arrow from `nb_silver_orders`.
+
+</Step>
+
+<Troubleshoot>
+
+The arrow will not stay: drop the connector in the middle of the target box, not on its edge.
+
+</Troubleshoot>
+
+<Step id="run-after" title="8. Save and run again">
+
+On the **Home** tab, select **Save**, then select **Run**.
+
+You should now see: a message that the pipeline started, and no validation error.
+
+</Step>
+
+<Troubleshoot>
+
+A validation error names a box: select that box and read its **Settings** tab. An empty **Notebook** field is the usual cause.
+
+</Troubleshoot>
+
+**Wait:** several minutes, until every activity has ended.
+
+<Step id="compare-runs" title="9. Compare the two runs">
+
+In **Monitor**, open the newest run of `pl_bronze_to_gold`, the same way as in step 2.
+
+- Read the pipeline's **Duration**. You should now see: **Succeeded** and a **shorter** duration than the one on your paper.
+- Read the rows of `nb_silver_supplier_prices` and `nb_silver_orders`. You should now see: they overlap in time, and, in the **Gantt** view if you have one, two bars side by side.
+
+</Step>
+
+<Troubleshoot>
+
+- The duration is not shorter: a small pipeline varies with how busy the capacity is. Run once more. If it is still not shorter, keep the change anyway: two boxes no longer wait for each other. Write "the same" in your note.
+- A notebook failed: select its **Output** link and read the message, as in M15-L21. Then select **Undo** for only `pl_bronze_to_gold` in **Source control** and run again. Never **Undo** `act_job_alerts`.
+- A table is missing rows: open the check cells of the notebook that writes that table (M08-L04 for `nb_silver_supplier_prices`, M08-L06 for `nb_silver_orders`) and run only them. The change never alters what a notebook writes.
+
+</Troubleshoot>
+
+### Keep the fix
+
+<Step id="commit-and-note" title="10. Commit the pipeline, then write the tuning note">
+
+Do these two in order.
+
+- In `{{WORKSPACE}}`, select **Source control**, tick only `pl_bronze_to_gold`, type `M15-L28: shared session, notebooks side by side` and select **Commit**. You should now see: no changes listed, apart from `act_job_alerts`.
+- In VS Code, open `m15-monitoring/tuning-notes.md`, add the text below at the end, replace the words in `< >`, and press **Ctrl+S**. You should now see: the new heading in the file, and no dot beside the tab name.
+
+```markdown
+## L28: pl_bronze_to_gold
+
+- What I saw: the longest activity was <activity name>, and the notebooks ran one after another.
+- One change: turned on high concurrency for pipelines, gave nb_silver_supplier_prices and nb_silver_orders the same session tag, and ran the two side by side.
+- After: the run was <shorter or the same>, and every activity succeeded.
+```
+
+</Step>
+
+<Troubleshoot>
+
+- **Commit** is refused, or Fabric says to update first: select **Update all** (brings in what Git has), then commit again.
+- The commit fails with a connection or sign-in message: the GitHub token Fabric uses expires after 30 days (M14). Reconnect it as in M14, then commit again.
+
+</Troubleshoot>
+
+<Step id="git-pull" title="11. Bring Fabric's commit to your laptop">
+
+In VS Code, open a terminal (**Terminal**, **New Terminal**) and run this. `git pull` downloads what GitHub has and your laptop lacks. Fabric's commit in step 10 put a commit on GitHub that your laptop does not have yet, so pushing without this would be refused. `--no-rebase --no-edit` joins the two histories with a merge and does not stop to ask for a message.
+
+```powershell
+git pull --no-rebase --no-edit
+```
+
+You should now see: a list of updated files, or `Already up to date.`
+
+</Step>
+
+<Troubleshoot>
+
+- Your branch is not `main` (look at the bottom-left of VS Code): run `git switch main` (moves to the shared branch), then run the pull again.
+- `Your local changes ... would be overwritten`: save with **Ctrl+S**, run `git add m15-monitoring/tuning-notes.md` and `git commit`, steps 12 and 13 below, then pull again.
+
+</Troubleshoot>
+
+<Step id="git-add" title="12. Mark the file for the next commit">
+
+`git add` marks only this file for the next commit.
+
+```powershell
+git add m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the commit">
+
+`git commit -m "..."` saves the marked file in your history, with a message.
+
+```powershell
+git commit -m "M15-L28: tuning note for the pipeline"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: save the file with **Ctrl+S**, then run steps 12 and 13 again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+`git push` sends the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+`rejected` after `git push`: someone pushed again since your pull. Run `git pull --no-rebase --no-edit` once more, then `git push`. If an editor opens for a merge message, save and close it; in [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+</Troubleshoot>
+
+What you have now: the same night pipeline, with two notebooks sharing a session and running side by side, the pipeline saved in Git, and your finding in your notes. Nothing is scheduled or running, and no Azure SQL database was woken. The change is in your dev workspace; Test gets it with your next deployment, the M14 way.
+
+## Stage 2 — Check yourself
+
+<QA q="Which two FreshMart notebooks did you run side by side, and why was that safe?">
+
+`nb_silver_supplier_prices` and `nb_silver_orders`. Each reads bronze and writes its own silver table, and neither reads what the other writes. Both then link to the next boxes, so the warehouse load still waits for both.
+
+</QA>
+
+<QA q="What does a session tag do?">
+
+Notebook activities with the same tag may share one Spark session, so they do not each wait for a new one to start.
+
+</QA>
+
+<QA q="Why did you link df_silver_promotions to nb_silver_orders?">
+
+The arrow you removed was the only thing making `nb_silver_orders` wait for the dataflows. Without the new arrow it would start at the very beginning, before the dataflows have succeeded.
+
+</QA>
+
+<QA q="Where do you read which activity took longest in a pipeline run?">
+
+In Monitor: open the run and read the **Duration** of each row in the activity list, or look at the Gantt view.
+
+</QA>
+
+<QA q="The second run was not shorter. Is the change wrong?">
+
+Not necessarily. Small runs vary with how busy the capacity is. The two notebooks still no longer wait for each other. Run once more and record what you saw.
+
+</QA>
+
+<QA q="A notebook reads a table that another notebook writes. May they run side by side?">
+
+No. Keep the arrow, so the reader starts only after the writer has succeeded. Otherwise it reads missing or old rows.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes, plus two long waits.
+
+Cost: free on the trial. This is the SwiftShip dev workspace only.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things, so you do not edit the wrong company's items. You delete nothing.
+
+1. In the browser, close the FreshMart pipeline tabs.
+
+   You should now see: no FreshMart item open.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**.
+
+   You should now see: a prompt in the SwiftShip folder.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+
+   <Troubleshoot>
+
+   - `Your local changes ... would be overwritten`: run `git status` (it lists changed files), then finish that lesson's commit first.
+   - A text editor opens asking for a merge message: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+9. In your SwiftShip workspace `{{WORKSPACE}}`, select **Source control**.
+
+   You should now see: no changes apart from `act_job_alerts`. If `pl_bronze_to_gold` is listed, commit only it first.
+
+</Cleanup>
+
+### The brief
+
+SwiftShip's night load is too slow, and you are asked to look at its pipeline: `pl_bronze_to_gold`, with the dataflows `df_silver_reference` and `df_silver_fuel_surcharges`, and the notebooks `nb_silver_rate_cards`, `nb_silver_shipments`, `nb_silver_parcel_shipments`, `nb_gold_daily_routes` and `nb_gold_parcel_surcharges`.
+
+- Run `pl_bronze_to_gold` as it is. In **Monitor**, write down its duration and the activity with the longest duration.
+- In **Workspace settings**, **Data Engineering/Science**, **Spark settings**, **High concurrency**, switch on **For pipeline running multiple notebooks**.
+- Give `nb_silver_rate_cards` and `nb_silver_shipments` the same session tag, `ss_silver`.
+- Run those two side by side: remove the arrow between them, link `df_silver_fuel_surcharges` to `nb_silver_shipments`, and link `nb_silver_rate_cards` to `nb_silver_parcel_shipments`.
+- **Save** and run again, and compare: it succeeded, and it is shorter or the same.
+- Commit `pl_bronze_to_gold` from **Source control**.
+- In VS Code, run `git pull`.
+- In your SwiftShip repo `{{REPO}}`, in `m15-monitoring/tuning-notes.md` (create the file if it is missing), add an entry headed `## L28: pl_bronze_to_gold`: the longest or waiting activity, the one change, and what changed afterwards. Press **Ctrl+S**.
+- Commit that file and push it.
+
+Done looks like: a **Succeeded** run, the two notebooks side by side, a clean **Source control** apart from `act_job_alerts`, and the note on GitHub.
+
+<Troubleshoot>
+
+- The run failed at a notebook: read its **Output** as in M15-L21. A table missing rows usually means an arrow you removed was a real need; put it back.
+- The arrow will not stay: drop the connector in the middle of the target box.
+- You are not an admin, so the switch is grey: sign in as your work user.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (joins GitHub's commits with yours), then `git push`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The session tag is in **Advanced settings** on the **Settings** tab of a Notebook activity.
+- Run once before you change anything, or you have nothing to compare with.
+- Which two notebooks may run side by side? Ask: does either read the table the other writes?
+- Saving your note takes `git add` (chooses the file), `git commit` (saves it in history with a message), then `git push` (sends it to GitHub).
+
+</details>
+
+### How to submit
+
+In the SwiftShip repo, run the check script. It reads your repo only and sends nothing anywhere.
+
+```powershell
+python check.py M15-L28
+```
+
+If `python` opens the Microsoft Store, type `py check.py M15-L28`.
+
+You should now see: `1 passed, 0 failed`.
+
+<Troubleshoot>
+
+A `[FAIL]` line: the note does not name the pipeline. Check the entry in `m15-monitoring/tuning-notes.md`, save it and run the script again.
+
+</Troubleshoot>
+
+The script only reads your note. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-15: [high concurrency mode for notebooks in pipelines](https://learn.microsoft.com/en-us/fabric/data-engineering/configure-high-concurrency-session-notebooks-in-pipelines), [the copy activity](https://learn.microsoft.com/en-us/fabric/data-factory/copy-data-activity) and [monitoring pipeline runs](https://learn.microsoft.com/en-us/fabric/data-factory/monitor-pipeline-runs).
+
+Unconfirmed on a real screen:
+
+- the **Workspace settings**, **Data Engineering/Science**, **Spark settings**, **High concurrency** path and the **For pipeline running multiple notebooks** switch (read on Learn, not seen on screen)
+- the **Session tag** box under **Advanced settings** (the lesson also says it may sit on the **Settings** tab)
+- the **Run**, **Save**, **Edit**, **Monitor**, **Activity runs**, **Duration**, **Succeeded**, **In progress**, **Output** and **Gantt** labels
+- whether a notebook row's **Duration** shows the time its session took to start
+- whether a dragged arrow can be selected and removed with **Delete**
+- **Source control**, **Commit** and **Undo**
+- whether switching the setting on is saved at once or needs a button
+
+### Why each step was there
+
+- **Prerequisite check** made sure the only change later would be yours. Alternative: commit whatever is listed first.
+- **Steps 1 and 2** gave a before picture. Alternative: the pipeline's three dots (**...**), **View run history**.
+- **Step 3** allowed notebooks started by a pipeline to be packed into a shared session. Alternative: leave it off and set a custom pool on each notebook's environment.
+- **Step 4** made two notebooks eligible to share. Alternative: tag all five; one session holds at most 5 notebooks with the same tag, so five fits exactly.
+- **Steps 5 to 7** removed a wait that nothing needed and kept the waits that matter. Alternative: **Invoke pipeline** activities in a new pipeline, which is more to maintain.
+- **Steps 8 and 9** proved the load still works and is not longer. Alternative: count rows in the lakehouse's [SQL analytics endpoint](/glossary/#sql-analytics-endpoint).
+- **Steps 10 to 14** saved the change in Git from its home, the workspace, and kept the lesson for the team.
+
+The link in step 7 keeps the wait that the removed arrow used to give: `nb_silver_sales_lines`, and everything after it, waits for both notebooks, because the warehouse load reads `silver.supplier_prices`.
+
+### Other ways to speed up a pipeline
+
+<Compare id="m15-l28-pipeline-speed" />
+
+### Copy activity speed settings (read, not changed)
+
+Open `pl_sql_full_to_bronze` (M07) and select its Copy activity. Do not change anything. On its **Settings** tab, Learn lists:
+
+- **Intelligent throughput optimization**: **Auto**, **Standard**, **Balanced** or **Maximum**, or your own number. **Auto** picks the best for the source and destination.
+- **Degree of copy parallelism**: how many parts of the copy run at once.
+
+More throughput finishes sooner but uses more capacity at once. A small FreshMart table gains nothing, so **Auto** is the right setting there.
+
+### How the exam asks about this
+
+Skill: [DP-700 3.3.2](/exam-map/), optimise pipelines.
+
+<QA q="DP-700 3.3.2: A FreshMart pipeline runs five notebook activities, and each waits for a new Spark session. What can you turn on?">
+
+High concurrency for pipelines running multiple notebooks, and give the notebook activities the same session tag.
+
+</QA>
+
+<QA q="DP-700 3.3.2: Two SwiftShip notebook activities write different tables and do not read each other's output, yet run one after the other. What do you change?">
+
+Remove the link between them, so they start at the same time.
+
+</QA>
+
+<QA q="DP-700 3.3.2: A SwiftShip Copy activity moving a very large table is the longest activity. Which setting do you look at?">
+
+The Copy activity's throughput and parallelism settings, such as intelligent throughput optimization and degree of copy parallelism.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-700 3.3.2](/exam-map/). See the [Exam Map](/exam-map/).

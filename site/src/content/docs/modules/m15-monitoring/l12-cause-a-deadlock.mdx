@@ -1,0 +1,544 @@
+---
+title: "Cause a deadlock"
+description: Make two query windows on FreshMart's dev database wait for each other, see the database cancel one of them with error 1205, and write the rule that prevents it.
+sidebar:
+  order: 12
+lessonId: M15-L12
+module: M15
+useCase: both
+estMinutes: 22
+costNote: "Free. A few tiny queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You close the tabs and disconnect so the database pauses. Every update sets a value to itself and is rolled back, so no data is changed."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.4" }
+prerequisites: [M15-L11]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make two windows wait for each other on two FreshMart products, until the database cancels one.
+- Time: about 22 minutes, plus a 15-minute wait before the Paused check. Your SwiftShip turn: about 14 more minutes, plus the same wait.
+- Cost: nothing. No data is changed.
+:::
+
+**Why this matters:** two FreshMart jobs that update the same products in opposite order can block each other for good, and one of them fails. You need to know why, and how to stop it happening.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's **dev** database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, with the saved connection from M05-L03, signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A [transaction](/glossary/#transaction) is a group of changes treated as one. `BEGIN TRAN` starts it and `ROLLBACK TRAN` throws it away. While it is **open**, nothing is saved.
+- A [lock](/glossary/#lock) is a "keep off for now" mark on data that a transaction is changing.
+- A **deadlock** is a circle of waiting: A waits for B, and B waits for A. Neither can ever finish on its own.
+- The **deadlock victim** is the one the database picks to cancel. Its transaction is rolled back and it gets **error 1205**.
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open query tab keeps it awake, so steps 15 and 16 close the tabs and disconnect. It cannot cost money, because the free offer pauses when the seconds run out.
+
+This is the dev database only. You never run these files in test or production.
+
+</CostNote>
+
+### Connect and make the two windows
+
+<Step id="connect" title="1. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection. A paused database wakes now.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+Wait until the green mark appears. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and expand it again.
+- A message says your IP address is not allowed: click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+
+</Troubleshoot>
+
+<Step id="create-a" title="2. Create the Window A script">
+
+Make a new file named `m15-monitoring/sql/10-window-a.sql`, paste this into it and press **Ctrl+S**. Do not run it yet.
+
+It touches product 1, then product 2. `unit_price = unit_price` changes nothing but still locks the row. `@@TRANCOUNT` counts your open transactions. `SET LOCK_TIMEOUT -1` puts back the normal setting: wait with no limit.
+
+```sql title="m15-monitoring/sql/10-window-a.sql"
+-- 10-window-a.sql: WINDOW A. Run one numbered part at a time, in the order the lesson says.
+-- Both windows touch the same two products, in opposite order. Every update changes nothing.
+
+-- Part 1: touch product 1 and leave the transaction OPEN.
+-- LOCK_TIMEOUT 120000 means "give up waiting after 2 minutes" (error 1222), so a wait can never last for ever.
+SET LOCK_TIMEOUT 120000;
+BEGIN TRAN;
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 1;
+
+-- Part 2 (only after Window B part 1): touch product 2. It waits for Window B, and Window B soon waits for you: a deadlock.
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 2;
+
+-- Part 3: one window is told "error 1205" and is rolled back by the database. Window B has the same part 3. It is safe either way.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SET LOCK_TIMEOUT -1;
+SELECT @@TRANCOUNT AS open_transactions_in_window_a; -- must be 0
+```
+
+You should now see: a tab `10-window-a.sql`. This is **Window A**.
+
+</Step>
+<Step id="create-b" title="3. Create the Window B script">
+
+Make a new file named `m15-monitoring/sql/10-window-b.sql`, paste this into it and press **Ctrl+S**. Do not run it yet.
+
+It touches the same two products in the **opposite** order: 2, then 1. As in Window A, `SET LOCK_TIMEOUT -1` puts back the normal setting: wait with no limit.
+
+```sql title="m15-monitoring/sql/10-window-b.sql"
+-- 10-window-b.sql: WINDOW B. Run one numbered part at a time, in the order the lesson says.
+
+-- Part 1 (after Window A part 1): touch product 2 and leave the transaction OPEN.
+-- LOCK_TIMEOUT 120000 means "give up waiting after 2 minutes" (error 1222), so a wait can never last for ever.
+SET LOCK_TIMEOUT 120000;
+BEGIN TRAN;
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 2;
+
+-- Part 2 (after Window A part 2): touch product 1. Now each window waits for the other.
+UPDATE dbo.products SET unit_price = unit_price WHERE product_id = 1;
+
+-- Part 3: end the transaction. After a deadlock the victim has none left, so the check is safe either way.
+IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+SET LOCK_TIMEOUT -1;
+SELECT @@TRANCOUNT AS open_transactions_in_window_b; -- must be 0
+```
+
+You should now see: a tab `10-window-b.sql`. This is **Window B**.
+
+</Step>
+<Step id="side-by-side" title="4. Put the windows side by side">
+
+Drag the tab `10-window-b.sql` towards the right edge of the editor, and drop it when the right half is shaded.
+
+You should now see: Window A on the left and Window B on the right.
+
+</Step>
+
+### Make the deadlock
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. Only the highlighted lines run. If a list of connections opens, choose the FreshMart one.
+
+Read steps 7 and 8 before you start: you have 2 minutes between them. If you get stuck, close both window tabs, which rolls everything back.
+
+<Step id="a-part-1" title="5. Window A: lock product 1">
+
+In **Window A**, highlight the three lines of part 1 (`SET LOCK_TIMEOUT` to the `UPDATE`) and press **Ctrl+Shift+E**.
+
+You should now see: a message that 1 row was affected (the price trigger may add its own line). The transaction stays open.
+
+</Step>
+
+<Step id="b-part-1" title="6. Window B: lock product 2">
+
+In **Window B**, highlight the three lines of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: the same kind of message, at once. The two rows are different, so nobody waits.
+
+</Step>
+
+<Step id="a-part-2" title="7. Window A: ask for product 2">
+
+In **Window A**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: a running indicator. Window A is waiting for Window B.
+
+</Step>
+
+<Troubleshoot>
+
+At step 7, Window A finishes at once: step 6 did not run. Run part 3 in both windows and start again at step 5.
+
+</Troubleshoot>
+
+<Step id="b-part-2" title="8. Window B: ask for product 1">
+
+In **Window B**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: after a few seconds, one of the two windows shows **error 1205** ("deadlocked ... chosen as the deadlock victim") and the other finishes. Either window can be the victim. Note which.
+
+</Step>
+
+<Troubleshoot>
+
+- **Error 1222** (`Lock request time out`): 2 minutes passed. Run part 3 in both windows, then start again at step 5.
+- At step 8, Window B finishes at once and nothing waits: step 5 did not run. Run part 3 in both windows and start again.
+
+</Troubleshoot>
+
+<Step id="a-part-3" title="9. Window A: end its transaction">
+
+In **Window A**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0.
+
+</Step>
+
+<Step id="b-part-3" title="10. Window B: end its transaction">
+
+In **Window B**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0.
+
+</Step>
+
+<Troubleshoot>
+
+A number above 0: highlight all the part 3 lines in that window again and run them.
+
+</Troubleshoot>
+
+### Write the fix down
+
+<Step id="note" title="11. Write the rule that prevents it">
+
+Open `m15-monitoring/tuning-notes.md`, add these lines at the end and press **Ctrl+S**.
+
+```text
+## Deadlock on dbo.products
+- Cause: two transactions updated products 1 and 2 in opposite order.
+- Rule: every transaction touches products in product_id order.
+- Also: the app reruns a transaction that fails with error 1205.
+```
+
+You should now see: the lines in the file, with no dot beside the tab name.
+
+</Step>
+
+### Save your work
+
+<Step id="git-add" title="12. Mark the files for the next commit">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. `git add` marks only these files for the next commit.
+
+```powershell
+git add m15-monitoring/sql/10-window-a.sql m15-monitoring/sql/10-window-b.sql m15-monitoring/tuning-notes.md
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="13. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message. This is a Git commit, not a database commit.
+
+```powershell
+git commit -m "M15-L12: cause a deadlock"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Step id="git-push" title="14. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="15. Close the query tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save** (your files were saved before the commit).
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="16. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+**Wait at least 15 minutes** after you disconnected.
+
+<Step id="paused" title="17. Check that the database is paused">
+
+Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you caused a deadlock, wrote the rule that prevents it, and left no transaction open. In the next lesson you record one and read its report.
+
+## Stage 2 — Check yourself
+
+<QA q="How is a deadlock different from ordinary blocking?">
+
+Blocking ends by itself once the holder finishes. In a deadlock each side waits for the other, so neither can finish. The database has to cancel one.
+
+</QA>
+
+<QA q="What happens to the victim's transaction?">
+
+It is rolled back and the session gets error 1205. The other transaction carries on. Run the work again, from its start.
+
+</QA>
+
+<QA q="Why did steps 5 and 6 not wait?">
+
+Window A locked product 1 and Window B locked product 2. Waiting starts only when one asks for a row the other holds.
+
+</QA>
+
+<QA q="Why does touching products in product_id order prevent this deadlock?">
+
+Both transactions would ask for product 1 first. The second one waits at once, holding nothing the first needs. That is plain blocking, and no circle forms.
+
+</QA>
+
+<QA q="Each update sets unit_price to itself. Why does it still take a lock?">
+
+It is still an update. The database locks a row it writes, even when the new value equals the old one.
+
+</QA>
+
+<QA q="What does LOCK_TIMEOUT protect you from here?">
+
+A wait that never ends, for example if one window is left open. After 2 minutes the waiting statement stops with error 1222.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 14 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart is still running before you start. You delete nothing. An open query tab holds a session, which keeps FreshMart's database awake and can hold a lock.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session and rolling back anything still open.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+Two SwiftShip planning jobs update routes 1 and 2 in opposite order, and one of them sometimes fails. Cause it on purpose and write the rule that prevents it.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. Create these two files in `m15-monitoring/sql/` of that repo. Press **Ctrl+S** in each file before you run or close it.
+
+- `10-window-a.sql`: three parts. Lock route 1, then route 2, then roll back and show `@@TRANCOUNT`. Every update sets `distance_km` to itself.
+- `10-window-b.sql`: the same, but route 2 first, then route 1.
+
+In `m15-monitoring/tuning-notes.md`, add a short entry that uses the word **deadlock**, says the cause and gives the rule.
+
+Run in this order, one part at a time. Highlight only that part's lines, then press **Ctrl+Shift+E**.
+
+1. Window A part 1, then Window B part 1.
+2. Window A part 2, then Window B part 2 (within 2 minutes).
+3. Window A part 3, then Window B part 3.
+
+Rules:
+
+- Never write `COMMIT` or `KILL`. No update may change a value.
+- Set a lock timeout in both windows, so no wait lasts for ever.
+- At the end, `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B.
+
+Done looks like: one window showed error 1205, both windows show 0, the files are pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- Error 1222: you waited too long. Roll back in both windows and start again at part 1.
+- No error 1205 and a window finishes at once: an earlier part did not run. Roll back in both windows and start again.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- Both rows must be locked before either window asks for the second one. What order gives you that?
+- The roll back line should work even if nothing is open. Which counter can you test first?
+- Which setting limits how long a statement waits for a lock?
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark your files. `git add` marks only these for the next commit.
+
+   ```powershell
+   git add m15-monitoring/sql/10-window-a.sql m15-monitoring/sql/10-window-b.sql m15-monitoring/tuning-notes.md
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L12: SwiftShip deadlock caused"
+   ```
+
+   You should now see: `3 files changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to your database.
+
+   ```powershell
+   python check.py M15-L12
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L12`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that `tuning-notes.md` mentions a deadlock. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [the deadlocks guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-deadlocks-guide?view=azuresqldb-current), [analyze and prevent deadlocks in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/analyze-prevent-deadlocks?view=azuresql-db) and [optimized locking](https://learn.microsoft.com/en-us/sql/relational-databases/performance/optimized-locking?view=azuresqldb-current) (checked 2026-12-15).
+
+### The picture
+
+<Flow id="m15-l12-deadlock" />
+
+Unconfirmed on a real screen:
+
+- **Ctrl+Shift+E** running only the highlighted lines, and keeping one session per tab across runs
+- the green mark, dragging a tab into a second column, the running indicator, and a moved tab keeping its connection
+- the row-count messages, and the exact wording of errors 1205 and 1222 in VS Code
+- the portal word **Paused**
+
+### Why each step was there
+
+- **Step 1** opens the connection. Alternative: run any query and pick the connection when asked.
+- **Steps 2 to 4** make two sessions you can see at once. Alternative: two separate VS Code windows.
+- **Steps 5 to 8** build the circle in a fixed order, so it happens every time. Alternative: two loops that run until they collide, which is harder to follow.
+- **Steps 9 and 10** end both transactions. Alternative: close the tabs.
+- **Step 11** records the fix where the next person looks. Alternative: a comment in the procedure that updates products.
+- **Steps 12 to 17** keep the files and release the database. Alternative: use the **Source Control** view, and close the tabs one by one.
+
+### What the database did
+
+A background task looks for circles of waiting every few seconds. When it finds one, it usually cancels the transaction that is cheapest to undo. `SET DEADLOCK_PRIORITY LOW` lets a less important job volunteer to be the victim.
+
+With **optimized locking** (on in Azure SQL Database), a change holds one lock on the transaction's own ID instead of keeping a lock on each row. It lowers the chance of deadlocks but does not remove it, as you saw.
+
+FreshMart's `tr_products_price_change` trigger runs inside your transaction, so anything it writes is rolled back too.
+
+### Preventing and handling deadlocks
+
+- Touch tables and rows in the **same order** everywhere.
+- Keep transactions short, with no waiting for a person inside them.
+- Add an index so an update finds only the rows it needs.
+- Make the application **retry** after error 1205, with a short random pause first.
+
+`KILL` ends another session by force. You did not need it here, because the database ends a deadlock itself.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.4](/exam-map/), identify and resolve blocking and deadlocks.
+
+<QA q="DP-800 2.2.4: FreshMart's stock job sometimes fails with error 1205. What two changes help most?">
+
+Make every transaction update rows in the same order, and make the job retry the whole transaction after error 1205.
+
+</QA>
+
+<QA q="DP-800 2.2.4: SwiftShip's route job waits on another transaction, but no error appears and it finishes once the other commits. Is this a deadlock?">
+
+No. It is ordinary blocking: only one side waits, so no circle forms. Keep the other transaction short.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.4](/exam-map/). Microsoft's [transaction locking and row versioning guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=azuresqldb-current) goes deeper. See the [Exam Map](/exam-map/).

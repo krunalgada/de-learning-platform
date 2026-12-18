@@ -1,0 +1,607 @@
+---
+title: "Send the database's logs to Log Analytics"
+description: Make a Log Analytics workspace and tell FreshMart's dev database to send its errors, deadlocks and query numbers there, with a script and no key.
+sidebar:
+  order: 14
+lessonId: M15-L14
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "A few megabytes of logs, inside the first 5 GB a month that a Log Analytics pay-as-you-go workspace gives free, so no charge is expected. The workspace and setting keep running until you remove them in M15-L15. The queries also use a small part of the free Azure SQL database's vCore seconds."
+lastVerified: 2026-12-15
+whereAmI: azure-foundations
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.4.6" }
+prerequisites: [M15-L13]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import Compare from '../../../../components/Compare.astro';
+import Flow from '../../../../components/Flow.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will make FreshMart's dev database send its errors, deadlocks and numbers to a searchable store in Azure.
+- Time: about 24 minutes, plus a 15-minute wait before the Paused check. Your SwiftShip turn: about 16 more minutes, plus the same wait.
+- Cost: none expected. What you make keeps running until the next lesson removes it.
+:::
+
+**Why this matters:** last lesson you had to start a recorder before FreshMart's deadlock. With the logs sent away all the time, the next one is already written down.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with `10-window-a.sql` and `10-window-b.sql` in `m15-monitoring/sql/`
+- the [Azure CLI](/glossary/#azure-cli) from M01
+- FreshMart's **dev** database `{{SQL_DB}}` on `{{SQL_SERVER}}`, in the [resource group](/glossary/#resource-group) `{{RG}}`, signed in as your work user
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- **Azure Monitor** is Azure's service for collecting what your resources report.
+- A **resource log** is a line a resource writes about something that happened, such as an error or a deadlock.
+- A **metric** is a number measured again and again, such as how busy the processor is.
+- A **[Log Analytics workspace](/glossary/#log-analytics-workspace)** is the store that keeps logs so you can search them. Yours is called `{{LOG_WORKSPACE}}`.
+- A **diagnostic setting** is the instruction on one resource that says which logs and metrics to send, and where.
+- A **category** is one named kind of log, such as `Deadlocks`.
+- A **resource id** is the long full address of an Azure resource. It names the resource and is not a secret.
+- **Retention** is how many days the store keeps a line.
+
+<CostNote>
+
+**No charge expected.** A pay-as-you-go workspace takes in the first 5 GB a month free, and this course sends a few megabytes. The script keeps lines for 30 days.
+
+**Both things keep running after this lesson.** The next lesson (M15-L15) reads the logs and then deletes the setting and the workspace. Do it within a day or two.
+
+If you must stop the course here, remove them in [portal.azure.com](https://portal.azure.com):
+
+1. On `{{SQL_DB}}`, open **Diagnostic settings**, choose **Edit setting** on `diag-to-log`, then **Delete**.
+2. Open the workspace `{{LOG_WORKSPACE}}` and choose **Delete**.
+
+</CostNote>
+
+### Turn the sending on
+
+<Step id="create-script" title="1. Create the script">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/scripts/11-send-logs.ps1`, paste this into it and press **Ctrl+S**.
+
+It does three things: makes the workspace, looks up the database's resource id, and makes the setting `diag-to-log`. It checks first, so running it twice is safe. It never asks for a key.
+
+```powershell title="m15-monitoring/scripts/11-send-logs.ps1"
+# 11-send-logs.ps1 - makes a Log Analytics workspace and tells your DEV database to send its logs there.
+# It makes exactly two things: the workspace, and a diagnostic setting called diag-to-log on the database.
+# Run it again any time: a workspace or setting that exists is not made twice. 12-stop-logs.ps1 deletes both.
+param(
+    [Parameter(Mandatory = $true)][string]$ResourceGroup,
+    [Parameter(Mandatory = $true)][string]$SqlServer,
+    [Parameter(Mandatory = $true)][string]$Database,
+    [Parameter(Mandatory = $true)][string]$LogWorkspace,
+    [string]$SettingName = "diag-to-log"
+)
+
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-Host "FAILED: the Azure CLI (az) was not found. Install it (M01), then run this again."
+    exit 1
+}
+
+# 1. The workspace. Logs are kept 30 days. The first 5 GB a month are free; this course sends a few megabytes.
+$workspaceId = az monitor log-analytics workspace show --resource-group $ResourceGroup --workspace-name $LogWorkspace --query id --output tsv 2>$null
+if ($LASTEXITCODE -eq 0 -and $workspaceId) {
+    Write-Host "EXISTS  workspace $LogWorkspace"
+}
+else {
+    az monitor log-analytics workspace create --resource-group $ResourceGroup --workspace-name $LogWorkspace --retention-time 30 --output none
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAILED: the workspace $LogWorkspace was not made."
+        exit 1
+    }
+    $workspaceId = az monitor log-analytics workspace show --resource-group $ResourceGroup --workspace-name $LogWorkspace --query id --output tsv
+    if ($LASTEXITCODE -ne 0 -or -not $workspaceId) {
+        Write-Host "FAILED: the workspace was made but its id could not be read."
+        exit 1
+    }
+    Write-Host "CREATED workspace $LogWorkspace"
+}
+
+# 2. The database's own resource id: the diagnostic setting is attached to it.
+$databaseId = az sql db show --resource-group $ResourceGroup --server $SqlServer --name $Database --query id --output tsv
+if ($LASTEXITCODE -ne 0 -or -not $databaseId) {
+    Write-Host "FAILED: the database $Database was not found on $SqlServer."
+    exit 1
+}
+
+# 3. The diagnostic setting. No key is used: the setting points at the workspace by its resource id.
+$found = az monitor diagnostic-settings show --name $SettingName --resource $databaseId --query name --output tsv 2>$null
+if ($LASTEXITCODE -eq 0 -and $found) {
+    Write-Host "EXISTS  diagnostic setting $SettingName"
+    Write-Host "DONE: logs are flowing to $LogWorkspace."
+    exit 0
+}
+
+# The category lists go in small files, because PowerShell 5.1 drops the double quotes of JSON typed on the command line.
+$folder = Join-Path ([System.IO.Path]::GetTempPath()) ("diag-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $folder | Out-Null
+$logsFile = Join-Path $folder "logs.json"
+$metricsFile = Join-Path $folder "metrics.json"
+$categories = @("Errors", "Deadlocks", "Blocks", "Timeouts", "QueryStoreRuntimeStatistics", "QueryStoreWaitStatistics")
+$logsJson = "[" + (($categories | ForEach-Object { '{"category":"' + $_ + '","enabled":true}' }) -join ",") + "]"
+Set-Content -Path $logsFile -Value $logsJson -Encoding Ascii
+Set-Content -Path $metricsFile -Value '[{"category":"Basic","enabled":true}]' -Encoding Ascii
+
+az monitor diagnostic-settings create --name $SettingName --resource $databaseId --workspace $workspaceId --logs "@$logsFile" --metrics "@$metricsFile" --output none
+$created = $LASTEXITCODE
+Remove-Item -Path $folder -Recurse -Force -ErrorAction SilentlyContinue
+if ($created -ne 0) {
+    Write-Host "FAILED: the diagnostic setting $SettingName was not made."
+    exit 1
+}
+Write-Host "CREATED diagnostic setting $SettingName"
+Write-Host "DONE: logs are flowing to $LogWorkspace."
+exit 0
+```
+
+You should now see: a tab `11-send-logs.ps1`, with no dot beside the tab name.
+
+</Step>
+
+<Step id="run-script" title="2. Run the script">
+
+Open the terminal (**Terminal**, **New Terminal**), paste this and press **Enter**. It runs your file and hands it the resource group, the server, the database and the new workspace name.
+
+```powershell
+.\m15-monitoring\scripts\11-send-logs.ps1 -ResourceGroup {{RG}} -SqlServer {{SQL_SERVER}} -Database {{SQL_DB}} -LogWorkspace {{LOG_WORKSPACE}}
+```
+
+You should now see: `CREATED workspace {{LOG_WORKSPACE}}`, then `CREATED diagnostic setting diag-to-log`, then `DONE: logs are flowing to {{LOG_WORKSPACE}}.`
+
+</Step>
+
+Wait for the `DONE` line. It can take a few minutes.
+
+<Troubleshoot>
+
+- `running scripts is disabled`: run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (it allows your scripts in this terminal only), then run step 2 again.
+- A red message that mentions `az login`: run `az login` (it opens a browser to sign in), choose your work user, then run step 2 again.
+- `FAILED: the database ... was not found`: check the three names after the script. Also run `az account show` (it prints which subscription you are using).
+- A message about the name being in use or a conflict: a workspace with this name was deleted in the last 14 days and Azure still holds the name. Bring it back with `az monitor log-analytics workspace recover --resource-group {{RG}} --workspace-name {{LOG_WORKSPACE}}` (it undoes that delete), or pick a new workspace name in **My Names**. Then run step 2 again.
+- A message that the subscription is not registered for `Microsoft.OperationalInsights` or `microsoft.insights`: run `az provider register --namespace <the-name-in-the-message>` (it switches that service on for your subscription), wait a few minutes, then run step 2 again.
+
+</Troubleshoot>
+
+<Step id="check-setting" title="3. Look at the setting in the portal">
+
+In [portal.azure.com](https://portal.azure.com), signed in as your work user, open `{{SQL_DB}}` and choose **Diagnostic settings** (under **Monitoring**). Then choose **Edit setting** beside `diag-to-log`. Look, and do not save.
+
+- You should now see: `diag-to-log` in the list, pointing at `{{LOG_WORKSPACE}}`.
+- You should now see, in the setting: **Errors**, **Deadlocks**, **Blocks**, **Timeouts**, the two **QueryStore** categories and the **Basic** metric ticked.
+
+</Step>
+
+<Troubleshoot>
+
+The list is empty: check you opened the database `{{SQL_DB}}`, not the server. Refresh the page.
+
+</Troubleshoot>
+
+### Give it something to record
+
+You make one more deadlock, with the two window files from before. No recorder is needed this time.
+
+<Step id="connect" title="4. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+Wait for the green mark. A paused database takes about a minute to wake.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and expand it again.
+- Your IP address is not allowed: use the **Add Firewall Rule** dialog and add only your own address (as in M05-L03).
+
+</Troubleshoot>
+
+<Step id="open-a" title="5. Open the Window A script">
+
+In the Explorer, click `m15-monitoring/sql/10-window-a.sql`.
+
+You should now see: its tab. This is **Window A**.
+
+</Step>
+
+<Step id="open-b" title="6. Open the Window B script beside it">
+
+Right-click `m15-monitoring/sql/10-window-b.sql` and choose **Open to the Side**.
+
+You should now see: Window A on the left and Window B on the right.
+
+</Step>
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. If a list of connections opens, choose the FreshMart one.
+
+Read steps 9 and 10 first: you have 2 minutes between them.
+
+<Step id="a-part-1" title="7. Window A: lock product 1">
+
+In **Window A**, highlight the three lines of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: a message that 1 row was affected (the price trigger may add its own line).
+
+</Step>
+
+<Step id="b-part-1" title="8. Window B: lock product 2">
+
+In **Window B**, highlight the three lines of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: the same kind of message, at once.
+
+</Step>
+
+<Step id="a-part-2" title="9. Window A: ask for product 2">
+
+In **Window A**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: a running indicator. Window A is waiting.
+
+</Step>
+
+<Step id="b-part-2" title="10. Window B: ask for product 1">
+
+In **Window B**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: after a few seconds, **error 1205** in one window, and the other finishes.
+
+</Step>
+
+<Troubleshoot>
+
+- **Error 1222** (`Lock request time out`): 2 minutes passed. Run part 3 in both windows, then start again at step 7.
+- A part 2 line finishes at once and nothing waits: a part 1 did not run. Run part 3 in both windows and start again.
+
+</Troubleshoot>
+
+<Step id="a-part-3" title="11. Window A: end its transaction">
+
+In **Window A**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0.
+
+</Step>
+
+<Step id="b-part-3" title="12. Window B: end its transaction">
+
+In **Window B**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0.
+
+</Step>
+
+<Troubleshoot>
+
+A number above 0: highlight all the part 3 lines in that window and run them again.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="13. Close the tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save**, because you changed nothing in the files.
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="14. Disconnect so the database can pause">
+
+In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+### Save your script
+
+<Step id="git-add" title="15. Mark the file for the next commit">
+
+In the terminal, run this. `git add` marks only the script for the next commit.
+
+```powershell
+git add m15-monitoring/scripts/11-send-logs.ps1
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="16. Save the commit">
+
+`git commit -m "..."` saves the marked file with a message.
+
+```powershell
+git commit -m "M15-L14: send database logs to Log Analytics"
+```
+
+You should now see: `1 file changed`.
+
+</Step>
+
+<Step id="git-push" title="17. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+**Wait at least 15 minutes** after you disconnected.
+
+<Step id="paused" title="18. Check that the database is paused">
+
+Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: a workspace, a setting that keeps sending, and one deadlock on its way there. A new setting can take up to 90 minutes before lines arrive, so it is fine to leave the next lesson until later today. If the deadlock is missing then, run steps 4 to 14 again, then check Paused (step 18).
+
+## Stage 2 — Check yourself
+
+<QA q="What two things did the script make?">
+
+The Log Analytics workspace `{{LOG_WORKSPACE}}`, and the diagnostic setting `diag-to-log` on the dev database.
+
+</QA>
+
+<QA q="How is a resource log different from a metric?">
+
+A resource log is a line about one thing that happened, such as a deadlock. A metric is a number measured again and again, such as processor use.
+
+</QA>
+
+<QA q="Why did you not need a key or a password in the script?">
+
+You were signed in with `az`, and the setting points at the workspace by its resource id, which is an address and not a secret.
+
+</QA>
+
+<QA q="Which categories would tell FreshMart about deadlocks and about failed statements?">
+
+`Deadlocks` and `Errors`.
+
+</QA>
+
+<QA q="Why is this better for a night-time deadlock than the recorder from the last lesson?">
+
+The setting sends all the time, so you do not have to start anything before it happens. The lines also stay after the database pauses.
+
+</QA>
+
+<QA q="What is still running when this lesson ends, and which lesson stops it?">
+
+The diagnostic setting and the workspace. M15-L15 deletes both.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 16 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure FreshMart's work is closed before you start. You delete nothing here. An open query tab holds a session, which keeps FreshMart's database awake.
+
+FreshMart's workspace and setting stay: M15-L15 needs them, and removes them.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants its dev database to report to Log Analytics too, so a deadlock between the route planning jobs is kept. Work in your SwiftShip repo `{{REPO}}` (**File**, **Open Folder**).
+
+- Create `m15-monitoring/scripts/11-send-logs.ps1` in that repo by copying it from your FreshMart repo. It needs no changes. Press **Ctrl+S**.
+- Run it from a terminal in that repo, with SwiftShip's resource group `{{RG}}`, server `{{SQL_SERVER}}`, database `{{SQL_DB}}` and workspace `{{LOG_WORKSPACE}}`.
+- SwiftShip gets its own workspace, because the script looks for it in the resource group you give it. One workspace can receive several databases, but these two companies keep theirs apart.
+- In the portal, check that the setting `diag-to-log` is listed on `{{SQL_DB}}` with **Deadlocks** ticked.
+- Connect to `{{SQL_DB}}` with your work user, and cause one deadlock with your SwiftShip files `10-window-a.sql` and `10-window-b.sql`. Run part 1 in each window, then part 2 in each (within 2 minutes), then part 3 in each.
+- A new setting can take up to 90 minutes to start. If the next lesson shows no SwiftShip deadlock, connect, run parts 1, 2 and 3 in both windows again, close the tabs and disconnect. After 15 minutes, check the database shows **Paused**.
+
+Rules:
+
+- No key and no password goes into any file.
+- `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B at the end.
+
+Done looks like: the portal lists the setting, one window showed error 1205, the script is pushed, and the database shows **Paused**.
+
+**Both SwiftShip things keep running too.** M15-L15 removes them. If you stop the course here, in the portal open `{{SQL_DB}}`, **Diagnostic settings**, **Edit setting** on `diag-to-log`, **Delete**. Then open `{{LOG_WORKSPACE}}` and choose **Delete**.
+
+<Troubleshoot>
+
+- Error 1222: you waited too long. Run part 3 in both windows and start again at part 1.
+- The script says the database was not found: one of the names is still FreshMart's.
+- Another red message: if it mentions `az login`, run `az login` (signs you in). If it says a subscription is not registered, run `az provider register --namespace <the-name-in-the-message>` (switches that service on). Then run the script again.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The script has four parameters you must give. Which Stage 1 command shows their names?
+- Where in the portal is the list of settings: on the server, or on the database?
+- To run only some lines of a window, what do you do before the shortcut?
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions. Choose **Don't Save** only if you have not edited a file since **Ctrl+S**.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark your file. `git add` marks only this file for the next commit.
+
+   ```powershell
+   git add m15-monitoring/scripts/11-send-logs.ps1
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L14: SwiftShip logs to Log Analytics"
+   ```
+
+   You should now see: `1 file changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save the file with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to Azure.
+
+   ```powershell
+   python check.py M15-L14
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L14`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that the file exists. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [streaming export of Azure SQL metrics and logs](https://learn.microsoft.com/en-us/azure/azure-sql/database/metrics-diagnostic-telemetry-logging-streaming-export-configure?view=azuresql), [diagnostic settings](https://learn.microsoft.com/en-us/azure/azure-monitor/data-collection/diagnostic-settings), [log ingestion time](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-ingestion-time), [deleting a workspace](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/delete-workspace) and [Azure Monitor pricing](https://azure.microsoft.com/en-us/pricing/details/monitor/) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- the portal labels **Monitoring**, **Diagnostic settings**, **Edit setting**, and how the categories are worded there
+- the menu item **Open to the Side**, the green mark and the running indicator
+- the wording of the `az` error messages for a held name or an unregistered service
+- the exact wording of errors 1205 and 1222, and the portal word **Paused**
+- that the lines land in a table called `AzureDiagnostics` (the next lesson reads it)
+
+### The path of one line
+
+<Flow id="m15-l14-log-path" />
+
+### Where can the logs go?
+
+<Compare id="m15-l14-log-destinations" />
+
+### Which kind of record is which?
+
+<Compare id="m15-l14-log-kinds" />
+
+### Why each step was there
+
+- **Step 1** keeps the set-up as a file you can read and rerun. Alternative: click **Add diagnostic setting** in the portal, which leaves no record in Git.
+- **Step 2** makes the workspace first, because a setting needs somewhere to send to. Alternative: type the two `az` commands yourself.
+- **Step 3** proves the setting is there and what it sends. Alternative: `az monitor diagnostic-settings list`, which prints a resource's settings.
+- **Step 4** wakes the database. Alternative: run any query, which connects too.
+- **Steps 5 and 6** bring the two windows back. Alternative: drag one tab to the right.
+- **Steps 7 to 10** build the same circle as before. Alternative: wait for a real one, which you cannot plan.
+- **Steps 11 and 12** end both transactions. Alternative: close the tabs.
+- **Steps 13 and 14** let the database pause. The setting does not need your connection. Alternative: close VS Code.
+- **Steps 15 to 17** keep the script in Git. Alternative: use the **Source Control** view.
+- **Step 18** proves no free seconds are being used. Alternative: look again later the same day.
+
+The script writes the category lists into two small temporary files because Windows PowerShell 5.1 drops the double quotes from JSON (a text format for lists and values) typed on a command line. It deletes them afterwards.
+
+Lines are not instant. Azure SQL Database hands over its logs about every five minutes, and a brand new setting can take up to 90 minutes to start.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.4.6](/exam-map/), pick Azure Monitor settings for logs and telemetry (the records and numbers a system sends out about itself).
+
+<QA q="DP-800 2.4.6: FreshMart wants to search its database's deadlocks and errors for a month and be able to set alerts on them. Which destination does the diagnostic setting use?">
+
+A Log Analytics workspace, with the `Deadlocks` and `Errors` categories ticked.
+
+</QA>
+
+<QA q="DP-800 2.4.6: SwiftShip must send the same database logs on to a security tool made by another company, as they arrive. Which destination fits?">
+
+An event hub, which the other tool reads as a stream.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.4.6](/exam-map/). The next lesson (M15-L15) queries what you sent. See the [Exam Map](/exam-map/).

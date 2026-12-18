@@ -147,6 +147,7 @@ learner's values from **My Names**.
 | `{{RELEASE_ID}}` | managed identity Azure DevOps uses to release to production (M14-L14) | `id-{{PROJECT}}-release-prod` |
 | `{{DEVOPS_ORG}}` | Azure DevOps organization, shared by both companies (M14-L13) | `{{LEARNER}}-learning` |
 | `{{DEVOPS_PROJECT}}` | Azure DevOps project (M14-L13) | `{{PROJECT}}-release` |
+| `{{LOG_WORKSPACE}}` | Log Analytics workspace, made in M15-L14 and deleted in M15-L15 | `log-{{PROJECT}}-{{ENV}}` |
 
 **How to write a token:** in code blocks, write it as is (`az group create --name {{RG}}`).
 In prose, always put it in inline code: `` `{{RG}}` ``. Lessons are MDX,

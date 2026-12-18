@@ -1,0 +1,44 @@
+title: "Ways to speed up a slow dataflow"
+options:
+  - id: staging
+    name: "Turn staging on or off"
+    summary: "Choose whether a query stops in a staging area before its destination."
+    goodFor:
+      - "Off: FreshMart's small reference queries that go straight to the lakehouse"
+      - "On: a heavy join or grouping that staging can run faster"
+    watchOut:
+      - "A warehouse destination needs staging on"
+  - id: fast-copy
+    name: "Fast copy"
+    summary: "A faster copying engine for moving very large amounts of data."
+    goodFor:
+      - "A very large source, loaded into a lakehouse with few changes"
+    watchOut:
+      - "Small tables are below its size limit, and Microsoft lists a lakehouse destination with schemas as unsupported"
+  - id: folding
+    name: "Keep query folding"
+    summary: "The source does the filtering and grouping, so fewer rows travel."
+    goodFor:
+      - "A database source where SwiftShip needs only some rows or columns"
+    watchOut:
+      - "One step that cannot fold can stop the steps after it from folding"
+  - id: incremental
+    name: "Incremental refresh"
+    summary: "Each run reloads only the recent slice that changed."
+    goodFor:
+      - "A large, growing table with a date column, such as SwiftShip's shipments"
+    watchOut:
+      - "Needs a date column and a destination with a fixed schema and Replace"
+picker:
+  questions:
+    - id: problem
+      text: "What makes the dataflow slow?"
+      answers:
+        - text: "Small queries make an extra stop in staging"
+          points: { staging: 3 }
+        - text: "A huge amount of data is being copied"
+          points: { fast-copy: 3 }
+        - text: "Rows are filtered only after they arrive"
+          points: { folding: 3 }
+        - text: "Old rows are loaded again on every run"
+          points: { incremental: 3 }

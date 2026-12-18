@@ -53,7 +53,7 @@ function fakeTool(bin: string, name: string, script: string) {
 }
 
 describe('reference PowerShell scripts', () => {
-  it('there are the M06, M12, M13 and M14 scripts of each company', () => {
+  it('there are the M06, M12, M13, M14 and M15 scripts of each company', () => {
     expect(scripts.map((f) => f.split('\\').join('/').split('/evaluation/reference/')[1]).sort()).toEqual([
       'freshmart/m06-landing-zone/land-files.ps1',
       'freshmart/m12-gen-ai/scripts/07-create-openai.ps1',
@@ -71,6 +71,8 @@ describe('reference PowerShell scripts', () => {
       'freshmart/m14-cicd/scripts/drift-check.ps1',
       'freshmart/m14-cicd/scripts/print-sid.ps1',
       'freshmart/m14-cicd/scripts/run-sql-tests.ps1',
+      'freshmart/m15-monitoring/scripts/11-send-logs.ps1',
+      'freshmart/m15-monitoring/scripts/12-stop-logs.ps1',
       'swiftship/m06-landing-zone/land-files.ps1',
       'swiftship/m12-gen-ai/scripts/07-create-openai.ps1',
       'swiftship/m12-gen-ai/scripts/08-grant-sql-identity.ps1',
@@ -87,7 +89,18 @@ describe('reference PowerShell scripts', () => {
       'swiftship/m14-cicd/scripts/drift-check.ps1',
       'swiftship/m14-cicd/scripts/print-sid.ps1',
       'swiftship/m14-cicd/scripts/run-sql-tests.ps1',
+      'swiftship/m15-monitoring/scripts/11-send-logs.ps1',
+      'swiftship/m15-monitoring/scripts/12-stop-logs.ps1',
     ]);
+  });
+
+  // Every M15 script takes its names as parameters too, so the fake az tests (FreshMart) cover both copies.
+  it('the SwiftShip M15 scripts are the FreshMart ones, unchanged', () => {
+    const m15 = (company: string) => join(REF, company, 'm15-monitoring', 'scripts');
+    const names = readdirSync(m15('freshmart')).sort();
+    expect(names).toEqual(['11-send-logs.ps1', '12-stop-logs.ps1']);
+    expect(readdirSync(m15('swiftship')).sort()).toEqual(names);
+    for (const n of names) expect(readFileSync(join(m15('swiftship'), n), 'utf8'), n).toBe(readFileSync(join(m15('freshmart'), n), 'utf8'));
   });
 
   // Every M14 script takes its names as parameters, so the behaviour tests below (FreshMart) cover both copies.
@@ -844,5 +857,130 @@ describePs('drift-check.ps1 and run-sql-tests.ps1 against fakes, under %s', (_na
     const r = tests(mkdtempSync(join(tmpdir(), 'm14-none-')));
     expect(r.status).toBe(1);
     expect(r.calls).toEqual([]);
+  });
+});
+
+// A fake az for M15: keeps the workspace and the diagnostic setting in a state file, so a second run can be seen to make nothing.
+const FAKE_AZ_M15 = String.raw`
+import fs from 'node:fs';
+const dir = process.env.FAKE_AZ_DIR;
+const args = process.argv.slice(2);
+const line = args.join(' ');
+fs.appendFileSync(dir + '/az-calls.txt', line + '\n');
+const stateFile = dir + '/state.json';
+const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { workspace: null, setting: null };
+const save = () => fs.writeFileSync(stateFile, JSON.stringify(state));
+const arg = (name) => { const i = args.indexOf(name); return i === -1 ? undefined : args[i + 1]; };
+const out = (text) => process.stdout.write(text + '\n');
+const missing = () => { process.stderr.write('ERROR: ResourceNotFound\n'); process.exit(3); };
+if (process.env.FAKE_AZ_FAIL && line.includes(process.env.FAKE_AZ_FAIL)) { process.stderr.write('ERROR: fake failure\n'); process.exit(1); }
+if (line.startsWith('monitor log-analytics workspace show')) { if (!state.workspace) missing(); out(line.includes('--query id') ? '/subscriptions/sub-1/resourceGroups/rg-x/workspaces/' + state.workspace : state.workspace);
+} else if (line.startsWith('monitor log-analytics workspace create')) { state.workspace = arg('--workspace-name'); state.retention = arg('--retention-time'); save();
+} else if (line.startsWith('monitor log-analytics workspace delete')) { state.workspace = null; save();
+} else if (line.startsWith('sql db show')) { if (process.env.FAKE_NO_DB) missing(); out('/subscriptions/sub-1/resourceGroups/rg-x/servers/sql-x/databases/' + arg('--name'));
+} else if (line.startsWith('monitor diagnostic-settings show')) { if (!state.setting) missing(); out(state.setting.name);
+} else if (line.startsWith('monitor diagnostic-settings create')) {
+  const file = (name) => fs.readFileSync(arg(name).replace(/^@/, ''), 'utf8');
+  state.setting = { name: arg('--name'), resource: arg('--resource'), workspace: arg('--workspace'), logs: JSON.parse(file('--logs')), metrics: JSON.parse(file('--metrics')) }; save();
+} else if (line.startsWith('monitor diagnostic-settings delete')) { state.setting = null; save();
+}
+`;
+
+describePs('M15 Log Analytics scripts against a fake az, under %s', (_name, shell) => {
+  const M15 = join(REF, 'freshmart', 'm15-monitoring', 'scripts');
+  const newDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm15-'));
+    const bin = join(dir, 'fakebin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'fake-az.mjs'), FAKE_AZ_M15);
+    writeFileSync(join(dir, 'az-calls.txt'), '');
+    fakeTool(bin, 'az', 'fake-az.mjs');
+    return dir;
+  };
+  function run(dir: string, script: string, fail = '', noDb = false) {
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+    const env: NodeJS.ProcessEnv = { ...process.env, [pathKey]: join(dir, 'fakebin') + delimiter + (process.env[pathKey] ?? ''), FAKE_AZ_DIR: dir, FAKE_AZ_FAIL: fail };
+    if (noDb) env.FAKE_NO_DB = '1';
+    const lines = () => readFileSync(join(dir, 'az-calls.txt'), 'utf8').split(/\r?\n/).filter(Boolean);
+    const before = lines().length;
+    const r = spawnSync(shell, ['-NoProfile', '-File', join(M15, script), ...ARGS], { encoding: 'utf8', env });
+    const calls = lines().slice(before);
+    return { status: r.status, out: r.stdout + r.stderr, calls, commands: calls.map((c) => c.split(' --')[0].trim()) };
+  }
+  const state = (dir: string) => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  const ARGS = ['-ResourceGroup', 'rg-x', '-SqlServer', 'sql-x', '-Database', 'sqldb-x', '-LogWorkspace', 'log-x'];
+
+  it('11 makes the workspace, then the setting with the six logs and the Basic metric, by resource id', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    const r = run(dir, '11-send-logs.ps1');
+    expect(r.status, r.out).toBe(0);
+    expect(r.commands).toEqual([
+      'monitor log-analytics workspace show',
+      'monitor log-analytics workspace create',
+      'monitor log-analytics workspace show',
+      'sql db show',
+      'monitor diagnostic-settings show',
+      'monitor diagnostic-settings create',
+    ]);
+    expect(r.calls[1]).toContain('--workspace-name log-x --retention-time 30');
+    const s = state(dir);
+    expect(s.setting.name).toBe('diag-to-log');
+    expect(s.setting.resource).toBe('/subscriptions/sub-1/resourceGroups/rg-x/servers/sql-x/databases/sqldb-x');
+    expect(s.setting.workspace).toBe('/subscriptions/sub-1/resourceGroups/rg-x/workspaces/log-x');
+    expect(s.setting.logs).toEqual(['Errors', 'Deadlocks', 'Blocks', 'Timeouts', 'QueryStoreRuntimeStatistics', 'QueryStoreWaitStatistics'].map((category) => ({ category, enabled: true })));
+    expect(s.setting.metrics).toEqual([{ category: 'Basic', enabled: true }]);
+    expect(r.out).not.toMatch(/key/i);
+  });
+  it('11 run again makes nothing', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    run(dir, '11-send-logs.ps1');
+    const second = run(dir, '11-send-logs.ps1');
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual(['monitor log-analytics workspace show', 'sql db show', 'monitor diagnostic-settings show']);
+    expect(second.out).toContain('EXISTS  workspace log-x');
+  });
+  it('11 stops when the workspace cannot be made, and when the database is missing', { timeout: 90_000 }, () => {
+    const a = run(newDir(), '11-send-logs.ps1', 'workspace create');
+    expect(a.status).toBe(1);
+    expect(a.commands).toEqual(['monitor log-analytics workspace show', 'monitor log-analytics workspace create']);
+    const b = run(newDir(), '11-send-logs.ps1', '', true);
+    expect(b.status).toBe(1);
+    expect(b.commands).not.toContain('monitor diagnostic-settings create');
+  });
+  it('12 deletes the setting, then the workspace; a second run deletes nothing', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    run(dir, '11-send-logs.ps1');
+    const first = run(dir, '12-stop-logs.ps1');
+    expect(first.status, first.out).toBe(0);
+    expect(first.commands).toEqual([
+      'sql db show',
+      'monitor diagnostic-settings show',
+      'monitor diagnostic-settings delete',
+      'monitor log-analytics workspace show',
+      'monitor log-analytics workspace delete',
+    ]);
+    expect(first.calls[4]).toContain('--yes');
+    expect(first.calls[4]).not.toMatch(/--force/);
+    expect(state(dir)).toMatchObject({ workspace: null, setting: null });
+    const second = run(dir, '12-stop-logs.ps1');
+    expect(second.status, second.out).toBe(0);
+    expect(second.commands).toEqual(['sql db show', 'monitor diagnostic-settings show', 'monitor log-analytics workspace show']);
+  });
+  it('12 is safe when the database is gone and when only the workspace is left', { timeout: 90_000 }, () => {
+    const gone = run(newDir(), '12-stop-logs.ps1', '', true);
+    expect(gone.status, gone.out).toBe(0);
+    expect(gone.commands).toEqual(['sql db show', 'monitor log-analytics workspace show']);
+  });
+  it('12 does not say DONE when a delete fails', { timeout: 90_000 }, () => {
+    const dir = newDir();
+    run(dir, '11-send-logs.ps1');
+    const r = run(dir, '12-stop-logs.ps1', 'workspace delete');
+    expect(r.status).toBe(1);
+    expect(r.out).not.toContain('DONE');
+    const other = newDir();
+    run(other, '11-send-logs.ps1');
+    const s = run(other, '12-stop-logs.ps1', 'diagnostic-settings delete');
+    expect(s.status).toBe(1);
+    expect(s.commands).not.toContain('monitor log-analytics workspace delete');
   });
 });

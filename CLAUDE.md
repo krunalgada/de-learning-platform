@@ -67,7 +67,7 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   user and two groups (SG2), sensitivity labels and networking are walkthroughs
   (SG3, SG13). Real-run Part J is M13-L01–L25. See
   `docs/handoff/2026-12-10-after-plan-14.md`.
-- **Plan 15 (built, pull request open from `feat/m14-cicd`):** M14 CI/CD ×28,
+- **Plan 15 (merged, PR #18, `10317d6`):** M14 CI/CD ×28,
   with an Opus whole-branch review plus one fix wave. 145 of 179 skills covered,
   197 lessons. Rulings CD1–CD18 and P1–P28 are in
   `docs/superpowers/plans/2026-12-10-plan-15-m14-cicd.md`: GitHub Actions does CI
@@ -76,8 +76,16 @@ Read it fully before doing anything. Deeper context lives in `docs/`.
   workspace only, never branch out (CD13); Test and Production models are pointed
   at their warehouse by parameter rules (P24). Real-run Part K is M14-L01–L28. See
   `docs/handoff/2026-12-15-after-plan-15.md`.
-- **Next:** the owner merges the Plan 15 pull request, then a Plan 16 (M15)
-  plan session (Opus, high).
+- **Plan 16 (built, pull request open from `feat/m15-monitoring`):** M15 Monitoring and
+  optimisation ×35, with an Opus whole-branch review plus one fix wave. 169 of
+  179 skills covered, 232 lessons. Rulings MO1–MO16 and P1–P41 are in
+  `docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md`. Azure SQL first
+  (plans, DMVs, Query Store, the procedure rewrite shipped as the second
+  release, isolation, blocking, deadlocks, Log Analytics); then Fabric: watch,
+  break and fix on purpose (each break undone in the same lesson), tune. Real-run
+  Part L is M15-L01–L35. See `docs/handoff/2026-12-18-after-plan-16.md`.
+- **Next:** the owner merges the Plan 16 pull request, then a Plan 17 (M16
+  AI-assisted development) plan session (Opus, high).
 - Each plan in `docs/superpowers/plans/` ends with an execution record: the
   rulings made on the owner's behalf and the deferred minor fixes.
 - **Progress page:** `docs/status/index.html` (double-click it, or start the
@@ -332,6 +340,23 @@ Writers must get these right the first time; `lesson-author` and
   - Model changes go through Git **Update all**, not XMLA (P25); set XMLA to Read Write only if Update all errors.
   - A new SQL project object needs a line in `m14-cicd/sql-tests/integration/02-objects-exist.sql`.
   - `drift-check.ps1 -DropsOnly` (release CheckProd) blocks a release that removes an object, and does not catch hand edits in production (P7).
+- **Monitoring lessons (Plan 16):**
+  - Every break is undone in the same lesson, and a check proves it (Source control shows no change; the KQL function equals M11's; `SELECT @@TRANCOUNT` is 0 in both windows).
+  - Concurrency demos roll back: every `UPDATE` sits between `BEGIN TRAN` and `ROLLBACK` and sets a column to itself (only `08-window-a.sql` adds 0.01); never `COMMIT`, never `KILL`. Window files wait under `SET LOCK_TIMEOUT`.
+  - Diagnosis runs only in dev `{{SQL_DB}}`; a fix reaches test and production only through the release path (pull request, `sql-cd.yml`, `release.yml`). No hand `ALTER PROCEDURE` or `CREATE INDEX`, no automatic index tuning.
+  - Quote nothing from a run: no durations, reads, CU, file counts or Spark job counts. Compare ("fewer", "shorter", "the same"). Only `m15-expected.json` numbers are quoted.
+  - The Log Analytics workspace and the diagnostic setting are deleted in the lesson after the one that made them (`11-send-logs.ps1` / `12-stop-logs.ps1`); the Extended Events session is dropped in the lesson that creates it.
+  - Table and column names of Log Analytics and workspace monitoring are marked unconfirmed until the real run (Plan 16 Task 2 provisional rulings).
+  - M15 code lives in `m15-monitoring/` (sql, scripts, kql, nb_table_health, warehouse) and is tested by `monitoring.test.ts` plus the KQL, notebook, warehouse, PowerShell, CI/CD and code-sync tests.
+- **What M15 leaves behind (Plan 16; M16 onward must respect it):**
+  - `dbo.usp_top_customers_by_region` (SwiftShip: `usp_late_shipments_by_depot`) is set-based and reached test and production only through the release path (dev `{{SQL_DB}}` keeps the old text; M14 never publishes to dev); its unit test `06-top-customers-same-answer.sql` guards the answer. M05-L15 still shows the old text through `stages/M05-L15/`.
+  - `nb_table_health` exists in the dev workspace. `nb_silver_sales_lines` cell 2 no longer counts (M08-L11 shows the old cell through `stages/M08-L11/`).
+  - Workspace monitoring collection is off, but its monitoring item and eventhouse exist.
+  - `act_job_alerts` exists with its rule stopped.
+  - `TillEvents` has an explicit ingestion batching policy at the defaults (5 min, 500, 1024 MB), set by `28-restore-policy.kql`.
+  - `m09-warehouse/17-statistics.sql` ran in the dev warehouse (statistics `st_sales_*` on `fact.sales`).
+  - The BPA fix is in `fabric/` (hidden `Sales` keys have `isAvailableInMdx: false`); never undo it when editing TMDL.
+  - Left on by design: high concurrency for pipelines, `pl_bronze_to_gold` notebooks running side by side (L28), and **Log Eventstream activity** for `es_till`.
 - **Never run two site builds at once** (they share `site/dist/`).
 - **Write files with the Edit/Write tools (UTF-8).** PowerShell redirection has
   written Windows-1252 bytes into this repo before.

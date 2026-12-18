@@ -1,0 +1,563 @@
+---
+title: "Fix the model problem through a pull request"
+description: Turn off IsAvailableInMdx on the hidden key columns of FreshMart's Sales table on a branch, merge it through a pull request, update the dev workspace from Git, run Best Practice Analyzer again and check the report is no slower.
+sidebar:
+  order: 34
+lessonId: M15-L34
+module: M15
+useCase: both
+estMinutes: 25
+costNote: "Free. A pull request, an update from Git and a read-only check add no charge. No Azure SQL database is woken. Needs a live Fabric trial. Workspace monitoring from M15-L18 keeps collecting until M15-L35 turns it off. That is expected."
+lastVerified: 2026-12-17
+whereAmI: semantic-model
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: null
+  reporting: monitor
+exams:
+  - { exam: DP-600, skill: "3.2.3" }
+prerequisites: [M15-L33]
+---
+
+import Flow from '../../../../components/Flow.astro';
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import Compare from '../../../../components/Compare.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will fix last lesson's finding in the model's text files on a branch, merge it through a pull request, and prove the fix with Best Practice Analyzer.
+- Time: about 25 minutes of your time. Your SwiftShip turn: about 20 more minutes.
+- Cost: free. You need a live Fabric trial.
+:::
+
+**Why this matters:** a finding is only useful when it ends in a safe change. The fix is tiny, and the route is the point: branch, pull request, merge, update. Every model change in this course goes that way.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- M15-L33 done: Tabular Editor 2 installed, `BPARules.json` in your **Downloads** folder, and your note saved in `m15-monitoring/tuning-notes.md`
+- the [semantic model](/glossary/#semantic-model) `sm_sales` and the report `rep_sales` in `{{WORKSPACE}}`, which is connected to Git (M14-L20)
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code with a terminal
+- your normal browser, signed in to GitHub, and [app.fabric.microsoft.com](https://app.fabric.microsoft.com) signed in as your work user
+- your [Fabric trial](/glossary/#fabric-trial) still running
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Programs change their menus now and then. If a label differs slightly, pick the option with the same meaning.
+
+### Words you need today
+
+- **MDX** is an older query language for models. Today's reports use DAX, so only old tools need MDX.
+- **IsAvailableInMdx** is a switch on each column of the model. Last lesson you found that it is on for the hidden key columns of `Sales`, where nothing needs it. The setting only matters to old MDX tools. In the model's text files it is written `isAvailableInMdx: false` to switch it off.
+- **CRLF** and **LF** are two ways a text file marks the end of a line (Windows uses CRLF, many other systems use LF). If a file's line endings change, Git shows every line as changed.
+- [TMDL](/glossary/#tmdl) is the plain-text format of the model. `fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl` is the file for the `Sales` table. It uses tabs to show what belongs to what.
+- A **find and replace** is an editor feature that finds some text everywhere in a file and swaps it for other text.
+- A [regular expression](/glossary/#regular-expression) is a pattern for text. Today you only need two symbols: `^` means "start of a line" and `$` means "end of a line".
+- **Update all** is the button in the workspace's **Source control** that copies newer files from Git into the workspace.
+
+Here are three ways to apply a model fix. You use the first.
+
+<Compare id="m15-l34-apply-model-fix" />
+
+### The route of the fix
+
+<Flow id="m15-l34-fix-travels" />
+
+### What you are about to do
+
+You add one line under each hidden key column of `Sales`, on a new branch. The line changes no measure, no data and no parameter, and `WorkspaceId` and `WarehouseId` are not touched. Then you send it through a pull request, copy it into the dev workspace, and run the checklist again.
+
+<CostNote>
+
+**Free.** No Azure SQL database is woken, so there is no Paused check today. The XMLA endpoint stays **Read Only**. Workspace monitoring from M15-L18 keeps collecting until M15-L35 turns it off. That is expected. Never open or publish `sm_sales.pbip`: it lacks `Average basket` and the M parameters and would overwrite the workspace model.
+
+</CostNote>
+
+Where you start: in Fabric (work user), open `{{WORKSPACE}}` and select **Source control**.
+
+You should now see: an empty **Changes** list, and an empty **Updates** list. The item `act_job_alerts` may be listed. Leave it alone: it holds your email and is never committed or undone.
+
+<Troubleshoot>
+
+- Other items are under **Changes**: you saved something by mistake. Tick only that item and select **Undo**. Never select **Undo** on `act_job_alerts`.
+- Items are under **Updates**: select **Update all**, then **Update**, before you start.
+- Git operations fail: your token ran out after 30 days. Renew it as in M14-L20.
+
+</Troubleshoot>
+
+### Make the change on a branch
+
+<Step id="make-branch" title="1. Make a branch">
+
+In VS Code's terminal in `{{REPO}}`, run these three commands one at a time:
+
+```powershell
+git switch main
+git pull
+git switch -c perf/model-bpa
+```
+
+You should now see: `Switched to a new branch 'perf/model-bpa'`.
+
+</Step>
+
+- `git switch main` moves you to the shared [branch](/glossary/#branch).
+- `git pull` downloads what GitHub has and your laptop lacks.
+- `git switch -c` makes a new [feature branch](/glossary/#feature-branch) and moves you onto it, so `main` stays untouched until the pull request is merged. Your two saved notes from L32 and L33 come along with you.
+
+<Troubleshoot>
+
+- `a branch named 'perf/model-bpa' already exists`: you tried this before. Run `git switch perf/model-bpa` (moves you onto it), then open `Sales.tmdl`. If the lines `isAvailableInMdx: false` are already there, skip to step 5.
+- `would be overwritten`: if it names a file other than `m15-monitoring/tuning-notes.md`, run `git status` (lists changed files) and commit or undo that file first.
+- A text editor opens during `git pull`: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+</Troubleshoot>
+
+<Step id="open-find" title="2. Open the Sales file and its find box">
+
+In the Explorer, open `fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl`, then press **Ctrl+H**.
+
+You should now see: the file, and a find and replace box at its top right with two text boxes.
+
+</Step>
+
+<Troubleshoot>
+
+- No `Sales.tmdl` there: run `git pull` again. If it is still missing, the workspace was not synced in M14-L20.
+- The find box does not open: click inside the file first, then press **Ctrl+H** again.
+
+</Troubleshoot>
+
+<Step id="type-patterns" title="3. Turn on regular expressions and type the two patterns">
+
+Select the **Use Regular Expression** button (the small `.*` at the right of the find box). Type this in the first box:
+
+```text
+^([ \t]+)isHidden$
+```
+
+Then type this in the second box:
+
+```text
+$1isHidden\n$1isAvailableInMdx: false
+```
+
+The first box finds a line that is only spaces or tabs and then the word `isHidden`, and remembers those tabs as `$1`. The second puts the same line back, then a new line with the same tabs and the new switch. In the second box, `\n` means "a new line".
+
+You should now see: the highlighted `isHidden` lines under the columns `date_key`, `store_key`, `product_key`, `customer_key`, `order_id` and `line_no`.
+
+</Step>
+
+<Troubleshoot>
+
+- "No results": check the `.*` button is on (it has a box round it) and that you typed the pattern exactly, with no space before `^`.
+- Other lines are highlighted too: only hidden columns have `isHidden` on a line of their own. If a column you did not expect is highlighted, write its name in your notes and read the highlights before you continue.
+- Highlights appear in another file: check the tab name says `Sales.tmdl` and the path starts `fabric/sm_sales`.
+
+</Troubleshoot>
+
+<Step id="replace-all" title="4. Replace all and save">
+
+Select the **Replace All** button (the icon at the right of the second box), close the find box with **Esc**, and press **Ctrl+S**.
+
+You should now see: under each hidden key column, a new line `isAvailableInMdx: false` lined up with `isHidden`, and no dot beside the tab name.
+
+</Step>
+
+Do not touch any `measure` line. The result for one column looks like this:
+
+```text
+	column store_key
+		dataType: int64
+		isHidden
+		isAvailableInMdx: false
+		summarizeBy: none
+		sourceColumn: store_key
+```
+
+<Troubleshoot>
+
+- The new lines look pushed in too far or not at all: undo with **Ctrl+Z** until they are gone, and check the second box is typed exactly as in step 3 (it has `$1` twice).
+- The text `\n` appears inside the file: **Use Regular Expression** was off. Press **Ctrl+Z**, turn it on and replace again.
+- You replaced twice and have two new lines under a column: press **Ctrl+Z** until each column has one.
+
+</Troubleshoot>
+
+### Send it through a pull request
+
+<Step id="git-add" title="5. Mark the files for the commit">
+
+`git add` marks files for the next commit. The model file is today's change. The folder `m15-monitoring/` marks your two saved notes from L32 and L33, which were waiting uncommitted.
+
+```powershell
+git add m15-monitoring/ fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="6. Save the commit">
+
+`git commit -m "..."` saves the marked files in your history, with a message.
+
+```powershell
+git commit -m "M15-L34: switch off IsAvailableInMdx on the hidden Sales keys"
+```
+
+You should now see: `2 files changed` or `3 files changed`, and a line about insertions.
+
+</Step>
+
+<Troubleshoot>
+
+`nothing to commit`: you did not save the file, or you are on the wrong branch. Press **Ctrl+S** in `Sales.tmdl`, run `git status` (lists changed files), then add and commit again.
+
+</Troubleshoot>
+
+<Step id="git-push" title="7. Send the branch to GitHub">
+
+`git push -u origin perf/model-bpa` sends the branch to GitHub, where a pull request can be made. `-u` remembers the link.
+
+```powershell
+git push -u origin perf/model-bpa
+```
+
+You should now see: a line including `[new branch]`.
+
+</Step>
+
+<Step id="open-pr" title="8. Open the pull request">
+
+On your `{{REPO}}` page on GitHub (your normal browser), select **Compare & pull request** in the yellow banner, check **base** says `main`, then select **Create pull request**. A [pull request](/glossary/#pull-request) is a request to merge a branch, which others can review first.
+
+You should now see: the pull request page, with a **Merge pull request** button.
+
+</Step>
+
+Before you merge, you can open **Files changed**: the green lines should be the new `isAvailableInMdx: false` lines and your two notes, and nothing else in `Sales.tmdl`.
+
+<Troubleshoot>
+
+- No banner: select **Pull requests**, **New pull request**, and set **compare** to `perf/model-bpa`.
+- The whole of `Sales.tmdl` shows as changed: the line endings changed (CRLF and LF, see the words above). In VS Code select **CRLF** or **LF** at the bottom right, pick the other one, save, then run `git add fabric/sm_sales.SemanticModel/definition/tables/Sales.tmdl`, `git commit -m "M15-L34: fix line endings"` and `git push` (each marks, saves and sends the fix).
+- The GitHub check for database changes (`sql-ci`) does not run: that is right, you changed no database files.
+
+</Troubleshoot>
+
+<Step id="merge-pr" title="9. Merge it">
+
+Select **Merge pull request**, then **Confirm merge**.
+
+You should now see: a purple **Merged** label.
+
+</Step>
+
+<Troubleshoot>
+
+The button says **Squash and merge** or **Rebase and merge**: select the small arrow beside it and choose **Create a merge commit**.
+
+</Troubleshoot>
+
+### Bring it into the workspace and prove it
+
+The workspace still has the old model. Merging changes Git only. Do not edit anything in `{{WORKSPACE}}` before the next step.
+
+<Step id="update-all" title="10. Update the workspace from Git">
+
+In Fabric (work user), in `{{WORKSPACE}}`, select **Source control**, then **Updates**, then **Update all**, and confirm with **Update**.
+
+You should now see: the **Updates** list empty, and `sm_sales` showing **Synced**.
+
+</Step>
+
+<Troubleshoot>
+
+- An error about XMLA or write permission: set the [XMLA endpoint](/glossary/#xmla-endpoint) to **Read Write** (as in M13-L10, step 1), run **Update all** again, then set it back to **Read Only**.
+- **Conflict**, or a **Resolve Conflicts** button: the model was also edited in the workspace. If that edit was a mistake, choose **Accept incoming changes** (the workspace edit is lost). If you need the edit, note it first, accept, and redo it on a new branch.
+- An error about indentation or `Sales.tmdl`: the file has a tab mistake and the workspace keeps the old model. Run `git switch main`, `git pull`, `git switch -c fix/model-bpa`, fix the lines as in step 3, then `git add` the file, `git commit -m "M15-L34: fix the tabs"`, `git push -u origin fix/model-bpa`, merge a new pull request and select **Update all** again.
+- `sm_sales` shows **Uncommitted changes** after the update: Fabric may tidy the file, for example by adding a `lineageTag` (an ID it gives each object). Tick it under **Changes**, type `M15-L34: Fabric tidy-up` and select **Commit**.
+
+</Troubleshoot>
+
+<Step id="rerun-bpa" title="11. Run Best Practice Analyzer again">
+
+Open **Tabular Editor 2** (**Start**, type `Tabular Editor`). Then, one look at a time:
+
+- Choose **File**, **Open**, **From DB...**, paste your workspace address, use **Microsoft Entra MFA**, select **OK**, and choose `sm_sales`, as in M15-L33 steps 4 to 6. You should now see: the main window with **Tables**.
+- Choose **Tools**, **Best Practice Analyzer**, find the rule **[Performance] Set IsAvailableInMdx to false on non-attribute columns** and select it. You should now see: the `Sales` columns `date_key`, `store_key`, `product_key`, `customer_key`, `order_id` and `line_no` no longer listed. Other tables, such as `Store` or `Product`, may still be listed: you fixed `Sales` only, and the others are left for later.
+
+Never press **Fix**. Close Tabular Editor 2, and if it asks to save, answer **No**.
+
+</Step>
+
+<Troubleshoot>
+
+- The `Sales` columns are still listed: the analyzer may hold the old result. Select **Refresh** in its window. If they stay, check **Source control** says **Synced** and that your file has the new lines on `main` on GitHub.
+- The rules list is empty: the rules were forgotten. Choose **Tools**, **Manage BPA Rules...**, **Add...** and pick `BPARules.json` from **Downloads**.
+- Connection errors: see M15-L33 step 5's Troubleshoot box.
+- You saved by mistake: in **Source control**, tick only `sm_sales` and select **Undo**. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+<Step id="check-role" title="12. Check the Store manager role">
+
+In Fabric (work user), in `{{WORKSPACE}}`, open the **...** menu beside `sm_sales`, select **Security** and select `Store manager`.
+
+You should now see: `{{MANAGERS_GROUP}}` listed under **Members**.
+
+</Step>
+
+Role members live in the service, not in Git, so check them after any change to the model.
+
+<Troubleshoot>
+
+- The group is missing: type `{{MANAGERS_GROUP}}` in the **Members** box, select **Add**, then **Save**.
+- No **Security** item or no role: you skipped M13-L10. Skip this step.
+
+</Troubleshoot>
+
+<Step id="pull-main" title="13. Bring your laptop up to date">
+
+`git switch main` leaves the feature branch. `git pull` downloads the merge you made on GitHub.
+
+```powershell
+git switch main
+git pull
+```
+
+You should now see: `Switched to branch 'main'`, then `Sales.tmdl` in the list of updated files, or `Already up to date.`.
+
+</Step>
+
+<Troubleshoot>
+
+`Your local changes would be overwritten`: run `git status` (lists changed files) and commit them on your branch first.
+
+</Troubleshoot>
+
+What you have now: the fix is in Git and in the dev workspace, the analyzer no longer lists the `Sales` hidden keys, your L32 and L33 notes are on GitHub, and no job of yours is running. Workspace monitoring from M15-L18 is still collecting until M15-L35 turns it off. That is expected.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did you change the TMDL files on a branch, rather than press Fix in Tabular Editor 2?">
+
+Fix would change the workspace model and not Git, so the two would differ and nobody would see a review. On a branch, the pull request shows the exact lines, and Git stays the home of the model.
+
+</QA>
+
+<QA q="The pull request is merged, but the analyzer still lists the Sales columns. What did you forget?">
+
+**Update all** in the workspace's **Source control**. Merging changes Git only. The analyzer reads the model in the workspace.
+
+</QA>
+
+<QA q="The analyzer still lists hidden keys of other tables. Did the fix fail?">
+
+No. You changed the `Sales` table only. The rule applies to every table, and the others are left for a later change of their own.
+
+</QA>
+
+<QA q="Why is the fix safe to make with no report broken?">
+
+Switching off `IsAvailableInMdx` on hidden keys changes only how the model stores them for old MDX tools. No measure, no data and no report field uses it.
+
+</QA>
+
+<QA q="Why check the Store manager role after Update all?">
+
+The members of a model role live in the service, not in the Git files. A quick look shows the managers group is still listed.
+
+</QA>
+
+<QA q="After a metadata-only change, what would you expect Performance analyzer to show for the same visual?">
+
+About the same, because no measure, data or relationship changed. You describe it as the same, not with new numbers.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 20 more minutes.
+
+Cost: free. This is the SwiftShip dev workspace only, and no Azure SQL database is woken.
+
+<Cleanup>
+
+Cleanup means closing FreshMart's things and checking for leftovers, so you do not change the wrong company's model. You delete nothing. Workspace monitoring from M15-L18 keeps collecting until M15-L35 turns it off. That is expected.
+
+1. Close Tabular Editor 2 if it is open. If it asks to save, answer **No**.
+
+   You should now see: no Tabular Editor window.
+2. In VS Code, press **Ctrl+S** in each open file.
+
+   You should now see: no dot beside any tab name.
+3. Click the bin icon on the terminal panel. It ends the terminal, which is still in FreshMart's folder.
+
+   You should now see: the terminal panel closed.
+4. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+5. Choose **File**, **Open Folder**, and pick your SwiftShip repo `{{REPO}}`.
+
+   You should now see: the SwiftShip folder name at the top of the Explorer.
+6. Choose **Terminal**, **New Terminal**, and run `git status --short` (lists unsaved changes, one line each). Two saved notes may be listed in `m15-monitoring/`: that is fine, you commit them in this lesson.
+
+   You should now see: no lines, or only `m15-monitoring/tuning-notes.md`.
+7. Run `git switch main` (moves to the shared branch).
+
+   You should now see: `Already on 'main'` or `Switched to branch 'main'`.
+8. Run `git pull` (downloads what GitHub has and your laptop lacks).
+
+   You should now see: `Already up to date.` or a list of updated files.
+9. Run `git branch --list perf/model-bpa` (shows that branch if you made it before).
+
+   You should now see: nothing printed, unless you tried this before.
+
+   <Troubleshoot>
+
+   - Step 9 prints the branch name: open `fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl`. If `isAvailableInMdx: false` is already there, your change is merged, so just check it. If not, run `git switch perf/model-bpa` and continue there.
+   - `Your local changes ... would be overwritten`: finish the earlier lesson's commit first.
+   - A text editor opens during `git pull`: save and close it. In [Vim](/glossary/#vim), press **Esc**, type `:wq`, press **Enter**.
+
+   </Troubleshoot>
+10. In Fabric (work user), open the SwiftShip workspace `{{WORKSPACE}}` and select **Source control**.
+
+    You should now see: empty **Changes** and **Updates** lists, except possibly `act_job_alerts`, which you leave alone.
+
+</Cleanup>
+
+### The brief
+
+Last lesson you noted the finding on the hidden keys of `Parcels` in SwiftShip's `sm_parcels`. Fix it the safe way. Your files are in your SwiftShip repo `{{REPO}}`: `m15-monitoring/tuning-notes.md` (already written, only needs committing) and `fabric/sm_parcels.SemanticModel/definition/tables/Parcels.tmdl`.
+
+- On a branch `perf/model-bpa`, switch off `IsAvailableInMdx` on the hidden key columns of `Parcels` in that file. Press **Ctrl+S** when done. Touch no measure and no parameter.
+- Commit that file and the whole `m15-monitoring/` folder, push, open a pull request and merge it.
+- In the SwiftShip workspace, run **Update all**.
+- Run **Best Practice Analyzer** on `sm_parcels` again. The `Parcels` columns you fixed must be gone from the rule's list.
+- Check the role `Depot manager` still lists `{{MANAGERS_GROUP}}` as a member (skip if you skipped M13).
+- Run **Performance analyzer** on `rep_parcels` and compare the same visual with your M15-L32 note. Leave without saving.
+- Run `git switch main` then `git pull` in your repo.
+
+Done looks like: the merged pull request, no `Parcels` hidden keys in the analyzer's list, the role intact, and the visual no slower.
+
+<Troubleshoot>
+
+- The `Update all` fails or shows a conflict: see step 10's Troubleshoot box in Stage 1.
+- `sm_parcels` is not in Tabular Editor's list: check the address ends with the SwiftShip workspace's name, not FreshMart's.
+- The find and replace finds nothing: see step 3's Troubleshoot box.
+- You saved in Tabular Editor by mistake: in **Source control**, tick only `sm_parcels` and select **Undo**. Never select **Undo** on `act_job_alerts`.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- It is the same kind of line, in the same place, under the same kind of columns as in FreshMart.
+- A find and replace can add a line under each match. Use **Ctrl+H** and the regular expression button, and keep each line's own tabs with `$1`.
+- Hidden columns have the word `isHidden` on a line of their own.
+- To send it: `git add`, `git commit -m "..."`, then `git push -u origin perf/model-bpa`.
+- The workspace does not change until **Source control** > **Updates** > **Update all**.
+
+</details>
+
+### How to submit
+
+1. In VS Code's terminal in your SwiftShip repo, run `git switch main`, then `git pull` (downloads your merge).
+
+   You should now see: `Switched to branch 'main'` or `Already on 'main'`, then a list of updated files or `Already up to date.`.
+2. Run the check script. It reads your repo only and sends nothing anywhere.
+
+   ```powershell
+   python check.py M15-L34
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L34`.
+
+   You should now see: `2 passed, 0 failed`.
+
+   <Troubleshoot>
+
+   - `[FAIL]` on the branch: check the pull request is merged and you ran `git pull` on `main`. The branch must be called `perf/model-bpa`.
+   - `[FAIL]` on the file: the line `isAvailableInMdx: false` must be in `Parcels.tmdl` under `fabric/sm_parcels.SemanticModel/definition/tables/`, on `main`.
+
+   </Troubleshoot>
+
+The script reads only your files. It cannot see Fabric, so tick the questions below yourself.
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on 2026-12-17: the [Tabular Editor 2 Best Practice Analyzer page](https://docs.tabulareditor.com/te2/Best-Practice-Analyzer.html), Microsoft's [BPARules.json](https://github.com/microsoft/Analysis-Services/tree/master/BestPracticeRules), Learn on [Git integration](https://learn.microsoft.com/en-us/fabric/cicd/git-integration/git-get-started) and on [Performance analyzer](https://learn.microsoft.com/en-us/power-bi/create-reports/performance-analyzer).
+
+Unconfirmed on a real screen:
+
+- that the `.tmdl` export puts `isHidden` on its own line with two tabs, and has no `isAvailableInMdx` line before the fix
+- that **Update all** applies a changed column property with the XMLA endpoint on Read Only
+- whether Fabric adds a `lineageTag` or rewrites the file after the update
+- whether the analyzer drops the fixed columns from the rule's list straight away
+- the **Security** menu path for the model role, and the **Reading view** label
+- that Performance analyzer still shows the same visual layout for a [Direct Lake](/glossary/#direct-lake) model (a model that reads the lakehouse's files directly) after the update
+
+### Why each step was there
+
+- **Where you start** checked the workspace had nothing waiting, because a change on both sides becomes a conflict.
+- **Step 1** made `perf/model-bpa`, so `main` changes only through a pull request. Alternative: VS Code's **Source Control** panel can make branches.
+- **Steps 2 to 4** added the lines with one find and replace, keeping each line's own tabs. Alternative: add each line by hand, which is slower and easier to mistype.
+- **Steps 5 to 7** marked, saved and sent the work. Your two earlier notes went in too.
+- **Steps 8 and 9** reviewed and merged the change. Alternative: ask a teammate to approve first, which a free private repository cannot enforce (M14-L12).
+- **Step 10** copied Git into the workspace. Alternative: Tabular Editor's save, shown in the comparison, which skips Git.
+- **Step 11** proved the fix with the same tool that found the problem. **Step 12** checked what Git does not hold.
+- **Step 13** brought `main` to your laptop so your next branch starts from the newest files.
+
+### Optional: check nothing got slower
+
+Open `rep_sales`, select **Edit**, then **View**, **Performance analyzer**, **Start recording** and **Refresh visuals**, as in M15-L32, and look at the visual that was slowest then. It should take about the same time, or less, because the fix changed metadata only. Leave with **Reading view** and do not save. You do this on SwiftShip in Stage 3.
+
+### Why it is safe
+
+Setting `isAvailableInMdx: false` is a metadata-only change. It does not touch a measure expression, the `WorkspaceId` and `WarehouseId` parameters, the data or any relationship. Renaming or removing a parameter would fail a later deployment, which is why this lesson leaves them alone.
+
+### How a team would do the rest
+
+The rule also lists hidden keys in other tables. A team would handle each table in its own small pull request, or in one with a clear description. This course stops at `Sales` so the change stays easy to check. How much memory the change saves depends on the model, so the course quotes no number.
+
+### How the exam asks about this
+
+Skill: [DP-600 3.2.3](/exam-map/), optimize a semantic model.
+
+<QA q="DP-600 3.2.3: Best Practice Analyzer lists hidden key columns that have IsAvailableInMdx on. What change fixes it, and does it change any data?">
+
+Set the property to false on those columns. It is a metadata change, so no data or measure changes.
+
+</QA>
+
+<QA q="DP-600 3.2.3: A rule flags a column your team still needs. What do you do?">
+
+Read why the rule exists and decide. A rule is a suggestion, not a ruling, so you change only what you understand.
+
+</QA>
+
+<QA q="After a model change, how do you check that report visuals are no slower?">
+
+Run Performance analyzer on the report before and after, and compare the same visual's DAX query time.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-600 3.2.3](/exam-map/) (the fix half). Performance analyzer itself is taught in M15-L32 ([DP-600 3.2.1](/exam-map/)). See the [Exam Map](/exam-map/).

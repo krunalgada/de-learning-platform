@@ -77,6 +77,7 @@ const PATTERN_RULES: Partial<Record<Token, [RegExp, string]>> = {
   RELEASE_ID: [/^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$/, '3-128 letters, digits, _ and -, starting with a letter or digit'],
   DEVOPS_ORG: [/^[A-Za-z0-9]([A-Za-z0-9-]{0,48}[A-Za-z0-9])?$/, '1-50 letters, digits and hyphens, not starting or ending with a hyphen'],
   DEVOPS_PROJECT: [/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/, '1-64 characters: letters, digits, space, _ -'],
+  LOG_WORKSPACE: [/^[A-Za-z0-9]([A-Za-z0-9-]{2,61}[A-Za-z0-9])$/, '4-63 letters, digits and hyphens, starting and ending with a letter or digit'],
 };
 
 /** Returns an error message naming the rule, or null if valid. */

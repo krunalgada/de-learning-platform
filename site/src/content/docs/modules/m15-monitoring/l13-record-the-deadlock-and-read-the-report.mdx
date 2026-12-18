@@ -1,0 +1,629 @@
+---
+title: "Record it and read the report"
+description: Start an Extended Events session on FreshMart's dev database, cause the deadlock again, read who was cancelled and what they fought over, and remove the session.
+sidebar:
+  order: 13
+lessonId: M15-L13
+module: M15
+useCase: both
+estMinutes: 24
+costNote: "Free. A few tiny queries wake the free Azure SQL database for a few minutes, which uses a small part of the 100,000 free vCore seconds. You remove the recording session, close the tabs and disconnect so the database pauses. Every update sets a value to itself and is rolled back, so no data is changed."
+lastVerified: 2026-12-15
+whereAmI: azure-sql
+lifecycle:
+  project: handover
+  sdlc: maintain
+  dataEngineering: source
+  reporting: null
+exams:
+  - { exam: DP-800, skill: "2.2.4" }
+prerequisites: [M15-L12]
+---
+
+import Step from '../../../../components/Step.astro';
+import QA from '../../../../components/QA.astro';
+import Troubleshoot from '../../../../components/Troubleshoot.astro';
+import Cleanup from '../../../../components/Cleanup.astro';
+import CostNote from '../../../../components/CostNote.astro';
+import SwiftShip from '../../../../components/SwiftShip.astro';
+import SelfCheck from '../../../../components/SelfCheck.astro';
+
+:::tip[TL;DR]
+- You will record a FreshMart deadlock and read which statements caused it.
+- Time: about 24 minutes, plus a 15-minute wait before the Paused check. Your SwiftShip turn: about 15 more minutes, plus the same wait.
+- Cost: nothing. No data is changed, and the recording is removed at the end.
+:::
+
+**Why this matters:** a real FreshMart deadlock happens at night with nobody watching. A recording tells you in the morning which two statements collided.
+
+## Stage 1 — Follow along (FreshMart)
+
+You need these:
+
+- your FreshMart [repository](/glossary/#repository) `{{REPO}}` open in VS Code, with the mssql extension from M05-L01
+- FreshMart's **dev** database `{{SQL_DB}}` on the server `{{SQL_SERVER}}`, with the saved connection from M05-L03, signed in as your work user
+- `10-window-a.sql` and `10-window-b.sql` in `m15-monitoring/sql/`, from the previous lesson
+
+Used a different name? Use yours here — the My Names page can fill it in for you.
+
+Your screen may word some labels slightly differently. Match them by meaning.
+
+### Words you need today
+
+- A **deadlock** is a circle of waiting. The database cancels one side, the **victim**, with error 1205.
+- **Extended Events** is the database's built-in recorder. You tell it which happenings to note, in a **session** of its own (a named recording, not your query tab).
+- A **ring buffer** is a small block of memory that keeps the newest recordings. It is emptied when the session stops or the database pauses.
+- **XML** is text with nested tags. The recorder writes its report in it.
+- An **xactlock** is a lock on a transaction's own ID; the report shows which table is underneath.
+
+The recorder was not running last time, so you cause the deadlock once more.
+
+<CostNote>
+
+**Free.** The queries wake your paused database, which uses a few of the 100,000 free [vCore seconds](/glossary/#vcore-second) for the month. An open query tab keeps it awake, so steps 19 and 20 close the tabs and disconnect. It cannot cost money, because the free offer pauses when the seconds run out.
+
+This is the dev database only. You never run these files in test or production.
+
+</CostNote>
+
+### Start the recorder
+
+<Step id="connect" title="1. Connect to the dev database">
+
+In VS Code, click the **MSSQL** icon, then expand your saved `{{SQL_SERVER}}.database.windows.net` connection. A paused database wakes now.
+
+You should now see: a green mark on the connection.
+
+</Step>
+
+Wait until the green mark appears. This can take about a minute after a pause.
+
+<Troubleshoot>
+
+- The first try fails while the database wakes: wait a minute and expand it again.
+- A message says your IP address is not allowed: click through its **Add Firewall Rule** dialog, sign in as your work user and add only your own address (as in M05-L03).
+
+</Troubleshoot>
+
+<Step id="create-session" title="2. Create the session script">
+
+In the VS Code Explorer, make a new file named `m15-monitoring/sql/10-deadlock-session.sql`, paste this into it and press **Ctrl+S**.
+
+It creates a session called `deadlocks` in this database only (`ON DATABASE`), then starts it. `database_xml_deadlock_report` is the happening it records: the full report of a deadlock.
+
+```sql title="m15-monitoring/sql/10-deadlock-session.sql"
+-- 10-deadlock-session.sql: an Extended Events session called deadlocks. It records the report of every deadlock
+-- in a small block of memory (a ring buffer). It starts only when you start it, and 10-drop-session.sql removes it.
+-- Safe to run twice: each part checks first.
+IF NOT EXISTS (SELECT 1 FROM sys.database_event_sessions WHERE name = N'deadlocks')
+    CREATE EVENT SESSION deadlocks ON DATABASE
+    ADD EVENT sqlserver.database_xml_deadlock_report
+    ADD TARGET package0.ring_buffer (SET max_memory = 4096)
+    WITH (STARTUP_STATE = OFF);
+
+IF NOT EXISTS (SELECT 1 FROM sys.dm_xe_database_sessions WHERE name = N'deadlocks')
+    ALTER EVENT SESSION deadlocks ON DATABASE STATE = START;
+
+SELECT name AS running_session FROM sys.dm_xe_database_sessions WHERE name = N'deadlocks';
+```
+
+You should now see: a tab `10-deadlock-session.sql`, with no dot beside the tab name. This is **Window C**.
+
+</Step>
+<Step id="start-session" title="3. Window C: start the recorder">
+
+Press **Ctrl+Shift+E**. If a list of connections opens, choose the one for `{{SQL_SERVER}}.database.windows.net`.
+
+You should now see: one row with `running_session` = `deadlocks`.
+
+</Step>
+
+<Troubleshoot>
+
+- A permission error: you are not signed in as your work user. Reconnect with it.
+- The row is missing: check that the connection's database is `{{SQL_DB}}`, not `master`, then run it again.
+
+</Troubleshoot>
+
+### Cause the deadlock again
+
+<Step id="open-a" title="4. Open the Window A script">
+
+In the VS Code Explorer, click `m15-monitoring/sql/10-window-a.sql`. This tab is **Window A**.
+
+You should now see: the script, with its three parts.
+
+</Step>
+
+<Step id="open-b" title="5. Open Window B on the right">
+
+Drag `10-window-b.sql` from the Explorer to the right edge of the editor, and drop it when the right half is shaded.
+
+You should now see: Window A on the left and `10-window-b.sql` (**Window B**) on the right.
+
+</Step>
+
+<Troubleshoot>
+
+A file is missing: create it again from the two window steps in "Cause a deadlock".
+
+</Troubleshoot>
+
+To run one part, click at the start of its first line, hold **Shift**, click at the end of its last line, then press **Ctrl+Shift+E**. Only the highlighted lines run. If a list of connections opens, choose the FreshMart one.
+
+Read steps 8 and 9 before you start: you have 2 minutes between them. If you get stuck, close both window tabs, which rolls everything back.
+
+<Step id="a-part-1" title="6. Window A: lock product 1">
+
+In **Window A**, highlight the three lines of part 1 (`SET LOCK_TIMEOUT` to the `UPDATE`) and press **Ctrl+Shift+E**.
+
+You should now see: a message that 1 row was affected (the price trigger may add its own line). The transaction stays open.
+
+</Step>
+
+<Step id="b-part-1" title="7. Window B: lock product 2">
+
+In **Window B**, highlight the three lines of part 1 and press **Ctrl+Shift+E**.
+
+You should now see: the same kind of message, at once. The two rows are different, so nobody waits.
+
+</Step>
+
+<Step id="a-part-2" title="8. Window A: ask for product 2">
+
+In **Window A**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: a running indicator. Window A is waiting for Window B.
+
+</Step>
+
+<Troubleshoot>
+
+At step 8, Window A finishes at once: step 7 did not run. Run part 3 in both windows and start again at step 6.
+
+</Troubleshoot>
+
+<Step id="b-part-2" title="9. Window B: ask for product 1">
+
+In **Window B**, highlight the `UPDATE` line of part 2 and press **Ctrl+Shift+E**.
+
+You should now see: after a few seconds, one of the two windows shows **error 1205** ("deadlocked ... chosen as the deadlock victim") and the other finishes. Either window can be the victim. Note which.
+
+</Step>
+
+<Troubleshoot>
+
+- **Error 1222** (`Lock request time out`): 2 minutes passed. Run part 3 in both windows, then start again at step 6.
+- At step 9, Window B finishes at once and nothing waits: step 6 did not run. Run part 3 in both windows and start again.
+
+</Troubleshoot>
+
+<Step id="a-part-3" title="10. Window A: end its transaction">
+
+In **Window A**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_a` = 0.
+
+</Step>
+
+<Step id="b-part-3" title="11. Window B: end its transaction">
+
+In **Window B**, highlight the three lines of part 3 and press **Ctrl+Shift+E**.
+
+You should now see: `open_transactions_in_window_b` = 0.
+
+</Step>
+
+<Troubleshoot>
+
+A number above 0: highlight all the part 3 lines in that window again and run them.
+
+</Troubleshoot>
+
+### Read the report
+
+<Step id="create-read" title="12. Create the report script">
+
+Make a new file named `m15-monitoring/sql/10-read-deadlocks.sql`, paste this into it and press **Ctrl+S**. It only reads.
+
+The recorder stores the report as **XML**: text with nested tags. The script has three queries: the whole report, one row per statement, and one row per thing they fought over.
+
+```sql title="m15-monitoring/sql/10-read-deadlocks.sql"
+-- 10-read-deadlocks.sql: read the deadlock report the session kept. Read only.
+
+-- 1. The whole report, as XML you can click open in the results grid.
+SELECT
+    CAST(t.target_data AS xml) AS ring_buffer
+FROM sys.dm_xe_database_session_targets AS t
+JOIN sys.dm_xe_database_sessions AS s ON s.address = t.event_session_address
+WHERE s.name = N'deadlocks' AND t.target_name = N'ring_buffer';
+
+-- 2. One row per statement in each deadlock: who was the victim (the one that got error 1205) and who survived.
+WITH ring AS
+(
+    SELECT CAST(t.target_data AS xml) AS data
+    FROM sys.dm_xe_database_session_targets AS t
+    JOIN sys.dm_xe_database_sessions AS s ON s.address = t.event_session_address
+    WHERE s.name = N'deadlocks' AND t.target_name = N'ring_buffer'
+)
+SELECT
+    e.x.value('@timestamp', 'datetime2') AS deadlock_time,
+    p.x.value('@spid', 'int') AS session_id,
+    CASE WHEN p.x.value('@id', 'nvarchar(100)')
+              = e.x.value('(data[@name="xml_report"]/value/deadlock/victim-list/victimProcess/@id)[1]', 'nvarchar(100)')
+         THEN 'victim' ELSE 'survivor' END AS process_role,
+    p.x.value('(inputbuf)[1]', 'nvarchar(400)') AS statement_text
+FROM ring
+CROSS APPLY data.nodes('RingBufferTarget/event[@name="database_xml_deadlock_report"]') AS e(x)
+CROSS APPLY e.x.nodes('data[@name="xml_report"]/value/deadlock/process-list/process') AS p(x)
+ORDER BY deadlock_time DESC, process_role;
+
+-- 3. The two things they fought over.
+WITH ring AS
+(
+    SELECT CAST(t.target_data AS xml) AS data
+    FROM sys.dm_xe_database_session_targets AS t
+    JOIN sys.dm_xe_database_sessions AS s ON s.address = t.event_session_address
+    WHERE s.name = N'deadlocks' AND t.target_name = N'ring_buffer'
+)
+SELECT
+    e.x.value('@timestamp', 'datetime2') AS deadlock_time,
+    r.x.value('local-name(.)', 'nvarchar(50)') AS resource_kind,
+    -- With optimized locking the lock is an xactlock, and the table name sits one level down, under it.
+    COALESCE(r.x.value('@objectname', 'nvarchar(200)'),
+             r.x.value('(UnderlyingResource/*/@objectname)[1]', 'nvarchar(200)')) AS object_name,
+    r.x.value('@mode', 'nvarchar(10)') AS lock_mode
+FROM ring
+CROSS APPLY data.nodes('RingBufferTarget/event[@name="database_xml_deadlock_report"]') AS e(x)
+CROSS APPLY e.x.nodes('data[@name="xml_report"]/value/deadlock/resource-list/*') AS r(x)
+ORDER BY deadlock_time DESC;
+```
+
+You should now see: a tab `10-read-deadlocks.sql`. This is now **Window C**.
+
+</Step>
+<Step id="run-read" title="13. Window C: run the report">
+
+Press **Ctrl+Shift+E** with nothing highlighted, so all three queries run.
+
+You should now see these three results:
+
+- a `ring_buffer` link: click it to open the XML
+- two rows, one `victim` and one `survivor`, each with its own `statement_text` (one names `product_id = 2`, the other `product_id = 1`)
+- two rows of the things fought over, with `resource_kind` `xactlock`, an `object_name` ending in `dbo.products` and `lock_mode` `X`
+
+</Step>
+
+<Troubleshoot>
+
+- No rows: the recording can lag by about 30 seconds. Wait, then run it again.
+- Still none: step 3 did not run before the deadlock. Run it, then repeat steps 6 to 11.
+- `resource_kind` is `keylock`: that is fine. It names the locked row instead of the transaction.
+
+</Troubleshoot>
+
+### Remove the recorder
+
+<Step id="create-drop" title="14. Create the removal script">
+
+Make a new file named `m15-monitoring/sql/10-drop-session.sql`, paste this into it and press **Ctrl+S**. It stops and deletes the `deadlocks` session. It does not touch any table.
+
+```sql title="m15-monitoring/sql/10-drop-session.sql"
+-- 10-drop-session.sql: stop and remove the deadlocks session. Safe to run twice.
+IF EXISTS (SELECT 1 FROM sys.dm_xe_database_sessions WHERE name = N'deadlocks')
+    ALTER EVENT SESSION deadlocks ON DATABASE STATE = STOP;
+
+IF EXISTS (SELECT 1 FROM sys.database_event_sessions WHERE name = N'deadlocks')
+    DROP EVENT SESSION deadlocks ON DATABASE;
+
+SELECT COUNT(*) AS sessions_left FROM sys.database_event_sessions WHERE name = N'deadlocks'; -- must be 0
+```
+
+You should now see: a tab `10-drop-session.sql`. This is now **Window C**.
+
+</Step>
+<Step id="run-drop" title="15. Window C: remove the session">
+
+Press **Ctrl+Shift+E**.
+
+You should now see: `sessions_left` = 0.
+
+</Step>
+
+<Troubleshoot>
+
+A number above 0: run the script once more.
+
+</Troubleshoot>
+
+### Save your work
+
+<Step id="git-add" title="16. Mark the files for the next commit">
+
+Open the terminal (**Terminal**, **New Terminal**) and run this. `git add` marks only these files for the next commit.
+
+```powershell
+git add m15-monitoring/sql/10-deadlock-session.sql m15-monitoring/sql/10-read-deadlocks.sql m15-monitoring/sql/10-drop-session.sql
+```
+
+You should now see: no message.
+
+</Step>
+
+<Step id="git-commit" title="17. Save the commit">
+
+`git commit -m "..."` saves the marked files with a message. This is a Git commit, not a database commit.
+
+```powershell
+git commit -m "M15-L13: record a deadlock and read the report"
+```
+
+You should now see: `3 files changed`.
+
+</Step>
+
+<Step id="git-push" title="18. Copy it to GitHub">
+
+`git push` copies the commit to GitHub, so it exists away from your laptop.
+
+```powershell
+git push
+```
+
+You should now see: a line ending `main -> main`.
+
+</Step>
+
+<Troubleshoot>
+
+- `pathspec ... did not match any files`: check the file name, and that the terminal is in `{{REPO}}`.
+- `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+</Troubleshoot>
+
+<Step id="close-tabs" title="19. Close the query tabs">
+
+Press **Ctrl+K**, then **Ctrl+W** (closes every open tab, which ends their sessions). If asked to save, choose **Don't Save** (your files were saved before the commit).
+
+You should now see: no open tabs.
+
+</Step>
+
+<Step id="disconnect" title="20. Disconnect so the database can pause">
+
+In the **Object Explorer** (the MSSQL panel), right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+You should now see: the green mark gone.
+
+</Step>
+
+**Wait at least 15 minutes** after you disconnected.
+
+<Step id="paused" title="21. Check that the database is paused">
+
+Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+You should now see: **Status** reads **Paused**.
+
+</Step>
+
+<Troubleshoot>
+
+If **Status** still says **Online**, check that no tab or other tool is connected, wait 15 more minutes and refresh the page.
+
+</Troubleshoot>
+
+What you have now: you recorded a deadlock, read which statements caused it, and left no recorder or open transaction behind.
+
+## Stage 2 — Check yourself
+
+<QA q="Why did you start the recorder before making the deadlock?">
+
+The session records only what happens while it runs. A deadlock before that is not in the ring buffer.
+
+</QA>
+
+<QA q="Why remove the session at the end?">
+
+A recorder you no longer need should not stay behind for someone else to wonder about. The ring buffer's contents go with it, so read the report first.
+
+</QA>
+
+<QA q="How does the report tell you which side was cancelled?">
+
+Its victim list holds the ID of one process. The script compares each process with it and labels it `victim` or `survivor`.
+
+</QA>
+
+<QA q="Why does the report show xactlock and not a row lock?">
+
+With optimized locking, a transaction holds one lock on its own ID until it ends. The other side waits for that ID. The table it was about is listed underneath.
+
+</QA>
+
+<QA q="You look for a deadlock from last week and the ring buffer is empty. Why?">
+
+The buffer lives in memory and keeps only the newest recordings. Stopping the session or pausing the database empties it.
+
+</QA>
+
+<QA q="The database pauses and resumes while the session exists. Is it recording afterwards?">
+
+Do not assume so. This session is set not to start by itself (`STARTUP_STATE = OFF`). Check the running sessions and start it again.
+
+</QA>
+
+## Stage 3 — Your turn (SwiftShip)
+
+<SwiftShip>
+
+Your SwiftShip turn: about 15 more minutes, plus a 15-minute wait before the Paused check.
+
+<Cleanup>
+
+Cleanup means making sure nothing from FreshMart is still running before you start. You delete nothing. An open query tab holds a session, which keeps FreshMart's database awake and can hold a lock.
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes every tab, ending each session and rolling back anything still open.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, if the FreshMart connection has a green mark, right-click it and choose **Disconnect**. This ends the session and removes nothing.
+
+   You should now see: no green mark.
+3. Choose **File**, **Close Folder**. It only stops VS Code showing the FreshMart folder.
+
+   You should now see: "NO FOLDER OPENED".
+
+</Cleanup>
+
+### The brief
+
+SwiftShip wants proof of which statements collide on routes 1 and 2. Record your deadlock, read the report and remove the recorder.
+
+Open your SwiftShip repo `{{REPO}}` in VS Code (**File**, **Open Folder**). Connect to `{{SQL_DB}}` on `{{SQL_SERVER}}` with your work user. You already have `10-window-a.sql` and `10-window-b.sql` in `m15-monitoring/sql/`. Add these files there. Press **Ctrl+S** in each file before you run or close it.
+
+- `10-deadlock-session.sql`: create and start a database session called `deadlocks` that records deadlock reports into a ring buffer, without creating it twice.
+- `10-read-deadlocks.sql`: Copy `10-read-deadlocks.sql` from your FreshMart repo `m15-monitoring/sql/`; it needs no changes.
+- `10-drop-session.sql`: stop and drop the session, then count the sessions left.
+
+Run in this order. In the window files, run one part at a time: highlight only that part's lines, then press **Ctrl+Shift+E**.
+
+1. Start the session.
+2. Window A part 1, then Window B part 1.
+3. Window A part 2, then Window B part 2 (within 2 minutes).
+4. Window A part 3, then Window B part 3.
+5. Read the report (nothing highlighted), then drop the session.
+
+Rules:
+
+- Never write `COMMIT` or `KILL`. No update may change a value.
+- At the end, `SELECT @@TRANCOUNT` shows 0 in Window A and in Window B, and the session count is 0.
+
+Done looks like: the report names both statements and marks the victim, the session is gone, the files are pushed and the portal shows `{{SQL_DB}}` as **Paused**.
+
+<Troubleshoot>
+
+- Error 1222: you waited too long. Roll back in both windows and start again at part 1.
+- The report is empty: wait 30 seconds and read it again. If still empty, check the session was running, then repeat the windows.
+
+</Troubleshoot>
+
+### Hints
+
+<details>
+<summary>Hints (open only if you are stuck)</summary>
+
+- The session lives in the database, not on the whole server. Which two words say that?
+- To check whether a session is running, which `sys.dm_xe_database_...` view lists it?
+- Stop comes before drop. How can each be skipped safely if it is already done?
+
+</details>
+
+### How to submit
+
+1. Press **Ctrl+K**, then **Ctrl+W**. This closes the tabs, ending your sessions.
+
+   You should now see: no open tabs.
+2. In the **MSSQL** panel, right-click `{{SQL_SERVER}}.database.windows.net` and choose **Disconnect**.
+
+   You should now see: the green mark gone.
+3. In the terminal, in your SwiftShip repo, mark your files. `git add` marks only these for the next commit.
+
+   ```powershell
+   git add m15-monitoring/sql/10-deadlock-session.sql m15-monitoring/sql/10-read-deadlocks.sql m15-monitoring/sql/10-drop-session.sql
+   ```
+
+   You should now see: no message.
+4. Save the commit. `git commit` saves what you marked, with your message.
+
+   ```powershell
+   git commit -m "M15-L13: SwiftShip deadlock recorded"
+   ```
+
+   You should now see: `3 files changed`.
+5. Copy it to GitHub. `git push` backs the commit up.
+
+   ```powershell
+   git push
+   ```
+
+   You should now see: a line ending `main -> main`.
+
+   <Troubleshoot>
+
+   - `nothing to commit`: save with **Ctrl+S**, then run the commands again.
+   - `rejected` after `git push`: run `git pull --no-rebase --no-edit` (downloads GitHub's commits and joins them with yours), then `git push`.
+
+   </Troubleshoot>
+
+6. Run the check script. It looks in your repo only and does not connect to your database.
+
+   ```powershell
+   python check.py M15-L13
+   ```
+
+   If `python` opens the Microsoft Store, type `py check.py M15-L13`.
+
+   You should now see: `1 passed, 0 failed`.
+
+The script only checks that the drop script exists. Tick what you saw yourself below.
+
+Wait at least 15 minutes after you disconnected.
+
+7. Open `{{SQL_DB}}` in [portal.azure.com](https://portal.azure.com) and look at the **Overview** page.
+
+   You should now see: **Status** reads **Paused**.
+
+   <Troubleshoot>
+
+   If **Status** still says **Online**, check that no tab or other tool is connected, wait another 15 minutes and refresh the page.
+
+   </Troubleshoot>
+
+<SelfCheck />
+
+</SwiftShip>
+
+## Stage 4 — Deep dive
+
+**Checked against docs only. Not run on a real laptop.** Read on [analyze and prevent deadlocks in Azure SQL Database](https://learn.microsoft.com/en-us/azure/azure-sql/database/analyze-prevent-deadlocks?view=azuresql-db), [the deadlocks guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-deadlocks-guide?view=azuresqldb-current) and [optimized locking](https://learn.microsoft.com/en-us/sql/relational-databases/performance/optimized-locking?view=azuresqldb-current) (checked 2026-12-15).
+
+Unconfirmed on a real screen:
+
+- **Ctrl+Shift+E** running only the highlighted lines, and keeping one session per tab across runs
+- the green mark, dragging a file from the Explorer into a second column, and the running indicator
+- the row-count messages, and the exact wording of errors 1205 and 1222 in VS Code
+- the `ring_buffer` XML showing as a clickable link, and several result grids from one run
+- the 30-second lag of the recording, and the portal word **Paused**
+- the report fields in your database (`xactlock` and its `UnderlyingResource`)
+
+### Why each step was there
+
+- **Steps 1 to 3** start the recorder first. Alternative: a session that writes to a file in Azure Storage, which survives a restart but needs a storage account.
+- **Steps 4 and 5** bring back the two windows. Alternative: open each file and drag one tab to the right.
+- **Steps 6 to 9** build the same circle as before. Alternative: two loops that run until they collide.
+- **Steps 10 and 11** end both transactions. Alternative: close the tabs.
+- **Steps 12 and 13** turn the XML into rows. Alternative: save the XML as an `.xdl` file and open it as a picture in SQL Server Management Studio.
+- **Steps 14 and 15** remove the recorder. Alternative: stop it only, which keeps the definition but empties the ring buffer.
+- **Steps 16 to 21** keep the files and release the database. Alternative: use the **Source Control** view, and close the tabs one by one.
+
+FreshMart's `tr_products_price_change` trigger runs inside your transaction, so anything it writes is rolled back too.
+
+### How the exam asks about this
+
+Skill: [DP-800 2.2.4](/exam-map/), identify and resolve blocking and deadlocks.
+
+<QA q="DP-800 2.2.4: SwiftShip wants the full report of each deadlock in Azure SQL Database. What do you use?">
+
+An Extended Events session on the database that captures `database_xml_deadlock_report`, with a ring buffer or an event file target.
+
+</QA>
+
+<QA q="DP-800 2.2.4: FreshMart's deadlock report names a victim and two statements on the same two products in opposite order. What is the fix?">
+
+Make both transactions touch the products in the same order, such as by product_id, and retry the one that gets error 1205.
+
+</QA>
+
+## Exam links
+
+This lesson covers [DP-800 2.2.4](/exam-map/). Microsoft's [transaction locking and row versioning guide](https://learn.microsoft.com/en-us/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide?view=azuresqldb-current) goes deeper. See the [Exam Map](/exam-map/).
