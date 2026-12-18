@@ -3,9 +3,9 @@
 // `now`, the affected rows below, and add one line at the TOP of `activity`.
 // Status values: done | active | next | waiting | planned | open
 window.PROGRESS = {
-  updated: "2026-12-18 — Plan 16 run: M15-L35 written and reviewed; all 35 M15 lessons done, verify green; next Task 20",
+  updated: "2026-12-18 — Plan 16 finished: M15 35 lessons, review and fix wave done, verify green, pull request open",
   phase: "v0 — Plans 1–15 merged (197 lessons, 145/179 exam skills); Plan 16 (M15, 35 lessons) written; real Azure run (Parts A–K) and one lesson sign-off pending",
-  now: "Plan 16 run session: M15-L01 to L35 of 35 done; next Task 20 (navigation, branch review, fix wave, handoff, pull request)",
+  now: "Plan 16 pull request open for the owner to merge; next a Plan 17 (M16) plan session on Opus",
 
   kpis: [
     { label: "Plans merged", value: 15, of: 16 },
@@ -215,7 +215,7 @@ window.PROGRESS = {
     { item: "Real run Part K: M14-L01–L28 (GitHub Actions with a federated credential, two more free databases, Azure DevOps release with approval, Fabric Git integration, variable library, deployment pipeline)", kind: "Owner task", gate: "After Part J", status: "planned" },
     { item: "Real run Part J: M13-L01–L25 (test user and groups, Fabric sharing and security, model roles, admin portal, Azure SQL security, auditing, API sign-in)", kind: "Owner task", gate: "After Part I", status: "planned" },
     { item: "Paid-tier hands-on path: ask learners which subscriptions they hold (Purview, Power BI Pro/PPU, Microsoft 365, paid Fabric capacity, pay-as-you-go) and map each lesson as hands-on or walkthrough for them; first candidates M13-L15 labels, M13-L25 networking, the M12 Azure OpenAI lessons, Copilot steps", kind: "Follow-up (your decision on SG3/SG13)", gate: "After go-live", status: "planned" },
-    { item: "Plan 16: M15 monitoring and optimisation — 34 lessons planned; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md, branch feat/m15-monitoring", kind: "Plan written; run session next", gate: "—", status: "active" },
+    { item: "Plan 16: M15 monitoring and optimisation — 35 lessons built; plan in docs/superpowers/plans/2026-12-15-plan-16-m15-monitoring.md, branch feat/m15-monitoring", kind: "Built; branch review and fix wave done; pull request open", gate: "Owner merges", status: "active" },
     { item: "Real run Part L: M15-L01–L35 (Azure SQL tuning and concurrency, Log Analytics, Fabric monitoring, break-and-fix, tuning, BPA)", kind: "Owner task", gate: "After Part K", status: "planned" },
     { item: "M16 AI-assisted development (Plan 17)", kind: "Plan not written", gate: "After Plan 16", status: "planned" },
     { item: "Tracks M20–M24: Python, Spark, KQL, DAX, T-SQL", kind: "Plan not written", gate: "—", status: "planned" },
